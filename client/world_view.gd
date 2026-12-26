@@ -140,8 +140,9 @@ static func _rehearse() -> void:
 				roads[sort] = true
 				for level in 3:
 					keys[_square(on.pt_x[p], on.pt_z[p], level)] = true
-	for p: Vector3 in [on.clinics[0], on.quay_spots[0], on.cranes[0], on.lighthouses[0]]:
-		keys[_square(p.x, p.z, TileBuilder.NEAR)] = true
+	for some: PackedVector3Array in [on.clinics, on.quay_spots, on.cranes, on.lighthouses]:
+		if not some.is_empty():
+			keys[_square(some[0].x, some[0].z, TileBuilder.NEAR)] = true
 	for key: Vector3i in keys:
 		TileBuilder.build(key)
 

@@ -86,6 +86,11 @@ static func step(st: ActorState, cmd: InputCmd, plan: Island, dt: float) -> void
 
 	var floor_y := maxf(under.x, plan.top_under(out.x, out.y, RADIUS * 0.8, st.pos.y + STEP))
 	var y := st.pos.y + vy * dt
+	if vy > 0.0: # below a deck one bumps one's head
+		var over := plan.bottom_over(out.x, out.y, RADIUS * 0.8, st.pos.y + HEIGHT - 0.05)
+		if y + HEIGHT > over - 0.01:
+			y = minf(y, over - HEIGHT - 0.01)
+			vy = 0.0
 	st.swims = under.y == Island.WATER and floor_y < Island.WATER_Y - FLOAT and y < Island.WATER_Y - FLOAT + 0.05
 	if st.swims:
 		y = move_toward(maxf(y, st.pos.y - 3.0 * dt), Island.WATER_Y - FLOAT, 3.0 * dt)

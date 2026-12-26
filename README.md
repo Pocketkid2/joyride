@@ -13,7 +13,8 @@ The map is 10 by 10 km, two thirds of it land: a city with towers, a harbour, ol
 quarters and, behind it, suburbs in the hills; seven towns, farms, and in the middle
 mountains of 520 m like those on the coast of California, with canyons full of oaks,
 dark brush and golden grass. A highway goes all the way round, and 500 km of roads lead
-everywhere else. Every house has a path, a driveway or stairs to its street.
+everywhere else. Houses are cut into gentle slopes and stand on foundations over steep
+ones, and every one has a path, a driveway or stairs to its street.
 More than two hundred gas stations, diners and burger bars have a door one can walk
 through and windows that break.
 

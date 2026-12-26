@@ -25,6 +25,9 @@ var count := {}
 var _rng := RandomNumberGenerator.new()
 var _wood := FastNoiseLite.new()
 var _rooms: Array[Array] = [] ## buildings one can go into: box, height of its floor, lowest ground
+var _fixed := {} ## corners of the 4 m grid that belong to a house and stay as they are
+var _beds := {} ## house -> how high the ground was made for it, whether it was filled up, too, and how wide its slopes are
+var _dug := {} ## what _dig has changed last: corner -> how high it was
 var _level := {} ## heights that have been made level for one of them, and must stay as they are
 var _open: Array[Array] = [] ## lots behind the houses, for sheds, trees and pools
 var _lots: Array[Array] = [] ## homes with their piece of land, see _home
@@ -253,11 +256,16 @@ func put(kind: int, p: Vector2, n: Vector2, hx: float, hz: float, floors: int, t
 	if kind == I.OB_HOUSE:
 		return _seat(p, ax, hx, hz, l, floors, look)
 	var front := p - n * hz
-	var y := maxf(isl.ground(front.x, front.y, -1e9).x, (l.x + l.y) * 0.5) + 0.12
-	var o := add(kind, p.x, p.y, hx, hz, ax, l.x - 0.6, y + tall, look)
-	if kind == I.OB_TRAILER and not _walk(o):
-		_undo()
-		return -1
+	var o := add(kind, p.x, p.y, hx, hz, ax, l.x - 0.6, maxf(isl.ground(front.x, front.y, -1e9).x, (l.x + l.y) * 0.5) + 0.12 + tall, look)
+	if kind == I.OB_TRAILER:
+		if not _bed(o, 0.0, 1.2, l):
+			_undo()
+			return -1
+		isl.ob_y1[o] = roundf((_beds[o].x + 0.12 + tall) * 16.0) / 16.0
+		if not _walk(o):
+			_undig()
+			_undo()
+			return -1
 	return o
 
 
@@ -270,6 +278,21 @@ func beside(o: int, lx: float, lz: float, hx: float, hz: float, kind: int, top: 
 	var l := lie(p.x, p.y, hx, hz, ax)
 	if l.y > top - 1.2:
 		return -1
+	if _beds.has(o): # on the same level ground
+		_dug.clear()
+		_dig(p, ax, hx, hz, 2.2 if kind == I.OB_GARAGE else 0.0, _beds[o].x, _beds[o].y > 0.0, _beds[o].z, kind == I.OB_GARAGE)
+		l = lie(p.x, p.y, hx, hz, ax)
+		if kind == I.OB_GARAGE: # nobody parks where the ground before the door leans
+			var low := 1e9
+			var high := -1e9
+			for s: float in [-1.0, -0.5, 0.0, 0.5, 1.0]:
+				var q := p + ax * (hx - 0.35) * s + Vector2(ax.y, -ax.x) * (hz + 0.4)
+				var y := isl.look(q.x, q.y, -1e9).x
+				low = minf(low, y)
+				high = maxf(high, y)
+			if high - low > 0.4 or low < _beds[o].x - 0.7 or high > _beds[o].x + 0.4:
+				_undig()
+				return -1
 	var by := add(kind, p.x, p.y, hx, hz, ax, l.x - 0.6, top, isl.ob_look[o] & 0xFFFFFF | PART | flags)
 	if kind == I.OB_GARAGE:
 		_driveway(by, minf(hx - 0.35, 2.7))
@@ -656,6 +679,10 @@ func _pave(p: Vector2, ax: Vector2, hx: float, hz: float, y: float) -> bool:
 					return false
 				if absf(_level.get(j * I.N + i, y) - y) > 0.1:
 					return false # the ground of a neighbour, who lies higher or lower
+				if absf(isl.h[j * I.N + i] - y) > 0.03:
+					for q: int in [0, -1, -I.M, -I.M - 1]:
+						if isl._fine_of[clampi(mini(j, I.M - 1) * I.M + mini(i, I.M - 1) + q, 0, I.M * I.M - 1)] >= 0:
+							return false # somebody lives there
 				change[j * I.N + i] = true
 	for k: int in change:
 		if not _level.has(k):
@@ -1145,8 +1172,9 @@ func _landmarks() -> void:
 		for k in 6000:
 			var p := want + Vector2(f(-900, 900), f(-900, 900))
 			var by := lay.land.inland(p.x, p.y)
-			if by > 16.0 and by < 40.0 and p.distance_to(want) < least and fits(p.x, p.y, 3.0, 3.0, Vector2(1, 0), 6.0, 4.0):
-				least = p.distance_to(want)
+			var far := p.distance_to(want) + maxf(by - 40.0, 0.0) * 12.0
+			if by > 16.0 and by < 120.0 and far < least and fits(p.x, p.y, 3.0, 3.0, Vector2(1, 0), 3.0, 4.0):
+				least = far
 				best = p
 		if least < 1e8:
 			var y := isl.land_y(best.x, best.y)
@@ -1223,7 +1251,25 @@ func _greens() -> void:
 func _keep_free(o: int, r: Rect2) -> void:
 	var p := _in_front(o, r.get_center().x, r.get_center().y)
 	var y := isl.ground(p.x, p.y, -1e9).x
-	add(I.OB_STEPS, p.x, p.y, maxf(r.size.x * 0.5, 0.05), maxf(r.size.y * 0.5, 0.05), Vector2(isl.ob_c[o], isl.ob_s[o]), y - 9.0, y - 8.0)
+	var ax := Vector2(isl.ob_c[o], isl.ob_s[o])
+	add(I.OB_STEPS, p.x, p.y, maxf(r.size.x * 0.5, 0.05), maxf(r.size.y * 0.5, 0.05), ax, y - 9.0, y - 8.0)
+	# And no neighbour digs there.
+	for corner in _corners(p, ax, r.size.x * 0.5, r.size.y * 0.5):
+		_fixed[corner] = true
+
+
+## The corners of the 4 m grid that have a say in how the ground under a box lies.
+func _corners(p: Vector2, ax: Vector2, hx: float, hz: float) -> Array:
+	var all := {}
+	var wide := ceili(hx)
+	var long := ceili(hz)
+	for v in range(-long, long + 1):
+		for u in range(-wide, wide + 1):
+			var q := p + ax * (hx * u / wide) + Vector2(-ax.y, ax.x) * (hz * v / long)
+			var key := int((q.y + I.HALF) / 4.0) * (I.M * 4 + 1) + int((q.x + I.HALF) / 4.0)
+			for corner: int in [key, key + 1, key + I.M * 4 + 1, key + I.M * 4 + 2]:
+				all[corner] = true
+	return all.keys()
 
 
 ## The driveway of a garage, or of a house that stands on one.
@@ -1313,12 +1359,195 @@ func _undo() -> void:
 ## the earth, and from each there is a way to the street. -1 if there cannot be one.
 func _seat(p: Vector2, ax: Vector2, hx: float, hz: float, l: Vector2, floors: int, look: int) -> int:
 	var o := add(I.OB_HOUSE, p.x, p.y, hx, hz, ax, l.x - 0.6, l.y + 9.0, look)
-	if _settle(o, l):
-		if look & 15 == STILTS:
+	if look & 15 == STILTS:
+		if l.y - l.x < 1.5 and _settle(o, l):
 			_driveway(o, minf(hx * 0.7, 2.6))
-		return o
+			return o
+		_undo()
+		return -1
+	var front := HouseKit.front_of(look & 15, hx, look >> 16 & 255)
+	if _bed(o, front.x, front.y + 0.8, l):
+		_ready_yard(o, front.x)
+		if _settle(o, l):
+			return o
+		_undig()
 	_undo()
 	return -1
+
+
+## Makes the ground for house `o`. Where it slopes gently it is cut level, and filled up a
+## little on its low side. Where it is steep, only what is too high is cut away, and the
+## low side of the house stands on a foundation: that may be its back or a side, but not
+## where its door is, for nobody climbs a foundation to come home. False if there would be
+## too much to dig, or too much to build up. `x` is where the door is, `out` what lies
+## before it.
+func _bed(o: int, x: float, out: float, l: Vector2) -> bool:
+	var hx := isl.ob_hx[o]
+	var hz := isl.ob_hz[o]
+	var least := 1e9
+	for n in 5:
+		var q := _in_front(o, hx * (n - 2) * 0.5, -hz - out * 0.5)
+		least = minf(least, isl.look(q.x, q.y, -1e9).x)
+	var door := _in_front(o, x, -hz - out)
+	var yard := isl.look(door.x, door.y, -1e9).x
+	var at := Vector2(isl.ob_x[o], isl.ob_z[o])
+	var ax := Vector2(isl.ob_c[o], isl.ob_s[o])
+	var before := _street(at, ax, hx, hz + out)
+	var far := before.w
+	var street := lerpf(before.y, before.x if x < 0.0 else before.z, absf(x) / hx) if far >= 0.0 else yard
+	var slope := l.y - l.x
+	var gentle := slope < GENTLE
+	# Mostly cut; further down still where the street lies below.
+	var y := l.x + slope * 0.2 - clampf((yard - street - 1.0) * 0.4, 0.0, 1.0)
+	y = clampf(y, yard - (0.9 if gentle else 0.35), yard + 0.4)
+	y = minf(y, least + (0.8 if gentle else 1.3))
+	if y - l.x > 4.5: # the ground falls away behind it: a few steps down to the door
+		y = maxf(y - 2.0, l.x + 4.5)
+	if l.y - y > DEEPEST: # it rises a lot behind it: a few steps up
+		y = minf(l.y - DEEPEST, yard + 1.0)
+	if far >= 0.0: # but no ladder
+		y = clampf(y, street - far * 0.4, maxf(street + far * 0.45, yard))
+	y = roundf(y * 32.0) / 32.0
+	if l.y - y > DEEPEST or y - l.x > 6.0:
+		return false
+	_beds[o] = Vector3(y, 1.0 if gentle else 0.0, clampf((l.y - y) * 2.6, 8.0, 12.0))
+	_dug.clear()
+	_dig(at, ax, hx, hz, out, y, gentle, _beds[o].z, true)
+	var now := lie(at.x, at.y, hx, hz, ax)
+	isl.ob_y0[o] = roundf((now.x - 0.6) * 16.0) / 16.0
+	if now.y > y + 2.0 or y - now.x > 6.0: # the neighbours need theirs as it is
+		_undig()
+		return false
+	return true
+
+
+const GENTLE := 2.6 ## metres that the ground may rise under a house to be simply made level
+const DEEPEST := 4.6 ## metres that may be cut away for one
+
+## Cuts the ground under a box and `out` metres before it down to `y`, and fills it up to
+## that where it is lower if `fill` says so. Round it, it comes back to what it was over
+## `skirt` metres. With a `yard`, the ground before it goes evenly to the street, up or
+## down. What was made for a neighbour stays.
+func _dig(p: Vector2, ax: Vector2, hx: float, hz: float, out: float, y: float, fill: bool, skirt: float, yard: bool) -> void:
+	var street := _street(p, ax, hx, hz + out) if yard else Vector4(0, 0, 0, -1)
+	var r := Vector2(hx + 1.5, hz + maxf(out, street.w)).length() + skirt
+	for j in range(maxi(ceili((p.y - r + I.HALF) / 4.0), 0), mini(int((p.y + r + I.HALF) / 4.0), I.M * 4) + 1):
+		for i in range(maxi(ceili((p.x - r + I.HALF) / 4.0), 0), mini(int((p.x + r + I.HALF) / 4.0), I.M * 4) + 1):
+			var at := Vector2(i * 4.0 - I.HALF, j * 4.0 - I.HALF)
+			var d := at - p
+			var lx := d.dot(ax)
+			var lz := ax.cross(d)
+			var ahead := -hz - out - lz
+			var in_yard := ahead > 0.0 and street.w >= 0.0
+			if in_yard and ahead > street.w + 4.0: # across the street
+				continue
+			var off := Vector2(maxf(absf(lx) - hx - 1.5, 0.0), 0.0 if in_yard else maxf(maxf(lz - hz - 0.5, ahead), 0.0)).length()
+			var key := j * (I.M * 4 + 1) + i
+			if off >= skirt or _fixed.has(key):
+				continue
+			var room := isl.road_room(at.x, at.y)
+			if room < 0.3 or _is_paved(i, j):
+				continue
+			var goal := y
+			var much := 1.0 - smoothstep(0.0, skirt, off)
+			if in_yard:
+				if room > I.VERGE - 0.1:
+					room = maxf(street.w - ahead, room)
+				goal = lerpf(y, lerpf(street.y, street.x if lx < 0.0 else street.z, minf(absf(lx) / hx, 1.0)), ahead / (ahead + room))
+			elif off > 0.0:
+				much *= minf(room * 0.25, 1.0)
+			var was := isl.look(at.x, at.y, -1e9).x
+			if fill or in_yard or was > goal:
+				var now := roundf(lerpf(was, goal, much) * 32.0) / 32.0
+				if absf(now - was) > 0.06 or isl._fine_of[mini(j / 4, I.M - 1) * I.M + mini(i / 4, I.M - 1)] >= 0 and absf(now - was) > 0.01:
+					_dug[key] = was
+					_put_height(i, j, now)
+	for key: int in _corners(p, ax, hx + 0.4, hz + 0.4):
+		if not _fixed.has(key):
+			_fixed[key] = true
+			if not _dug.has(key):
+				_dug[key] = isl.look(key % (I.M * 4 + 1) * 4.0 - I.HALF, key / (I.M * 4 + 1) * 4.0 - I.HALF, -1e9).x
+
+
+## The street before a box: how high it is on the left, in the middle and on the right,
+## and how far it is to there from `front` metres before the middle of the box; less than
+## 0 if there is none.
+func _street(p: Vector2, ax: Vector2, hx: float, front: float) -> Vector4:
+	var y := Vector3.ZERO
+	var most := -1.0
+	for n in 3:
+		var from := p + ax * hx * (n - 1) + Vector2(ax.y, -ax.x) * front
+		var far := 0.0
+		while far < 30.0:
+			var q := from + Vector2(ax.y, -ax.x) * far
+			var room := isl.road_room(q.x, q.y)
+			if room < 0.05:
+				break
+			far += maxf(room, 0.1)
+		if far >= 30.0:
+			return Vector4(0, 0, 0, -1)
+		var q := from + Vector2(ax.y, -ax.x) * far
+		y[n] = isl.look(q.x, q.y, -1e9).x
+		if n == 1:
+			most = far
+	return Vector4(y.x, y.y, y.z, most)
+
+
+## The last _dig, as if it had never been.
+func _undig() -> void:
+	for key: int in _dug:
+		_put_height(key % (I.M * 4 + 1), key / (I.M * 4 + 1), _dug[key])
+		_fixed.erase(key)
+	_dug.clear()
+
+
+## Whether a corner of the 4 m grid lies where the ground was made level for a store.
+func _is_paved(i: int, j: int) -> bool:
+	for b: int in [j / 4, (j + 3) / 4]:
+		for a: int in [i / 4, (i + 3) / 4]:
+			if _level.has(b * I.N + a):
+				return true
+	return false
+
+
+func _put_height(i: int, j: int, y: float) -> void:
+	for b in range(maxi((j - 1) / 4, 0), mini(j / 4, I.M - 1) + 1):
+		for a in range(maxi((i - 1) / 4, 0), mini(i / 4, I.M - 1) + 1):
+			_make_fine(a, b)
+			isl.fine_h[isl._fine_of[b * I.M + a] * 25 + (j - b * 4) * 5 + i - a * 4] = y
+
+
+## Gives a square of the land its heights on the 4 m grid, as they are.
+func _make_fine(a: int, b: int) -> void:
+	var c := b * I.M + a
+	if isl._fine_of[c] >= 0:
+		return
+	var all := PackedFloat32Array()
+	for v in 5:
+		for u in 5:
+			all.append(roundf(isl.look((a * 4 + u) * 4.0 - I.HALF, (b * 4 + v) * 4.0 - I.HALF, -1e9).x * 32.0) / 32.0)
+	isl._fine_of[c] = isl.fine_cell.size()
+	isl.fine_cell.append(c)
+	isl.fine_h.append_array(all)
+
+
+## The way to the street is laid on ground that no neighbour changes any more: what is not
+## level there gets its own heights before that.
+func _ready_yard(o: int, x: float) -> void:
+	var far := 0.0
+	while far < 30.0:
+		for s: float in [-6.0, -2.0, 2.0, 6.0]:
+			var q := _in_front(o, x + s, -isl.ob_hz[o] - far)
+			var a := clampi(int((q.x + I.HALF) / I.STEP), 0, I.M - 1)
+			var b := clampi(int((q.y + I.HALF) / I.STEP), 0, I.M - 1)
+			if isl._fine_of[b * I.M + a] < 0:
+				var lies := lie((a + 0.5) * I.STEP - I.HALF, (b + 0.5) * I.STEP - I.HALF, I.STEP * 0.5, I.STEP * 0.5, Vector2(1, 0))
+				if lies.y - lies.x > 0.35:
+					_make_fine(a, b)
+		var p := _in_front(o, x, -isl.ob_hz[o] - far)
+		if isl.road_room(p.x, p.y) < 0.05:
+			return
+		far += 4.0
 
 
 ## Lifts house `o` until its door is free and has a way to the street.
@@ -1345,7 +1574,8 @@ func _settle(o: int, l: Vector2) -> bool:
 		high = maxf(high, isl.ground(q.x, q.y, -1e9).x)
 	var each := HouseKit.storey_of(style, hz, floors, false)
 	var tried := {}
-	for y: float in [maxf((l.x + l.y) * 0.5 + 0.12, high - 0.4), maxf(lerpf(l.x, l.y, 0.3) + 0.12, high - 0.7), high - 1.1, base]:
+	var lift := 0.3 if porch.z > 0.0 else 0.08
+	for y: float in ([maxf((l.x + l.y) * 0.5 + 0.12, high - 0.4), maxf(lerpf(l.x, l.y, 0.3) + 0.12, high - 0.7), high - 1.1, base] if style == STILTS else [base + lift, base, base + 0.4, base + 0.8]):
 		y = ceilf(clampf(y, base, base + 2.4) * 16.0) / 16.0
 		if tried.has(y):
 			continue

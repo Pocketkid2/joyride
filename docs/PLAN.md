@@ -23,7 +23,7 @@ over. Snapshots, relevance and vehicles are new. See [NETCODE.md](NETCODE.md).
 highway, the avenues, the hills, the districts and the towns are drawn by hand in
 `tools/world/`. Streets follow a pattern for each district (grids downtown, loops and
 dead ends in the suburbs, lanes along the slopes in the hills), and houses go along
-them. `tools/world.sh` works all that out in a minute and writes it to `world/`, 4 MB.
+them. `tools/world.sh` works all that out in three minutes and writes it to `world/`, 6 MB.
 Before 0.3 the city came from a number when the game started. That was half a megabyte
 and different on every server, but too slow and too much alike at this size.
 
@@ -40,6 +40,13 @@ the banking of a bend, and a crossing is flat to within 2 %. Tests measure it.
 the shady side, grey sage and golden grass on the sunny one. What grows by itself is worked
 out where one is, square by square (`BrushKit`), and never sent or stored. Hedges stand only
 round the gardens of the better neighborhoods.
+
+**Houses are dug in.** The land is a grid of 16 m, too coarse for a garden, so every square
+somebody builds in gets one of 4 m on top (`Island.fine_h`). Where the ground is gentle it
+is cut level for the house, close to its lower edge. Where it is steep only
+the uphill side is cut away, and the downhill side stands on a foundation. The front yard
+goes evenly from the door to the street, so nobody climbs a foundation to come home. Where
+that cannot be done, nobody builds (`_bed` and `_dig` in `tools/world/build.gd`).
 
 **Nothing floats and nothing is cut off.** Every home has a way to its street, worked out
 by the same code for the walls one bumps into and for what is drawn (`FrontWalk`): a path,
@@ -74,7 +81,7 @@ consistent, and it does not age.
 tick on a fast machine. If measurements on slow servers ask for it, `Island.push_out`,
 `Island.look` and `CarMotor.step` move to C++ first: they are small, and have tests.
 
-## What works (0.5.0)
+## What works (0.5.1)
 
 - The island: a city, seven towns, farms, forest and mountains; 500 km of roads
 - Playgrounds and trees in the greens of the suburbs, bushes everywhere by what the land is

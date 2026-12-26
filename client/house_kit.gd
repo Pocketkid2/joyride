@@ -1074,24 +1074,22 @@ func _drive(o: int, hx: float, hz: float) -> void:
 	_mat(CONCRETE)
 	k.tag.y = 0.0
 	var col := _c("a9a79d") if _chance & 32 else _c("9b9a94")
-	var up := Vector3.ONE * FrontWalk.LAID
 	var down := Vector3(0, -0.3, 0)
-	var last := w.row(0.0, -hz, half) + up
+	var y := w.sheet(half, -hz, far, n, level != 0)
+	var many := 4 if level == 0 else 2 # parts across, for it may bend
 	for m in n:
 		var z0 := -hz - far * m / n
 		var z1 := -hz - far * (m + 1) / n
-		var next := w.row(0.0, z1, half) + up
-		for s: float in [-1.0, 1.0]: # in two halves, for it may bend
-			var a := last.x if s < 0.0 else last.y
-			var b := last.y if s < 0.0 else last.z
-			var c := next.y if s < 0.0 else next.z
-			var d := next.x if s < 0.0 else next.y
-			var x0 := -half if s < 0.0 else 0.0
-			_quad(Vector3(x0, a, z0), Vector3(x0 + half, b, z0), Vector3(x0 + half, c, z1), Vector3(x0, d, z1), col, Vector2(x0, z0), Vector2(x0 + half, z0), Vector2(x0 + half, z1), Vector2(x0, z1))
+		var q := m * 5
+		for s in many:
+			var x0 := half * (s * 2.0 / many - 1.0)
+			var x1 := half * ((s + 1) * 2.0 / many - 1.0)
+			var a := q + s * 4 / many
+			var b := q + (s + 1) * 4 / many
+			_quad(Vector3(x0, y[a], z0), Vector3(x1, y[b], z0), Vector3(x1, y[b + 5], z1), Vector3(x0, y[a + 5], z1), col, Vector2(x0, z0), Vector2(x1, z0), Vector2(x1, z1), Vector2(x0, z1))
 		if level == 0:
-			_quad(Vector3(half, last.z, z0) + down, Vector3(half, next.z, z1) + down, Vector3(half, next.z, z1), Vector3(half, last.z, z0), col.darkened(0.1))
-			_quad(Vector3(-half, next.x, z1) + down, Vector3(-half, last.x, z0) + down, Vector3(-half, last.x, z0), Vector3(-half, next.x, z1), col.darkened(0.1))
-		last = next
+			_quad(Vector3(half, y[q + 4], z0) + down, Vector3(half, y[q + 9], z1) + down, Vector3(half, y[q + 9], z1), Vector3(half, y[q + 4], z0), col.darkened(0.1))
+			_quad(Vector3(-half, y[q + 5], z1) + down, Vector3(-half, y[q], z0) + down, Vector3(-half, y[q], z0), Vector3(-half, y[q + 5], z1), col.darkened(0.1))
 
 
 # ------------------------------------------------------------ gardens

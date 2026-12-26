@@ -293,9 +293,10 @@ func _ground() -> void:
 			if isl._first[c] == isl._first[c + 1]:
 				if use == Island.SEA and isl._top[c] < Island.WATER_Y - 6.0:
 					continue
-				for v in range(0, per, wide):
-					for u in range(0, per, wide):
-						_open(a + v * _w + u, wide, hard)
+				var steps := wide if isl._fine_of[c] < 0 else wide / 2
+				for v in range(0, per, steps):
+					for u in range(0, per, steps):
+						_open(a + v * _w + u, steps, hard)
 			else:
 				for v in per:
 					for u in per:

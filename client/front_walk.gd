@@ -186,7 +186,7 @@ func _down(x: float, z: float, y: float, half: float, gait: Vector2) -> bool:
 			for m in 3:
 				var over := row(x, z - s - long * (m + 1) * 0.25, half) - here.lerp(end, (m + 1) * 0.25)
 				level = level and maxf(maxf(over.x, over.y), over.z) < LAID - 0.02 and over.y > -0.1
-		if level and absf(here.y + LAID - y) < gait.x + 0.06:
+		if level and maxf(absf(here.x + LAID - y), absf(here.z + LAID - y)) < gait.x + 0.06:
 			parts.append(PackedFloat32Array([SLAB, x - half, z - s - long, x + half, z - s, here.x + LAID, here.z + LAID, end.x + LAID, end.z + LAID]))
 			y = end.y + LAID
 			s += long
@@ -203,6 +203,9 @@ func _down(x: float, z: float, y: float, half: float, gait: Vector2) -> bool:
 		s += t
 		here = next
 	_end = INF
+	var end := place(x, z - far - 0.05)
+	if absf(_isl.ground(end.x, end.y, y + 1.0).x - y) > 0.33: # below the side of a bridge
+		return false
 	return absf(y - here.y) < 0.24
 
 
@@ -230,6 +233,38 @@ func row(x: float, z: float, half: float) -> Vector3:
 	return Vector3(_low_high(x - half, z).y, _low_high(x, z).y, _low_high(x + half, z).y)
 
 
+## Something wide laid on the ground, from `z` on for `far` metres: how high it is at five
+## points across, for each of `n` + 1 rows. Nowhere does the ground look out of it, unless
+## it is only seen from afar: then there are just the edges and the middle.
+func sheet(half: float, z: float, far: float, n: int, afar := false) -> PackedFloat32Array:
+	var y := PackedFloat32Array()
+	for m in n + 1:
+		for c in 5:
+			y.append(0.0 if afar and c % 2 == 1 else _low_high(half * (c - 2) * 0.5, z - far * m / n).y + LAID)
+	if afar:
+		return y
+	var up := PackedFloat32Array()
+	up.resize(y.size())
+	for m in n:
+		for c in 4:
+			var q := m * 5 + c
+			var bent := false # else the ground is flat here, and lies as its corners do
+			for p: int in [q, q + 1, q + 5, q + 6]:
+				bent = bent or p % 5 in [1, 2, 3] and absf(y[p - 1] + y[p + 1] - y[p] * 2.0) > 0.03 \
+					or p >= 5 and p < n * 5 and absf(y[p - 5] + y[p + 5] - y[p] * 2.0) > 0.03
+			if not bent:
+				continue
+			var over := 0.0
+			for s: Vector2 in [Vector2(0.5, 0.5), Vector2(0.5, 0), Vector2(0, 0.5), Vector2(0.5, 1), Vector2(1, 0.5)]:
+				var g := _low_high(half * (c + s.x - 2.0) * 0.5, z - far * (m + s.y) / n).y
+				over = maxf(over, g + LAID - lerpf(lerpf(y[q], y[q + 1], s.x), lerpf(y[q + 5], y[q + 6], s.x), s.y))
+			for p: int in [q, q + 1, q + 5, q + 6]:
+				up[p] = maxf(up[p], over)
+	for p in y.size():
+		y[p] += up[p]
+	return y
+
+
 func _least(x: float, z: float, half: float) -> float:
 	return minf(_low_high(x - half, z).x, _low_high(x + half, z).x)
 
@@ -241,7 +276,7 @@ func _low_high(x: float, z: float) -> Vector2:
 	var p := place(x, z)
 	var y := _isl.ground(p.x, p.y, -1e9).x
 	var c := clampi(int((p.y + Island.HALF) / Island.STEP), 0, Island.M - 1) * Island.M + clampi(int((p.x + Island.HALF) / Island.STEP), 0, Island.M - 1)
-	var g := 4.0 if _isl._first[c] != _isl._first[c + 1] else 8.0
+	var g := 4.0 if _isl._first[c] != _isl._first[c + 1] or _isl._fine_of[c] >= 0 else 8.0
 	var i := floorf((p.x + Island.HALF) / g)
 	var j := floorf((p.y + Island.HALF) / g)
 	var gx := i * g - Island.HALF

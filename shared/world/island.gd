@@ -74,6 +74,11 @@ var cells: Array[PackedInt32Array] = []
 
 # Buildings one can go into, see Rooms. The box of the whole building lies deep under
 # the ground, for whoever wants to know how large it is and which way it faces.
+# Where the ground has been cut or filled for a house its height is kept every 4 m.
+var fine_cell := PackedInt32Array() ## those squares of 16 m
+var fine_h := PackedFloat32Array() ## 25 heights of each, row by row, its roads included
+var _fine_of := PackedInt32Array() ## square of 16 m -> its number among them, or -1
+
 var room_ob := PackedInt32Array()
 var room_y := PackedFloat32Array() ## its floor
 var room_low := PackedFloat32Array() ## the lowest ground round it
@@ -140,6 +145,10 @@ static func get_it() -> Island:
 func _init(d: Dictionary) -> void:
 	for key: String in d:
 		set(key, d[key])
+	_fine_of.resize(M * M)
+	_fine_of.fill(-1)
+	for n in fine_cell.size():
+		_fine_of[fine_cell[n]] = n
 	_index_roads()
 	cells.resize(CELLS * CELLS)
 	_has_bank.resize(M * M)
@@ -180,7 +189,7 @@ func _furnish() -> void:
 					_room_cells[c] = PackedInt32Array()
 				_room_cells[c].append(r)
 	room_panes.append(pane_ob.size())
-	_print = hash([ob_x, ob_z, ob_y1, h, pt_x, pt_y, shops, spots]) & 0xFFFFFFFF
+	_print = hash([ob_x, ob_z, ob_y1, h, fine_h, pt_x, pt_y, shops, spots]) & 0xFFFFFFFF
 
 
 func room_plan(r: int) -> Rooms.Plan:
@@ -416,9 +425,21 @@ func land_y(x: float, z: float) -> float:
 	var gx := clampf((x + HALF) / STEP, 0.0, M - 0.001)
 	var gz := clampf((z + HALF) / STEP, 0.0, M - 0.001)
 	var i := int(gx)
-	var k := int(gz) * N + i
+	var j := int(gz)
+	if _fine_of[j * M + i] >= 0:
+		return _fine_y(_fine_of[j * M + i], gx - i, gz - j)
+	var k := j * N + i
 	var fx := gx - i
-	return lerpf(lerpf(h[k], h[k + 1], fx), lerpf(h[k + N], h[k + N + 1], fx), gz - int(gz))
+	return lerpf(lerpf(h[k], h[k + 1], fx), lerpf(h[k + N], h[k + N + 1], fx), gz - j)
+
+
+## The same in a square where somebody has built; u and v go from 0 to 1 across it.
+func _fine_y(n: int, u: float, v: float) -> float:
+	var a := mini(int(u * 4.0), 3)
+	var b := mini(int(v * 4.0), 3)
+	var k := n * 25 + b * 5 + a
+	u = u * 4.0 - a
+	return lerpf(lerpf(fine_h[k], fine_h[k + 1], u), lerpf(fine_h[k + 5], fine_h[k + 6], u), v * 4.0 - b)
 
 
 ## x is how high the ground is, y what it is made of. Where one road passes above
@@ -434,10 +455,16 @@ func look(x: float, z: float, y := 1e9) -> Vector3:
 	var gz := clampf((z + HALF) / STEP, 0.0, M - 0.001)
 	var i := int(gx)
 	var j := int(gz)
-	var k := j * N + i
-	var fx := gx - i
-	var out := lerpf(lerpf(h[k], h[k + 1], fx), lerpf(h[k + N], h[k + N + 1], fx), gz - j)
 	var c := j * M + i
+	var out := 0.0
+	var verge := VERGE
+	if _fine_of[c] >= 0:
+		out = _fine_y(_fine_of[c], gx - i, gz - j)
+		verge = 2.0 # there it comes level with the road by itself
+	else:
+		var k := j * N + i
+		var fx := gx - i
+		out = lerpf(lerpf(h[k], h[k + 1], fx), lerpf(h[k + N], h[k + N + 1], fx), gz - j)
 	var from := _first[c]
 	var to := _first[c + 1]
 	if from == to:
@@ -490,7 +517,7 @@ func look(x: float, z: float, y := 1e9) -> Vector3:
 						dirt = _sdirt[road] == 1
 					elif d < edge_out:
 						on_walk = true
-					var f := 1.0 if d < edge_out + 0.4 else 1.0 - (d - edge_out - 0.4) / (VERGE - 0.4)
+					var f := 1.0 if d < edge_out + 0.4 else 1.0 - (d - edge_out - 0.4) / (verge - 0.4)
 					if f > 0.0:
 						var w := f / (d2 * d2 * d2 + 40.0)
 						sum += ry * w
@@ -526,10 +553,10 @@ func look(x: float, z: float, y := 1e9) -> Vector3:
 		most = most * most * (3.0 - 2.0 * most)
 		out = lerpf(out, sum / weight, most)
 		kerbs /= weight
-		if _has_bank[c] == 1 and not on_road and not on_walk and deck_weight == 0.0:
-			var top := bank_top(x, z)
-			if top > out and y > top - 0.2:
-				return Vector3(top, KIND_OF[use[c]], 0.0)
+	if _has_bank[c] == 1 and not on_road and not on_walk and deck_weight == 0.0:
+		var top := bank_top(x, z)
+		if top > out and y > top - 0.2:
+			return Vector3(top, KIND_OF[use[c]], 0.0)
 	if deck_weight > 0.0:
 		if on_deck:
 			deck_kerb = 0.0
@@ -741,6 +768,20 @@ func top_under(x: float, z: float, r: float, below: float) -> float:
 		var dz := z - ob_z[o]
 		if absf(dx * ob_c[o] + dz * ob_s[o]) < ob_hx[o] + r and absf(dz * ob_c[o] - dx * ob_s[o]) < ob_hz[o] + r:
 			best = top
+	return best
+
+
+## The lowest underside of anything solid over a circle, no lower than `above`.
+func bottom_over(x: float, z: float, r: float, above: float) -> float:
+	var best := 1e9
+	for o in cells[_cell(x, z)]:
+		var low := ob_y0[o]
+		if low >= best or low < above:
+			continue
+		var dx := x - ob_x[o]
+		var dz := z - ob_z[o]
+		if absf(dx * ob_c[o] + dz * ob_s[o]) < ob_hx[o] + r and absf(dz * ob_c[o] - dx * ob_s[o]) < ob_hz[o] + r:
+			best = low
 	return best
 
 
