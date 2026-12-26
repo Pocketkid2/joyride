@@ -181,10 +181,14 @@ try:
     check(server.poll() is None, "without the program that was started going away")
 
     # Somebody with the old version joins, and is started again with the new one.
-    before = logs().count("CLIENT_STATS")
+    # On Windows copies that run at once write over each other's logs, so the number of such
+    # lines says nothing: a new one has to be there.
+    def stats():
+        return set(re.findall(r"CLIENT_STATS.*", logs()))
+    before = stats()
     said = play("--build=" + OWN["id"])
     check("Starting again with that" in said, "somebody with an older version is told so", said)
-    check(until(lambda: "CLIENT_STATS" in said or logs().count("CLIENT_STATS") > before), "and joins with the one the server has", logs())
+    check(until(lambda: "CLIENT_STATS" in said or stats() - before), "and joins with the one the server has", logs())
 
     # Somebody else, who has only just got the game.
     friend = dict(env, HOME=str(work / "friend"), APPDATA=str(work / "friend"), LOCALAPPDATA=str(work / "friend"))
