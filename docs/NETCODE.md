@@ -46,6 +46,10 @@ So nothing is ever sent again for its own sake: whatever got lost or did not fit
 still different, and goes into the next one. Parked cars cost nothing. Up to 80 m
 things are in every snapshot, up to 150 m in every second, beyond that in every fourth.
 
+Which windows of a car are broken is one byte of it, so whoever comes later sees them
+broken too. The windows of buildings are part of the island. The server says once when some
+break, tells newcomers which are broken, and mends them minutes later when nobody is near.
+
 How a car lies is sent in 4 bytes. One in traffic stands as the road does, so for those
 the heading is enough and each client works out the rest.
 

@@ -24,6 +24,7 @@ class Sample:
 	var spawns := 0
 	var hp := 100
 	var slides := false
+	var glass := 0
 	var car := 0
 	var seat := 0
 
@@ -52,6 +53,7 @@ class Sample:
 				var b := r.get_u8()
 				s.hp = b & 127
 				s.slides = b & 128 != 0
+				s.glass = r.get_u8()
 				s.pos = Protocol.get_pos(r)
 				var b2 := r.get_u8()
 				s.steer = ((b2 & 127) - 64) / 63.0
@@ -105,6 +107,10 @@ var _sits := Vector4.ZERO
 var _settles := 0.3
 var _plain := false
 var smoke_due := 0.0
+var glass := 0 ## the windows that are broken, as far as one has seen it happen
+var folk := 0 ## which seats are taken
+var wears := Color.WHITE
+var skin := Color.WHITE
 var step_due := 0.0
 
 
@@ -118,6 +124,7 @@ func read_fixed(r: StreamPeerBuffer, p_kind: int) -> void:
 			model = r.get_u8()
 			paint = r.get_u16()
 			cs.model = model
+			skin = Looks.SKINS[paint * 5 % Looks.SKINS.size()]
 		_:
 			tide = r.get_u8() == 1
 
@@ -282,4 +289,30 @@ func _draw_car(plan: Island, delta: float, from: Vector3) -> void:
 		node.set_instance_shader_parameter("sits", _sits)
 	_rolled = fmod(_rolled + vel.dot(-want.z) * delta, TAU * 60.0 * CarKit.WHEEL_R[model])
 	node.set_instance_shader_parameter("drive", Vector4(_rolled, steer * CarMotor.LOCK, 1.0 if last.flags & Protocol.V_BRAKES else 0.0, 1.0 if last.flags & Protocol.V_SIREN else 0.0))
-	node.set_instance_shader_parameter("state", Vector2(1.0 if last.flags & Protocol.V_DEAD else 0.0, last.hp / 100.0))
+	node.set_instance_shader_parameter("state", Vector4(1.0 if last.flags & Protocol.V_DEAD else 0.0, last.hp / 100.0, 1.0 if last.flags & Protocol.V_LIT else 0.0, glass))
+	if off < 70.0:
+		node.set_instance_shader_parameter("folk", Vector4(wears.r, wears.g, wears.b, folk))
+		node.set_instance_shader_parameter("folk_skin", Vector4(skin.r, skin.g, skin.b, fmod(eid * 0.382, 1.0)))
+
+
+## Who can be seen in it: `players` says who of them sits where. In all other cars that
+## are driven there is somebody, and in some a passenger.
+func seat(players: Array) -> void:
+	folk = 0
+	if last == null or last.flags & Protocol.V_DEAD:
+		return
+	if players.is_empty() and last.flags & Protocol.V_DRIVEN:
+		folk = 1
+		wears = Looks.COATS[eid * 7 % Looks.COATS.size()]
+		if model == CarDB.POLICE:
+			wears = Looks.UNIFORM
+		elif eid % 3 == 0:
+			folk = 3
+		elif eid % 7 == 1 and CarDB.SEATS[model] == 4:
+			folk = 13
+	for p: Array in players:
+		folk |= 1 << (p[0] as int)
+		if p[0] == 0:
+			var h := hash((p[1] as int) * 7 + Person.PLAYER)
+			wears = Looks.COATS[(h >> 8) % Looks.COATS.size()]
+			skin = Looks.SKINS[h % Looks.SKINS.size()]

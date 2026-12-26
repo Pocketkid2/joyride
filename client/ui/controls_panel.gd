@@ -5,6 +5,8 @@ extends PanelContainer
 
 signal done
 
+var alone := true ## a window of its own, and not a page of the menu in the game
+
 const TABLE: Array[Array] = [
 	["Walk; steer", "W A S D", "Left stick"],
 	["Look around", "Mouse", "Right stick"],
@@ -12,13 +14,14 @@ const TABLE: Array[Array] = [
 	["Handbrake", "Space", "A or RB"],
 	["Get in and out", "F", "Y"],
 	["Horn; look behind", "H; V", "Left stick; right stick (press)"],
+	["Headlights", "L", "D-pad right"],
 	["Run", "Shift", "Left stick (press)"],
 	["Jump, climb", "Space", "A"],
 	["Aim, shoot", "Right, left button", "LT, RT"],
 	["Reload", "R", "X"],
 	["Next weapon", "Wheel, 1 to 4", "LB, RB"],
 	["Cargo, shop", "E", "B"],
-	["Map; who is here", "M; Tab", "View; D-pad up"],
+	["Map and waypoint; who is here", "M; Tab", "View; D-pad up"],
 	["Camera; chat", "C; T", "D-pad down; D-pad left"],
 	["Stats bar", "F3", "in the menu"],
 	["Menu", "Esc", "Menu"],
@@ -44,6 +47,7 @@ func _ready() -> void:
 		grid.add_child(UiKit.label(row[1], 14))
 		grid.add_child(UiKit.label(row[2], 14))
 	v.add_child(HSeparator.new())
+	v.add_child(UiKit.row("Mouse", UiKit.slider(0.2, 3.0, Settings.sensitivity, func(x: float) -> void: Settings.sensitivity = x)))
 	v.add_child(UiKit.row("Right stick", UiKit.slider(0.3, 2.5, Settings.stick_speed, func(x: float) -> void: Settings.stick_speed = x)))
 	var two := HBoxContainer.new()
 	two.add_theme_constant_override("separation", 12)
@@ -54,7 +58,8 @@ func _ready() -> void:
 		if on:
 			Pad.rumble(0.4, 0.6, 0.25)))
 	v.add_child(two)
-	v.add_child(UiKit.button("Back", close))
+	if alone:
+		v.add_child(UiKit.button("Back", close))
 
 
 func open() -> void:

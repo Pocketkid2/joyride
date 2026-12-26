@@ -27,6 +27,7 @@ const S_CHAT := 28 ## string who, string what
 const S_DROPS := 29 ## u8 n, n x (u16 id, v3, u16 pay, u8 1 if the tide brought it)
 const S_JOB := 30 ## u8 1 if you have cargo, v3 where to, u16 seconds, u16 pay
 const S_BUMP := 31 ## u16 car, u8 how hard
+const S_PANES := 32 ## u8 1 if they break now, 2 if they were broken before, 0 if there are new ones, then a u16 for each: windows of buildings
 
 enum { PERSON, CAR, CRATE } ## kinds of entity: the lowest two bits of their flags
 enum { NOTE_PLAIN, NOTE_GOOD, NOTE_BAD }
@@ -41,7 +42,7 @@ const P_FIRED := 64
 const V_BRAKES := 4
 const V_SIREN := 8
 const V_HORN := 16
-const V_BURNS := 32
+const V_LIT := 32
 const V_DEAD := 64
 const V_DRIVEN := 128
 

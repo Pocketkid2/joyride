@@ -15,7 +15,7 @@ const RING: Array[Vector2] = [
 	Vector2(-650, -3760), Vector2(450, -3560), Vector2(1350, -3360), Vector2(2300, -3500), Vector2(3150, -3280), Vector2(3700, -2550),
 	Vector2(3680, -1600), Vector2(3820, -650), Vector2(3560, 380), Vector2(3700, 1300), Vector2(3780, 2150), Vector2(3420, 2920), Vector2(2650, 3340), Vector2(1800, 3470), Vector2(900, 3560)]
 ## Between these, going round, it stands on pillars above the city.
-const RAISED: Array[Vector2] = [Vector2(3000, 3150), Vector2(-3000, 3150)]
+const RAISED: Array[Vector2] = [Vector2(3700, 1330), Vector2(-4070, 1350)]
 
 const AVENUES: Array[Array] = [
 	[Vector2(-4300, 1720), Vector2(-3700, 1680), Vector2(-2900, 1560), Vector2(-2050, 1500), Vector2(-1250, 1530), Vector2(-420, 1500), Vector2(300, 1450), Vector2(1000, 1500), Vector2(1750, 1470), Vector2(2550, 1600), Vector2(3250, 1560), Vector2(4060, 1700)],

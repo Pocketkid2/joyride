@@ -3,6 +3,9 @@ extends Ent
 ## A car, whoever or whatever moves it.
 
 enum { LOOSE, LANE, POLICE } ## LOOSE ones are simulated: parked, driven by a player or left behind
+enum { AUTO, ON, OFF }
+
+static var dark := 0.0 ## see Day.dark_at
 
 var mode := LOOSE
 var st := CarState.new()
@@ -10,6 +13,8 @@ var paint := 0
 var health := 100.0
 var riders: Array[Person] = [null, null, null, null]
 var horn := false
+var lights := AUTO ## headlights: when it is dark, unless somebody wants it otherwise
+var glass := 0 ## which windows are broken, see CarGlass
 var burns_since := 0
 var parked := false ## it began in a parking space, and in which
 var spot := Vector3i.ZERO
@@ -55,6 +60,18 @@ func stand_on(plan: Island) -> void:
 	st.lie(Quaternion(CarMotor.stand(plan, st.pos, st.yaw, st.model)))
 
 
+## Whether somebody drives it. An officer who got out does not.
+func driven() -> bool:
+	return riders[0] != null or mode == LANE or mode == POLICE and officer == null
+
+
+## Not all of them switch their lights on at the same moment.
+func lit() -> bool:
+	if st.dead or not driven():
+		return false
+	return dark > 0.1 + 0.8 * fmod(eid * 0.618, 1.0) * float(mode == LANE) if lights == AUTO else lights == ON
+
+
 func free_seat() -> int:
 	for k in CarDB.SEATS[st.model]:
 		if riders[k] == null:
@@ -70,15 +87,16 @@ func pack(w: StreamPeerBuffer) -> void:
 		flags |= Protocol.V_SIREN
 	if horn:
 		flags |= Protocol.V_HORN
-	if health < 25.0 and not st.dead:
-		flags |= Protocol.V_BURNS
+	if lit():
+		flags |= Protocol.V_LIT
 	if st.dead:
 		flags |= Protocol.V_DEAD
-	if riders[0] != null or mode != LOOSE:
+	if driven():
 		flags |= Protocol.V_DRIVEN
 	w.put_u16(eid)
 	w.put_u8(flags)
 	w.put_u8(clampi(ceili(health), 0, 100) | (128 if st.slides else 0))
+	w.put_u8(glass)
 	Protocol.put_pos(w, st.pos)
 	# One in traffic stands as the road does, which a client can see for itself.
 	var steer := roundi(clampf(st.steer, -1.0, 1.0) * 63.0) + 64

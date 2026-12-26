@@ -27,6 +27,11 @@ them. `tools/world.sh` works all that out in a minute and writes it to `world/`,
 Before 0.3 the city came from a number when the game started. That was half a megabyte
 and different on every server, but too slow and too much alike at this size.
 
+**The city is flat.** Its streets lie on one plain, so blocks meet at the same height,
+and only the highway goes above them, on pillars. The hills begin behind it, and there the
+streets go up and down. Until 0.3 the whole city lay on the slopes, which looked like
+nobody had planned it.
+
 **Roads are level across.** They climb and fall as they like, but lean to a side only as
 the banking of a bend, and a crossing is flat to within 2 %. Tests measure it.
 
@@ -35,6 +40,10 @@ on High. Near by, houses have porches, gutters and window frames; further off th
 simpler and drawn by the square; at the horizon the land is a picture with the larger
 buildings and the woods on it.
 
+**Headlights are not lamps of the engine.** The shaders work out the beams of the nearest
+cars themselves (`beams.gdshaderinc`), so they fall on roads, houses, cars and people
+alike and cost the same however much stands there: three beams on Low, eight on High.
+
 **A flat, bright look without textures.** It is quick to draw, one person can keep it
 consistent, and it does not age.
 
@@ -42,18 +51,20 @@ consistent, and it does not age.
 measurements on slow servers ask for it, `Island.push_out`, `Island.look` and
 `CarMotor.step` move to C++ first: they are small, and have tests.
 
-## What works (0.3)
+## What works (0.4)
 
 - The island: a city, seven towns, farms, forest and mountains; 500 km of roads
-- Day and night, rain, 16 models of car, traffic with lights, crowds
+- Day and night, rain, 16 models of car, traffic with headlights, crowds
+- Gas stations, diners and burger bars one can go into, with goods at the till
+- Glass in their windows and in those of the cars: any bullet, a fist or a crash breaks it
 - On foot: run, jump, climb, swim, three guns and fists. In cars: drive, ride along
-- Cars that are moved by their four tyres: springs, weight and how high it sits by model,
+- Cars that are moved by their four tires: springs, weight and how high it sits by model,
   leaning, drifting, tipping over and rolling back (`shared/sim/car_motor.gd`; the
   numbers of each model are in `car_db.gd`)
-- Police: they need a witness, chase, get out, arrest, and shoot from level three on
+- Police: they need a witness, chase, get out, arrest, and shoot from three stars of four on
 - Cargo runs, the tide's cargo, shops, money and weapons that are kept
-- Playing alone, hosting, joining, chat, a map that shows the way, three graphics
-  presets, a stats bar
+- Playing alone, hosting, joining, chat, graphics presets and single settings, a stats bar
+- A map to move about in, with waypoints and directions
 - Keyboard and mouse, or a controller for everything, with rumble and aim help
 - Downloads for Windows, Mac and Linux that update themselves, servers too, and a
   game that gets the version of the server it joins
@@ -63,25 +74,25 @@ measurements on slow servers ask for it, `Island.push_out`, `Island.look` and
 
 Each step is a version that can be played, and is done when its last line is true.
 
-1. **0.3 On other people's machines.** The island is there. Left: frame times on old
+1. **On other people's machines.** The island is there. Left: frame times on old
    hardware, and Low made to fit; a server on a rented machine; the controller in real
    hands. Kick, ban and a password come from Open Fire before any server is open to
    strangers.
    *Done when ten people on three systems have played an evening together.*
-2. **0.4 Driving that feels right.** The model is there; now its numbers by feel, with
-   people at the wheel. Damage one can see, tyre marks, motorbikes and a lorry, boats for
-   the harbour and the coast, engine sounds by car.
+2. **Driving that feels right.** The model is there; now its numbers by feel, with
+   people at the wheel. Damage one can see, tire marks, motorbikes and a lorry, boats for
+   the harbour and the coast, recorded engines.
    *Done when people drive around for no reason.*
-3. **0.5 Places.** Rooms one can go into: chandlery, clinic, station, a bar, one's own
-   flat and garage. A dozen landmarks made by hand.
+3. **Places.** Stores and diners are open. Next the hospital, the police station, a bar,
+   one's own flat and garage. A dozen landmarks made by hand.
    *Done when players say where to meet without the map.*
-4. **0.6 Work.** Jobs for one to four players: hijack, escort, burglary, getaway, races.
+4. **Work.** Jobs for one to four players: hijack, escort, burglary, getaway, races.
    A job is data, not code, so that players can write their own.
    *Done when somebody else has made a good one.*
-5. **0.7 Together.** Crews with a colour and a shared purse, a server list, joining
+5. **Together.** Crews with a colour and a shared purse, a server list, joining
    friends without opening a port (relay or hole punching), mute and report.
    *Done when strangers can play together without an admin online.*
-6. **0.8 A story.** A few hours with characters, for one player or two together, in the
+6. **A story.** A few hours with characters, for one player or two together, in the
    same place and on the same rules.
 7. **1.0** Clothes, radio with free music, languages, accessibility, stable saves.
 
@@ -99,6 +110,6 @@ Each step is a version that can be played, and is done when its last line is tru
 | Too much at once | every step can be played, and later ones can be dropped |
 | Generated streets get dull | landmarks and rooms in step 3 |
 | Old graphics hardware is untested | first step; Low draws about 400 objects and a million triangles a frame, in 170 MB |
-| Cheats | the server decides everything; admins and server-side checks in 0.7 |
+| Cheats | the server decides everything; admins and server-side checks in step 5 |
 | Too close to the original | own names and art only, checked with every contribution |
 | The name is taken | "Joyride" is a common word and other games have used it: search before the first public release |

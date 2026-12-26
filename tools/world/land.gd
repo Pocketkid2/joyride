@@ -12,12 +12,20 @@ const BUMPS: Array[Array] = [
 	[-1500, 4450, -1300, 560], [-3500, 3700, 420, 420], [900, -4500, -900, 520], [3500, -3400, 500, 600],
 	[4650, 700, -900, 560], [-4700, -900, -420, 380], [2300, 4500, -420, 420], [-3300, -3900, -500, 520], [-4300, 1500, 300, 500],
 ]
-## Hills with a name: x, z, height, radius east-west, radius north-south.
+## Hills with a name: x, z, height, radius east-west, radius north-south. They are the
+## suburbs above the city.
 const HILLS: Array[Array] = [
-	[-2350, 2150, 78, 330, 300], [-2000, 2950, 46, 260, 260], [2050, 2150, 62, 420, 360],
-	[-1500, 1000, 120, 620, 330], [-300, 850, 150, 700, 300], [1100, 950, 125, 650, 320], [2300, 1100, 90, 500, 300],
-	[-2600, 900, 95, 500, 380], [-3600, 2500, 38, 300, 500],
+	[-1500, 830, 100, 620, 310], [-300, 740, 92, 700, 330], [1100, 800, 90, 650, 320], [2300, 930, 84, 500, 290],
+	[-2600, 780, 88, 500, 340],
 ]
+## The one hill the city goes round: only villas stand on it.
+const SIGNAL: Array[float] = [2060.0, 2040.0, 30.0, 250.0, 185.0]
+## The city itself lies on a plain that rises by this much from the sea to the foot of
+## the hills. So its blocks are level: nobody builds a grid of streets on a slope who
+## does not have to.
+const PLAIN := 5.0
+## Towns on level ground of their own: x, z, radius, height.
+const SHELVES: Array[Array] = [[2950, -520, 480, 34], [-1950, -3250, 400, 20], [3750, 760, 380, 9], [520, -3700, 420, 6]]
 ## The channel that comes up from the harbour.
 const CHANNEL: Array[Vector2] = [Vector2(-1500, 4100), Vector2(-1420, 3500), Vector2(-1180, 3000), Vector2(-1080, 2500), Vector2(-820, 2050), Vector2(-780, 1750)]
 
@@ -125,6 +133,11 @@ func _spread(wet: PackedByteArray, what: int, from: int) -> PackedByteArray:
 	return seen
 
 
+## 1 where the city stands, 0 beyond it.
+static func city(x: float, z: float) -> float:
+	return smoothstep(1130.0, 1470.0, z) * (1.0 - smoothstep(3950.0, 4500.0, absf(x)))
+
+
 static func blob(x: float, z: float, cx: float, cz: float, rx: float, rz: float) -> float:
 	return Vector2((x - cx) / rx, (z - cz) / rz).length()
 
@@ -160,8 +173,11 @@ func _raise() -> void:
 			# A high valley for the village in the mountains.
 			var basin := 1.0 - smoothstep(0.55, 1.6, blob(x, z, -620.0, -1720.0, 520.0, 440.0))
 			y = lerpf(y, 205.0 + (x + 620.0) * 0.035 - (z + 1720.0) * 0.05 + 14.0 * rough, basin)
-			# Where the city stands it is nearly flat but for the hills above.
-			var plain := 1.0 - smoothstep(0.8, 1.15, blob(x, z, 100.0, 3000.0, 3300.0, 1250.0))
-			y -= plain * maxf(0.0, y - 10.0) * 0.0
-			y += _soft.get_noise_2d(x, z) * lerpf(9.0, 3.0, plain) * smoothstep(80.0, 400.0, d)
+			y += _soft.get_noise_2d(x, z) * 9.0 * smoothstep(80.0, 400.0, d)
+			for q in SHELVES:
+				y = lerpf(y, minf(q[3], SEA - 0.4 + 5.2 * smoothstep(0.0, 110.0, d) + q[3] * smoothstep(110.0, 500.0, d)), 1.0 - smoothstep(0.85, 1.7, blob(x, z, q[0], q[1], q[2], q[2])))
+			var level := SEA - 0.4 + 5.2 * smoothstep(0.0, 110.0, d) + PLAIN * smoothstep(110.0, 1700.0, d)
+			var e := blob(x, z, SIGNAL[0], SIGNAL[1], SIGNAL[3], SIGNAL[4])
+			level += SIGNAL[2] * exp(-e * e * 0.9)
+			y = lerpf(y, level, city(x, z))
 			h[j * N + i] = maxf(y, SEA + 0.15)

@@ -13,6 +13,7 @@ const USE := 32 ## get in, get out
 const TAKE := 64 ## pick cargo up, put it down
 const HORN := 128
 const SLOT_0 := 256 ## and the three above it: what to have in hand
+const LIGHTS := 4096 ## headlights on or off
 
 const WIRE_SIZE := 17
 

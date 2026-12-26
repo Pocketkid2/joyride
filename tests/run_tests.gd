@@ -282,16 +282,156 @@ func test_the_ground_has_no_gaps() -> void:
 	check(corners > 100000 and gaps < 25, "%d gaps in %d corners" % [gaps, corners])
 
 
+## Nothing but asphalt on a roadway: no pavement of another street, no grass, no kerb across
+## it. Looks at all places where a bridge meets the ground, and at some of the others.
+func test_nothing_lies_across_a_road() -> void:
+	WorldView.prepare()
+	var size := TileBuilder.SIZE[TileBuilder.NEAR]
+	var per := int(size / Island.STEP)
+	var many := int(Island.HALF * 2.0 / size)
+	var keys: Array[Vector3i] = []
+	for j in many:
+		for i in many:
+			var road := false
+			var bridge := false
+			var ground := false
+			for v in per:
+				for u in per:
+					var c := (j * per + v) * Island.M + i * per + u
+					for m in range(_plan._first[c], _plan._first[c + 1]):
+						road = true
+						bridge = bridge or _plan._sdeck[_plan._segs[m]] == 1
+						ground = ground or _plan._sdeck[_plan._segs[m]] == 0
+			if bridge and ground or road and (j * many + i) % 11 == 0:
+				keys.append(Vector3i(i, j, TileBuilder.NEAR))
+	var found: Array[Dictionary] = []
+	found.resize(keys.size())
+	WorkerThreadPool.wait_for_group_task_completion(WorkerThreadPool.add_group_task(func(n: int) -> void: found[n] = _across_roads(keys[n]), keys.size()))
+	var worst := 0.0
+	var at := Vector2i.ZERO
+	var spots := 0
+	for f in found:
+		for spot: Vector2i in f:
+			spots += int(f[spot] > 2.0)
+			if f[spot] > worst:
+				worst = f[spot]
+				at = spot * 24
+	check(keys.size() > 300 and worst < 6.0, "%d squares: at most %.1f m² of something else lie on a road, near %s; more than 2 m² at %d places" % [keys.size(), worst, at, spots])
+
+
+## How much of what is drawn on the roadways of a square is no road, by places of 24 m.
+func _across_roads(key: Vector3i) -> Dictionary:
+	var b := TileBuilder.new()
+	b.isl = _plan
+	b.st = Streets.get_it()
+	b.level = key.z
+	b.size = TileBuilder.SIZE[key.z]
+	b.x0 = key.x * b.size - Island.HALF
+	b.z0 = key.y * b.size - Island.HALF
+	b._lattice()
+	b._ground()
+	b._bridges()
+	var asphalt: Array[Color] = []
+	for cls in Island.ROAD_HALF.size():
+		asphalt.append(TileBuilder._asphalt(cls))
+	var found := {}
+	var k := b.k
+	for t in range(0, k.idx.size(), 3):
+		var i := k.idx[t]
+		if k.uv2[i].x > 0.0 or asphalt.any(func(a: Color) -> bool: return absf(a.r - k.c[i].r) + absf(a.g - k.c[i].g) + absf(a.b - k.c[i].b) < 0.01):
+			continue
+		var p := k.v[i]
+		var q := k.v[k.idx[t + 1]]
+		var r := k.v[k.idx[t + 2]]
+		var area := (q - p).cross(r - p).length() * 0.5
+		if area < 0.02:
+			continue
+		var mid := (p + q + r) / 3.0
+		for w: Vector3 in [mid, (mid + p) * 0.5, (mid + q) * 0.5, (mid + r) * 0.5]:
+			if _on_a_roadway(w):
+				var spot := Vector2i(floori(w.x / 24.0), floori(w.z / 24.0))
+				found[spot] = found.get(spot, 0.0) + area * 0.25
+	return found
+
+
+## Whether a place lies on a roadway or right above it, and not only at its edge.
+func _on_a_roadway(w: Vector3) -> bool:
+	var c := clampi(int((w.z + Island.HALF) / Island.STEP), 0, Island.M - 1) * Island.M + clampi(int((w.x + Island.HALF) / Island.STEP), 0, Island.M - 1)
+	for n in range(_plan._first[c], _plan._first[c + 1]):
+		var s := _plan._segs[n]
+		var px := w.x - _plan._sx[s]
+		var pz := w.z - _plan._sz[s]
+		var t := (px * _plan._sdx[s] + pz * _plan._sdz[s]) * _plan._sinv[s]
+		if _plan.edge_cls[_plan.seg_edge[s]] == Island.PIER and t != clampf(t, 0.0, 1.0):
+			continue # its planks have a straight end
+		t = clampf(t, 0.0, 1.0)
+		var over := w.y - _plan._sy[s] - _plan._sdy[s] * t
+		if over > -0.03 and over < 2.5 and Vector2(px - _plan._sdx[s] * t, pz - _plan._sdz[s] * t).length() < _plan._shalf[s] - 0.3:
+			return true
+	return false
+
+
 ## What the player asked for: no fog within a kilometre, on any setting.
 func test_one_can_see_far() -> void:
 	for p in 3:
 		check(Settings.FOG_FROM[p] >= 1000.0 and Settings.VIEW[p] >= Settings.FOG_FROM[p] * 2.0 and Settings.MID[p] > Settings.NEAR[p], "%s: fog from %.0f m, sight %.0f m" % [Settings.PRESETS[p], Settings.FOG_FROM[p], Settings.VIEW[p]])
 
 
+func test_graphics_settings() -> void:
+	var was := ConfigFile.new()
+	Settings.write_video(was)
+	for p in 3:
+		Settings.use_preset(p)
+		check(Settings.preset_now() == p, "%s is itself" % Settings.PRESETS[p])
+		check(Settings.occlusion == 0, "and has no ambient occlusion")
+	Settings.shadows = 0
+	check(Settings.preset_now() == 3, "with one thing changed it is none of them")
+	Settings.occlusion = 2
+	Settings.fps_limit = 144
+	Settings.vsync = false
+	Settings.scale = 0.67
+	var kept := ConfigFile.new()
+	Settings.write_video(kept)
+	Settings.use_preset(1)
+	Settings.occlusion = 0
+	Settings.fps_limit = 0
+	Settings.vsync = true
+	Settings.read_video(kept)
+	check(Settings.view == 2 and Settings.shadows == 0 and Settings.occlusion == 2 and Settings.fps_limit == 144 and not Settings.vsync and is_equal_approx(Settings.scale, 0.67), "all of it is kept")
+	# What 0.3 wrote down.
+	var old := ConfigFile.new()
+	old.set_value("video", "preset", 0)
+	Settings.read_video(old)
+	check(Settings.preset_now() == 0, "settings of an older version are taken over")
+	var odd := ConfigFile.new()
+	odd.set_value("video", "fps_limit", 7)
+	odd.set_value("video", "shadows", 99)
+	odd.set_value("video", "scale", 0.01)
+	Settings.read_video(odd)
+	check(Settings.fps_limit == 0 and Settings.shadows == 2 and Settings.scale == 0.5, "nonsense in the file does no harm")
+	Settings.read_video(was)
+	# The page: one choice sets the others, and it fits the smallest window.
+	var page := GraphicsPanel.new()
+	page.theme = UiKit.theme()
+	root.add_child(page)
+	await process_frame
+	var picks := page.find_children("*", "OptionButton", true, false)
+	picks[0].item_selected.emit(2)
+	check(Settings.preset_now() == 2 and picks[1].selected == 2 and picks[4].selected == 2, "high makes everything high")
+	picks[4].item_selected.emit(0)
+	check(Settings.shadows == 0 and picks[0].selected == 3, "and without shadows it says Custom")
+	var size := page.get_combined_minimum_size()
+	check(size.x <= 1240.0 and size.y <= 640.0, "it fits: %d x %d" % [size.x, size.y])
+	page.queue_free()
+	Settings.read_video(was)
+	Settings.apply(self)
+	await process_frame
+
+
 func test_the_map_shows_the_way() -> void:
 	var from := _plan.clinics[0]
 	var to := _plan.spots[7]
-	var line := MapView.way_line(_graph, from, INF, to)
+	var line := Guide.find(_graph, from, INF, to).line
 	check(line.size() > 3, "there is one")
 	if line.size() > 3:
 		check(line[0].distance_to(Vector2(from.x, from.z)) < 60.0 and line[-1].distance_to(Vector2(to.x, to.z)) < 60.0, "from here to there")
@@ -299,6 +439,111 @@ func test_the_map_shows_the_way() -> void:
 		for k in line.size() - 1:
 			gap = maxf(gap, line[k].distance_to(line[k + 1]))
 		check(gap < 260.0, "without a jump: %.0f m" % gap)
+
+
+func test_a_mark_on_the_map_leads_there() -> void:
+	var guide := Guide.new(_graph)
+	var from := _plan.clinics[0]
+	var to := _plan.stations[3]
+	check(not guide.follow(from, INF, false, Vector3.ZERO, 0.5) and guide.to_mark.line.is_empty(), "no mark, no way")
+	guide.set_mark(to.x, to.z)
+	check(guide.marked and absf(guide.mark.y - _plan.ground(to.x, to.z).x) < 60.0, "there it is")
+	for k in 4:
+		guide.follow(from, INF, false, Vector3.ZERO, 0.5)
+	check(guide.to_mark.line.size() > 3 and guide.to_mark.length() > Vector2(from.x - to.x, from.z - to.z).length() * 0.9, "%.0f m by road" % guide.to_mark.length())
+	check(not guide.follow(from, INF, false, Vector3.ZERO, 0.5) and guide.marked, "it stays while one is on the way")
+	check(guide.follow(guide.mark, INF, false, Vector3.ZERO, 0.5) and not guide.marked, "and goes when one is there")
+
+
+## How steep the streets of a district are: [their length, how much of it is steeper than 3 %, the worst].
+func _steep(name: String) -> Vector3:
+	var sum := Vector3.ZERO
+	var centre := Vector2.INF
+	for n in _plan.names:
+		if n[0] == name:
+			centre = Vector2(n[1], n[2])
+	for e in _plan.edge_a.size():
+		if _plan.edge_cls[e] != Island.STREET and _plan.edge_cls[e] != Island.AVENUE:
+			continue
+		for p in range(_plan.edge_first[e], _plan.edge_first[e + 1] - 1):
+			if Vector2(_plan.pt_x[p], _plan.pt_z[p]).distance_to(centre) > 420.0:
+				continue
+			var l := Vector2(_plan.pt_x[p + 1] - _plan.pt_x[p], _plan.pt_z[p + 1] - _plan.pt_z[p]).length()
+			var g := absf(_plan.pt_y[p + 1] - _plan.pt_y[p]) / maxf(l, 1.0)
+			sum += Vector3(l, l if g > 0.03 else 0.0, 0.0)
+			sum.z = maxf(sum.z, g)
+	return sum
+
+
+func test_the_city_is_level() -> void:
+	for name: String in ["Merchant Square", "Glasshouse", "Lantern Hill", "Tallmast", "Milliner's", "Old Harbour", "Orchard Park", "Linden", "Quayside", "Promenade"]:
+		var s := _steep(name)
+		check(s.x > 1500.0 and s.y < s.x * 0.02 and s.z < 0.061, "%s: %.1f km of streets, %.0f m of them steeper than 3 %%, at most %.1f %%" % [name, s.x * 0.001, s.y, s.z * 100.0])
+
+
+# ------------------------------------------------------------ stores and diners
+
+func test_stores_stand_on_level_ground() -> void:
+	var by := {}
+	for r in _plan.room_ob.size():
+		var o := _plan.room_ob[r]
+		var style := _plan.ob_look[o] & 15
+		by[style] = by.get(style, 0) + 1
+		var deep := 24.0 if style == Rooms.PETROL else 6.0
+		var least := 1e9
+		var most := -1e9
+		for x: float in [-0.9, 0.0, 0.9]:
+			for z: float in [-deep, -deep * 0.5, -1.0]:
+				var p := _plan.in_room(r, Vector3(x * _plan.ob_hx[o], 0.0, -_plan.ob_hz[o] + z))
+				var y := _plan.ground(p.x, p.z, _plan.room_y[r] + 0.3).x
+				least = minf(least, y)
+				most = maxf(most, y)
+		check(most - least < (0.35 if style == Rooms.PETROL else 0.3) and absf(most - _plan.room_y[r]) < 0.35, "the ground before %d is level: %.2f to %.2f, the floor at %.2f" % [r, least, most, _plan.room_y[r]])
+	check(by.get(Rooms.PETROL, 0) >= 10 and by.get(Rooms.DINER, 0) >= 20 and by.get(Rooms.BURGERS, 0) >= 20, "there are enough of each: %s" % by)
+
+
+var _stood := Vector3.ZERO ## where the last walk ended
+
+
+## Walks the way officers do. How long it takes, or 30.
+func _walk(from: Vector3, to: Vector3, odd: bool) -> float:
+	var st := ActorState.new()
+	st.pos = from
+	var t := 0.0
+	while t < 30.0 and Vector2(st.pos.x - to.x, st.pos.z - to.z).length() > 1.6:
+		var d := Police.by_the_door(_plan, st.pos, to) - st.pos
+		var cmd := InputCmd.new()
+		cmd.yaw = atan2(-d.x, -d.z)
+		cmd.move_y = 127
+		cmd.buttons = InputCmd.SPRINT
+		if st.vel.length() < 1.0 and t > 0.3:
+			cmd.buttons |= InputCmd.JUMP
+			cmd.move_x = 70 if odd else -70
+		cmd.quantize()
+		FootMotor.step(st, cmd, _plan, DT)
+		t += DT
+	for k in 60:
+		FootMotor.step(st, InputCmd.new(), _plan, DT)
+	_stood = st.pos
+	return t
+
+
+func test_one_can_walk_into_every_store() -> void:
+	var tried := 0
+	var blocked := 0
+	for r in _plan.room_ob.size():
+		var door := _plan.room_door(r)
+		var till := _plan.room_plan(r).till
+		var inside := _plan.in_room(r, Vector3(till.x, 0.0, till.y))
+		check(_walk(door[0], inside, r % 2 == 0) < 9.0, "in by the door of %d, to the till" % r)
+		check(absf(_stood.y - _plan.room_y[r]) < 0.05, "and one stands on its floor: %.2f m off" % (_stood.y - _plan.room_y[r]))
+		check(_plan.room_at(inside) == r and _plan.room_at(door[0]) == -1, "one knows whether one is in it")
+		if r % 6 == 0:
+			var behind := _plan.in_room(r, Vector3(1.0, 0.0, _plan.ob_hz[_plan.room_ob[r]] + 2.0))
+			tried += 2
+			blocked += int(_walk(behind, inside, r % 4 == 0) > 20.0)
+			blocked += int(_walk(inside, door[0] + (door[0] - door[1]) * 3.0, r % 4 == 0) > 12.0)
+	check(blocked <= tried / 15, "officers come round from behind and out again: %d of %d do not" % [blocked, tried])
 
 
 func test_all_places_can_be_walked_to() -> void:
@@ -541,6 +786,25 @@ func test_the_handbrake_brings_the_tail_round() -> void:
 	_drive(c, 0.4, 1.0, 0.0, true)
 	_drive(c, 1.5)
 	check(_slip(c) < 2.0 and c.vel.length() > 8.0, "and catches itself: %.0f degrees" % _slip(c))
+
+
+func test_the_handbrake_does_not_spin_a_fast_car() -> void:
+	for m in CarDB.COUNT:
+		if m == CarDB.BARROW:
+			continue # a tall truck is for slower corners
+		for speed: float in [30.0, 40.0]:
+			var c := _on_plain(m, speed)
+			var from := c.yaw
+			_drive(c, 1.5, 0.0, 0.0, true)
+			check(absf(angle_difference(from, c.yaw)) < 0.05 and _slip(c) < 3.0, "%s at %.0f mph: straight on it stays straight, %.1f degrees" % [CarDB.NAMES[m], speed * 2.237, _slip(c)])
+			for gas: float in [0.0, 1.0]:
+				c = _on_plain(m, speed)
+				var worst := 0.0
+				for k in 72: # more than a second of handbrake with the wheel all the way over
+					_drive(c, DT, 1.0, gas, true)
+					worst = maxf(worst, _slip(c))
+				_drive(c, 1.8, 0.0, gas)
+				check(worst < 75.0 and _slip(c) < 8.0, "%s at %.0f mph%s: it slides %.0f degrees and catches itself, %.1f left" % [CarDB.NAMES[m], speed * 2.237, " on the gas" if gas > 0.0 else "", worst, _slip(c)])
 
 
 func test_a_car_on_its_roof_can_be_rolled_back() -> void:
@@ -834,6 +1098,123 @@ func test_shops() -> void:
 	v.game._buy(v.p, 4)
 	check(v.p.body.st.health == ActorState.MAX_HEALTH, "bandages help")
 	_over(v)
+
+
+func test_windows_break() -> void:
+	var v := _visit()
+	v.p.protect_until = 0
+	var r := 0
+	while _plan.ob_look[_plan.room_ob[r]] & 15 != Rooms.PETROL:
+		r += 1
+	var first := _plan.room_panes[r]
+	var pane := _plan.room_plan(r).panes[0]
+	var mid := _plan.in_room(r, pane.at)
+	var out := (_plan.in_room(r, pane.at + Vector3(pane.out.x, 0, pane.out.y)) - mid).normalized()
+	check(_plan.pane_whole(first), "whole at first")
+	var through := mid + out * 0.7
+	v.put(Vector3(through.x, _plan.room_y[r], through.z))
+	check(_plan.push_out(mid.x, mid.z, 0.3, _plan.room_y[r] + 0.6, _plan.room_y[r] + 1.7).distance_to(Vector2(mid.x, mid.z)) > 0.1, "nobody walks through it")
+	v.p.body.st.yaw = atan2(out.x, out.z)
+	var eye := PlayerSim.eye(v.p.body.st, null)
+	v.game.fire(v.p.body, v.p, WeaponDB.FISTS, eye, [-out], -1.0, 1.0)
+	check(not _plan.pane_whole(first) and v.game.panes.size() == 1, "a fist breaks the one in front of it and no other")
+	check(_plan.push_out(mid.x, mid.z, 0.3, _plan.room_y[r] + 0.6, _plan.room_y[r] + 1.7).distance_to(Vector2(mid.x, mid.z)) < 0.1, "then one can climb through")
+	var from := mid + out * 20.0
+	v.game.fire(v.p.body, v.p, WeaponDB.PISTOL, from, [(_plan.in_room(r, _plan.room_plan(r).panes[1].at) - from).normalized()], -1.0, 1.0)
+	check(not _plan.pane_whole(first + 1), "a bullet from afar too")
+	v.game._break_panes(_plan.panes_near(mid, 13.0))
+	check(v.game.panes.size() > 8, "and a blast all of them: %d" % v.game.panes.size())
+	v.game._mend_panes()
+	check(not _plan.pane_whole(first), "nobody mends it at once")
+	v.game.tick += GameServer.PANE_TICKS + 1
+	v.game._mend_panes()
+	check(not _plan.pane_whole(first), "nor while somebody looks")
+	v.put(_road() + Vector3(0, 0, 0))
+	if v.p.body.pos.distance_to(mid) > 200.0:
+		v.game._mend_panes()
+		check(_plan.pane_whole(first) and v.game.panes.is_empty(), "but later")
+	# Cars: a shot through a side window, and a fist.
+	var car := _give_car(v)
+	var s := Vector4(car.st.pos.x, car.st.pos.y, car.st.pos.z, car.yaw)
+	var right := Vector3(cos(car.yaw), 0, -sin(car.yaw))
+	var side: PackedVector3Array = CarGlass.panes(car.st.model)[2]
+	var at := car.st.pos + ((side[0] + side[2]) * 0.5).rotated(Vector3.UP, car.yaw)
+	var health := car.health
+	v.game._hit_car(car, null, WeaponDB.PISTOL, at + right * 6.0, -right, 20.0)
+	check(car.glass & 4 != 0 and car.health > health - 5.0, "a bullet breaks the window it goes through, not the car: %d" % car.glass)
+	car.glass = 0
+	v.game._hit_car(car, null, WeaponDB.PISTOL, car.st.pos + right * 6.0 + Vector3(0, -0.1, 0), -right, 20.0)
+	check(car.glass == 0 and car.health < health - 5.0, "one into the door breaks none")
+	v.game._hit_car(car, null, WeaponDB.FISTS, at + right * 0.9 + Vector3(0, 0.4, 0), -right, 10.0)
+	check(car.glass & 4 != 0, "a fist does it as well: %d" % car.glass)
+	check(s.w == car.yaw, "and the car stands where it stood")
+	_over(v)
+
+
+func test_headlights() -> void:
+	var v := _visit()
+	v.put(_road())
+	var car := _give_car(v)
+	v.tap(InputCmd.USE)
+	Car.dark = 0.0
+	check(not car.lit(), "off by day")
+	v.tap(InputCmd.LIGHTS)
+	check(car.lit(), "a key turns them on")
+	v.tap(InputCmd.LIGHTS)
+	check(not car.lit(), "and off")
+	Car.dark = 1.0
+	check(not car.lit(), "also at night, if one wants that")
+	v.tap(InputCmd.LIGHTS)
+	v.tap(InputCmd.USE)
+	Car.dark = 1.0
+	var other := Car.new()
+	other.mode = Car.LANE
+	check(other.lit(), "all traffic has them on at night")
+	other.mode = Car.LOOSE
+	check(not other.lit(), "a parked car does not")
+	Car.dark = 0.0
+	_over(v)
+
+
+func test_sounds_are_there() -> void:
+	for file: String in Sfx.HORNS + Sfx.SIRENS + Sfx.TYRES + Sfx.CRASHES + Sfx.BUMPS + (["siren_yelp"] as Array[String]):
+		check(ResourceLoader.exists("res://client/sounds/%s.wav" % file), "%s is there" % file)
+	# The menus have the mix first, then every recording by itself.
+	check(Sfx.HORN_NAMES.size() == Sfx.HORNS.size() + 1 and Sfx.HORN_NOTE.size() == Sfx.HORNS.size(), "a name and a note for each horn")
+	check(Sfx.CRASH_NAMES.size() == Sfx.CRASHES.size() + 1 and Sfx.STEP_NAMES.size() == Sfx.STEPS.size(), "for crashes and steps too")
+	for kind: String in Sfx.STEPS + ([Sfx.GRASS] as Array[String]):
+		check(Sfx.steps_of(kind).size() >= 3, "%d recordings of %s" % [Sfx.steps_of(kind).size(), kind])
+	check(Sfx.SIREN_NAMES.size() == Sfx.SIRENS.size() + 1 and Sfx.TYRE_NAMES.size() == Sfx.TYRES.size() + 1, "and names for the others")
+	for k in Sfx.HORNS.size():
+		check(Sfx.horn_file(CarDB.HERON, k + 1) == Sfx.HORNS[k], "horn %d can be chosen" % k)
+
+
+func test_cars_differ_by_ear() -> void:
+	var sfx := Sfx.new()
+	check(sfx.siren_file(7, 0) != sfx.siren_file(12, 0), "two police cars have two sirens")
+	check(sfx.siren_file(7, 0) == sfx.siren_file(31, 0) and sfx.siren_file(12, 0) == Sfx.SIRENS[1], "and keep them when a third one comes")
+	check(sfx.siren_file(7, 2) == Sfx.SIRENS[1] and Sfx.tyres_file(CarDB.HERON, 3) == Sfx.TYRES[2], "unless the player wants one for all")
+	sfx.free()
+	# Big ones sound lower, whichever recording it is.
+	var by_weight := range(CarDB.COUNT)
+	by_weight.sort_custom(func(a: int, b: int) -> bool: return CarDB.MASS[a] < CarDB.MASS[b])
+	for choice in Sfx.HORN_NAMES.size():
+		var before := 1000.0
+		for m: int in by_weight:
+			var note: float = Sfx.HORN_NOTE[Sfx.HORNS.find(Sfx.horn_file(m, choice))] * Sfx.horn_pitch(m, choice)
+			check(note <= before + 0.01 and note > 200.0 and note < 520.0, "%s honks at %.0f Hz" % [CarDB.NAMES[m], note])
+			before = note
+	var horns := {}
+	var squeals := {}
+	var fast := 9.0
+	for m: int in by_weight:
+		horns[Sfx.horn_file(m, 0)] = true
+		squeals[Sfx.tyres_file(m, 0)] = true
+		check(Sfx.tyres_pitch(m) <= fast, "%s squeals no higher than a lighter one" % CarDB.NAMES[m])
+		fast = Sfx.tyres_pitch(m)
+	check(horns.size() == 2 and squeals.size() == 2, "both horns and both squeals are in the mix")
+	check(Sfx.tyres_file(CarDB.WREN, 0) == Sfx.TYRES[0] and Sfx.tyres_file(CarDB.BARROW, 0) == Sfx.TYRES[1], "the lower squeal is for the big ones")
+	check(Sfx.horn_note(CarDB.WREN) > Sfx.horn_note(CarDB.BARROW) * 1.8, "from a city car to a truck it is nearly an octave")
 
 
 func test_water_ends_a_car() -> void:
@@ -1161,6 +1542,13 @@ func test_controller_plays() -> void:
 	_press(JOY_BUTTON_Y, false)
 	await _ticks(40)
 	check(client.state.car != 0 and client.state.seat == 0, "Y gets in")
+	var mine: Car = body.car
+	var was_lit := mine.lit()
+	_press(JOY_BUTTON_DPAD_RIGHT)
+	await _ticks(2)
+	_press(JOY_BUTTON_DPAD_RIGHT, false)
+	await _ticks(20)
+	check(mine.lit() != was_lit, "the cross to the right switches the headlights")
 	_lean(JOY_AXIS_LEFT_Y, -1.0)
 	await _ticks(30)
 	check(client.car.vel.length() < 0.5, "the stick is the wheel, not the pedals")
@@ -1203,6 +1591,36 @@ func test_controller_plays() -> void:
 	await _ticks(3)
 	_press(JOY_BUTTON_B, false)
 	check(not client.paused and not Pad.menu and not client.hud.shop_open(), "and B closes it, and does nothing else")
+
+	_press(JOY_BUTTON_BACK)
+	await _ticks(3)
+	_press(JOY_BUTTON_BACK, false)
+	var map: MapPage = client.hud._menu.map
+	check(client.paused and map.inside, "View opens the map and goes right into it")
+	var seen := map.view.middle
+	var scale := map.view.scale_px
+	_lean(JOY_AXIS_LEFT_X, 1.0)
+	_lean(JOY_AXIS_TRIGGER_RIGHT, 1.0)
+	await _ticks(20)
+	_lean(JOY_AXIS_LEFT_X, 0.0)
+	_lean(JOY_AXIS_TRIGGER_RIGHT, 0.0)
+	await _ticks(3)
+	check(map.view.middle.x > seen.x + 10.0 and map.view.scale_px > scale * 1.1, "the stick moves over it and RT goes closer: %.0f m, %.2f times" % [map.view.middle.x - seen.x, map.view.scale_px / scale])
+	check(client.state.pos.distance_to(at) < 0.1, "while one stands where one stood")
+	_press(JOY_BUTTON_A)
+	await _ticks(3)
+	_press(JOY_BUTTON_A, false)
+	check(client.guide.marked and Vector2(client.guide.mark.x, client.guide.mark.z).distance_to(map.view.middle) < 60.0, "A sets the waypoint where one points")
+	await _ticks(100)
+	check(client.guide.to_mark.line.size() > 1, "and there is a way to it")
+	_press(JOY_BUTTON_A)
+	await _ticks(3)
+	_press(JOY_BUTTON_A, false)
+	check(not client.guide.marked, "A on it takes it away")
+	_press(JOY_BUTTON_B)
+	await _ticks(3)
+	_press(JOY_BUTTON_B, false)
+	check(not client.paused, "B leaves the map the way one came")
 
 	var shots := client.stat_shots
 	_lean(JOY_AXIS_TRIGGER_LEFT, 1.0)

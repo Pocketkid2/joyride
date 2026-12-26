@@ -10,6 +10,8 @@ const COATS: Array[Color] = [Color("c9a227"), Color("34506b"), Color("7a3b36"), 
 const TROUSERS: Array[Color] = [Color("2a3140"), Color("4b4438"), Color("23282a"), Color("5d6266"), Color("38483f")]
 const HAIRS: Array[Color] = [Color("1d1714"), Color("4b2f1f"), Color("8a6236"), Color("b7a68c"), Color("6d6a66"), Color("7d3420")]
 
+const UNIFORM := Color("1d5a63")
+
 static var _person: ArrayMesh
 static var _lamps: Array[ArrayMesh] = []
 static var _crate: ArrayMesh
@@ -104,7 +106,7 @@ static func dress(node: MeshInstance3D, role: int, look: int) -> void:
 	node.set_instance_shader_parameter("skin", SKINS[h % SKINS.size()])
 	node.set_instance_shader_parameter("hair", HAIRS[(h >> 4) % HAIRS.size()])
 	if role == Person.OFFICER:
-		node.set_instance_shader_parameter("coat", Color("1d5a63"))
+		node.set_instance_shader_parameter("coat", UNIFORM)
 		node.set_instance_shader_parameter("legs", Color("1b2226"))
 		node.set_instance_shader_parameter("hair", Color("d8a13a"))
 	else:

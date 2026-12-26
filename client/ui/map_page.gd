@@ -1,0 +1,217 @@
+class_name MapPage
+extends Control
+## The map as a page of the menu. One goes into it, and then it can be moved about,
+## looked at from near and far, and marked: the way to the mark then shows on the
+## small map while driving.
+
+signal left ## one is out of the map again
+
+var client: GameClient
+var view: MapView
+var inside := false
+
+var _face: Control
+var _drags := false
+var _moved := 0.0 ## how far the pointer went with its button down
+var _entered_by := false ## that click only went into the map
+var _cross := true ## the middle is what one points at, and not the pointer
+
+
+func _ready() -> void:
+	clip_contents = true
+	focus_mode = Control.FOCUS_ALL
+	view = MapView.new()
+	view.client = client
+	view.turns = false
+	view.scale_px = 0.26
+	view.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(view)
+	_face = Control.new()
+	_face.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_face.draw.connect(_draw_face)
+	add_child(_face)
+
+
+func enter() -> void:
+	if inside:
+		return
+	inside = true
+	Pad.moves_map = true
+	_cross = Pad.active or not Rect2(Vector2.ZERO, size).has_point(get_local_mouse_position())
+	grab_focus()
+
+
+func leave() -> void:
+	if inside:
+		inside = false
+		Pad.moves_map = false
+		_drags = false
+		left.emit()
+
+
+## Marks a place, or takes the mark away if it is there already.
+func put_mark(at: Vector2) -> void:
+	var g := client.guide
+	if g.marked and view.to_map(Vector2(g.mark.x, g.mark.z)).distance_to(at) < 16.0:
+		g.clear_mark()
+	else:
+		var w := view.to_world(at)
+		g.set_mark(clampf(w.x, -Island.HALF, Island.HALF), clampf(w.y, -Island.HALF, Island.HALF))
+	client.sfx.flat("click", -6.0)
+
+
+func _gui_input(event: InputEvent) -> void:
+	var button := event as InputEventMouseButton
+	if button != null:
+		_cross = false
+		match button.button_index:
+			MOUSE_BUTTON_LEFT:
+				if button.pressed:
+					_entered_by = not inside
+					enter()
+					_drags = true
+					_moved = 0.0
+				elif _drags:
+					_drags = false
+					if _moved < 5.0 and not _entered_by:
+						put_mark(button.position)
+			MOUSE_BUTTON_RIGHT:
+				if button.pressed and inside:
+					client.guide.clear_mark()
+			MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
+				if button.pressed:
+					enter()
+					_cross = false
+					view.zoom_at(button.position, pow(1.18, button.factor if button.factor > 0.0 else 1.0) if button.button_index == MOUSE_BUTTON_WHEEL_UP else pow(1.0 / 1.18, button.factor if button.factor > 0.0 else 1.0))
+		accept_event()
+		return
+	var motion := event as InputEventMouseMotion
+	if motion != null:
+		if motion.relative.length() > 1.0:
+			_cross = false
+		if _drags:
+			_moved += motion.relative.length()
+			if _moved >= 5.0:
+				view.shift(-motion.relative)
+		return
+	var pinch := event as InputEventMagnifyGesture
+	if pinch != null:
+		enter()
+		view.zoom_at(pinch.position, pinch.factor)
+	var pan := event as InputEventPanGesture
+	if pan != null and inside:
+		view.zoom_at(pan.position, pow(1.06, -pan.delta.y))
+	if not inside and event.is_action_pressed("ui_accept"):
+		enter()
+		accept_event()
+
+
+## Keys and buttons while one is in the map. The menu asks for what is left.
+func press(event: InputEvent) -> bool:
+	if not inside:
+		return false
+	var mid := size * 0.5
+	var pad := event as InputEventJoypadButton
+	if pad != null:
+		if not pad.pressed:
+			return false
+		_cross = true
+		match pad.button_index:
+			JOY_BUTTON_A:
+				put_mark(mid)
+			JOY_BUTTON_X:
+				client.guide.clear_mark()
+			JOY_BUTTON_Y:
+				view.look_at_me()
+			JOY_BUTTON_LEFT_SHOULDER:
+				view.zoom_at(mid, 1.0 / 1.5)
+			JOY_BUTTON_RIGHT_SHOULDER:
+				view.zoom_at(mid, 1.5)
+			_:
+				return false
+		return true
+	var key := event as InputEventKey
+	if key == null or not key.pressed:
+		return false
+	match key.physical_keycode:
+		KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
+			put_mark(mid if _cross else get_local_mouse_position())
+		KEY_DELETE, KEY_BACKSPACE, KEY_X:
+			client.guide.clear_mark()
+		KEY_C:
+			view.look_at_me()
+		KEY_E, KEY_EQUAL, KEY_KP_ADD:
+			view.zoom_at(mid, 1.25)
+		KEY_Q, KEY_MINUS, KEY_KP_SUBTRACT:
+			view.zoom_at(mid, 0.8)
+		KEY_W, KEY_A, KEY_S, KEY_D, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_TAB:
+			pass # those are read below, for as long as they are down
+		_:
+			return false
+	return true
+
+
+func _process(delta: float) -> void:
+	if not is_visible_in_tree():
+		return
+	view.scale_px = maxf(view.scale_px, view.least())
+	if inside:
+		var k := func(a: Key, b: Key) -> float: return float(Input.is_physical_key_pressed(a) or Input.is_physical_key_pressed(b))
+		var go := Vector2(k.call(KEY_D, KEY_RIGHT) - k.call(KEY_A, KEY_LEFT), k.call(KEY_S, KEY_DOWN) - k.call(KEY_W, KEY_UP))
+		var nearer := 0.0
+		if Pad.active:
+			var stick := Pad.stick(true)
+			go += stick * stick.length()
+			for pair: Array in [[JOY_BUTTON_DPAD_UP, Vector2.UP], [JOY_BUTTON_DPAD_DOWN, Vector2.DOWN], [JOY_BUTTON_DPAD_LEFT, Vector2.LEFT], [JOY_BUTTON_DPAD_RIGHT, Vector2.RIGHT]]:
+				if Input.is_joy_button_pressed(Pad.device, pair[0]):
+					go += pair[1] * 0.6
+			nearer = Pad.trigger(false) - Pad.trigger(true) - Pad.stick(false).y
+		if go != Vector2.ZERO:
+			_cross = true
+			view.shift(go.limit_length(1.0) * 900.0 * delta)
+		if nearer != 0.0:
+			_cross = true
+			view.zoom_at(size * 0.5, pow(4.0, clampf(nearer, -1.0, 1.0) * delta))
+	_face.queue_redraw()
+
+
+func _draw_face() -> void:
+	var font := get_theme_default_font()
+	var mid := size * 0.5
+	if not inside:
+		_face.draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.05, 0.06, 0.35))
+		if has_focus():
+			_face.draw_rect(Rect2(Vector2.ONE * 2.0, size - Vector2.ONE * 4.0), UiKit.AMBER, false, 3.0)
+	elif _cross:
+		for d: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+			_face.draw_line(mid + d * 5.0, mid + d * 19.0, Color(0, 0, 0, 0.7), 5.0)
+			_face.draw_line(mid + d * 6.0, mid + d * 18.0, Color.WHITE, 2.0)
+	# What can be done, along the bottom.
+	_face.draw_rect(Rect2(0, size.y - 34.0, size.x, 34.0), Color(0.03, 0.06, 0.07, 0.86))
+	var words: Array
+	if not inside:
+		words = [["A" if Pad.active else "Enter or click", "look around on the map"], ["LB, RB" if Pad.active else "", "" if not Pad.active else "other pages"]]
+	elif Pad.active:
+		words = [["LS", "move"], ["RT, LT", "closer, further"], ["A", "waypoint"], ["X", "no waypoint"], ["Y", "where I am"], ["B", "back"]]
+	else:
+		words = [["Drag, WASD", "move"], ["Wheel, Q E", "closer, further"], ["Click", "waypoint"], ["Right click", "no waypoint"], ["C", "where I am"], ["Esc", "back"]]
+	var x := 18.0
+	for w: Array in words:
+		if w[0] == "":
+			continue
+		_face.draw_string(font, Vector2(x, size.y - 12.0), w[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UiKit.AMBER)
+		x += font.get_string_size(w[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 6.0
+		_face.draw_string(font, Vector2(x, size.y - 12.0), w[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UiKit.PAPER)
+		x += font.get_string_size(w[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 20.0
+	var far := ""
+	if client.guide.marked and client.guide.to_mark.line.size() > 1:
+		far = "%s by road" % Hud.miles(client.guide.to_mark.length())
+		_face.draw_string(font, Vector2(size.x - 318.0, size.y - 12.0), far, HORIZONTAL_ALIGNMENT_RIGHT, 300, 14, MapView.MARK.lightened(0.35))
+	# And what the signs mean.
+	var y := size.y - 34.0 - 5 * 21.0 - 12.0
+	_face.draw_rect(Rect2(size.x - 128.0, y - 6.0, 128.0, 5 * 21.0 + 12.0), Color(0.03, 0.06, 0.07, 0.72))
+	for row: Array in [["$", Color("8fd0c8"), "Shop"], ["+", Color("e9857a"), "Hospital"], ["P", Color("7fb4d8"), "Police"], ["◆", Color("ffd36b"), "Cargo"], ["●", Color("c7e86b"), "Players"]]:
+		y += 21.0
+		_face.draw_string(font, Vector2(size.x - 118.0, y - 6.0), row[0], HORIZONTAL_ALIGNMENT_CENTER, 18, 14, row[1])
+		_face.draw_string(font, Vector2(size.x - 92.0, y - 6.0), row[2], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UiKit.PAPER)

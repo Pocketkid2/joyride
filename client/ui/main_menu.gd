@@ -9,7 +9,7 @@ var message := ""
 var _name: LineEdit
 var _address: LineEdit
 var _said: Label
-var _controls: ControlsPanel
+var _beside: Array[Control] = [] ## the pages that open in place of the menu
 
 
 func _ready() -> void:
@@ -58,23 +58,25 @@ func _ready() -> void:
 	_address.text_submitted.connect(func(_t: String) -> void: go.call())
 	v.add_child(h)
 	v.add_child(HSeparator.new())
-	UiKit.options(v, get_tree())
-	_controls = ControlsPanel.new()
-	_controls.visible = false
 	var beside := CenterContainer.new()
 	beside.set_anchors_preset(Control.PRESET_FULL_RECT)
 	beside.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	beside.add_child(_controls)
 	root.add_child(beside)
-	var ends := HBoxContainer.new()
-	var how := UiKit.button("Controls", func() -> void:
-		panel.visible = false
-		_controls.open())
-	_controls.done.connect(func() -> void:
-		panel.visible = true
-		how.grab_focus.call_deferred())
-	how.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ends.add_child(how)
+	var ends := GridContainer.new()
+	ends.columns = 2
+	for page: Array in [["Graphics", GraphicsPanel.new()], ["Sound", SoundPanel.new()], ["Controls", ControlsPanel.new()]]:
+		var what: Control = page[1]
+		what.visible = false
+		beside.add_child(what)
+		_beside.append(what)
+		var there := UiKit.button(page[0], func() -> void:
+			panel.visible = false
+			what.call("open"))
+		what.connect("done", func() -> void:
+			panel.visible = true
+			there.grab_focus.call_deferred())
+		there.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ends.add_child(there)
 	var out := UiKit.button("Quit", func() -> void:
 		_keep()
 		get_tree().quit())
@@ -94,8 +96,10 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _controls.visible and event.is_action_pressed("ui_cancel"):
-		_controls.close()
+	if event.is_action_pressed("ui_cancel"):
+		for page in _beside:
+			if page.visible:
+				page.call("close")
 
 
 func _keep() -> void:

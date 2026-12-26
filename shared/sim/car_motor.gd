@@ -99,8 +99,8 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 	# another way than its nose points there is more room to steer into the slide, and
 	# the wheels go part of that way by themselves, as they do on a real car.
 	var limit := steer_limit(m, speed)
-	var drift := atan2(vel.dot(right), speed) if along > 4.0 else 0.0
-	drift -= clampf(drift, -0.1, 0.1)
+	var off_nose := atan2(vel.dot(right), speed) if along > 4.0 else 0.0
+	var drift := off_nose - clampf(off_nose, -0.1, 0.1)
 	var want := clampf(cmd.move_x / 127.0 * (limit + absf(drift)) + drift * 0.55, -LOCK, LOCK) / LOCK
 	var quick := 1.0 + 3.6 * limit / LOCK + absf(drift) * 4.0
 	if signf(want) != signf(c.steer) or absf(want) < absf(c.steer):
@@ -206,11 +206,11 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 			var fx := 0.0
 			var fy := 0.0
 			if hand and i > 1:
-				# Locked: it only rubs, against wherever it is dragged.
+				# Nearly locked: it rubs, and holds sideways only part of what it could. The
+				# quicker the car, the larger that part, or it would come round for good.
 				var rate := sqrt(vx * vx + vy * vy)
-				var k := -grip * 0.72 / (rate + 0.5)
-				fx = vx * k
-				fy = vy * k
+				fx = -vx * grip * 0.6 / (rate + 0.5)
+				fy = -clampf(vy / (absf(vx) * peak * 1.6 + 1.0), -1.0, 1.0) * grip * clampf(0.26 + speed * 0.022, 0.34, 0.82)
 				if rate > 3.0:
 					slides = true
 			else:
@@ -255,6 +255,14 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 		var yaw := turn.dot(up)
 		var most := CarDB.GRIP[m] * GRAVITY * 1.12 / maxf(speed, 5.0)
 		turn -= up * (yaw - clampf(yaw, -most, most)) * maxf(1.0 - absf(drift) * 4.0, 0.0) * CarDB.CALM[m] * dt
+	if touching > 2 and absf(off_nose) < 1.4:
+		# And they do not let the tail come further round than the driver can catch: at
+		# walking pace the handbrake turns a car about, on a highway it only steps out.
+		var room := clampf(9.0 / maxf(speed, 1.0), 0.32, 1.0) if hand else clampf(11.0 / maxf(speed, 1.0), 0.4, 0.9)
+		var over := off_nose - clampf(off_nose, -room, room)
+		if over != 0.0:
+			var yaw := turn.dot(up)
+			turn -= up * (over * 46.0 + (yaw * 9.0 if yaw * over > 0.0 else 0.0)) * dt
 	if touching == 0:
 		turn *= 1.0 - 0.25 * dt
 

@@ -63,7 +63,7 @@ func _ready() -> void:
 		return
 	Settings.load_settings()
 	if CmdArgs.has("preset"):
-		Settings.preset = clampi(CmdArgs.get_int("preset", 1), 0, 2)
+		Settings.use_preset(clampi(CmdArgs.get_int("preset", 1), 0, 2))
 	Settings.apply(get_tree())
 	if WorldView.blind:
 		Engine.max_fps = 60

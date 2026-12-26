@@ -6,6 +6,7 @@ shader_type spatial;
 
 global uniform float night;
 global uniform float wet;
+#include "beams.gdshaderinc"
 
 varying flat int stuff;
 varying flat int glazing;
@@ -26,6 +27,9 @@ float noise(vec2 p) {
 	f = f * f * (3.0 - 2.0 * f);
 	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
+
+// What packets, tins and bottles in a store look like.
+const vec3 PACKS[8] = {vec3(0.62, 0.6, 0.54), vec3(0.5, 0.09, 0.07), vec3(0.08, 0.13, 0.32), vec3(0.62, 0.42, 0.08), vec3(0.1, 0.27, 0.13), vec3(0.3, 0.17, 0.09), vec3(0.55, 0.3, 0.2), vec3(0.2, 0.36, 0.44)};
 
 void vertex() {
 	int both = int(UV2.x + 0.5);
@@ -102,7 +106,21 @@ void fragment() {
 		col *= 1.0 - 0.2 * fine * smoothstep(0.36, 0.4, max(f.x, f.y)) - 0.12 * fine * step(0.47, f.y);
 		rough = 0.6;
 	}
-	if (glazing > 0) {
+	if (glazing >= 14) { // indoors, under lamps that are always on
+		if (glazing == 15) { // goods, row above row
+			vec2 g = vec2(UV.x / 0.2, up / 0.42);
+			vec2 f = fract(g);
+			float pick = hash(floor(vec2(g.x / 3.0, g.y)) + id * 13.0);
+			float tall = 0.5 + 0.36 * pick;
+			float pack = step(0.06, f.x) * step(f.x, 0.94) * step(0.1, f.y) * step(f.y, 0.1 + tall);
+			vec3 wrap = PACKS[int(fract(pick * 7.3) * 7.99)] * (0.85 + 0.3 * fract(pick * 31.0));
+			wrap = mix(wrap, PACKS[int(fract(pick * 17.9) * 7.99)], step(abs(f.y - 0.35), 0.1) * 0.8); // the label
+			vec3 shelf = mix(vec3(0.05, 0.052, 0.055), wrap, pack);
+			shelf = mix(shelf, vec3(0.55), step(f.y, 0.08));
+			col = mix(mix(vec3(0.16), wrap, 0.4), shelf, fine);
+		}
+		shine += col * mix(0.4, 0.62, night);
+	} else if (glazing > 0) {
 		int g = glazing;
 		vec2 size = CELL[g];
 		vec4 edge = INSET[g];
@@ -177,11 +195,14 @@ void fragment() {
 		}
 	}
 	// The street lights the foot of every wall.
-	if (stuff != 8 && stuff != 9 && stuff != 10) {
+	if (stuff != 8 && stuff != 9 && stuff != 10 && glazing < 14) {
 		shine += col * vec3(1.0, 0.68, 0.36) * exp(-max(up, 0.0) * 0.22) * night * 0.42 * step(0.01, id);
 	}
 	ALBEDO = col * (1.0 - 0.08 * wet);
 	ROUGHNESS = rough;
 	SPECULAR = 0.35;
 	EMISSION = shine;
+	if (beam.x > 0.5) {
+		EMISSION += ALBEDO * beams((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, normalize(mat3(INV_VIEW_MATRIX) * NORMAL));
+	}
 }

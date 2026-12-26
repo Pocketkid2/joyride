@@ -1,18 +1,16 @@
 class_name MapView
 extends Control
 ## A window on the map, with everything that matters marked: the small one turns with
-## the player, the large one keeps north up and can be zoomed.
+## the player, the large one in the menu keeps north up and can be moved and zoomed.
 
-const LEAST := 0.055 ## dots a metre: the whole island
-const MOST := 0.7
+const MOST := 1.6 ## dots a metre
+const MARK := Color("b06cff")
+const JOB := Color("ff8a52")
 
 var client: GameClient
 var turns := true
 var scale_px := 0.6 ## dots a metre
 var middle := Vector2.ZERO ## of the large one, in the world
-
-var _way := PackedVector2Array() ## to where the cargo goes
-var _way_due := 0.0
 
 
 func _init() -> void:
@@ -26,57 +24,43 @@ func _process(delta: float) -> void:
 	if turns: # further ahead the faster one goes
 		var speed := client.car.vel.length() if client.car != null else 0.0
 		scale_px = lerpf(scale_px, lerpf(0.62, 0.26, clampf(speed / 38.0, 0.0, 1.0)), 1.0 - exp(-1.5 * delta))
-	else:
-		var here := Vector2(client.state.pos.x, client.state.pos.z)
-		var room := Vector2.ONE * (Island.HALF - 100.0) - size * 0.5 / scale_px
-		middle = here.clamp(-room.max(Vector2.ZERO), room.max(Vector2.ZERO))
-	_way_due -= delta
-	if _way_due < 0.0:
-		_way_due = 1.5
-		_find_way()
 	queue_redraw()
 
 
-## Nearer with a positive number of steps.
-func zoom(by: int) -> void:
-	scale_px = clampf(scale_px * pow(1.4, by), LEAST, MOST)
+## Moves the large one by so many dots of the screen.
+func shift(by: Vector2) -> void:
+	middle += by / scale_px
+	_hold()
 
 
-func _find_way() -> void:
-	_way = PackedVector2Array()
-	if not client.has_job:
-		return
-	var at := client.state.pos
-	var yaw := client.car.yaw if client.car != null else INF
-	_way = way_line(client.graph, at, yaw, client.job_goal)
+## Nearer or further, with the place under `about` staying where it is.
+func zoom_at(about: Vector2, times: float) -> void:
+	var was := to_world(about)
+	scale_px = clampf(scale_px * times, least(), MOST)
+	middle += was - to_world(about)
+	_hold()
 
 
-## The roads to a place as one line, from beside `at` to beside `goal`.
-static func way_line(graph: RoadGraph, at: Vector3, yaw: float, goal: Vector3) -> PackedVector2Array:
-	var out := PackedVector2Array()
-	var isl := graph.plan
-	var steps := graph.way(at, yaw, goal)
-	for k in steps.size():
-		var e := steps[k] >> 1
-		var line := PackedVector2Array()
-		for p in range(isl.edge_first[e], isl.edge_first[e + 1]):
-			line.append(Vector2(isl.pt_x[p], isl.pt_z[p]))
-		if steps[k] & 1:
-			line.reverse()
-		if k == 0:
-			line = line.slice(_nearest(line, Vector2(at.x, at.z)))
-		if k == steps.size() - 1:
-			line = line.slice(0, _nearest(line, Vector2(goal.x, goal.z)) + 1)
-		out.append_array(line)
-	return out
+## The whole island.
+func least() -> float:
+	return minf(size.x, size.y) / (Island.HALF * 2.0)
 
 
-static func _nearest(line: PackedVector2Array, to: Vector2) -> int:
-	var best := 0
-	for k in line.size():
-		if line[k].distance_squared_to(to) < line[best].distance_squared_to(to):
-			best = k
-	return best
+func to_world(p: Vector2) -> Vector2:
+	return middle + (p - size * 0.5) / scale_px
+
+
+func to_map(w: Vector2) -> Vector2:
+	return (w - middle) * scale_px + size * 0.5
+
+
+func look_at_me() -> void:
+	middle = Vector2(client.state.pos.x, client.state.pos.z)
+	_hold()
+
+
+func _hold() -> void:
+	middle = middle.clamp(Vector2.ONE * -Island.HALF, Vector2.ONE * Island.HALF)
 
 
 func _draw() -> void:
@@ -89,8 +73,8 @@ func _draw() -> void:
 	var tone := Color(0.7, 0.74, 0.74)
 	draw_rect(Rect2(Vector2.ZERO, size), WorldView.map_sea * tone)
 	var here := Vector2(at.x, at.z)
-	var to_map := Transform2D(angle, Vector2.ONE * scale_px, 0.0, mid) * Transform2D(0.0, -here)
-	draw_set_transform_matrix(to_map)
+	var placed := Transform2D(angle, Vector2.ONE * scale_px, 0.0, mid) * Transform2D(0.0, -here)
+	draw_set_transform_matrix(placed)
 	draw_texture_rect(paper, Rect2(-Island.HALF, -Island.HALF, Island.HALF * 2.0, Island.HALF * 2.0), false, tone)
 	var reach := (size.length() if turns else maxf(size.x, size.y)) * 0.5 / scale_px + RoadMap.SQUARE * 0.6
 	var roads := RoadMap.shapes()
@@ -103,9 +87,11 @@ func _draw() -> void:
 			for i in range(int(from.x), int(to.x) + 1):
 				if roads.has(Vector2i(i, j)):
 					draw_mesh(roads[Vector2i(i, j)], null, Transform2D.IDENTITY, Color(1, 1, 1, smoothstep(0.1, 0.16, scale_px)))
-	if _way.size() > 1:
-		draw_polyline(_way, Color("8a2f18"), maxf(9.0, 7.0 / scale_px))
-		draw_polyline(_way, Color("ff8a52"), maxf(7.0, 4.5 / scale_px))
+	for pair: Array in [[client.guide.to_job, JOB], [client.guide.to_mark, MARK]]:
+		var line: PackedVector2Array = pair[0].line
+		if line.size() > 1:
+			draw_polyline(line, (pair[1] as Color).darkened(0.6), maxf(9.0, 7.0 / scale_px))
+			draw_polyline(line, pair[1], maxf(7.0, 4.5 / scale_px))
 	draw_set_transform_matrix(Transform2D.IDENTITY)
 	var spot := func(w: Vector3, hold := false) -> Vector2:
 		var p := (Vector2(w.x - at.x, w.z - at.z) * scale_px).rotated(angle) + mid
@@ -118,7 +104,7 @@ func _draw() -> void:
 		return p
 	var inside := func(p: Vector2) -> bool: return p.x > 6.0 and p.y > 6.0 and p.x < size.x - 6.0 and p.y < size.y - 6.0
 	var font := get_theme_default_font()
-	for list: Array in [] if not turns and scale_px < 0.085 else [[client.plan.shops, "$", Color("8fd0c8")], [client.plan.clinics, "+", Color("e9857a")], [client.plan.stations, "P", Color("7fb4d8")]]:
+	for list: Array in [] if not turns and scale_px < 0.1 else [[client.plan.shops, "$", Color("8fd0c8")], [client.plan.clinics, "+", Color("e9857a")], [client.plan.stations, "P", Color("7fb4d8")]]:
 		for q: Vector3 in list[0]:
 			var p: Vector2 = spot.call(q)
 			if inside.call(p):
@@ -128,7 +114,7 @@ func _draw() -> void:
 		for n: Array in client.plan.names:
 			var p: Vector2 = spot.call(Vector3(n[1], 0, n[2]))
 			var town: bool = n[4]
-			if inside.call(p) and (town or scale_px > 0.085):
+			if inside.call(p) and (town or scale_px > 0.1):
 				draw_string_outline(font, p + Vector2(-90, 5), n[0], HORIZONTAL_ALIGNMENT_CENTER, 180, 15 if town else 12, 5, Color(0.03, 0.06, 0.07, 0.8))
 				draw_string(font, p + Vector2(-90, 5), n[0], HORIZONTAL_ALIGNMENT_CENTER, 180, 15 if town else 12, Color("f7f0dd") if town else Color("d5d9d2"))
 	for d: Dictionary in client.drops.values():
@@ -158,7 +144,9 @@ func _draw() -> void:
 		var wave := fmod(Time.get_ticks_msec() / 900.0, 1.0)
 		draw_circle(p, 5.0, Color("ff7f50"))
 		draw_arc(p, 6.0 + wave * 9.0, 0, TAU, 20, Color(1.0, 0.5, 0.31, 1.0 - wave), 2.0, true)
-	var me: Vector2 = spot.call(client.state.pos)
+	if client.guide.marked:
+		_pin(spot.call(client.guide.mark, true))
+	var me: Vector2 = spot.call(client.state.pos, not turns)
 	var dir := Vector2(0, -1).rotated(angle - client.state.yaw)
 	var side := dir.orthogonal()
 	draw_colored_polygon(PackedVector2Array([me + dir * 13.0, me - dir * 9.0 + side * 9.5, me - dir * 4.5, me - dir * 9.0 - side * 9.5]), Color(0.04, 0.08, 0.1))
@@ -167,6 +155,15 @@ func _draw() -> void:
 	if turns: # where north is
 		var n := mid + Vector2(0, -1).rotated(angle) * (mid.x - 12.0)
 		draw_string(font, n + Vector2(-8, 5), "N", HORIZONTAL_ALIGNMENT_CENTER, 16, 13, Color("f2ead8"))
+
+
+## What one has marked. Its point is the place.
+func _pin(p: Vector2) -> void:
+	for step: Array in [[2.0, Color(0.07, 0.03, 0.12)], [0.0, MARK]]:
+		var r: float = 7.5 + step[0]
+		draw_colored_polygon(PackedVector2Array([p + Vector2(0, step[0] * 1.5), p + Vector2(-r * 0.86, -12.0), p + Vector2(r * 0.86, -12.0)]), step[1])
+		draw_circle(p + Vector2(0, -15.0), r, step[1])
+	draw_circle(p + Vector2(0, -15.0), 3.0, Color.WHITE)
 
 
 func _diamond(p: Vector2, r: float, col: Color) -> void:

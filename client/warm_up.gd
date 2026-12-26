@@ -37,7 +37,7 @@ func _ready() -> void:
 	for m in CarDB.COUNT:
 		meshes.append(CarKit.near(m))
 		meshes.append(CarKit.far(m))
-	for shader: String in ["fx", "water", "ground", "land", "building", "car_many", "signal"]:
+	for shader: String in ["fx", "water", "ground", "land", "building", "car_many", "signal", "halo", "pool"]:
 		var box := BoxMesh.new()
 		box.material = Looks.material(shader)
 		meshes.append(box)

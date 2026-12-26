@@ -1,15 +1,13 @@
 class_name Hud
 extends CanvasLayer
-## What lies over the picture: map, health, money, the job, and the menus one
-## opens in the game.
+## What lies over the picture: map, health, money, the job, how much one is wanted,
+## and the menus one opens in the game.
 
 var client: GameClient
 
 var _face: Control ## everything that is drawn by hand
 var _map: MapView
-var _large: MapView
-var _pause: PanelContainer
-var _controls: ControlsPanel
+var _menu: PauseMenu
 var _shop: PanelContainer
 var _shop_list: VBoxContainer
 var _line: LineEdit
@@ -19,6 +17,9 @@ var _hit := 0.0
 var _hit_over := false
 var _hurts: Array = [] ## [from where, seconds left]
 var _red := 0.0
+var _had := -1 ## the cash of a moment ago
+var _change := 0 ## what came or went, shown beside it for a while
+var _change_left := 0.0
 var _font: Font
 
 
@@ -40,15 +41,12 @@ func start() -> void:
 	_map.size = Vector2(230, 190)
 	_map.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_KEEP_SIZE, 20)
 	_face.add_child(_map)
-	_large = MapView.new()
-	_large.client = client
-	_large.turns = false
-	_large.scale_px = 0.0625
-	_large.size = Vector2(1080, 640)
-	_large.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_KEEP_SIZE)
-	_large.visible = false
-	_face.add_child(_large)
-	_make_pause()
+	_menu = PauseMenu.new()
+	_menu.client = client
+	_menu.closed.connect(func() -> void:
+		client.paused = false
+		_mouse())
+	_menu.theme = UiKit.theme()
 	_make_shop()
 	if client.hosted:
 		var homes := PackedStringArray()
@@ -68,30 +66,7 @@ func start() -> void:
 			client.say(text)
 		_stop_typing())
 	_face.add_child(_line)
-
-
-func _make_pause() -> void:
-	_pause = PanelContainer.new()
-	_pause.custom_minimum_size = Vector2(420, 0)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 9)
-	_pause.add_child(v)
-	v.add_child(UiKit.label("Joyride", 26, UiKit.AMBER))
-	v.add_child(UiKit.button("Back to the game", func() -> void: set_paused(false)))
-	UiKit.options(v, get_tree())
-	var how := UiKit.button("Controls", func() -> void:
-		_pause.visible = false
-		_controls.open())
-	v.add_child(how)
-	v.add_child(UiKit.button("Leave the game", func() -> void:
-		client.leave()
-		client.closed.emit("")))
-	_centre(_pause)
-	_controls = ControlsPanel.new()
-	_centre(_controls)
-	_controls.done.connect(func() -> void:
-		_pause.visible = true
-		how.grab_focus.call_deferred())
+	add_child(_menu) # over everything else
 
 
 func _make_shop() -> void:
@@ -100,8 +75,8 @@ func _make_shop() -> void:
 	_shop_list = VBoxContainer.new()
 	_shop_list.add_theme_constant_override("separation", 7)
 	_shop.add_child(_shop_list)
-	_shop_list.add_child(UiKit.label("Chandlery", 24, UiKit.AMBER))
-	_shop_list.add_child(UiKit.label("Rope, lamp oil, and what is under the counter.", 14, UiKit.MUTED))
+	_shop_list.add_child(UiKit.label("Store", 24, UiKit.AMBER))
+	_shop_list.add_child(UiKit.label("What the shelves do not show.", 14, UiKit.MUTED))
 	for k in GameServer.GOODS.size():
 		var g: Array = GameServer.GOODS[k]
 		_shop_list.add_child(UiKit.button("%s   —   %s" % [g[0], Money.text(g[1])], func() -> void: client.buy(k)))
@@ -119,19 +94,19 @@ func _centre(panel: Control) -> void:
 	panel.visible = false
 
 
-func set_paused(p: bool) -> void:
-	_pause.visible = p
-	client.paused = p
+func set_paused(p: bool, into_map := false) -> void:
 	if p:
-		UiKit.focus_first(_pause)
-	else:
-		_controls.visible = false
-		Settings.save_settings()
-	_mouse()
+		if _shop.visible:
+			_shop.visible = false
+		client.paused = true
+		_menu.open(into_map)
+		_mouse()
+	elif _menu.visible:
+		_menu.close()
 
 
 func wants_mouse() -> bool:
-	return _pause != null and _line != null and (_pause.visible or _controls.visible or _shop.visible or _line.visible)
+	return _menu != null and _line != null and (_menu.visible or _shop.visible or _line.visible)
 
 
 func shop_open() -> bool:
@@ -140,7 +115,7 @@ func shop_open() -> bool:
 
 func shop_near() -> bool:
 	for s in client.plan.shops:
-		if s.distance_to(client.state.pos) < 6.0:
+		if s.distance_to(client.state.pos) < 4.0:
 			return true
 	return false
 
@@ -166,21 +141,6 @@ func _stop_typing() -> void:
 	_mouse()
 
 
-## One step back out of whatever is open. False if nothing is.
-func _back() -> bool:
-	if _controls.visible:
-		_controls.close()
-	elif _pause.visible:
-		set_paused(false)
-	elif _shop.visible:
-		toggle_shop()
-	elif _large.visible:
-		_large.visible = false
-	else:
-		return false
-	return true
-
-
 func _start_typing() -> void:
 	_line.visible = true
 	client.typing = true
@@ -188,25 +148,23 @@ func _start_typing() -> void:
 	_line.grab_focus.call_deferred()
 
 
-func _pad(button: JoyButton) -> void:
-	match button:
+func _pad(event: InputEventJoypadButton) -> void:
+	if _menu.visible:
+		if _menu.press(event):
+			get_viewport().set_input_as_handled()
+		return
+	match event.button_index:
 		JOY_BUTTON_START:
-			if _shop.visible:
-				toggle_shop()
-			else:
-				_large.visible = false
-				set_paused(not client.paused)
+			set_paused(true)
+		JOY_BUTTON_BACK:
+			if Pad.menu:
+				return
+			set_paused(true, true)
 		JOY_BUTTON_B:
 			# Only if there was something to close: otherwise it is for the game.
-			if not _back():
+			if not _shop.visible:
 				return
-		JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER:
-			if not _large.visible:
-				return
-			_large.zoom(1 if button == JOY_BUTTON_RIGHT_SHOULDER else -1)
-		JOY_BUTTON_BACK:
-			if not Pad.menu:
-				_large.visible = not _large.visible
+			toggle_shop()
 		JOY_BUTTON_DPAD_LEFT:
 			if Pad.menu:
 				return
@@ -224,29 +182,32 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	var pad := event as InputEventJoypadButton
 	if pad != null and pad.pressed and client != null and client.in_game and _line != null and not _line.visible:
-		_pad(pad.button_index)
+		_pad(pad)
 
 
 func _input(event: InputEvent) -> void:
-	var button := event as InputEventMouseButton
-	if button != null and button.pressed and _large != null and _large.visible and button.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
-		_large.zoom(1 if button.button_index == MOUSE_BUTTON_WHEEL_UP else -1)
-		get_viewport().set_input_as_handled()
-		return
 	var key := event as InputEventKey
-	if key == null or not key.pressed or key.echo or client == null or not client.in_game or _line == null:
+	if key == null or not key.pressed or key.echo and (_menu == null or not _menu.visible) or client == null or not client.in_game or _line == null:
 		return
 	if _line.visible:
 		if key.keycode == KEY_ESCAPE:
 			_stop_typing()
 		return
+	if _menu.visible:
+		Pad.keys_touched()
+		if _menu.press(key):
+			get_viewport().set_input_as_handled()
+		return
 	match key.physical_keycode:
 		KEY_ESCAPE:
-			if not _back():
+			if _shop.visible:
+				toggle_shop()
+			else:
 				set_paused(true)
 			get_viewport().set_input_as_handled()
 		KEY_M:
-			_large.visible = not _large.visible
+			set_paused(true, true)
+			get_viewport().set_input_as_handled()
 		KEY_T:
 			if not client.paused:
 				_start_typing()
@@ -285,6 +246,12 @@ func hurt(from: Vector3, harm: int) -> void:
 func _process(delta: float) -> void:
 	_hit = maxf(_hit - delta, 0.0)
 	_red = maxf(_red - delta * 0.7, 0.0)
+	_change_left = maxf(_change_left - delta, 0.0)
+	if client != null and client.in_game and client.stat_snapshots > 0 and client.cash != _had:
+		if _had >= 0:
+			_change = client.cash - _had + (_change if _change_left > 0.0 else 0)
+			_change_left = 4.0
+		_had = client.cash
 	for list: Array in [_notes, _chat, _hurts]:
 		for k in range(list.size() - 1, -1, -1):
 			list[k][-1] -= delta
@@ -336,26 +303,27 @@ func _draw_face() -> void:
 		var ammo := "reloading" if st.reload_left > 0.0 else "%d / %d" % [st.mag[st.slot], st.spare[st.slot]]
 		_text(Vector2(32, y + 24), ammo, 18, UiKit.AMBER, HORIZONTAL_ALIGNMENT_RIGHT, 246)
 
-	# Money and the job. All that stands at the top makes room for the stats bar.
+	# The job. All that stands at the top makes room for the stats bar.
 	var top := StatsBar.room()
-	_panel(Rect2(20, top + 20, 270, 84 if client.has_job else 40))
-	_text(Vector2(34, top + 47), Money.text(client.cash), 20, UiKit.PAPER)
 	if client.has_job:
+		_panel(Rect2(20, top + 20, 270, 58))
 		var left := maxi(int((client.job_until - client.server_time) / 60.0), 0)
-		_text(Vector2(34, top + 72), "Deliver for %s" % Money.text(client.job_pay), 16, UiKit.AMBER)
-		_text(Vector2(34, top + 72), "%d:%02d" % [left / 60, left % 60], 16, UiKit.RED if left < 20 else UiKit.PAPER, HORIZONTAL_ALIGNMENT_RIGHT, 242)
-		_text(Vector2(34, top + 93), "%s to go" % miles(client.job_goal.distance_to(st.pos)), 14, UiKit.MUTED)
+		_text(Vector2(34, top + 45), "Deliver for %s" % Money.text(client.job_pay), 16, UiKit.AMBER)
+		_text(Vector2(34, top + 45), "%d:%02d" % [left / 60, left % 60], 16, UiKit.RED if left < 20 else UiKit.PAPER, HORIZONTAL_ALIGNMENT_RIGHT, 242)
+		_text(Vector2(34, top + 67), "%s to go" % miles(client.job_goal.distance_to(st.pos)), 14, UiKit.MUTED)
 
-	# How much the police want one: lamps that light one after the other.
+	# How much the police want one, and the money. The stars say it all: they are there
+	# while one is wanted, and blink while the police do not know where one is.
+	var y2 := top + 22.0
 	if client.heat > 0.0:
-		_panel(Rect2(mid.x - 112, top + 18, 224, 34))
-		var blink := client.seen and Time.get_ticks_msec() / 240 % 2 == 0
-		for k in 4:
-			var fill := clampf(client.heat / 25.0 - k, 0.0, 1.0)
-			var r := Rect2(mid.x - 100 + k * 51.0, top + 28, 46, 13)
-			_face.draw_rect(r, Color(1, 1, 1, 0.12))
-			_face.draw_rect(Rect2(r.position, Vector2(46.0 * fill, 13)), (Color("ff4136") if k % 2 == 0 else Color("3f7bff")) if blink else UiKit.AMBER)
-		_text(Vector2(mid.x - 150, top + 70), "The police see you" if client.seen else "Stay out of sight", 14, UiKit.PAPER if client.seen else UiKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER, 300)
+		var lit := ceili(client.heat / 25.0)
+		var on := client.seen or Time.get_ticks_msec() / 350 % 2 == 0
+		for k in STARS:
+			_star(Vector2(size.x - 38.0 - (STARS - 1 - k) * 36.0, y2 + 15.0), 16.0, k < lit, on)
+		y2 += 38.0
+	_text(Vector2(size.x - 320, y2 + 21.0), Money.text(client.cash), 25, Color("a9dba0"), HORIZONTAL_ALIGNMENT_RIGHT, 300)
+	if _change_left > 0.0 and _change != 0:
+		_text(Vector2(size.x - 320, y2 + 47.0), ("+" if _change > 0 else "−") + Money.text(absi(_change)), 18, Color(Color("a9dba0") if _change > 0 else UiKit.RED, minf(_change_left, 1.0)), HORIZONTAL_ALIGNMENT_RIGHT, 300)
 
 	# The crosshair.
 	if (st.car == 0 or st.seat != 0) and st.alive and st.slot != WeaponDB.FISTS:
@@ -372,6 +340,7 @@ func _draw_face() -> void:
 		_text(Vector2(size.x - 250, size.y - 222), "%d" % int(Vector2(client.car.vel.x, client.car.vel.z).length() * 2.23694), 34, UiKit.PAPER, HORIZONTAL_ALIGNMENT_RIGHT, 168)
 		_text(Vector2(size.x - 58, size.y - 222), "mph", 14, UiKit.MUTED)
 
+	_draw_bend(size)
 	_draw_marks()
 	_draw_words(size, mid)
 	var hint := _hint()
@@ -381,8 +350,44 @@ func _draw_face() -> void:
 		_text(Vector2(0, mid.y - 20), "Somebody fetches you from the hospital …", 28, UiKit.PAPER, HORIZONTAL_ALIGNMENT_CENTER, size.x)
 	if (Input.is_physical_key_pressed(KEY_TAB) or Pad.down(JOY_BUTTON_DPAD_UP)) and not client.typing:
 		_draw_board(mid)
-	if _large.visible:
-		_text(Vector2(0, size.y - 14), "%s: closer and further" % ("LB, RB" if Pad.active else "Mouse wheel"), 14, UiKit.PAPER, HORIZONTAL_ALIGNMENT_CENTER, size.x)
+
+## The next bend of the way one is shown, over the small map.
+func _draw_bend(size: Vector2) -> void:
+	var g := client.guide
+	var marks := g.marked and g.to_mark.line.size() > 1
+	var way := g.to_mark if marks else g.to_job
+	if way.line.size() < 2:
+		return
+	var at := Vector2(client.state.pos.x, client.state.pos.z)
+	var bend := way.next_bend(at)
+	var col := MapView.MARK.lightened(0.3) if marks else MapView.JOB
+	var box := Rect2(size.x - 250, size.y - 296, 230, 40)
+	_panel(box)
+	var mid := box.position + Vector2(26, 20)
+	var round_by: float = clampf(bend[1], -2.4, 2.4) if not bend.is_empty() else 0.0
+	# An arrow that comes from below and goes off that way.
+	var to := Vector2(0, -1).rotated(round_by)
+	_face.draw_polyline(PackedVector2Array([mid + Vector2(0, 13), mid, mid + to * 9.0]), col, 4.5, true)
+	var tip := mid + to * 15.0
+	_face.draw_colored_polygon(PackedVector2Array([tip, tip - to * 9.0 + to.orthogonal() * 7.0, tip - to * 9.0 - to.orthogonal() * 7.0]), col)
+	var left: float = bend[0] if not bend.is_empty() else way.length(Guide.nearest(way.line, at, 60))
+	_text(box.position + Vector2(50, 26), miles(left), 18, UiKit.PAPER)
+	_text(box.position + Vector2(50, 26), "" if not bend.is_empty() else "straight on", 14, UiKit.MUTED, HORIZONTAL_ALIGNMENT_RIGHT, 168)
+
+
+const STARS := 4
+
+
+func _star(at: Vector2, r: float, lit: bool, on: bool) -> void:
+	for layer in 2:
+		var points := PackedVector2Array()
+		var far := r + (3.0 if layer == 0 else 0.0)
+		for k in 10:
+			points.append(at + Vector2(0, -far * (1.0 if k % 2 == 0 else 0.46)).rotated(k * TAU / 10.0))
+		var col := Color(0.02, 0.04, 0.05, 0.75)
+		if layer == 1:
+			col = UiKit.PAPER if lit and on else Color(0.75, 0.8, 0.8, 0.28 if lit else 0.12)
+		_face.draw_colored_polygon(points, col)
 
 
 ## A distance the way road signs give it.
@@ -410,6 +415,8 @@ func _draw_marks() -> void:
 		for d: Dictionary in client.drops.values():
 			if d.pos.distance_to(client.state.pos) < (2500.0 if d.tide else 260.0):
 				marks.append([d.pos, Color("ffd36b") if d.tide else UiKit.AMBER, Money.text(d.pay)])
+	if client.guide.marked:
+		marks.append([client.guide.mark, MapView.MARK.lightened(0.25), ""])
 	for m: Array in marks:
 		var at: Vector3 = m[0] + Vector3(0, 2.4, 0)
 		if cam.is_position_behind(at):
@@ -422,7 +429,7 @@ func _draw_marks() -> void:
 
 
 func _draw_words(size: Vector2, _mid: Vector2) -> void:
-	var y := 118.0 + StatsBar.room()
+	var y := 96.0 + StatsBar.room()
 	for n: Array in _notes:
 		var col: Color = n[1]
 		col.a = clampf(n[2], 0.0, 1.0)
@@ -468,7 +475,7 @@ func _hint() -> Array:
 			if d.pos.distance_to(st.pos) < 4.0:
 				return ["take", "take the cargo, %s" % Money.text(d.pay)]
 		if shop_near() and not _shop.visible:
-			return ["take", "see what the chandler has"]
+			return ["take", "see what the store sells"]
 	var best: Remote = null
 	var least := CarMotor.GET_IN
 	for r: Remote in client.remotes.values():

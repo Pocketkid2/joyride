@@ -10,7 +10,7 @@ extends RefCounted
 ## In a building's own directions x runs along the street and -z is its front.
 
 enum { PLASTER, BRICK, BOARDS, BATTENS, SHINGLE, LOGS, RIBBED, CONTAINER, TILES, ROOFING, GLOW, GLASS, CONCRETE, STONE, PLANKS, GARAGE_DOOR }
-enum { NONE, SASH, WIDE, PUNCHED, CURTAIN, RIBBON, OVER_SHOPS, GLASS_OVER_SHOPS, CAR_PARK, BALCONY, SHOP, TALL, HIGH_UP, SLIT }
+enum { NONE, SASH, WIDE, PUNCHED, CURTAIN, RIBBON, OVER_SHOPS, GLASS_OVER_SHOPS, CAR_PARK, BALCONY, SHOP, TALL, HIGH_UP, SLIT, INDOORS, GOODS }
 ## As in tools/world/build.gd.
 enum { RANCH, CRAFTSMAN, COLONIAL, SPANISH, MODERN, VICTORIAN, BUNGALOW, STILTS, FARMHOUSE, MANSION, CABIN }
 const PART := 1 << 24
@@ -87,10 +87,26 @@ func tile(x0: float, z0: float, size: float) -> void:
 				# Every one belongs to one square of 32 m only.
 				if x >= i * Island.CELL - Island.HALF and x < (i + 1) * Island.CELL - Island.HALF and z >= j * Island.CELL - Island.HALF and z < (j + 1) * Island.CELL - Island.HALF:
 					add(o)
+			for r in isl.rooms_near((i + 0.5) * Island.CELL - Island.HALF, (j + 0.5) * Island.CELL - Island.HALF):
+				var o := isl.room_ob[r]
+				if Island._cell(isl.ob_x[o], isl.ob_z[o]) == j * Island.CELLS + i:
+					room(r)
 	for m in isl.cranes.size():
 		var p := isl.cranes[m]
 		if p.x >= x0 and p.z >= z0 and p.x < x0 + size and p.z < z0 + size:
 			_crane(p, isl.crane_yaws[m], m)
+
+
+## From here on everything is measured in the directions of this box.
+func _begin(o: int) -> void:
+	var look := isl.ob_look[o]
+	_t = Transform3D(Basis(Vector3(isl.ob_c[o], 0, isl.ob_s[o]), Vector3.UP, Vector3(-isl.ob_s[o], 0, isl.ob_c[o])), Vector3(isl.ob_x[o], 0, isl.ob_z[o]))
+	_id = 0.02 + (hash(o) & 1023) / 1050.0
+	_style = look & 15
+	_pal = (look >> 10) & 63
+	_chance = (look >> 16) & 255
+	k.tag1 = Vector2.ZERO
+	k.tag = Vector2(0, 0)
 
 
 func add(o: int) -> void:
@@ -106,13 +122,7 @@ func add(o: int) -> void:
 		if kind == Island.OB_RAIL or kind == Island.OB_WALL or kind == Island.OB_SIGN and look & 15 != 8 or kind == Island.OB_CRANE:
 			return
 		y0 -= 4.0
-	_t = Transform3D(Basis(Vector3(isl.ob_c[o], 0, isl.ob_s[o]), Vector3.UP, Vector3(-isl.ob_s[o], 0, isl.ob_c[o])), Vector3(isl.ob_x[o], 0, isl.ob_z[o]))
-	_id = 0.02 + (hash(o) & 1023) / 1050.0
-	_style = look & 15
-	_pal = (look >> 10) & 63
-	_chance = (look >> 16) & 255
-	k.tag1 = Vector2.ZERO
-	k.tag = Vector2(0, 0)
+	_begin(o)
 	var floors := (look >> 4) & 63
 	match kind:
 		Island.OB_HOUSE:
@@ -1231,7 +1241,8 @@ func _tower(hx: float, hz: float, y0: float, y1: float, look: int) -> void:
 
 # ------------------------------------------------------------ shops
 
-func _shop(hx: float, hz: float, y0: float, y1: float, floors: int) -> void:
+## `hollow` leaves out the walls, for a building one can go into.
+func _shop(hx: float, hz: float, y0: float, y1: float, floors: int, hollow := false) -> void:
 	var front := _t * Vector3(0, 0, -hz - 0.3)
 	var floor_y := maxf(isl.ground(front.x, front.z, y1).x, y0 + 0.3) + 0.06
 	var sign_col := _of(SIGNS, _pal)
@@ -1254,10 +1265,11 @@ func _shop(hx: float, hz: float, y0: float, y1: float, floors: int) -> void:
 						_post(Vector3(-hx + 0.2 + m * (hx * 2.0 - 0.4) / int(hx / 2.6), floor_y - 0.2, -hz - 1.9), 0.13, 3.6, _c("e8e4d8"))
 				_on_the_roof(hx, hz, y1, 4, false)
 		1: # a diner: chrome, a rounded top and a ribbon of colour
-			_mat(PLASTER, SHOP)
-			_ring(-hx, -hz, hx, hz, floor_y, y1, floor_y, _c("cfc9b8"), 4.0)
-			_mat(CONCRETE)
-			_ring(-hx, -hz, hx, hz, y0, floor_y, floor_y, _c("9a9890"))
+			if not hollow:
+				_mat(PLASTER, SHOP)
+				_ring(-hx, -hz, hx, hz, floor_y, y1, floor_y, _c("cfc9b8"), 4.0)
+				_mat(CONCRETE)
+				_ring(-hx, -hz, hx, hz, y0, floor_y, floor_y, _c("9a9890"))
 			_mat(PLASTER)
 			k.tag.y = 0.0
 			_slab(Vector3(0, y1 + 0.1, 0), Vector3(hx + 0.6, 0.18, hz + 0.6), sign_col)
@@ -1265,8 +1277,6 @@ func _shop(hx: float, hz: float, y0: float, y1: float, floors: int) -> void:
 				_slab(Vector3(0, y1 + 0.42, 0), Vector3(hx + 0.2, 0.16, hz + 0.2), _c("ffffff"))
 				_mat(GLOW)
 				_box(Vector3(0, y1 + 1.3, -hz * 0.6), Vector3(hx * 0.5, 0.55, 0.12), sign_col.lightened(0.2))
-				_mat(PLASTER)
-				_door(hx * 0.1, -hz, floor_y, _c("b0b4b4"), 0.75, 2.3, true)
 		2: # as large as a field, with one great door
 			_mat(CONCRETE)
 			_ring(-hx, -hz, hx, hz, y0, y1, floor_y, col)
@@ -1288,13 +1298,15 @@ func _shop(hx: float, hz: float, y0: float, y1: float, floors: int) -> void:
 							_box(Vector3(s * x, floor_y + 3.0, -hz - 0.03), Vector3(1.6, 3.0, 0.05), sign_col.darkened(0.25))
 				_on_the_roof(hx, hz, y1, 7, false)
 		3: # something quick to eat
-			_shop_front(hx, hz, y0, y1, floor_y, col, BRICK if _chance & 1 else PLASTER)
+			if not hollow:
+				_shop_front(hx, hz, y0, y1, floor_y, col, BRICK if _chance & 1 else PLASTER)
 			_roof(Vector3(0, y1, 0), hx, hz, hz * 0.55, 0.7, sign_col.darkened(0.15), ROOFING, col, PLASTER, true)
 			if level < 2:
 				_mat(GLOW)
 				_box(Vector3(0, y1 + 0.75, -hz - 0.35), Vector3(hx * 0.45, 0.5, 0.1), _c("ffe2a0"))
 		4: # what goes with the petrol
-			_shop_front(hx, hz, y0, y1, floor_y, _c("e8e4d8"), PLASTER)
+			if not hollow:
+				_shop_front(hx, hz, y0, y1, floor_y, _c("e8e4d8"), PLASTER)
 			_parapet(hx, hz, y1, 0.75, sign_col, _c("9b9a94"))
 			if level < 2:
 				_mat(PLASTER)
@@ -1338,6 +1350,180 @@ func _shop(hx: float, hz: float, y0: float, y1: float, floors: int) -> void:
 					_quad(Vector3(x + w, floor_y + 2.4, -hz - 0.9), Vector3(x - w, floor_y + 2.4, -hz - 0.9), Vector3(x - w, floor_y + 2.75, -hz), Vector3(x + w, floor_y + 2.75, -hz), sign_col if m % 2 == 0 else _c("ffffff"))
 				_mat(GLOW)
 				_box(Vector3(0, y1 + 0.35, -hz - 0.42), Vector3(hx * 0.6, 0.26, 0.05), _c("ffe2a0"))
+
+
+# ------------------------------------------------------------ buildings one can go into
+
+func room(r: int) -> void:
+	var o := isl.room_ob[r]
+	var hx := isl.ob_hx[o]
+	var hz := isl.ob_hz[o]
+	var y := isl.room_y[r]
+	var top := isl.room_top[r]
+	_begin(o)
+	if level < 2:
+		_apron(hx, hz, y)
+	if level > 0:
+		_shop(hx, hz, isl.room_low[r] - (4.0 if level == 2 else 0.0), top, 1)
+		return
+	_shop(hx, hz, isl.room_low[r], top, 1, true)
+	var stuff := BRICK if _style == Rooms.BURGERS and _chance & 1 else PLASTER
+	var out: Color = [_c("cfc9b8"), _c("cfc9b8"), _c("cfc9b8"), _of(STUCCO, _pal >> 1), _c("e8e4d8")][_style]
+	var paint := [_c("f4f1e8"), _of(PASTEL, _pal), _c("e8e4d8"), _of(PASTEL, _pal + 3)][_chance % 4] as Color
+	var sign_col := _of(SIGNS, _pal)
+	_mat(CONCRETE)
+	_ring(-hx, -hz, hx, hz, isl.room_low[r], y, y, _c("9a9890"))
+	_mat(stuff)
+	_ring(-hx, -hz, hx, hz, y + Rooms.HIGH, top, y, out)
+	_mat(CONCRETE, INDOORS)
+	_flat(hx, hz, y, _c("cfc9b8"))
+	_mat(PLASTER, INDOORS)
+	var up := y + Rooms.HIGH
+	_quad(Vector3(-hx, up, -hz), Vector3(hx, up, -hz), Vector3(hx, up, hz), Vector3(-hx, up, hz), _c("e8e4d8"))
+	_mat(GLOW)
+	var n := maxi(int(hx / 2.2), 2)
+	for m in n: # lamps in the ceiling
+		var x := -hx + (m + 0.5) * hx * 2.0 / n
+		for z: float in [-hz * 0.42, hz * 0.42]:
+			_quad(Vector3(x - 0.6, up - 0.02, z - 0.15), Vector3(x + 0.6, up - 0.02, z - 0.15), Vector3(x + 0.6, up - 0.02, z + 0.15), Vector3(x - 0.6, up - 0.02, z + 0.15), _c("ffffff"))
+	var plan := isl.room_plan(r)
+	for p in plan.parts:
+		var at := p.at + Vector3(0, y, 0)
+		match p.what:
+			Rooms.WALL, Rooms.LINTEL:
+				var frame := p.half.y <= 0.05 or minf(p.half.x, p.half.z) <= 0.06
+				_two_faced(at, p.half, hx, hz, PLASTER if frame else stuff, _c("3d4244") if frame else out, paint, y)
+			Rooms.COUNTER:
+				_mat(PLANKS, INDOORS)
+				_box(at, p.half, _c("8d7358"), false)
+				_mat(PLASTER, INDOORS)
+				_slab(at + Vector3(0, p.half.y, 0), Vector3(p.half.x + 0.04, 0.03, p.half.z + 0.04), _c("3d4244"))
+				_till(Vector3(plan.till.x, y + 1.08, plan.till.y), at, p.half)
+			Rooms.SHELF:
+				_mat(PLASTER, GOODS)
+				_box(at, p.half, _c("cfc9b8"))
+			Rooms.COOLER:
+				_mat(PLASTER, GOODS)
+				_box(at, p.half, _c("ffffff"))
+				_mat(PLASTER, INDOORS)
+				_box(at + Vector3(0, p.half.y - 0.14, -p.half.z - 0.02), Vector3(p.half.x, 0.14, 0.03), sign_col)
+				for m in int(p.half.x / 0.45) + 1:
+					_box(Vector3(at.x - p.half.x + m * p.half.x * 2.0 / int(p.half.x / 0.45), at.y, at.z - p.half.z - 0.015), Vector3(0.03, p.half.y, 0.025), _c("2c3436"))
+			Rooms.TABLE:
+				_mat(PLASTER, INDOORS)
+				_slab(at + Vector3(0, p.half.y - 0.03, 0), Vector3(p.half.x, 0.03, p.half.z), _c("e8e4d8"))
+				_post(Vector3(at.x, y, at.z), 0.05, p.half.y * 2.0, _c("5f6a6c"))
+			Rooms.BENCH:
+				_mat(PLASTER, INDOORS)
+				_box(at, p.half, sign_col.darkened(0.15))
+			Rooms.STOOL:
+				_mat(PLASTER, INDOORS)
+				_post(Vector3(at.x, y, at.z), 0.04, p.half.y * 2.0, _c("9da3a4"))
+				_slab(at + Vector3(0, p.half.y - 0.05, 0), Vector3(p.half.x, 0.05, p.half.z), sign_col)
+			Rooms.KITCHEN:
+				_mat(RIBBED, INDOORS)
+				_box(at, p.half, _c("b0b4b4"))
+				_mat(PLASTER, INDOORS)
+				_box(at + Vector3(0, 1.5, 0.05), Vector3(p.half.x * 0.6, 0.25, 0.3), _c("9da3a4"))
+				_mat(GLOW) # what there is to eat
+				for m in 3:
+					_box(Vector3(at.x + (m - 1) * p.half.x * 0.62, y + 2.55, at.z - 0.15), Vector3(p.half.x * 0.27, 0.27, 0.03), [_c("ffe2a0"), sign_col.lightened(0.3), _c("ffffff")][m])
+			Rooms.BIN:
+				_mat(PLASTER, INDOORS)
+				_box(at, p.half, _c("4a5558"))
+	# A lit word over the door, and a mat in front of it.
+	_mat(GLOW)
+	_box(Vector3(plan.door, y + Rooms.HEAD + 0.2, -hz - 0.02), Vector3(0.62, 0.12, 0.03), _c("ff5a36"))
+	_mat(PLASTER)
+	k.tag.y = 0.0
+	_box(Vector3(plan.door, y + 0.01, -hz + 0.8), Vector3(0.75, 0.012, 0.5), _c("2c3436"))
+
+
+## A box whose faces belong to the outside or to the inside.
+func _two_faced(at: Vector3, half: Vector3, hx: float, hz: float, stuff: int, out: Color, paint: Color, floor_y: float) -> void:
+	for m in 4:
+		var n: Vector2 = [Vector2(0, 1), Vector2(1, 0), Vector2(0, -1), Vector2(-1, 0)][m]
+		var t := Vector2(n.y, -n.x)
+		var mid := Vector2(at.x, at.z) + Vector2(n.x * half.x, n.y * half.z)
+		var wide := absf(t.x) * half.x + absf(t.y) * half.z
+		var inside := absf(mid.x) < hx - 0.02 and absf(mid.y) < hz - 0.02
+		_mat(PLASTER if inside else stuff, INDOORS if inside else NONE)
+		var a := mid - t * wide
+		var b := mid + t * wide
+		_wall(a, b, at.y - half.y, at.y + half.y, floor_y, paint if inside else out)
+	_mat(PLASTER, INDOORS)
+	var x := half.x
+	var z := half.z
+	_quad(at + Vector3(-x, half.y, z), at + Vector3(x, half.y, z), at + Vector3(x, half.y, -z), at + Vector3(-x, half.y, -z), paint)
+	_quad(at + Vector3(-x, -half.y, -z), at + Vector3(x, -half.y, -z), at + Vector3(x, -half.y, z), at + Vector3(-x, -half.y, z), paint.darkened(0.2))
+
+
+## Where one pays, on the counter nearest to where the customer stands.
+func _till(from: Vector3, at: Vector3, half: Vector3) -> void:
+	var p := Vector3(clampf(from.x, at.x - half.x + 0.3, at.x + half.x - 0.3), from.y, clampf(from.z, at.z - half.z + 0.3, at.z + half.z - 0.3))
+	_box(p + Vector3(0, 0.08, 0), Vector3(0.2, 0.08, 0.2), _c("2c3436"))
+	_mat(GLOW)
+	_box(p + Vector3(0, 0.3, 0), Vector3(0.14, 0.1, 0.14), _c("40666a"))
+
+
+## The concrete a station or a diner stands on, from the pavement to behind the house.
+## It lies on the ground as that is, which is level here.
+func _apron(hx: float, hz: float, y: float) -> void:
+	var petrol := _style == Rooms.PETROL
+	var wide := 18.0 if petrol else hx + 3.0
+	var from := -26.6 if petrol else -14.6
+	var to := hz + 1.4
+	var nx := 12 if level == 0 else 4
+	var nz := 11 if level == 0 else 4
+	var up := 0.025 if level == 0 else 0.06
+	var high := PackedFloat32Array()
+	for j in nz + 1:
+		for i in nx + 1:
+			var p := _t * Vector3(lerpf(-wide, wide, float(i) / nx), 0, lerpf(from, to, float(j) / nz))
+			high.append(isl.ground(p.x, p.z, y + 2.0).x + up)
+	_mat(CONCRETE)
+	var col := _c("b9b6ab")
+	for j in nz:
+		for i in nx:
+			var x0 := lerpf(-wide, wide, float(i) / nx)
+			var x1 := lerpf(-wide, wide, float(i + 1) / nx)
+			var z0 := lerpf(from, to, float(j) / nz)
+			var z1 := lerpf(from, to, float(j + 1) / nz)
+			var c := j * (nx + 1) + i
+			_quad(Vector3(x0, high[c + nx + 1], z1), Vector3(x1, high[c + nx + 2], z1), Vector3(x1, high[c + 1], z0), Vector3(x0, high[c], z0), col,
+					Vector2(x0, z1), Vector2(x1, z1), Vector2(x1, z0), Vector2(x0, z0))
+	if level > 0:
+		return
+	_mat(PLASTER)
+	k.tag.y = 0.0
+	var line := _c("f4f1e8")
+	var n := int(wide / 1.45)
+	for m in n + 1: # places to park in front of the door
+		var x := -wide + 0.4 + m * (wide * 2.0 - 0.8) / n
+		_flat_strip(x - 0.05, x + 0.05, -hz - 5.6, -hz - 1.4, y, line)
+	if petrol: # yellow round the pumps
+		for s: float in [-5.0, 5.0]:
+			for t: float in [-1.0, 1.0]:
+				_flat_strip(s - 1.5, s + 1.5, -16.0 + t * 0.75 - 0.05, -16.0 + t * 0.75 + 0.05, y, _c("c8902f"))
+
+
+## A line painted on that, which follows the ground.
+func _flat_strip(x0: float, x1: float, z0: float, z1: float, y: float, col: Color) -> void:
+	var along := z1 - z0 > x1 - x0
+	var n := maxi(int(maxf(z1 - z0, x1 - x0) / 1.5), 1)
+	var was := Vector2.ZERO
+	for m in n + 1:
+		var u := float(m) / n
+		var a := _t * (Vector3(x0, 0, lerpf(z1, z0, u)) if along else Vector3(lerpf(x0, x1, u), 0, z1))
+		var b := _t * (Vector3(x1, 0, lerpf(z1, z0, u)) if along else Vector3(lerpf(x0, x1, u), 0, z0))
+		var now := Vector2(isl.ground(a.x, a.z, y + 2.0).x, isl.ground(b.x, b.z, y + 2.0).x) + Vector2(0.045, 0.045)
+		if m > 0:
+			var v := float(m - 1) / n
+			if along:
+				_quad(Vector3(x0, was.x, lerpf(z1, z0, v)), Vector3(x1, was.y, lerpf(z1, z0, v)), Vector3(x1, now.y, lerpf(z1, z0, u)), Vector3(x0, now.x, lerpf(z1, z0, u)), col)
+			else:
+				_quad(Vector3(lerpf(x0, x1, v), was.x, z1), Vector3(lerpf(x0, x1, u), now.x, z1), Vector3(lerpf(x0, x1, u), now.y, z0), Vector3(lerpf(x0, x1, v), was.y, z0), col)
+		was = now
 
 
 func _shop_front(hx: float, hz: float, y0: float, y1: float, floor_y: float, col: Color, stuff: int) -> void:

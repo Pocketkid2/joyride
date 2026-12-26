@@ -31,11 +31,8 @@ func report(p: ServerPlayer, how_bad: float, at: Vector3, seen_from: float) -> v
 	var known := p.level() > 0 and game.tick - p.seen_tick < FORGET_AFTER
 	if not known and not game.crowd.witness(at, seen_from):
 		return
-	var before := p.level()
 	p.heat = minf(p.heat + how_bad, 100.0)
 	p.seen_tick = game.tick
-	if p.level() > before:
-		game.note(p, Protocol.NOTE_BAD, "Somebody saw that. The police are coming." if before == 0 else "The police want you more.")
 
 
 ## Every tick: the cars.
@@ -149,8 +146,13 @@ func _officer(o: Person, dt: float) -> void:
 			game.remove(o)
 		return
 	var d := goal - o.pos
-	cmd.yaw = atan2(-d.x, -d.z)
 	var near := 1.0 if not over else 2.0
+	if cmd.buttons & InputCmd.AIM == 0:
+		var step := by_the_door(game.plan, o.pos, goal)
+		if step != goal:
+			d = step - o.pos
+			near = 0.3
+	cmd.yaw = atan2(-d.x, -d.z)
 	if Vector2(d.x, d.z).length() > near and cmd.buttons & InputCmd.AIM == 0:
 		cmd.move_y = 127
 		cmd.buttons |= InputCmd.SPRINT
@@ -164,11 +166,69 @@ func _officer(o: Person, dt: float) -> void:
 	o.yaw = o.st.yaw
 
 
+## Where to walk next to get from one place to another when one of them is in a store:
+## round the house if need be, and in or out by the door.
+static func by_the_door(plan: Island, from: Vector3, to: Vector3) -> Vector3:
+	var r := plan.room_at(to)
+	var s := plan.room_at(from)
+	if r == s:
+		return to if r >= 0 else _round_houses(plan, from, to)
+	var leaves := s >= 0
+	var room := s if leaves else r
+	var o := plan.room_ob[room]
+	var hx := plan.ob_hx[o]
+	var hz := plan.ob_hz[o]
+	var at := plan.to_room(room, from)
+	var door := plan.room_plan(room).door
+	var before := absf(at.x - door) < 0.45
+	var next: Vector2
+	if leaves:
+		next = Vector2(door, -hz - 1.6 if before else -hz + 1.1)
+	elif before and at.z < -hz + 0.2:
+		next = Vector2(door, -hz + 1.1)
+	elif at.z < -hz - 0.35:
+		next = Vector2(door, -hz - 1.0)
+	else: # beside the house or behind it
+		return _round_houses(plan, from, plan.in_room(room, Vector3(door, 0.0, -hz - 1.0)))
+	return plan.in_room(room, Vector3(next.x, at.y, next.y))
+
+
+## Past the corner of a store that stands in the way.
+static func _round_houses(plan: Island, from: Vector3, to: Vector3) -> Vector3:
+	for r in plan.rooms_near(from.x, from.z):
+		var half := Vector2(plan.ob_hx[plan.room_ob[r]], plan.ob_hz[plan.room_ob[r]])
+		var a3 := plan.to_room(r, from)
+		var b3 := plan.to_room(r, to)
+		var a := Vector2(a3.x, a3.z)
+		var b := Vector2(b3.x, b3.z)
+		var box := Rect2(-half, half * 2.0).grow(0.36)
+		if a.distance_to(b) > 60.0 or not _cuts(box, a, b):
+			continue
+		var best := 1e9
+		var next := b
+		for c: Vector2 in [Vector2(1, 1), Vector2(1, -1), Vector2(-1, -1), Vector2(-1, 1)]:
+			c *= half + Vector2(0.9, 0.9)
+			var far := a.distance_to(c) + c.distance_to(b) + (40.0 if _cuts(box, c, b) else 0.0)
+			if a.distance_to(c) > 0.35 and far < best and not _cuts(box, a, c):
+				best = far
+				next = c
+		return plan.in_room(r, Vector3(next.x, a3.y, next.y))
+	return to
+
+
+static func _cuts(box: Rect2, a: Vector2, b: Vector2) -> bool:
+	if box.has_point(a):
+		return false # it is close to the wall already: any way out will do
+	var p := box.position
+	var q := box.end
+	return Geometry2D.segment_intersects_segment(a, b, p, q) != null or Geometry2D.segment_intersects_segment(a, b, Vector2(p.x, q.y), Vector2(q.x, p.y)) != null
+
+
 func _act(o: Person, t: ServerPlayer, off: float, sees: bool, cmd: InputCmd, dt: float) -> void:
 	o.st.slot = WeaponDB.PISTOL if t.level() >= 3 else WeaponDB.FISTS
 	if t.level() < 3:
 		# Hold on to them for a second and they are under arrest.
-		o.arrest = o.arrest + dt if off < 2.1 and t.body.st.vel.length() < 5.5 else maxf(o.arrest - dt, 0.0)
+		o.arrest = o.arrest + dt if off < 2.1 and sees and t.body.st.vel.length() < 5.5 else maxf(o.arrest - dt, 0.0)
 		if o.arrest > 1.1:
 			game.arrest(t)
 		return
@@ -201,10 +261,7 @@ func populate(dt: float) -> void:
 		if p.heat <= 0.0:
 			continue
 		if game.tick - p.seen_tick > FORGET_AFTER:
-			var before := p.level()
 			p.heat = maxf(p.heat - FORGET * dt, 0.0)
-			if before > 0 and p.level() == 0:
-				game.note(p, Protocol.NOTE_GOOD, "They have lost you.")
 		if p.body.st.alive and p.level() > 0 and _units_on(p) < UNITS[p.level()]:
 			_send(p)
 

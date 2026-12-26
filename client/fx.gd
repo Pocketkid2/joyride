@@ -3,7 +3,7 @@ extends Node3D
 ## Tracers, flashes, smoke and blasts: a fixed number of simple shapes that are
 ## used over and over, so that a big fight costs no more than a small one.
 
-const MOST := 90
+const MOST := 150
 
 var _nodes: Array[MeshInstance3D] = []
 var _life := PackedFloat32Array()
@@ -11,6 +11,8 @@ var _span := PackedFloat32Array()
 var _grow := PackedFloat32Array()
 var _vel := PackedVector3Array()
 var _col := PackedColorArray()
+var _fall := PackedFloat32Array()
+var _shard: ArrayMesh
 var _next := 0
 var _ball: ArrayMesh
 var _beam: BoxMesh
@@ -24,6 +26,10 @@ func _ready() -> void:
 		var b := PI * (band + 1) / 3.0
 		k.column(Transform3D(Basis.IDENTITY, Vector3(0, -cos(a), 0)), maxf(sin(a), 0.02), maxf(sin(b), 0.02), cos(a) - cos(b), 7, Color.WHITE, false)
 	_ball = MeshKit.to_mesh(k.arrays(), Looks.material("fx"))
+	k = MeshKit.new()
+	k.tri(Vector3(-0.5, -0.4, 0), Vector3(0.5, -0.2, 0), Vector3(0.1, 0.6, 0), Color.WHITE)
+	k.tri(Vector3(0.5, -0.2, 0), Vector3(-0.5, -0.4, 0), Vector3(0.1, 0.6, 0), Color.WHITE)
+	_shard = MeshKit.to_mesh(k.arrays(), Looks.material("fx"))
 	_beam = BoxMesh.new()
 	_beam.size = Vector3(0.03, 0.03, 1.0)
 	_beam.material = Looks.material("fx")
@@ -38,6 +44,7 @@ func _ready() -> void:
 	_grow.resize(MOST)
 	_vel.resize(MOST)
 	_col.resize(MOST)
+	_fall.resize(MOST)
 	_flash = OmniLight3D.new()
 	_flash.visible = false
 	_flash.omni_range = 14.0
@@ -45,7 +52,7 @@ func _ready() -> void:
 	add_child(_flash)
 
 
-func _put(mesh: Mesh, xf: Transform3D, col: Color, span: float, grow := 0.0, vel := Vector3.ZERO) -> void:
+func _put(mesh: Mesh, xf: Transform3D, col: Color, span: float, grow := 0.0, vel := Vector3.ZERO, fall := 0.0) -> void:
 	var k := _next
 	_next = (_next + 1) % MOST
 	_nodes[k].mesh = mesh
@@ -57,6 +64,7 @@ func _put(mesh: Mesh, xf: Transform3D, col: Color, span: float, grow := 0.0, vel
 	_grow[k] = grow
 	_vel[k] = vel
 	_col[k] = col
+	_fall[k] = fall
 
 
 func _process(delta: float) -> void:
@@ -71,6 +79,9 @@ func _process(delta: float) -> void:
 			n.visible = false
 			continue
 		n.position += _vel[k] * delta
+		if _fall[k] != 0.0:
+			_vel[k].y -= _fall[k] * delta
+			n.rotate_object_local(Vector3(0.6, 0.64, 0.48), _fall[k] * delta)
 		if _grow[k] != 0.0:
 			n.scale += Vector3.ONE * _grow[k] * delta
 		var c := _col[k]
@@ -99,6 +110,18 @@ func shot(from: Vector3, light := true) -> void:
 
 func hit(at: Vector3) -> void:
 	puff(at, 0.07, Color(0.72, 0.7, 0.65, 0.75), 0.35, 0.6, Vector3(0, 0.7, 0))
+
+
+## A window that bursts: `p` are its four corners.
+func glass(p: PackedVector3Array, vel := Vector3.ZERO) -> void:
+	var out := (p[1] - p[0]).cross(p[3] - p[0]).normalized()
+	var wide := (p[1] - p[0]).length() * (p[3] - p[0]).length()
+	for k in clampi(int(wide * 14.0), 8, 26):
+		var u := randf()
+		var at := p[0].lerp(p[1], u).lerp(p[3].lerp(p[2], u), randf())
+		var size := randf_range(0.05, 0.13)
+		var b := Basis(Vector3(randfn(0, 1), randfn(0, 1), randfn(0, 1)).normalized(), randf() * TAU).scaled_local(Vector3.ONE * size)
+		_put(_shard, Transform3D(b, at), Color(0.75, 0.88, 0.92, 0.75), randf_range(0.5, 0.95), 0.0, vel * 0.7 + out * randf_range(-1.6, 1.6) + Vector3(randfn(0, 0.5), randf_range(-0.3, 1.2), randfn(0, 0.5)), 9.8)
 
 
 func boom(at: Vector3) -> void:

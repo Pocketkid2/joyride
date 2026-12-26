@@ -25,11 +25,13 @@ var plan: Island
 var graph: RoadGraph
 var world: WorldView
 var signals: Signals
+var guide: Guide
 var fx: Fx
 var sfx: Sfx
 var hud: Hud
 var cam: Camera3D
 var things: Node3D
+var glazing: RoomGlass
 
 # --- me
 var my_eid := 0
@@ -95,7 +97,7 @@ var _aim_t := 0.0
 var _look_idle := 0.0
 var _waiting := 0.0
 var _sounds_due := 0.0
-var _lamps: SpotLight3D
+var _lights: CarLights
 var _cam_dist := 4.0
 var _shake := 0.0
 var _presses := 0 ## buttons that went down since the last tick
@@ -133,9 +135,10 @@ func _say_hello() -> void:
 
 
 func _exit_tree() -> void:
-	RenderingServer.global_shader_parameter_set("beam", Vector4.ZERO)
 	if graph != null:
 		graph.forget()
+	if plan != null:
+		plan.mend_all()
 
 
 func leave() -> void:
@@ -333,6 +336,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_take_or_shop()
 		KEY_C:
 			_zoom = (_zoom + 1) % 3
+		KEY_L:
+			_switch_lights()
 
 
 func _pad_button(button: JoyButton) -> void:
@@ -351,6 +356,14 @@ func _pad_button(button: JoyButton) -> void:
 			_runs = not _runs
 		JOY_BUTTON_DPAD_DOWN:
 			_zoom = (_zoom + 1) % 3
+		JOY_BUTTON_DPAD_RIGHT:
+			_switch_lights()
+
+
+func _switch_lights() -> void:
+	if state.car != 0 and state.seat == 0:
+		_presses |= InputCmd.LIGHTS
+		sfx.flat("click", -6.0)
 
 
 ## The next one of those one has, round and round.
@@ -518,6 +531,7 @@ func _process(delta: float) -> void:
 	_offset *= exp(-10.0 * delta)
 	_turn_offset = _turn_offset.slerp(Quaternion.IDENTITY, 1.0 - exp(-10.0 * delta)).normalized()
 	var drives := car != null and state.seat == 0
+	var cars := _who_sits_where()
 	for r: Remote in remotes.values():
 		if r == my_car and drives:
 			continue
@@ -546,9 +560,46 @@ func _process(delta: float) -> void:
 	# Near here the server says which cars are parked; further off they are painted in.
 	Looks.material("car_many").set_shader_parameter("me_at", Vector2(state.pos.x, state.pos.z))
 	world.set_time(now, delta)
+	_lights.follow(cars, my_car, cam, Day.dark_at(now))
 	signals.follow(cam.global_position, now, delta)
+	glazing.follow(cam.global_position, Day.dark_at(now), delta)
 	_smoke(delta)
 	_sounds(delta)
+	if guide.follow(state.pos, car.yaw if car != null else INF, has_job, job_goal, delta):
+		sfx.flat("good", -8.0)
+
+
+## Puts the players into the cars they are in, and gives back all cars.
+func _who_sits_where() -> Array[Remote]:
+	var seats := {}
+	var cars: Array[Remote] = []
+	for r: Remote in remotes.values():
+		if r.kind == Protocol.CAR:
+			cars.append(r)
+		elif r.in_car():
+			seats.get_or_add(r.last.car, []).append([r.last.seat, r.look])
+	if state.car != 0:
+		seats.get_or_add(state.car, []).append([state.seat, me.look])
+	for r in cars:
+		r.seat(seats.get(r.eid, []))
+		_watch_glass(r)
+	return cars
+
+
+## Windows that were whole a moment ago burst.
+func _watch_glass(r: Remote) -> void:
+	if r.last == null or r.last.glass == r.glass:
+		return
+	var fresh := r.last.glass & ~r.glass
+	r.glass = r.last.glass
+	if r.node == null or r.pos.distance_squared_to(cam.global_position) > 6400.0:
+		return
+	var panes := CarGlass.panes(r.model)
+	for k in CarGlass.MOST:
+		if fresh & (1 << k) and not panes[k].is_empty():
+			var p: PackedVector3Array = r.node.transform * (panes[k] as PackedVector3Array)
+			fx.glass(p, r.vel)
+			sfx.at("glass_%d" % randi_range(1, 3), (p[0] + p[2]) * 0.5, 9.0, randf_range(0.94, 1.1))
 
 
 func _draw_me(delta: float, f: float) -> void:
@@ -599,16 +650,6 @@ func _place_camera(delta: float, _f: float) -> void:
 	cam.global_transform = Transform3D(b, at)
 	cam.fov = lerpf(Settings.fov, Settings.fov * 0.74, _aim_t) + (minf(my_car.vel.length(), 50.0) * 0.18 if state.car != 0 and my_car != null else 0.0)
 	me.node.visible = me.node.visible and _cam_dist > 0.7
-	# The road is lit by its own shader, at no cost; the lamp is for what stands on it.
-	var lit := my_car != null and state.car != 0 and not my_car.last.flags & Protocol.V_DEAD and (world.hour > 18.0 or world.hour < 7.0)
-	var beam := Vector4.ZERO
-	if lit:
-		var fwd := -my_car.shown_basis.z
-		var nose := my_car.pos + fwd * CarDB.HALF_LONG[my_car.model]
-		beam = Vector4(nose.x, nose.z, fwd.x * 2.3, fwd.z * 2.3)
-		_lamps.global_transform = Transform3D(my_car.shown_basis, nose + Vector3(0, 0.8, 0))
-	RenderingServer.global_shader_parameter_set("beam", beam)
-	_lamps.visible = lit and Settings.preset > 0
 
 
 func _smoke(delta: float) -> void:
@@ -618,7 +659,7 @@ func _smoke(delta: float) -> void:
 		r.smoke_due -= delta
 		if r.smoke_due > 0.0:
 			continue
-		if r.last.flags & Protocol.V_BURNS:
+		if r.last.hp < 25 and r.last.flags & Protocol.V_DEAD == 0:
 			r.smoke_due = 0.07
 			var hood := r.pos + r.cs.forward() * CarDB.HALF_LONG[r.model] * 0.7 + Vector3(0, 0.95, 0)
 			fx.puff(hood, 0.22, Color(1.0, 0.5, 0.15, 0.8), 0.3, 0.6, Vector3(0, 1.6, 0))
@@ -647,23 +688,33 @@ func _sounds(delta: float) -> void:
 			r.step_due -= delta * speed
 			if r.step_due < 0.0:
 				r.step_due = 1.9 if speed > 5.0 else 1.5
-				sfx.at("step", r.pos, -8.0)
+				sfx.step(r.pos, int(plan.look(r.pos.x, r.pos.z, r.pos.y + 1.0).y) if plan.room_at(r.pos) < 0 else Island.PAVING, speed > 5.0)
 	_sounds_due -= delta
 	if _sounds_due > 0.0:
 		return
 	_sounds_due = 0.05
-	var cars: Array = []
+	var cars: Array[Sfx.Heard] = []
 	for r: Remote in remotes.values():
-		if r.kind != Protocol.CAR or r.last == null or r.last.flags & Protocol.V_DEAD:
+		if r.kind != Protocol.CAR or r.last == null or r.last.flags & (Protocol.V_DEAD | Protocol.V_DRIVEN) != Protocol.V_DRIVEN:
 			continue
-		var d := r.pos.distance_squared_to(cam.global_position)
-		if d < 90000.0 and r.last.flags & Protocol.V_DRIVEN:
-			var gas := 0.0
-			if r == my_car:
-				gas = _gas
-			cars.append([r.pos, r.vel.length(), gas, r.last.flags & Protocol.V_SIREN != 0, r.last.flags & Protocol.V_HORN != 0, d,
-					r.last.slides and r.vel.length() > 2.5 and plan.look(r.pos.x, r.pos.z, r.pos.y + 1.0).y <= Island.LOT])
-	cars.sort_custom(func(a: Array, b: Array) -> bool: return a[5] < b[5])
+		var off := r.pos.distance_to(cam.global_position)
+		if off > 420.0:
+			continue
+		var n := Sfx.Heard.new()
+		n.eid = r.eid
+		n.model = r.model
+		n.at = r.pos
+		n.off = off
+		n.speed = r.vel.length()
+		n.gas = _gas if r == my_car else 0.0
+		n.siren = r.last.flags & Protocol.V_SIREN != 0
+		n.horn = r.last.flags & Protocol.V_HORN != 0
+		if r.last.slides and off < 130.0 and (n.speed > 2.5 or n.gas > 0.5) and plan.look(r.pos.x, r.pos.z, r.pos.y + 1.0).y <= Island.LOT:
+			var side := absf(r.vel.dot((r.cs.rot * Vector3.RIGHT)))
+			var hand := r == my_car and state.held & InputCmd.JUMP != 0
+			n.slides = clampf(0.3 + side * 0.07 + (0.3 if hand else 0.0), 0.3, 1.0)
+		cars.append(n)
+	cars.sort_custom(func(a: Sfx.Heard, b: Sfx.Heard) -> bool: return a.off < b.off)
 	sfx.hear(cars)
 
 
@@ -701,6 +752,7 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 				if _early.has(s.eid) and _early[s.eid].kind == s.kind:
 					e.push(_early[s.eid])
 				_early.erase(s.eid)
+				e.glass = e.last.glass
 				e.make_node(things)
 				e.sample(server_time)
 				remotes[s.eid] = e
@@ -781,16 +833,39 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 				job_goal = Protocol.get_v3(r)
 				job_until = server_time + r.get_u16() * RATE
 				job_pay = r.get_u16()
+		Protocol.S_PANES:
+			_panes(r)
 		Protocol.S_BUMP:
 			var eid := r.get_u16()
 			var how := r.get_u8() / 8.0
 			if remotes.has(eid):
 				var at: Vector3 = remotes[eid].pos
-				sfx.at("crash", at, clampf(how - 10.0, -9.0, 5.0), randf_range(0.85, 1.15))
+				sfx.crash(at, how)
 				fx.hit(at + Vector3(0, 0.7, 0))
 				if eid == state.car:
 					_shake = maxf(_shake, clampf(how / 16.0, 0.0, 0.7))
 					Pad.rumble(clampf(how / 12.0, 0.1, 0.7), clampf(how / 14.0, 0.0, 1.0), clampf(how / 30.0, 0.12, 0.4))
+
+
+## Windows of buildings: some broke, or have been mended.
+func _panes(r: StreamPeerBuffer) -> void:
+	var what := r.get_u8()
+	var rooms := {}
+	while r.get_available_bytes() >= 2:
+		var n := r.get_u16()
+		if n >= plan.pane_ob.size():
+			continue
+		plan.break_pane(n, what != 0)
+		rooms[plan.pane_room[n]] = true
+		if what != 1:
+			continue
+		var p := RoomGlass.corners(plan, n)
+		var mid := (p[0] + p[2]) * 0.5
+		if mid.distance_squared_to(cam.global_position) < 6400.0:
+			fx.glass(p, Vector3.ZERO)
+			sfx.at("glass_%d" % randi_range(1, 3), mid, 11.0, randf_range(0.86, 1.0))
+	for k: int in rooms:
+		glazing.show_state(k)
 
 
 func _welcome(r: StreamPeerBuffer) -> void:
@@ -802,12 +877,15 @@ func _welcome(r: StreamPeerBuffer) -> void:
 		_close("This server has another version of the island. Whoever is behind has to update.")
 		return
 	graph = RoadGraph.new(plan)
+	guide = Guide.new(graph)
 	world = WorldView.new()
 	add_child(world)
 	signals = Signals.new(graph)
 	add_child(signals)
 	things = Node3D.new()
 	add_child(things)
+	glazing = RoomGlass.new(plan)
+	add_child(glazing)
 	fx = Fx.new()
 	add_child(fx)
 	sfx = Sfx.new()
@@ -817,13 +895,8 @@ func _welcome(r: StreamPeerBuffer) -> void:
 	cam.far = WorldView.far()
 	add_child(cam)
 	cam.make_current()
-	_lamps = SpotLight3D.new()
-	_lamps.spot_range = 48.0
-	_lamps.spot_angle = 34.0
-	_lamps.light_energy = 5.0
-	_lamps.light_color = Color("fff0d0")
-	_lamps.visible = false
-	add_child(_lamps)
+	_lights = CarLights.new()
+	add_child(_lights)
 	me = Remote.new()
 	me.kind = Protocol.PERSON
 	me.role = Person.PLAYER

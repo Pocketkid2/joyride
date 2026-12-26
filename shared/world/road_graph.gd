@@ -388,7 +388,7 @@ func walks(c: int, phases: PackedInt32Array) -> PackedInt32Array:
 	out.append(c ^ 1) # over to the other side
 	phases.append(phase_of(n, e))
 	# Round the corner: the next road that way.
-	var mine := _leaves(n, e)
+	var mine := leaves(n, e)
 	# Looking away from the crossing, is this pavement to the right?
 	var right := (c & 1 == 1) == (c & 2 == 0)
 	var best := -1
@@ -396,7 +396,7 @@ func walks(c: int, phases: PackedInt32Array) -> PackedInt32Array:
 	for f in _at_node[n]:
 		if f == e:
 			continue
-		var turn := fposmod(mine.angle_to(_leaves(n, f)) * (1.0 if right else -1.0), TAU)
+		var turn := fposmod(mine.angle_to(leaves(n, f)) * (1.0 if right else -1.0), TAU)
 		if turn < least:
 			least = turn
 			best = f
@@ -411,7 +411,7 @@ func walks(c: int, phases: PackedInt32Array) -> PackedInt32Array:
 # ------------------------------------------------------------ building it
 
 ## Which way a road leaves a crossing.
-func _leaves(n: int, e: int) -> Vector2:
+func leaves(n: int, e: int) -> Vector2:
 	var a := plan.edge_first[e]
 	var b := plan.edge_first[e + 1] - 1
 	var from := a if plan.edge_a[e] == n else b
@@ -428,7 +428,7 @@ func _setback(n: int, e: int) -> float:
 	var key := n << 14 | e
 	if _back.has(key):
 		return _back[key]
-	var mine := _leaves(n, e)
+	var mine := leaves(n, e)
 	var half: float = Island.ROAD_HALF[plan.edge_cls[e]]
 	var out := 0.0
 	if _at_node[n].size() == 1:
@@ -437,7 +437,7 @@ func _setback(n: int, e: int) -> float:
 		for f in _at_node[n]:
 			if f == e:
 				continue
-			var d := _leaves(n, f)
+			var d := leaves(n, f)
 			var c := mine.dot(d)
 			var s := absf(mine.cross(d))
 			if c < -0.92:
@@ -461,7 +461,7 @@ func phase_of(n: int, e: int) -> int:
 	for f in _at_node[n]:
 		if RANK[plan.edge_cls[f]] > RANK[plan.edge_cls[main]]:
 			main = f
-	return 0 if absf(_leaves(n, main).cross(_leaves(n, e))) < 0.7 else 1
+	return 0 if absf(leaves(n, main).cross(leaves(n, e))) < 0.7 else 1
 
 
 func lanes_of(e: int) -> Array[Lane]:

@@ -88,6 +88,11 @@ static func _rehearse() -> void:
 				seen[sort] = true
 				if seen.size() % (level + 1) == 0 or on.ob_kind[o] != Island.OB_BLOCK:
 					kit.add(o)
+		for r in on.room_ob.size():
+			var sort := on.ob_look[on.room_ob[r]] & 15 | 1 << 20 | (on.ob_look[on.room_ob[r]] >> 16 & 1) << 8
+			if not seen.has(sort):
+				seen[sort] = true
+				kit.room(r)
 	# And of every kind of road one, on the ground and as a bridge.
 	var keys := {}
 	var roads := {}
@@ -140,7 +145,7 @@ static func _load_picture(plain: bool) -> ImageTexture:
 	if plain:
 		img.convert(Image.FORMAT_RGB8)
 		map_sea = img.get_pixel(1, 1)
-		if Settings.preset == 0:
+		if Settings.detail == 0:
 			img.resize(img.get_width() / 2, img.get_height() / 2, Image.INTERPOLATE_BILINEAR)
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
@@ -170,6 +175,8 @@ func _ready() -> void:
 	_env.fog_enabled = true
 	_env.fog_mode = Environment.FOG_MODE_DEPTH
 	_env.fog_depth_curve = 1.4
+	_env.ssao_radius = 2.5 # soft and wide; closer in it looks like a black pen
+	_env.ssao_intensity = 9.0
 	var world := WorldEnvironment.new()
 	world.environment = _env
 	add_child(world)
@@ -192,12 +199,14 @@ func _exit_tree() -> void:
 
 
 func apply_settings() -> void:
-	var p := Settings.preset
-	_sun.shadow_enabled = Settings.SHADOW_MAP[p] > 0
-	_sun.directional_shadow_max_distance = Settings.SHADOW_REACH[p]
-	_sky.set_shader_parameter("clouds", p > 0)
-	_env.fog_depth_begin = Settings.FOG_FROM[p]
-	_env.fog_depth_end = Settings.VIEW[p]
+	_sun.shadow_enabled = Settings.SHADOW_MAP[Settings.shadows] > 0
+	_sun.directional_shadow_max_distance = Settings.SHADOW_REACH[Settings.shadows]
+	_sky.set_shader_parameter("clouds", Settings.effects > 0)
+	_env.fog_depth_begin = Settings.FOG_FROM[Settings.view]
+	_env.fog_depth_end = Settings.VIEW[Settings.view]
+	_env.ssao_enabled = Settings.occlusion > 0
+	if _env.ssao_enabled:
+		RenderingServer.environment_set_ssao_quality([RenderingServer.ENV_SSAO_QUALITY_LOW, RenderingServer.ENV_SSAO_QUALITY_MEDIUM, RenderingServer.ENV_SSAO_QUALITY_HIGH][Settings.occlusion - 1], true, 0.5, 2, 50.0, 300.0)
 	_since = 99
 	for key: Vector3i in tiles:
 		if tiles[key].node != null:
@@ -206,7 +215,7 @@ func apply_settings() -> void:
 
 ## How far a camera has to see.
 static func far() -> float:
-	return Settings.VIEW[Settings.preset] * 1.02
+	return Settings.VIEW[Settings.view] * 1.02
 
 
 # ------------------------------------------------------------ squares come and go
@@ -220,7 +229,7 @@ static func _off(key: Vector3i, at: Vector2) -> float:
 
 ## Where a square gives way to four finer ones.
 static func _reach(level: int) -> float:
-	return Settings.NEAR[Settings.preset] if level == TileBuilder.MID else Settings.MID[Settings.preset]
+	return Settings.NEAR[Settings.detail] if level == TileBuilder.MID else Settings.MID[Settings.detail]
 
 
 ## Call every frame with where the camera is.
@@ -270,7 +279,7 @@ func _think(here: Vector2, _high: float) -> void:
 		for i in n:
 			var key := Vector3i(i, j, TileBuilder.FAR)
 			var d := _off(key, here)
-			if d < Settings.VIEW[Settings.preset]:
+			if d < Settings.VIEW[Settings.view]:
 				_want(key, d, here, due)
 	for key: Vector3i in due:
 		if not tiles.has(key) and not _tasks.has(key):
@@ -370,7 +379,7 @@ func complete(at: Vector3) -> float:
 		for i in n:
 			var key := Vector3i(i, j, TileBuilder.FAR)
 			var d := _off(key, here)
-			if d < Settings.VIEW[Settings.preset]:
+			if d < Settings.VIEW[Settings.view]:
 				_want(key, d, here, due)
 	var have := 0
 	for key: Vector3i in due:
@@ -426,7 +435,7 @@ func _meshes(b: TileBuilder.Built) -> Array:
 		var mesh: Mesh
 		match b.key.z:
 			TileBuilder.NEAR:
-				mesh = TreeKit.near(q >> 1, q & 1) if Settings.preset > 0 else TreeKit.mid(q >> 1)
+				mesh = TreeKit.near(q >> 1, q & 1) if Settings.detail > 0 else TreeKit.mid(q >> 1)
 			TileBuilder.MID:
 				mesh = TreeKit.mid(q)
 			_:
@@ -456,25 +465,14 @@ func _thin(node: Node3D, level: int) -> void:
 	for c in node.get_children():
 		if c is MultiMeshInstance3D:
 			var mm: MultiMesh = c.multimesh
-			mm.visible_instance_count = int(mm.instance_count * Settings.FAR_TREES[Settings.preset])
+			mm.visible_instance_count = int(mm.instance_count * Settings.FAR_TREES[Settings.trees])
 
 
 # ------------------------------------------------------------ light and weather
 
-## An hour of the day takes a minute. Everybody works it out from the tick.
-static func hour_at(tick: float) -> float:
-	return fmod(9.5 + tick / 3600.0, 24.0)
-
-
-## 0 dry .. 1 pouring, likewise.
-static func rain_at(tick: float) -> float:
-	var t := tick / 3600.0
-	return smoothstep(0.35, 1.1, sin(t * 0.83 + 4.2) + 0.6 * sin(t * 0.31 + 1.0))
-
-
 func set_time(tick: float, delta: float) -> void:
-	hour = hour_at(tick)
-	rain = rain_at(tick)
+	hour = Day.hour_at(tick)
+	rain = Day.rain_at(tick)
 	# Streets take a while to dry.
 	_wet = move_toward(_wet, 1.0 if rain > 0.1 else 0.0, delta * (0.08 if rain > 0.1 else 0.02))
 	var a := (hour - 6.0) / 24.0 * TAU
@@ -506,11 +504,11 @@ func set_time(tick: float, delta: float) -> void:
 	RenderingServer.global_shader_parameter_set("night", 1.0 - smoothstep(0.02, 0.3, high))
 	RenderingServer.global_shader_parameter_set("wet", _wet)
 	_rain_mesh.visible = rain > 0.05
-	(_rain_mesh.material_override as ShaderMaterial).set_shader_parameter("strength", rain * (0.45 if Settings.preset == 0 else 1.0))
+	(_rain_mesh.material_override as ShaderMaterial).set_shader_parameter("strength", rain * (0.45 if Settings.effects == 0 else 1.0))
 
 
 func start_wet(tick: float) -> void:
-	_wet = 1.0 if rain_at(tick) > 0.1 else 0.0
+	_wet = 1.0 if Day.rain_at(tick) > 0.1 else 0.0
 
 
 func _make_rain() -> void:

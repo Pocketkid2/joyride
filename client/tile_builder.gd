@@ -13,6 +13,8 @@ enum { NEAR, MID, FAR }
 const SIZE: Array[float] = [128.0, 256.0, 512.0]
 const G := 4.0
 const LAMP_REACH := 17.0
+## Metres that a bridge is drawn onto the solid road at its ends, by class of road.
+const DECK_OVER: Array[float] = [6.0, 6.0, 6.0, 6.0, 6.0, 6.0, 6.0, 1.5]
 const FAR_STEP := 32.0
 
 
@@ -51,6 +53,7 @@ var _s := PackedFloat32Array()
 var _lit := PackedFloat32Array()
 var _x := PackedFloat32Array()
 var _z := PackedFloat32Array()
+var _under := PackedByteArray() ## 2 below a bridge, 1 right beside one
 var _made := PackedInt32Array() ## the vertex of the open ground here, or -1
 var _made_hard := PackedInt32Array()
 
@@ -61,6 +64,7 @@ var p_road := -1
 var p_u := 0.0
 var p_s := 0.0
 var p_deck := -1e9
+var p_by_deck := 0
 
 
 static func build(key: Vector3i) -> Built:
@@ -105,6 +109,7 @@ func _lattice() -> void:
 		a.resize(all)
 	_nrm.resize(all)
 	_road.resize(all)
+	_under.resize(all)
 	_made.resize(all)
 	_made.fill(-1)
 	_made_hard.resize(all)
@@ -124,7 +129,7 @@ func _lattice() -> void:
 				_road[q] = -1
 				_y[q] = l.x
 			else:
-				_probe(x, z, c)
+				_probe(x, z, c, l.x)
 				_d0[q] = p_d0
 				_d1[q] = p_d1
 				_road[q] = p_road
@@ -132,21 +137,27 @@ func _lattice() -> void:
 				_s[q] = p_s
 				_up[q] = l.z if p_d0 >= 0.0 and level == NEAR else 0.0
 				# The land never sticks out of a bridge.
-				_y[q] = l.x if p_deck < -1e8 or p_deck < l.x - 2.5 else minf(l.x, p_deck - (0.08 if p_d0 < 0.5 else 0.6))
+				_y[q] = l.x if p_deck < -1e8 else minf(l.x, p_deck - (0.08 if p_d0 < 0.5 else 0.6))
+				_under[q] = 2 if p_deck > -1e8 else p_by_deck
+				if p_deck > -1e8:
+					_up[q] = 0.0
 	for j in range(1, _w - 1):
 		for i in range(1, _w - 1):
 			var q := j * _w + i
 			_nrm[q] = Vector3(_y[q - 1] - _y[q + 1], 2.0 * G, _y[q - _w] - _y[q + _w]).normalized()
 
 
-## How far a place is from the nearest road's edge, and where on that road it is.
-func _probe(x: float, z: float, c: int) -> void:
+## How far a place is from the nearest road's edge, and where on that road it is. `y` is
+## how high the ground is there: a bridge that lies on it, as where one begins, is a road
+## of the ground as well, so that no pavement or grass is drawn across it.
+func _probe(x: float, z: float, c: int, y: float) -> void:
 	p_d0 = Island.VERGE
 	p_d1 = Island.VERGE
 	p_road = -1
 	p_u = 0.0
 	p_s = 0.0
 	p_deck = -1e9
+	p_by_deck = 0
 	var from := isl._first[c]
 	var to := isl._first[c + 1]
 	var road := -1
@@ -160,10 +171,15 @@ func _probe(x: float, z: float, c: int) -> void:
 		if r != road:
 			if seg >= 0:
 				var d := sqrt(best)
-				if isl._sdeck[seg] == 1:
+				var on_it := isl._sdeck[seg] == 0
+				if not on_it and _past(seg, x, z) < DECK_OVER[isl.edge_cls[isl.seg_edge[seg]]] - 1.0:
+					var top := isl._sy[seg] + isl._sdy[seg] * at
 					if d < isl._sout[seg] + 0.6:
-						p_deck = maxf(p_deck, isl._sy[seg] + isl._sdy[seg] * at)
-				else:
+						p_deck = top if p_deck < -1e8 else minf(p_deck, top) # the lowest of them
+					if d < isl._sout[seg] + 6.0:
+						p_by_deck = 1
+						on_it = top < y + 1.3
+				if on_it:
 					var d0 := d - isl._shalf[seg]
 					if d0 < p_d0:
 						p_d0 = d0
@@ -407,7 +423,16 @@ func _between(a: int, b: int, t: float, kerb: bool) -> int:
 		out = 0.0
 	var up := Island.KERB if level == NEAR and (out < 0.0 or not kerb) else 0.0
 	# On the edge itself, seen from the road.
-	_y.append(isl.look(x, z, -1e9).x)
+	var y := isl.look(x, z, -1e9).x
+	var by := 1 if _under[a] == 1 or _under[b] == 1 else 0
+	if by == 1:
+		var deck := _deck_over(x, z)
+		if deck < 1e8:
+			y = minf(y, deck - 0.08)
+			by = 2
+			up = 0.0
+	_y.append(y)
+	_under.append(by)
 	_up.append(up)
 	_nrm.append(_nrm[a].lerp(_nrm[b], t).normalized())
 	_d0.append(0.0 if kerb else lerpf(_d0[a], _d0[b], t))
@@ -417,6 +442,32 @@ func _between(a: int, b: int, t: float, kerb: bool) -> int:
 	_s.append(lerpf(_s[a], _s[b], t))
 	_lit.append(lerpf(_lit[a], _lit[b], t))
 	return _x.size() - 1
+
+
+## How far a place lies beyond the end of a piece of road; less than 0 beside it.
+func _past(s: int, x: float, z: float) -> float:
+	var long := sqrt(1.0 / isl._sinv[s])
+	var along := ((x - isl._sx[s]) * isl._sdx[s] + (z - isl._sz[s]) * isl._sdz[s]) / long
+	return maxf(-along, along - long)
+
+
+## How high the bridge above a place is; large where there is none.
+func _deck_over(x: float, z: float) -> float:
+	var c := clampi(int((z + Island.HALF) / Island.STEP), 0, Island.M - 1) * Island.M + clampi(int((x + Island.HALF) / Island.STEP), 0, Island.M - 1)
+	var top := 1e9
+	for n in range(isl._first[c], isl._first[c + 1]):
+		var s := isl._segs[n]
+		if isl._sdeck[s] == 0:
+			continue
+		var px := x - isl._sx[s]
+		var pz := z - isl._sz[s]
+		var t := clampf((px * isl._sdx[s] + pz * isl._sdz[s]) * isl._sinv[s], 0.0, 1.0)
+		px -= isl._sdx[s] * t
+		pz -= isl._sdz[s] * t
+		var out := isl._sout[s] + 0.3
+		if px * px + pz * pz < out * out and _past(s, x, z) < DECK_OVER[isl.edge_cls[isl.seg_edge[s]]] - 1.0:
+			top = minf(top, isl._sy[s] + isl._sdy[s] * t)
+	return top
 
 
 ## One piece of the ground: 0 road, 1 pavement, 2 whatever lies beyond.
@@ -435,6 +486,9 @@ func _face(ring: PackedInt32Array, what: int, hard: bool) -> void:
 			if _road[q] != one:
 				one = -1
 				break
+		if cls == Island.PIER: # its planks lie on the street that leads to it
+			cls = Island.STREET
+			one = -1
 		col = _asphalt(cls)
 	elif what == 1:
 		col = MeshKit.hex("9a988f")
@@ -449,7 +503,7 @@ func _face(ring: PackedInt32Array, what: int, hard: bool) -> void:
 			nrm += (Vector3(_x[a], _y[a], _z[a]) - p).cross(Vector3(_x[b], _y[b], _z[b]) - p)
 		nrm = nrm.normalized() if nrm.y > 0.0001 else Vector3.UP
 	for q in ring:
-		var up := _up[q] if what == 2 else (Island.KERB if what == 1 and level == NEAR else 0.0)
+		var up := _up[q] if what == 2 else (Island.KERB if what == 1 and level == NEAR and _under[q] < 2 else 0.0)
 		k.v.append(Vector3(_x[q], _y[q] + up, _z[q]))
 		k.n.append(nrm if what < 2 else _nrm[q])
 		k.glow.append(_lit[q])
@@ -531,8 +585,8 @@ func _deck(s: int) -> void:
 	var yb := isl.pt_y[p + 1]
 	var sa := st.s_at[p]
 	# It reaches a little way onto the solid road, so that nothing gapes.
-	var over_a := 6.0 if p == isl.edge_first[e] or isl.pt_deck[p - 1] == 0 else 0.0
-	var over_b := 6.0 if p + 1 == isl.edge_first[e + 1] - 1 or isl.pt_deck[p + 1] == 0 else 0.0
+	var over_a := DECK_OVER[cls] if p == isl.edge_first[e] or isl.pt_deck[p - 1] == 0 else 0.0
+	var over_b := DECK_OVER[cls] if p + 1 == isl.edge_first[e + 1] - 1 or isl.pt_deck[p + 1] == 0 else 0.0
 	if level == FAR:
 		over_a = 0.0
 		over_b = 0.0
@@ -579,7 +633,7 @@ func _deck(s: int) -> void:
 		for off in lines:
 			var c := mid + n * off
 			var h := y
-			if level != FAR:
+			if level != FAR and cls != Island.PIER:
 				var g := isl.look(c.x - n.x * signf(off) * 0.4, c.y - n.y * signf(off) * 0.4, y + 1.0)
 				if absf(g.x - y) < 1.2:
 					h = g.x

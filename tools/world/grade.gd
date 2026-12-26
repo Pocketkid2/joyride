@@ -8,11 +8,14 @@ const Net := preload("res://tools/world/net.gd")
 const Layout := preload("res://tools/world/layout.gd")
 
 const STEEPEST: Array[float] = [0.052, 0.08, 0.105, 0.24, 0.23, 0.145, 0.27, 0.01] ## by class
+const IN_CITY := 0.06 ## where the city lies on its plain
+const UPHILL := 0.2 ## for the roads from the city into the suburbs above it
 const LEVEL := 0.017 ## and on a crossing: that is nearly flat, whatever leads up to it
 const EVERY := 11.0 ## metres between the points of a road
 const RAISED := 7.4
 const OVER := 6.7 ## from one road to the one that crosses above it
 const BANK := 0.55 ## how steep the earth beside a road may be
+const DEEP := -4.0 ## where the sea bed is lower than this a street does not go on solid ground
 
 var land: Land
 var lay: Layout
@@ -43,7 +46,11 @@ func _init(p_lay: Layout) -> void:
 	_ring_worst()
 	_solve()
 	_find_decks()
+	var before := land.h.duplicate()
 	_dig()
+	if _ground_ends():
+		land.h = before
+		_dig()
 	for e in edges:
 		banks.append(_bank(e))
 
@@ -258,7 +265,7 @@ func _solve() -> void:
 				fixed[v] = 1
 		elif edges[k].cls == Net.PIER:
 			for v in chains[k]:
-				y[v] = 2.4
+				y[v] = 3.4 # as high as the streets along the water
 				fixed[v] = 1
 		elif edges[k].cls == Net.RAMP: # level with the highway until it is clear of it
 			for v in chains[k]:
@@ -429,7 +436,12 @@ func _reach(from: PackedFloat32Array, chains: Array[PackedInt32Array], where: Pa
 		var c := chains[q]
 		var r := PackedFloat32Array()
 		for k in c.size() - 1:
-			r.append((LEVEL if _flat[q][k] == 1 else STEEPEST[edges[q].cls]) * where[c[k]].distance_to(where[c[k + 1]]))
+			var most := STEEPEST[edges[q].cls]
+			if edges[q].cls != Net.HIGHWAY and edges[q].cls != Net.RAMP and where[c[k]].y > 1560.0 and Land.city(where[c[k]].x, where[c[k]].y) == 1.0 and Land.blob(where[c[k]].x, where[c[k]].y, Land.SIGNAL[0], Land.SIGNAL[1], 560.0, 420.0) > 1.0:
+				most = IN_CITY
+			elif edges[q].cls == Net.RURAL and where[c[k]].y > 450.0 and where[c[k]].y < 1560.0 and absf(where[c[k]].x) < 3400.0:
+				most = UPHILL
+			r.append((LEVEL if _flat[q][k] == 1 else most) * where[c[k]].distance_to(where[c[k + 1]]))
 		rise.append(r)
 	for tries in 400:
 		var moved := false
@@ -470,13 +482,25 @@ func _find_decks() -> void:
 		up.resize(n)
 		for k in n:
 			var h := land.height(e.pts[k].x, e.pts[k].y)
-			up[k] = int(heights[q][k] > h + ([2.6, 3.4, 4.0, 4.5, 6.5, 6.5, 6.0, 0.0][e.cls]) or h < 0.1 or e.cls == Net.PIER)
+			# Streets with houses stand on solid ground, however much earth that takes, and
+			# down to the beach: only where the water is deep they become bridges.
+			var wet := h < (0.1 if e.cls <= Net.RAMP else DEEP)
+			up[k] = int(heights[q][k] > h + ([2.6, 3.4, 10.0, 99.0, 99.0, 10.0, 6.0, 0.0][e.cls]) or wet or e.cls == Net.PIER)
 		var deck := PackedByteArray()
 		for k in n - 1:
 			deck.append(up[k] | up[k + 1] | (_must[q][k] if _must.has(q) else 0))
 		for k in range(1, deck.size() - 1): # no single gaps
 			if deck[k] == 0 and deck[k - 1] == 1 and deck[k + 1] == 1:
 				deck[k] = 1
+		# One can turn round at the end of a street: that place is never a bridge.
+		if e.cls == Net.STREET or e.cls == Net.LANE:
+			var s := 0.0
+			var l := e.length()
+			for k in deck.size():
+				var to := s + e.pts[k].distance_to(e.pts[k + 1])
+				if net.at_node[e.a].size() == 1 and s < 30.0 or net.at_node[e.b].size() == 1 and l - to < 30.0:
+					deck[k] = 0
+				s = to
 		for k in deck.size():
 			if deck[k] == 1:
 				over += e.pts[k].distance_to(e.pts[k + 1])
@@ -487,6 +511,37 @@ func _find_decks() -> void:
 			if decks[q][k] == 1:
 				by[edges[q].cls] = by.get(edges[q].cls, 0.0) + edges[q].pts[k].distance_to(edges[q].pts[k + 1]) / 1000.0
 	print("  %.1f km of bridges: %s" % [over / 1000.0, by])
+
+
+## Where the land reaches up to a bridge after all, the road lies on it: from both ends
+## of every bridge as far as that goes.
+func _ground_ends() -> bool:
+	var many := 0
+	for q in edges.size():
+		var e := edges[q]
+		if e.cls == Net.PIER:
+			continue
+		var near := 1.5 if e.cls <= Net.RAMP else 2.6
+		for back in 2:
+			var solid := true # the crossing or the road before it
+			for m in decks[q].size():
+				var k := m if back == 0 else decks[q].size() - 1 - m
+				if decks[q][k] == 0:
+					solid = true
+					continue
+				if not solid:
+					continue
+				for t: float in [0.0, 0.5, 1.0]:
+					var p := e.pts[k].lerp(e.pts[k + 1], t)
+					var h := land.height(p.x, p.y)
+					solid = solid and h > lerpf(heights[q][k], heights[q][k + 1], t) - near and h > DEEP
+				if solid and not (_must.has(q) and _must[q][k] == 1):
+					decks[q][k] = 0
+					many += 1
+				else:
+					solid = false
+	print("  %d pieces of bridges lie on the ground" % many)
+	return many > 0
 
 
 func _dig() -> void:
@@ -542,7 +597,7 @@ func _dig() -> void:
 	var moved := 0.0
 	for v in N * N:
 		var h := land.h[v]
-		if land.coast[v] < -12.0:
+		if land.coast[v] < -12.0 and lo[v] < h: # only a road's own bank goes out into the sea
 			continue
 		var out := h
 		if lo[v] > hi[v]:

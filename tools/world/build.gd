@@ -24,6 +24,8 @@ var grade: Grade
 var count := {}
 var _rng := RandomNumberGenerator.new()
 var _wood := FastNoiseLite.new()
+var _rooms: Array[Array] = [] ## buildings one can go into: box, height of its floor, lowest ground
+var _level := {} ## heights that have been made level for one of them, and must stay as they are
 var _open: Array[Array] = [] ## lots behind the houses, for sheds, trees and pools
 
 
@@ -51,6 +53,7 @@ func _init(p_isl: I, p_grade: Grade, p_seed: int) -> void:
 	_landmarks()
 	_places()
 	_clear_ways()
+	_open_rooms()
 	print("  ", count)
 
 
@@ -552,7 +555,7 @@ func _shops(edge: Vector2, n: Vector2, t: Vector2) -> float:
 			return 42.0
 	elif odds < 0.8: # something to eat
 		var hx := f(6.0, 9.0)
-		if put(I.OB_SHOP, edge + t * (hx + 5.0) + n * 15.0, n, hx, 5.0, 1, 4.4, 1 if odds < 0.7 else 3, 3.0, 4.0) >= 0:
+		if _room(edge, n, t, hx + 5.0, 15.0, roundf(hx * 4.0) / 4.0, 5.0, 4.4, Rooms.DINER if odds < 0.7 else Rooms.BURGERS, hx + 3.0) >= 0:
 			_sign(edge + t * 2.0 + n * 1.6, n, 8.0, 1)
 			return hx * 2.0 + 14.0
 	elif odds < 0.88: # a motel round its yard
@@ -566,10 +569,70 @@ func _shops(edge: Vector2, n: Vector2, t: Vector2) -> float:
 	return 12.0
 
 
+## A building one can go into. The ground is made level first, from the pavement to a
+## little behind it. -1 if there is no room, or if that would be too much of a slope.
+func _room(edge: Vector2, n: Vector2, t: Vector2, along: float, back: float, hx: float, hz: float, tall: float, style: int, wide: float) -> int:
+	var p := edge + t * along + n * back
+	var ax := Vector2(n.y, -n.x)
+	if not fits(p.x, p.y, hx, hz, ax, 3.0):
+		return -1
+	var kerb := edge + t * along
+	var y := roundf(isl.look(kerb.x, kerb.y, -1e9).x * 32.0) / 32.0
+	var deep := (back + hz) * 0.5
+	if not _pave(edge + t * along + n * deep, ax, wide, deep, y):
+		return -1
+	var l := lie(p.x, p.y, hx, hz, ax)
+	if l.y > y + 0.09 or l.x < y - 1.5:
+		return -1
+	var o := add(I.OB_SHOP, p.x, p.y, hx, hz, ax, l.x - 0.6, y + Rooms.STEP_UP + tall, look_of(style, 1, _rng.randi(), _rng.randi()))
+	_rooms.append([o, y + Rooms.STEP_UP, l.x - 0.6])
+	return o
+
+
+## Levels the ground under a box and a little further. False if that is too much earth.
+func _pave(p: Vector2, ax: Vector2, hx: float, hz: float, y: float) -> bool:
+	var change := {}
+	var r := Vector2(hx, hz).length() + 14.0
+	for j in range(maxi(int((p.y - r + I.HALF) / I.STEP), 0), mini(int((p.y + r + I.HALF) / I.STEP) + 1, I.N - 1) + 1):
+		for i in range(maxi(int((p.x - r + I.HALF) / I.STEP), 0), mini(int((p.x + r + I.HALF) / I.STEP) + 1, I.N - 1) + 1):
+			var d := Vector2(i * I.STEP - I.HALF, j * I.STEP - I.HALF) - p
+			# Every height that has a say in what lies under the box.
+			if absf(d.dot(ax)) < hx + 16.0 and absf(ax.cross(d)) < hz + 16.0:
+				if absf(isl.h[j * I.N + i] - y) > 1.6:
+					return false
+				if absf(_level.get(j * I.N + i, y) - y) > 0.1:
+					return false # the ground of a neighbour, who lies higher or lower
+				change[j * I.N + i] = true
+	for k: int in change:
+		if not _level.has(k):
+			_level[k] = y
+			isl.h[k] = y
+	for j in range(maxi(int((p.y - r + I.HALF) / I.STEP), 0), mini(int((p.y + r + I.HALF) / I.STEP), I.M - 1) + 1):
+		for i in range(maxi(int((p.x - r + I.HALF) / I.STEP), 0), mini(int((p.x + r + I.HALF) / I.STEP), I.M - 1) + 1):
+			var d := Vector2((i + 0.5) * I.STEP - I.HALF, (j + 0.5) * I.STEP - I.HALF) - p
+			if absf(d.dot(ax)) < hx + 2.0 and absf(ax.cross(d)) < hz + 2.0:
+				isl.use[j * I.M + i] = I.PLAZA
+	return true
+
+
+## So far each of them was a solid box, which kept everything else away. Now that is
+## put under the ground, and Rooms says what stands there instead.
+func _open_rooms() -> void:
+	for r in _rooms:
+		var o: int = r[0]
+		isl.room_ob.append(o)
+		isl.room_y.append(r[1])
+		isl.room_low.append(roundf(r[2] * 16.0) / 16.0)
+		isl.room_top.append(isl.ob_y1[o])
+		isl.ob_y1[o] = isl.ob_y0[o] - 60.0
+		isl.ob_y0[o] = isl.ob_y1[o] - 1.0
+	print("  %d buildings to go into" % _rooms.size())
+
+
 func _petrol(edge: Vector2, n: Vector2, t: Vector2) -> bool:
-	var o := put(I.OB_SHOP, edge + t * 19.0 + n * 27.0, n, 8.0, 4.5, 1, 4.2, 4, 3.0, 3.0)
-	if o < 0:
+	if _room(edge, n, t, 19.0, 27.0, 8.0, 4.5, 4.2, Rooms.PETROL, 18.0) < 0:
 		return false
+	var o := isl.ob_x.size() - 1
 	var p := edge + t * 19.0 + n * 11.0
 	var ax := Vector2(n.y, -n.x)
 	if fits(p.x, p.y, 8.0, 4.6, ax, 1.0):
@@ -961,7 +1024,15 @@ func _places() -> void:
 	# Every town gets one of each, and the city some at a distance from each other.
 	for want: Array in [["shops", 620.0], ["clinics", 950.0], ["stations", 1300.0]]:
 		var list := PackedVector3Array()
+		if want[0] == "shops": # those of the petrol stations first, at the till
+			for r in _rooms:
+				if isl.ob_look[r[0]] & 15 == Rooms.PETROL:
+					var o: int = r[0]
+					var till := Rooms.of(Rooms.PETROL, isl.ob_hx[o], isl.ob_hz[o], (isl.ob_look[o] >> 16) & 255).till
+					list.append(Vector3(isl.ob_x[o] + till.x * isl.ob_c[o] - till.y * isl.ob_s[o], r[1], isl.ob_z[o] + till.x * isl.ob_s[o] + till.y * isl.ob_c[o]))
 		for t in Layout.TOWNS:
+			if want[0] == "shops" and not _apart(Vector3(t[1].x, isl.land_y(t[1].x, t[1].y), t[1].y), [list], 420.0):
+				continue
 			for k: int in order:
 				var p: Vector3 = pavements[k][0]
 				if Vector2(p.x, p.z).distance_to(t[1]) < 260.0 and pavements[k][3] != I.RURAL and _apart(p, [isl.shops, isl.clinics, isl.stations, list], 45.0):

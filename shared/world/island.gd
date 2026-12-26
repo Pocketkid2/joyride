@@ -12,7 +12,7 @@ enum { ROAD, PAVING, LOT, GRASS, WATER, SAND, DIRT }
 ## What the land is used for, in squares of 16 m.
 enum { SEA, BEACH, DRY, LAWN, PARK, FOREST, SCRUB, ROCK, FIELD_A, FIELD_B, FIELD_C, CITY, YARD, PLAZA, BARE }
 enum { HIGHWAY, RAMP, AVENUE, STREET, LANE, RURAL, TRACK, PIER }
-enum { OB_TOWER, OB_BLOCK, OB_HOUSE, OB_GARAGE, OB_SHOP, OB_SHED, OB_BOX, OB_BARN, OB_SILO, OB_TANK, OB_TRAILER, OB_CANOPY, OB_CHURCH, OB_RAIL, OB_WALL, OB_LEG, OB_SIGN, OB_CRANE }
+enum { OB_TOWER, OB_BLOCK, OB_HOUSE, OB_GARAGE, OB_SHOP, OB_SHED, OB_BOX, OB_BARN, OB_SILO, OB_TANK, OB_TRAILER, OB_CANOPY, OB_CHURCH, OB_RAIL, OB_WALL, OB_LEG, OB_SIGN, OB_CRANE, OB_ROOM, OB_PANE }
 enum { T_BROAD, T_PALM, T_PINE, T_CYPRESS, T_OAK, T_BLOSSOM, T_BUSH, T_DEAD, TREES }
 
 const FILE := "res://world/island.bin"
@@ -69,6 +69,19 @@ var ob_y0 := PackedFloat32Array()
 var ob_y1 := PackedFloat32Array()
 var ob_look := PackedInt32Array() ## colour, style and chance for whoever draws it
 var cells: Array[PackedInt32Array] = []
+
+# Buildings one can go into, see Rooms. The box of the whole building lies deep under
+# the ground, for whoever wants to know how large it is and which way it faces.
+var room_ob := PackedInt32Array()
+var room_y := PackedFloat32Array() ## its floor
+var room_low := PackedFloat32Array() ## the lowest ground round it
+var room_top := PackedFloat32Array() ## and its roof
+var room_panes := PackedInt32Array() ## the first pane of each, and one more at the end
+var pane_ob := PackedInt32Array() ## the box of every pane
+var pane_room := PackedInt32Array()
+var _pane_y := PackedFloat32Array() ## where a pane belongs: its lower and upper edge
+var _room_cells := {} ## square of 32 m -> the rooms that reach into it
+var _print := 0
 
 # Trees that were planted. Those in the woods grow by themselves, see trees_in.
 var tree_x := PackedFloat32Array()
@@ -130,11 +143,146 @@ func _init(d: Dictionary) -> void:
 		_index(o)
 	for t in tree_x.size():
 		_planted[_cell(tree_x[t], tree_z[t])].append(t)
+	_furnish()
 
 
 ## Client and server compare it, to be sure that they are on the same island.
 func fingerprint() -> int:
-	return hash([ob_x, ob_z, ob_y1, h, pt_x, pt_y, shops, spots]) & 0xFFFFFFFF
+	return _print
+
+
+# ------------------------------------------------------------ rooms
+
+## Puts up the walls, the panes and the furniture of all the buildings one can go into.
+func _furnish() -> void:
+	for r in room_ob.size():
+		var o := room_ob[r]
+		var p := room_plan(r)
+		for part in p.parts:
+			_put(OB_ROOM, r, Vector2(part.at.x, part.at.z), part.half.x, part.half.z, room_y[r] + part.at.y - part.half.y, room_top[r] if part.what == Rooms.ROOF else room_y[r] + part.at.y + part.half.y)
+		room_panes.append(pane_ob.size())
+		for q in p.panes:
+			pane_ob.append(ob_x.size())
+			pane_room.append(r)
+			var y := room_y[r] + q.at.y
+			_pane_y.append_array([y - q.high, y + q.high])
+			_put(OB_PANE, r, Vector2(q.at.x, q.at.z), q.wide if q.out.x == 0.0 else 0.03, q.wide if q.out.x != 0.0 else 0.03, y - q.high, y + q.high)
+		var ex := ob_hx[o] + ob_hz[o] + 3.0
+		for cz in range(int((ob_z[o] - ex + HALF) / CELL), int((ob_z[o] + ex + HALF) / CELL) + 1):
+			for cx in range(int((ob_x[o] - ex + HALF) / CELL), int((ob_x[o] + ex + HALF) / CELL) + 1):
+				var c := cz * CELLS + cx
+				if not _room_cells.has(c):
+					_room_cells[c] = PackedInt32Array()
+				_room_cells[c].append(r)
+	room_panes.append(pane_ob.size())
+	_print = hash([ob_x, ob_z, ob_y1, h, pt_x, pt_y, shops, spots]) & 0xFFFFFFFF
+
+
+func room_plan(r: int) -> Rooms.Plan:
+	var o := room_ob[r]
+	return Rooms.of(ob_look[o] & 15, ob_hx[o], ob_hz[o], (ob_look[o] >> 16) & 255)
+
+
+## A box of a room, given in the directions of its building.
+func _put(kind: int, r: int, at: Vector2, hx: float, hz: float, y0: float, y1: float) -> void:
+	var b := room_ob[r]
+	var o := ob_x.size()
+	ob_kind.append(kind)
+	ob_x.append(ob_x[b] + at.x * ob_c[b] - at.y * ob_s[b])
+	ob_z.append(ob_z[b] + at.x * ob_s[b] + at.y * ob_c[b])
+	ob_hx.append(hx)
+	ob_hz.append(hz)
+	ob_c.append(ob_c[b])
+	ob_s.append(ob_s[b])
+	ob_y0.append(y0)
+	ob_y1.append(y1)
+	ob_look.append(0)
+	_index(o)
+
+
+## A place in a building, from its own directions and its floor to those of the island.
+func in_room(r: int, p: Vector3) -> Vector3:
+	var o := room_ob[r]
+	return Vector3(ob_x[o] + p.x * ob_c[o] - p.z * ob_s[o], room_y[r] + p.y, ob_z[o] + p.x * ob_s[o] + p.z * ob_c[o])
+
+
+## And back.
+func to_room(r: int, p: Vector3) -> Vector3:
+	var o := room_ob[r]
+	var dx := p.x - ob_x[o]
+	var dz := p.z - ob_z[o]
+	return Vector3(dx * ob_c[o] + dz * ob_s[o], p.y - room_y[r], dz * ob_c[o] - dx * ob_s[o])
+
+
+func rooms_near(x: float, z: float) -> PackedInt32Array:
+	return _room_cells.get(_cell(x, z), PackedInt32Array())
+
+
+## The room somebody stands in, or -1.
+func room_at(p: Vector3) -> int:
+	for r in rooms_near(p.x, p.z):
+		var q := to_room(r, p)
+		var o := room_ob[r]
+		if absf(q.x) < ob_hx[o] and absf(q.z) < ob_hz[o] and q.y > -0.6 and q.y < Rooms.HIGH:
+			return r
+	return -1
+
+
+## Just outside the door of a room, and just inside it.
+func room_door(r: int) -> PackedVector3Array:
+	var o := room_ob[r]
+	var x := room_plan(r).door
+	return PackedVector3Array([in_room(r, Vector3(x, 0.0, -ob_hz[o] - 1.0)), in_room(r, Vector3(x, 0.0, -ob_hz[o] + 1.1))])
+
+
+## A pane that is broken lies where nobody can touch it.
+func break_pane(n: int, gone: bool) -> void:
+	var o := pane_ob[n]
+	ob_y0[o] = _pane_y[n * 2] - (1000.0 if gone else 0.0)
+	ob_y1[o] = _pane_y[n * 2 + 1] - (1000.0 if gone else 0.0)
+
+
+func pane_whole(n: int) -> bool:
+	return ob_y1[pane_ob[n]] > -500.0
+
+
+func mend_all() -> void:
+	for n in pane_ob.size():
+		break_pane(n, false)
+
+
+## The whole panes a straight line goes through, and how far along: [pane, metres] each.
+func panes_on(from: Vector3, dir: Vector3, reach: float) -> Array:
+	var out := []
+	for r in room_ob.size():
+		var o := room_ob[r]
+		var to := Vector2(ob_x[o] - from.x, ob_z[o] - from.z)
+		var flat := Vector2(dir.x, dir.z)
+		var t := clampf(to.dot(flat) / maxf(flat.length_squared(), 1e-6), 0.0, reach)
+		if to.distance_squared_to(flat * t) > (ob_hx[o] + ob_hz[o]) * (ob_hx[o] + ob_hz[o]):
+			continue
+		for n in range(room_panes[r], room_panes[r + 1]):
+			var d := _ray_box(pane_ob[n], from, dir)
+			if d < reach:
+				out.append([n, d])
+	return out
+
+
+## The whole panes within `reach` of a place.
+func panes_near(p: Vector3, reach: float) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for r in rooms_near(p.x, p.z):
+		for n in range(room_panes[r], room_panes[r + 1]):
+			if pane_whole(n):
+				var o := pane_ob[n]
+				var dx := p.x - ob_x[o]
+				var dz := p.z - ob_z[o]
+				var ox := maxf(absf(dx * ob_c[o] + dz * ob_s[o]) - ob_hx[o], 0.0)
+				var oz := maxf(absf(dz * ob_c[o] - dx * ob_s[o]) - ob_hz[o], 0.0)
+				var oy := maxf(maxf(ob_y0[o] - p.y, p.y - ob_y1[o]), 0.0)
+				if ox * ox + oz * oz + oy * oy < reach * reach:
+					out.append(n)
+	return out
 
 
 static func _cell(x: float, z: float) -> int:
@@ -599,7 +747,7 @@ func ray(from: Vector3, dir: Vector3, reach: float) -> float:
 	while i >= 0 and j >= 0 and i < CELLS and j < CELLS:
 		for o in cells[j * CELLS + i]:
 			var d := _ray_box(o, from, dir)
-			if d < best:
+			if d < best and ob_kind[o] != OB_PANE: # one sees and shoots through glass
 				best = d
 		var trees := _trees_here(j * CELLS + i)
 		for q in range(0, trees.size(), 5):

@@ -6,7 +6,7 @@ shader_type spatial;
 
 global uniform float night;
 global uniform float wet;
-global uniform vec4 beam; // the headlights of one's own car: where, and which way times how bright
+#include "beams.gdshaderinc"
 
 varying vec3 where;
 varying float lamp;
@@ -140,12 +140,7 @@ void fragment() {
 	ROUGHNESS = mix(0.95, mix(0.42, 0.08, puddle), wet * (road + paved + track * puddle));
 	SPECULAR = 0.3 + 0.3 * wet;
 	EMISSION = col * vec3(1.0, 0.68, 0.36) * lamp * night * (2.8 + 1.4 * wet * road);
-	float bright = length(beam.zw);
-	if (bright > 0.01) {
-		vec2 dir = beam.zw / bright;
-		vec2 to = where.xz - beam.xy;
-		float ahead = dot(to, dir);
-		float side = abs(to.x * dir.y - to.y * dir.x) / (1.3 + max(ahead, 0.0) * 0.3);
-		EMISSION += col * vec3(1.0, 0.93, 0.78) * bright * smoothstep(0.0, 5.0, ahead) * exp(-max(ahead, 0.0) * 0.032) * (1.0 - smoothstep(0.35, 1.0, side));
+	if (beam.x > 0.5) {
+		EMISSION += col * beams(where, normalize(mat3(INV_VIEW_MATRIX) * NORMAL)) * (1.0 - 0.3 * wet * road);
 	}
 }

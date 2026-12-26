@@ -7,16 +7,19 @@ and be on the shore when the tide leaves something worth fighting over.
 ![The city from the sea](docs/pictures/island.jpg)
 ![In the hills above it](docs/pictures/day.jpg)
 ![Night drive](docs/pictures/night.jpg)
+![A gas station with two windows less](docs/pictures/store.jpg)
 
 The map is 10 by 10 km, two thirds of it land: a city with towers, a harbour, old
-quarters and suburbs in the hills, seven towns, farms, and mountains of 520 m in the
+quarters and, behind it, suburbs in the hills; seven towns, farms, and mountains of 520 m in the
 middle. A highway goes all the way round, and 500 km of roads lead everywhere else.
+More than two hundred gas stations, diners and burger bars have a door one can walk
+through and windows that break.
 
-![The map, with the way to where the cargo goes](docs/pictures/map.jpg)
+![The map, with the way to a waypoint](docs/pictures/map.jpg)
 
 It runs on Windows, Mac and Linux, with keyboard and mouse or a controller, and is
-made to run on old machines: there are three graphics settings, and the whole game,
-island included, is about four megabytes beside the engine.
+made to run on old machines: three graphics presets, every setting of them by itself,
+and the whole game, island included, is a few megabytes beside the engine.
 
 **This is an original game.** It is of the same genre as Grand Theft Auto V but has
 nothing to do with it or its makers, and contains nothing from it: no names, places,
@@ -45,9 +48,11 @@ together are the same game. *Host a game for friends* does the same on UDP port
 address and click *Join*. If their version is another one, the game gets yours and
 joins again.
 
-On an old machine, start with **Graphics: Low**. It shows less detail and less of the
-distance, but fog never begins closer than a kilometre. **Stats bar**, or F3, shows
-frame rate, processor, graphics, memory and network along the top.
+On an old machine, start with **Quality: Low** on the **Graphics** page. It shows less
+detail and less of the distance, but fog never begins closer than a kilometre. The page
+also has view distance, trees, shadows, smoothing, resolution, a frame rate limit,
+V-sync and ambient occlusion one by one. **Stats bar**, or F3, shows frame rate,
+processor, graphics, memory and network along the top.
 
 ### Controls
 
@@ -59,6 +64,7 @@ frame rate, processor, graphics, memory and network along the top.
 | Handbrake | Space | A or RB |
 | Get in and out | F | Y |
 | Horn; look behind | H; V | Press the left stick; the right one |
+| Headlights | L | D-pad right |
 | Run | Shift | Press the left stick |
 | Jump, climb | Space | A |
 | Aim, shoot | Right, left button | LT, RT |
@@ -66,17 +72,30 @@ frame rate, processor, graphics, memory and network along the top.
 | Next weapon | Wheel, or 1 to 4 | LB, RB |
 | Cargo, shop | E | B |
 | Map; who is here | M; Tab | View; D-pad up |
-| Map closer, further | Wheel | RB, LB |
+| In the map: move | Drag, or W A S D | Left stick |
+| closer, further | Wheel, or E, Q | RT, LT or RB, LB |
+| set or clear a waypoint | Click, right click | A, X |
 | Camera; chat | C; T | D-pad down; D-pad left |
 | Menu | Esc | Menu |
 | Stats bar; full screen | F3; F11 | in the menu |
 
-**Driving.** The stick, or A and D, turns the front wheels, and only the tyres move the
+**Driving.** The stick, or A and D, turns the front wheels, and only the tires move the
 car. They hold well, but what they hold they share out: who brakes hard steers less. The
 handbrake locks the back wheels and brings the tail round; steer into the slide to catch
 it. Sixteen models differ in weight and in how high it sits. A sports car stays flat, an
 SUV leans, and a van, an off-roader, an ambulance or a box truck can be thrown on its
 side. If that happens, steer left or right to roll it back over.
+
+**Finding the way.** Put a waypoint on the map, and the shortest way by road is drawn on
+both maps, with the next turn over the small one. Cargo gets a line of its own.
+
+**The police.** Up to four stars say how badly they want you. While the stars blink, no
+officer sees you; stay out of sight, and they go out one by one.
+
+**Sounds.** Horns, sirens, tires, crashes, breaking glass and footsteps are recordings.
+The bigger a car, the lower its horn and its squeal, and police cars have one of two
+sirens. The **Sound** page in both menus plays them and lets you have only the ones you
+like.
 
 The buttons are those of an Xbox controller; on others they are in the same places.
 Everything works without a keyboard, typing a name or an address included. The
@@ -148,7 +167,7 @@ has a fingerprint of them behind it.
 - [docs/NETCODE.md](docs/NETCODE.md): how the network works, with measurements
 
 `shared/` is the simulation, which client and server both run. `server/` decides.
-`client/` predicts, draws and makes all sounds. `tools/world/` plans the island and
+`client/` predicts, draws and makes the sounds. `tools/world/` plans the island and
 writes it to `world/`, from where both sides load it. `boot/` is what people download:
 it gets the newest version and starts it.
 
@@ -161,3 +180,5 @@ right after that.
 MIT, see [LICENSE](LICENSE). The network transport, the command-line reader, the Mac
 mouse fix and everything about downloads and updates come from
 [Open Fire](https://github.com/Pocketkid2/open-fire), also MIT.
+The recordings in `client/sounds/` are in the public domain; [their list](client/sounds/CREDITS.md)
+says who made them.

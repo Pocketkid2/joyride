@@ -13,6 +13,7 @@ const RESPAWN_TICKS := 4 * RATE
 const PROTECT_TICKS := 3 * RATE
 const START_CASH := 150
 const CELL := 32.0
+const PANE_TICKS := 240 * RATE ## until somebody puts new glass into a window
 
 ## What the shops sell: name, price, weapon it is or is for (-1 for none), ammunition.
 const GOODS: Array[Array] = [
@@ -54,6 +55,7 @@ var loose: Array[Car] = [] ## every car that is neither in traffic nor the polic
 var _moving: Array[Car] = [] ## those of them that do, this tick
 var bodies: Array[Person] = [] ## officers who fell; walkers look after their own
 var runs_done := 0
+var panes := {} ## broken window of a building -> tick when it broke
 
 var _greeting := {} ## peer -> tick by which it has to say hello
 var _next_eid := 1
@@ -78,6 +80,7 @@ func _ready() -> void:
 	_rng.randomize()
 	_dice.randomize()
 	plan = Island.get_it()
+	plan.mend_all()
 	graph = RoadGraph.new(plan)
 	traffic = Traffic.new(self)
 	crowd = Crowd.new(self)
@@ -130,6 +133,7 @@ func _nobody_here() -> void:
 		traffic.step(0.0)
 		crowd.step(0.0)
 		police.step(0.0)
+		_mend_panes(true)
 	_empty_for += 1
 	if quit_when_empty and _empty_for > 20 * RATE:
 		get_tree().quit()
@@ -156,6 +160,7 @@ func step() -> void:
 	t1 = _spent("cars", t1)
 	if tick % NetConfig.SNAPSHOT_INTERVAL == 0:
 		_index()
+		Car.dark = Day.dark_at(tick)
 		traffic.step(NetConfig.SLOW_DT)
 		t1 = _spent("traffic", t1)
 		crowd.step(NetConfig.SLOW_DT)
@@ -341,7 +346,7 @@ func _run_command(p: ServerPlayer, cmd: InputCmd) -> void:
 	var around: Array[CarState] = []
 	if st.car == 0:
 		for car in cars_around(st.pos):
-			if car.mode == Car.LOOSE and car.riders[0] == null and car.pos.distance_squared_to(st.pos) < 16.0:
+			if car.mode != Car.LANE and not car.driven() and car.pos.distance_squared_to(st.pos) < 16.0:
 				around.append(car.st)
 	var car := p.body.car
 	var shot := PlayerSim.step(st, car.st if car != null else null, cmd, plan, DT, around)
@@ -351,6 +356,8 @@ func _run_command(p: ServerPlayer, cmd: InputCmd) -> void:
 	p.body.yaw = st.yaw
 	if car != null and st.seat == 0:
 		car.horn = cmd.buttons & InputCmd.HORN != 0
+		if fresh & InputCmd.LIGHTS:
+			car.lights = Car.OFF if car.lit() else Car.ON
 		_after_car(car)
 	if not st.alive:
 		return
@@ -367,6 +374,8 @@ func _after_car(car: Car) -> void:
 	car.yaw = car.st.yaw
 	if car.st.bump > 3.5:
 		_tell_bump(car, car.st.bump)
+		_crack(car, car.st.bump)
+		_through_panes(car)
 		damage_car(car, (car.st.bump - 3.0) * 1.5, null)
 
 
@@ -437,6 +446,7 @@ func _leave_car(b: Person) -> void:
 	car.riders[b.st.seat] = null
 	if b.st.seat == 0:
 		car.horn = false
+		car.lights = Car.AUTO
 	b.car = null
 	b.st.pos = beside(car, 1.0 if b.st.seat % 2 == 1 else -1.0)
 	b.st.vel = car.st.vel * 0.4
@@ -484,6 +494,8 @@ func _collide_cars() -> void:
 			if into < 2.0:
 				continue
 			_tell_bump(a, into)
+			_crack(a, into)
+			_crack(b, into)
 			var pa := a.riders[0].owner if a.riders[0] != null else null
 			var pb := b.riders[0].owner if b.riders[0] != null else null
 			damage_car(a, (into - 1.5) * 1.3, pb)
@@ -525,6 +537,14 @@ func _mow(car: Car) -> void:
 				hurt(who, speed * (6.5 if who.role != Person.PLAYER else 3.6), by, car.pos)
 
 
+## A hard knock costs a car some of its windows.
+func _crack(car: Car, how: float) -> void:
+	if how > 8.0:
+		car.glass |= 1 << _rng.randi() % CarGlass.MOST
+	if how > 14.0:
+		car.glass |= 1 | 1 << _rng.randi() % CarGlass.MOST
+
+
 func damage_car(car: Car, amount: float, by: ServerPlayer) -> void:
 	if car.st.dead or amount <= 0.0:
 		return
@@ -538,6 +558,7 @@ func damage_car(car: Car, amount: float, by: ServerPlayer) -> void:
 func _explode(car: Car) -> void:
 	car.health = 0.0
 	car.st.dead = true
+	car.glass = 255
 	car.left_at = tick
 	var by := car.last_hit_by
 	if car.mode == Car.LANE:
@@ -557,6 +578,7 @@ func _explode(car: Car) -> void:
 			_leave_car(rider)
 			hurt(rider, 500.0, by, at)
 	crowd.scare(at, 70.0)
+	_break_panes(plan.panes_near(at, 13.0))
 	for e: Ent in ents.values():
 		var d := e.pos.distance_to(at)
 		if d > 8.0 or e == car:
@@ -661,21 +683,118 @@ func fire(who: Person, by: ServerPlayer, weapon: int, from: Vector3, dirs: Array
 					best = d
 					hit = e
 					head = false
+		if weapon == WeaponDB.FISTS and hit == null: # a fist need not be aimed at a car
+			for e in targets:
+				if e.kind == Protocol.CAR and e != who.car and not e.gone and CarMotor.off_from((e as Car).st, from + Vector3(dir.x * 0.7, -1.4, dir.z * 0.7)) < CarMotor.half_wide((e as Car).st) + 0.35:
+					hit = e
 		Protocol.put_dir(w, dir)
 		w.put_u8(clampi(int(best / 2.0), 0, 255))
+		_shatter(from, dir, best, weapon, by if hit == null else null)
 		if hit == null:
 			continue
 		var harm := WeaponDB.DAMAGE[weapon] * scale * (1.0 if best < reach * 0.5 else 0.7)
 		if hit is Person:
 			hurt(hit, harm * (2.2 if head else 1.0), by, from)
-		elif weapon != WeaponDB.FISTS:
-			damage_car(hit, harm * 0.32, by)
-			for rider: Person in (hit as Car).riders:
-				if rider != null:
-					hurt(rider, harm * 0.35, by, from)
-			if by != null and (hit as Car).mode == Car.POLICE:
-				police.report(by, 6.0, from, 80.0)
+		else:
+			_hit_car(hit, by, weapon, from, dir, harm)
 	_tell_near(from, 260.0, w.data_array, false, by)
+
+
+# ------------------------------------------------------------ windows of buildings
+
+## Bullets go through every pane on their way. A fist breaks the one in front of it.
+func _shatter(from: Vector3, dir: Vector3, far: float, weapon: int, by: ServerPlayer) -> void:
+	var which := PackedInt32Array()
+	if weapon == WeaponDB.FISTS:
+		if by == null:
+			return # it has met somebody
+		var least := 1e9
+		for q in plan.panes_on(from, dir, minf(far, WeaponDB.REACH[weapon])):
+			if q[1] < least:
+				least = q[1]
+				which = PackedInt32Array([q[0]])
+		if which.is_empty():
+			which = plan.panes_near(from + Vector3(dir.x, -0.3, dir.z) * 0.9, 0.35).slice(0, 1)
+	else:
+		for q in plan.panes_on(from, dir, far):
+			which.append(q[0])
+	if _break_panes(which) and by != null and weapon == WeaponDB.FISTS:
+		crowd.scare(from, 14.0)
+		police.report(by, 6.0, from, 40.0)
+
+
+## A car that has run into a building takes the windows there with it.
+func _through_panes(car: Car) -> void:
+	var fwd := car.st.forward()
+	for along: float in [-1.0, 0.0, 1.0]:
+		_break_panes(plan.panes_near(car.pos + fwd * along * CarDB.HALF_LONG[car.st.model] + Vector3(0, 0.9, 0), CarDB.HALF_WIDE[car.st.model] + 0.35))
+
+
+func _break_panes(which: PackedInt32Array) -> bool:
+	var fresh := PackedInt32Array()
+	for n in which:
+		if plan.pane_whole(n):
+			plan.break_pane(n, true)
+			panes[n] = tick
+			fresh.append(n)
+	if not fresh.is_empty():
+		_tell_all(_panes_packet(1, fresh), true)
+	return not fresh.is_empty()
+
+
+## New ones, some minutes later and when nobody is there to see it.
+func _mend_panes(all := false) -> void:
+	var done := PackedInt32Array()
+	for n: int in panes:
+		var o := plan.pane_ob[n]
+		if all or tick - panes[n] > PANE_TICKS and nearest_player(Vector3(plan.ob_x[o], plan.room_y[plan.pane_room[n]], plan.ob_z[o])) > 150.0:
+			done.append(n)
+	for n in done:
+		plan.break_pane(n, false)
+		panes.erase(n)
+	if not done.is_empty():
+		_tell_all(_panes_packet(0, done), true)
+
+
+static func _panes_packet(what: int, which: PackedInt32Array) -> PackedByteArray:
+	var w := Protocol.writer(Protocol.S_PANES)
+	w.put_u8(what)
+	for n in which:
+		w.put_u16(n)
+	return w.data_array
+
+
+# ------------------------------------------------------------ cars and people that are hit
+
+## A shot, or a blow. Through a window it breaks that, and does more to whoever sits
+## behind it than to the car.
+func _hit_car(car: Car, by: ServerPlayer, weapon: int, from: Vector3, dir: Vector3, harm: float) -> void:
+	var s := Vector4(car.st.pos.x, car.st.pos.y, car.st.pos.z, car.yaw)
+	var here := CarGlass.to_car(s, from)
+	var way := dir.rotated(Vector3.UP, -car.yaw)
+	var broke := CarGlass.through(car.st.model, here, way, 200.0)
+	if weapon == WeaponDB.FISTS:
+		broke = CarGlass.next_to(car.st.model, here + way * 0.8 + Vector3(0, -0.45, 0), 1.0) & ~car.glass
+		if broke == 0:
+			return
+		if by != null and not car.touched:
+			police.report(by, 6.0, car.pos, 30.0)
+	car.glass |= broke
+	if weapon == WeaponDB.FISTS:
+		return
+	damage_car(car, harm * (0.32 if broke == 0 else 0.1), by)
+	for rider: Person in car.riders:
+		if rider == null:
+			continue
+		if broke == 0:
+			hurt(rider, harm * 0.3, by, from)
+		else:
+			var x := CarDB.HALF_WIDE[car.st.model] * (0.42 if rider.st.seat % 2 == 1 else -0.42)
+			var to := Vector3(x, CarGlass.roof_of(car.st.model) - 0.35, CarKit.seat_z(car.st.model, rider.st.seat)) - here
+			if (to - way * maxf(to.dot(way), 0.0)).length() < 0.5:
+				hurt(rider, harm * 0.8, by, from)
+	if by != null and car.mode == Car.POLICE:
+		police.report(by, 6.0, from, 80.0)
 
 
 static func _ray_person(from: Vector3, dir: Vector3, s: Vector4, r: float) -> float:
@@ -783,12 +902,13 @@ func arrest(p: ServerPlayer) -> void:
 	send_job(p)
 	_leave_car(p.body)
 	_spawn(p, plan.stations)
-	note(p, Protocol.NOTE_BAD, "Arrested. They kept the cargo, and %s." % Money.text(fine))
 
 
 # ------------------------------------------------------------ now and then
 
 func _every_second() -> void:
+	if not panes.is_empty():
+		_mend_panes()
 	for p: ServerPlayer in players.values():
 		transport.ping(p.peer)
 		var rtt := transport.round_trip(p.peer)
@@ -1162,6 +1282,8 @@ func _hello(peer: int, r: StreamPeerBuffer) -> void:
 	transport.send(peer, w.data_array, true)
 	_tell_all(_roster(), true)
 	transport.send(peer, _drops_packet(), true)
+	if not panes.is_empty():
+		transport.send(peer, _panes_packet(2, PackedInt32Array(panes.keys())), true)
 	for q: ServerPlayer in players.values():
 		if q != p:
 			note(q, Protocol.NOTE_PLAIN, "%s came to the island." % p.name)
@@ -1197,7 +1319,7 @@ func _buy(p: ServerPlayer, what: int) -> void:
 		return
 	var near := false
 	for s in plan.shops:
-		if s.distance_to(p.body.pos) < 8.0:
+		if s.distance_to(p.body.pos) < 6.0:
 			near = true
 	var g: Array = GOODS[what]
 	if not near:

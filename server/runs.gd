@@ -36,16 +36,19 @@ func step() -> void: # twice a second
 		var lying := 0
 		for c in crates:
 			lying += int(c.until == 0 and c.pos.distance_squared_to(p.body.pos) < NEAR * NEAR)
-		for tries in 12:
-			if lying >= LYING or crates.size() >= MOST:
-				break
-			var at := game.plan.spots[_rng.randi() % game.plan.spots.size()]
-			var off := at.distance_to(p.body.pos)
-			if off < 120.0 or off > NEAR or not _is_free(at):
-				continue
-			_leave(at, false)
-			lying += 1
-			changed = true
+		if lying >= LYING or crates.size() >= MOST:
+			continue
+		var places: Array[Vector3] = []
+		for at in game.plan.spots:
+			var off := at.distance_squared_to(p.body.pos)
+			if off > 120.0 * 120.0 and off < NEAR * NEAR:
+				places.append(at)
+		while not places.is_empty() and lying < LYING and crates.size() < MOST:
+			var at: Vector3 = places.pop_at(_rng.randi() % places.size())
+			if _is_free(at):
+				_leave(at, false)
+				lying += 1
+				changed = true
 	for k in range(crates.size() - 1, -1, -1): # nobody is left out there
 		if crates[k].until == 0 and game.nearest_player(crates[k].pos) > NEAR * 2.2:
 			game.remove(crates[k])

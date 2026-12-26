@@ -79,10 +79,10 @@ static func label(text: String, size := 16, col := PAPER) -> Label:
 	return l
 
 
-static func row(title: String, what: Control) -> HBoxContainer:
+static func row(title: String, what: Control, wide := 130) -> HBoxContainer:
 	var h := HBoxContainer.new()
 	var l := label(title, 15, MUTED)
-	l.custom_minimum_size = Vector2(130, 0)
+	l.custom_minimum_size = Vector2(wide, 0)
 	h.add_child(l)
 	what.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(what)
@@ -116,35 +116,3 @@ static func slider(from: float, to: float, now: float, changed: Callable) -> HSl
 	s.custom_minimum_size = Vector2(0, 28)
 	s.value_changed.connect(changed)
 	return s
-
-
-## The settings, as they appear in both menus.
-static func options(into: Container, tree: SceneTree) -> void:
-	var pick := OptionButton.new()
-	for p in Settings.PRESETS:
-		pick.add_item(p)
-	pick.selected = Settings.preset
-	pick.item_selected.connect(func(k: int) -> void:
-		Settings.preset = k
-		Settings.apply(tree)
-		Settings.save_settings())
-	into.add_child(row("Graphics", pick))
-	into.add_child(row("Mouse", slider(0.2, 3.0, Settings.sensitivity, func(v: float) -> void: Settings.sensitivity = v)))
-	into.add_child(row("Field of view", slider(55.0, 100.0, Settings.fov, func(v: float) -> void: Settings.fov = v)))
-	into.add_child(row("Volume", slider(0.0, 1.0, Settings.volume, func(v: float) -> void:
-		Settings.volume = v
-		Settings.apply(tree))))
-	into.add_child(toggle("Full screen", Settings.fullscreen, func(on: bool) -> void:
-		Settings.show_fullscreen(on)
-		Settings.save_settings()))
-	var bar := toggle("Stats bar", Settings.stats_bar, func(on: bool) -> void:
-		Settings.stats_bar = on
-		Settings.save_settings())
-	bar.tooltip_text = "Frame rate, CPU, GPU, memory and network along the top. F3 does the same."
-	# F3 may switch it while the menu is open.
-	var follow := func() -> void:
-		if bar.button_pressed != Settings.stats_bar:
-			bar.button_pressed = Settings.stats_bar
-	bar.tree_entered.connect(func() -> void: tree.process_frame.connect(follow))
-	bar.tree_exiting.connect(func() -> void: tree.process_frame.disconnect(follow))
-	into.add_child(bar)

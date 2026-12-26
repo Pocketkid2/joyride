@@ -22,6 +22,7 @@ const KEYS := {
 static var device := 0
 static var active := false ## the last thing touched was a controller
 static var menu := true ## something is open that the controller moves through
+static var moves_map := false ## the sticks move the map, and not from button to button
 static var _held := {} ## buttons that went down while playing and are still down
 static var _shakes_until := 0
 static var _shakes := 0.0
@@ -104,6 +105,13 @@ static func show_pointer() -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_HIDDEN if active else Input.MOUSE_MODE_VISIBLE
 
 
+## A key that somebody else took before it came here.
+static func keys_touched() -> void:
+	if active:
+		active = false
+		show_pointer()
+
+
 func _touch(which: int) -> void:
 	device = which
 	if not active:
@@ -150,7 +158,7 @@ func type_into(line: LineEdit, sends := false) -> void:
 
 func _process(delta: float) -> void:
 	var to := ""
-	if menu:
+	if menu and not moves_map:
 		var lean := stick(true)
 		if absf(lean.x) > absf(lean.y) and absf(lean.x) > 0.5:
 			to = "ui_right" if lean.x > 0.0 else "ui_left"
