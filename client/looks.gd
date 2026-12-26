@@ -30,6 +30,7 @@ static func material(shader: String) -> ShaderMaterial:
 static func forget() -> void:
 	CarKit.forget()
 	TreeKit.forget()
+	BrushKit.forget()
 	WorldView.forget()
 	_mats.clear()
 	_person = null

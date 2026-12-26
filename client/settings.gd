@@ -28,6 +28,7 @@ static var last_address := "127.0.0.1"
 static var view := 1
 static var detail := 1
 static var trees := 1
+static var brush := 1 ## bushes and tufts of grass near by, see BrushKit.SHARE
 static var shadows := 1
 static var smoothing := 1
 static var effects := 1 ## headlights that light things, lamps in rooms, clouds, rain
@@ -54,6 +55,7 @@ static func use_preset(p: int) -> void:
 	view = p
 	detail = p
 	trees = p
+	brush = p
 	shadows = p
 	smoothing = p
 	effects = p
@@ -63,7 +65,7 @@ static func use_preset(p: int) -> void:
 ## Which preset it is just now, or one more than the last if it is none of them.
 static func preset_now() -> int:
 	for p in PRESETS.size():
-		if [view, detail, trees, shadows, smoothing, effects] == [p, p, p, p, p, p] and is_equal_approx(scale, SCALE[p]):
+		if [view, detail, trees, brush, shadows, smoothing, effects] == [p, p, p, p, p, p, p] and is_equal_approx(scale, SCALE[p]):
 			return p
 	return PRESETS.size()
 
@@ -115,6 +117,7 @@ static func read_video(cfg: ConfigFile) -> void:
 	view = clampi(cfg.get_value("video", "view", view), 0, 2)
 	detail = clampi(cfg.get_value("video", "detail", detail), 0, 2)
 	trees = clampi(cfg.get_value("video", "trees", trees), 0, 2)
+	brush = clampi(cfg.get_value("video", "brush", trees), 0, 2) # there were none until 0.5
 	shadows = clampi(cfg.get_value("video", "shadows", shadows), 0, 2)
 	smoothing = clampi(cfg.get_value("video", "smoothing", smoothing), 0, SMOOTHING.size() - 1)
 	effects = clampi(cfg.get_value("video", "effects", effects), 0, 2)
@@ -130,6 +133,7 @@ static func write_video(cfg: ConfigFile) -> void:
 	cfg.set_value("video", "view", view)
 	cfg.set_value("video", "detail", detail)
 	cfg.set_value("video", "trees", trees)
+	cfg.set_value("video", "brush", brush)
 	cfg.set_value("video", "shadows", shadows)
 	cfg.set_value("video", "smoothing", smoothing)
 	cfg.set_value("video", "effects", effects)

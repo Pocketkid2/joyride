@@ -418,6 +418,8 @@ func _read_keys() -> InputCmd:
 		cmd.buttons |= InputCmd.RELOAD
 	if k.call(KEY_H):
 		cmd.buttons |= InputCmd.HORN
+	if drives:
+		cmd.lean = roundi((float(k.call(KEY_SHIFT)) - float(k.call(KEY_CTRL))) * 127.0)
 	if not Pad.menu:
 		move += _read_pad(cmd, drives)
 	for n in WeaponDB.COUNT:
@@ -450,6 +452,7 @@ func _read_pad(cmd: InputCmd, drives: bool) -> Vector2:
 		_runs = false
 		if Pad.down(JOY_BUTTON_LEFT_STICK):
 			cmd.buttons |= InputCmd.HORN
+		cmd.lean = clampi(cmd.lean - roundi(stick.y * 127.0), -127, 127)
 		# Fine near the middle, for a long bend at speed.
 		return Vector2(signf(stick.x) * pow(absf(stick.x), 1.5), right - left)
 	if right > 0.35:
@@ -640,8 +643,10 @@ func _place_camera(delta: float, _f: float) -> void:
 		var speed := my_car.vel.length()
 		dist = [5.2, 6.8, 10.0][_zoom] + speed * 0.045
 		if _look_idle > 1.1 and speed > 1.5 or autopilot != null:
-			var back := my_car.vel.dot(my_car.cs.forward()) < -2.0
-			_yaw = lerp_angle(_yaw, my_car.yaw + (PI if back else 0.0), 1.0 - exp(-3.2 * delta))
+			var to := my_car.yaw + (PI if my_car.vel.dot(my_car.cs.forward()) < -2.0 else 0.0)
+			if not my_car.cs.grounded and Vector2(my_car.vel.x, my_car.vel.z).length() > 2.0:
+				to = atan2(-my_car.vel.x, -my_car.vel.z) # however it tumbles, look where it flies
+			_yaw = lerp_angle(_yaw, to, 1.0 - exp(-3.2 * delta))
 			_pitch = lerpf(_pitch, -0.16, 1.0 - exp(-2.0 * delta))
 	else:
 		pivot = me.pos + Vector3(0, 1.62, 0)

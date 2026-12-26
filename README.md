@@ -10,8 +10,10 @@ the police, and be on the shore when the tide leaves something worth fighting ov
 ![A gas station with two windows less](docs/pictures/store.jpg)
 
 The map is 10 by 10 km, two thirds of it land: a city with towers, a harbour, old
-quarters and, behind it, suburbs in the hills; seven towns, farms, and mountains of 520 m in the
-middle. A highway goes all the way round, and 500 km of roads lead everywhere else.
+quarters and, behind it, suburbs in the hills; seven towns, farms, and in the middle
+mountains of 520 m like those on the coast of California, with canyons full of oaks,
+dark brush and golden grass. A highway goes all the way round, and 500 km of roads lead
+everywhere else. Every house has a path, a driveway or stairs to its street.
 More than two hundred gas stations, diners and burger bars have a door one can walk
 through and windows that break.
 
@@ -49,7 +51,7 @@ joins again.
 
 On an old machine, start with **Quality: Low** on the **Graphics** page. It shows less
 detail and less of the distance, but fog never begins closer than a kilometre. The page
-also has view distance, trees, shadows, smoothing, resolution, a frame rate limit,
+also has view distance, trees, bushes, shadows, smoothing, resolution, a frame rate limit,
 V-sync and ambient occlusion one by one. **Stats bar**, or F3, shows frame rate,
 processor, graphics, memory and network along the top.
 
@@ -61,6 +63,7 @@ processor, graphics, memory and network along the top.
 | Look around | Mouse | Right stick |
 | Drive, brake and go back | W, S | RT, LT |
 | Handbrake | Space | A or RB |
+| Tilt the car in the air | A, D, Shift, Ctrl | Left stick |
 | Get in and out | F | Y |
 | Horn; look behind | H; V | Press the left stick; the right one |
 | Headlights | L | D-pad right |
@@ -83,7 +86,8 @@ car. They hold well, but what they hold they share out: who brakes hard steers l
 handbrake locks the back wheels and brings the tail round; steer into the slide to catch
 it. Sixteen models differ in weight and in how high it sits. A sports car stays flat, an
 SUV leans, and a van, an off-roader, an ambulance or a box truck can be thrown on its
-side. If that happens, steer left or right to roll it back over.
+side. If that happens, steer left or right to roll it back over. In the air the same stick
+tilts the car, forward and back as well as to the sides, so that it comes down on its wheels.
 
 **Finding the way.** Put a waypoint on the map, and the shortest way by road is drawn on
 both maps, with the next turn over the small one. Cargo gets a line of its own.

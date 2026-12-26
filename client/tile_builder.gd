@@ -25,6 +25,8 @@ class Built:
 	var far_ground: Array ## coloured by the picture of the island
 	var walls: Array
 	var trees: Array[PackedFloat32Array] = [] ## by kind, ready for a MultiMesh
+	var brush: Array[PackedFloat32Array] = [] ## bushes by shape, see BrushKit
+	var brush_many: Array[PackedInt32Array] = [] ## how many of each to draw, by setting
 	var lamps := PackedFloat32Array()
 	var cars: Array ## those parked in the distance
 	var solid := PackedVector3Array() ## what hides whatever is behind it
@@ -58,6 +60,7 @@ var _z := PackedFloat32Array()
 var _under := PackedByteArray() ## 2 below a bridge, 1 right beside one
 var _made := PackedInt32Array() ## the vertex of the open ground here, or -1
 var _made_hard := PackedInt32Array()
+var _cover := 0.0
 var _from := {} ## road -> where along it the markings of this square begin to count
 
 # What _probe found.
@@ -68,6 +71,7 @@ var p_u := 0.0
 var p_s := 0.0
 var p_deck := -1e9
 var p_by_deck := 0
+var p_sunk := false
 
 
 static func build(key: Vector3i) -> Built:
@@ -88,6 +92,7 @@ static func build(key: Vector3i) -> Built:
 		var edges := b._edges()
 		b._lamps(edges, out)
 		b._ground()
+		b._banks()
 	b._bridges()
 	if not b.k.is_empty():
 		out.ground = b.k.arrays()
@@ -98,6 +103,8 @@ static func build(key: Vector3i) -> Built:
 	out.solid = kit.solid
 	out.solid_idx = kit.solid_idx
 	b._trees(out)
+	if key.z == NEAR:
+		b._brush(out, kit.brush)
 	if key.z != FAR:
 		b._cars(out)
 	out.ms = (Time.get_ticks_usec() - t) * 0.001
@@ -143,6 +150,8 @@ func _lattice() -> void:
 				_up[q] = l.z if p_d0 >= 0.0 and level == NEAR else 0.0
 				# The land never sticks out of a bridge.
 				_y[q] = l.x if p_deck < -1e8 else minf(l.x, p_deck - (0.08 if p_d0 < 0.5 else 0.6))
+				if p_sunk: # nor the end of the solid road out of the bridge that lies on it
+					_y[q] = minf(_y[q], l.x - 0.06)
 				_under[q] = 2 if p_deck > -1e8 else p_by_deck
 				if p_deck > -1e8:
 					_up[q] = 0.0
@@ -163,6 +172,8 @@ func _probe(x: float, z: float, c: int, y: float) -> void:
 	p_s = 0.0
 	p_deck = -1e9
 	p_by_deck = 0
+	p_sunk = false
+	var over := false ## where a bridge of this road lies on its solid part
 	var from := isl._first[c]
 	var to := isl._first[c + 1]
 	var road := -1
@@ -177,6 +188,9 @@ func _probe(x: float, z: float, c: int, y: float) -> void:
 			if seg >= 0:
 				var d := sqrt(best)
 				var on_it := isl._sdeck[seg] == 0
+				if on_it and over:
+					p_sunk = true
+					p_by_deck = 1
 				if not on_it and _past(seg, x, z) < DECK_OVER[isl.edge_cls[isl.seg_edge[seg]]] - 1.0:
 					var top := isl._sy[seg] + isl._sdy[seg] * at
 					if d < isl._sout[seg] + 0.6:
@@ -200,6 +214,7 @@ func _probe(x: float, z: float, c: int, y: float) -> void:
 			road = r
 			best = 1e9
 			seg = -1
+			over = false
 			if s < 0:
 				break
 		var px := x - isl._sx[s]
@@ -215,6 +230,10 @@ func _probe(x: float, z: float, c: int, y: float) -> void:
 			seg = s
 			at = t
 			cross = dx * pz - dz * px
+		if isl._sdeck[s] == 1 and (t == 0.0 or t == 1.0) and not over:
+			var past := _past(s, x, z)
+			var out := isl._sout[s] + 0.6
+			over = past < DECK_OVER[isl.edge_cls[isl.seg_edge[s]]] - 1.0 and q - past * past < out * out
 
 
 ## The roads that pass through here.
@@ -308,14 +327,46 @@ func _vertex(q: int, hard: bool) -> int:
 	k.v.append(Vector3(_x[q], _y[q] + _up[q], _z[q]))
 	k.n.append(_nrm[q])
 	k.c.append(_nature(_x[q], _z[q], _nrm[q].y, _d0[q], _road[q], hard))
-	k.uv.append(Vector2.ZERO)
+	k.uv.append(Vector2(_cover, 0))
 	k.uv2.append(Vector2.ZERO)
 	k.glow.append(_lit[q])
 	return have
 
 
+## The level earth behind the walls that hold back a hillside, see HouseKit._bank.
+func _banks() -> void:
+	for j in range(int((z0 + Island.HALF) / Island.CELL), int((z0 + size + Island.HALF) / Island.CELL)):
+		for i in range(int((x0 + Island.HALF) / Island.CELL), int((x0 + size + Island.HALF) / Island.CELL)):
+			for o in isl.cells[j * Island.CELLS + i]:
+				if isl.ob_kind[o] != Island.OB_BANK or Island._cell(isl.ob_x[o], isl.ob_z[o]) != j * Island.CELLS + i or isl.ob_y1[o] < -500.0:
+					continue
+				var line := isl.line_of(o)
+				var hx := isl.ob_hx[o]
+				var hz := isl.ob_hz[o] - 0.1
+				var hard := LandColours.HARD[isl.use_at(isl.ob_x[o], isl.ob_z[o])] > 0.5
+				var n := maxi(ceili(hx * 0.4), 1)
+				var from := k.v.size()
+				for a in n + 1:
+					for b: float in [-1.0, 0.0, 1.0]:
+						var lx := hx * (a * 2.0 / n - 1.0)
+						var x := isl.ob_x[o] + lx * isl.ob_c[o] - b * hz * isl.ob_s[o]
+						var z := isl.ob_z[o] + lx * isl.ob_s[o] + b * hz * isl.ob_c[o]
+						k.v.append(Vector3(x, line.x + line.y * lx / (hx * 2.0), z))
+						k.n.append(Vector3.UP)
+						k.c.append(_nature(x, z, 1.0, 3.0, -1, hard))
+						k.uv.append(Vector2(_cover, 0))
+						k.uv2.append(Vector2.ZERO)
+						k.glow.append(0.0)
+				for a in n:
+					for b in 2:
+						var q := from + a * 3 + b
+						k.idx.append_array(PackedInt32Array([q, q + 3, q + 4, q, q + 4, q + 1]))
+
+
+## The colour of open ground. How much of it is hidden by bushes is left in `_cover`.
 func _nature(x: float, z: float, up: float, d0: float, road: int, hard: bool) -> Color:
 	var col := LandColours.at(isl, x, z, up)
+	_cover = 0.0 if hard else col.a * clampf(d0 * 0.4 - 0.2, 0.0, 1.0)
 	if d0 < 2.4 and road >= 0 and not hard: # the shoulder of a country road
 		var cls := isl.edge_cls[road]
 		if cls == Island.HIGHWAY or cls == Island.RURAL or cls == Island.RAMP or cls == Island.TRACK:
@@ -361,7 +412,7 @@ func _cell(q: int, hard: bool) -> void:
 ## Whether any of it lies between the kerb and the end of a pavement.
 func _walks(ring: PackedInt32Array) -> bool:
 	for q in ring:
-		if _d1[q] < _d0[q] - 0.05 and _d1[q] < 0.0:
+		if _d1[q] < _d0[q] - 0.25 and _d1[q] < 0.0:
 			return true
 	return false
 
@@ -424,16 +475,18 @@ func _between(a: int, b: int, t: float, kerb: bool) -> int:
 	# Along the kerb, and along the far side of a pavement: whichever road that belongs to,
 	# it is as high there as the pavement is.
 	var out := lerpf(_d1[a], _d1[b], t) if kerb else 0.0
-	if absf(out) < 0.05:
+	if absf(out) < 0.25: # less than that is no pavement, but a corner next to the line
 		out = 0.0
+	if out < 0.0 and _road[a] != _road[b] and road >= 0 and Island.ROAD_WALK[isl.edge_cls[road]] == 0.0 and _under[a] + _under[b] > 0:
+		out = 0.0 # the pavement of a street that passes below
 	var up := Island.KERB if level == NEAR and (out < 0.0 or not kerb) else 0.0
 	# On the edge itself, seen from the road.
 	var y := isl.look(x, z, -1e9).x
 	var by := 1 if _under[a] == 1 or _under[b] == 1 else 0
 	if by == 1:
-		var deck := _deck_over(x, z)
+		var deck := _deck_over(x, z, y)
 		if deck < 1e8:
-			y = minf(y, deck - 0.08)
+			y = minf(y, deck - (0.08 if deck < y else 0.06))
 			by = 2
 			up = 0.0
 	_y.append(y)
@@ -456,8 +509,9 @@ func _past(s: int, x: float, z: float) -> float:
 	return maxf(-along, along - long)
 
 
-## How high the bridge above a place is; large where there is none.
-func _deck_over(x: float, z: float) -> float:
+## How high the bridge above a place is; large where there is none. `y` is how high the
+## ground is there, on which a bridge lies at its ends.
+func _deck_over(x: float, z: float, y: float) -> float:
 	var c := clampi(int((z + Island.HALF) / Island.STEP), 0, Island.M - 1) * Island.M + clampi(int((x + Island.HALF) / Island.STEP), 0, Island.M - 1)
 	var top := 1e9
 	for n in range(isl._first[c], isl._first[c + 1]):
@@ -470,8 +524,11 @@ func _deck_over(x: float, z: float) -> float:
 		px -= isl._sdx[s] * t
 		pz -= isl._sdz[s] * t
 		var out := isl._sout[s] + 0.3
-		if px * px + pz * pz < out * out and _past(s, x, z) < DECK_OVER[isl.edge_cls[isl.seg_edge[s]]] - 1.0:
+		var past := _past(s, x, z)
+		if px * px + pz * pz - maxf(past, 0.0) ** 2 < out * out and past < DECK_OVER[isl.edge_cls[isl.seg_edge[s]]] - 1.0:
 			top = minf(top, isl._sy[s] + isl._sdy[s] * t)
+			if past > 0.0:
+				top = minf(top, y)
 	return top
 
 
@@ -517,8 +574,9 @@ func _face(ring: PackedInt32Array, what: int, hard: bool) -> void:
 			k.uv.append(Vector2(_u[q], _along(one, _s[q])))
 			k.uv2.append(Vector2(cls + 1, _to_crossing(one, _s[q])))
 		else:
+			_cover = 0.0
 			k.c.append(col if what < 2 else _nature(_x[q], _z[q], _nrm[q].y, _d0[q], _road[q], hard))
-			k.uv.append(Vector2.ZERO)
+			k.uv.append(Vector2(_cover, 0))
 			k.uv2.append(Vector2.ZERO)
 	for m in range(1, n - 1):
 		k.idx.append(from)
@@ -849,7 +907,7 @@ func _trees(out: Built) -> void:
 			var tint := Color(light + warm, light, light - warm, ((r >> 15) & 255) / 255.0)
 			var to := kind if level == MID else kind * 2 + (r >> 26 & 1)
 			if level == FAR:
-				if kind == Island.T_BUSH or kind == Island.T_DEAD:
+				if kind == Island.T_BUSH or kind == Island.T_DEAD or kind == Island.T_BOULDER:
 					continue
 				to = TreeKit.FAR_AS[kind]
 				var c := TreeKit.LEAVES[kind]
@@ -857,6 +915,28 @@ func _trees(out: Built) -> void:
 			var wide := tall * (0.86 + ((r >> 20) & 31) * 0.009)
 			var b := Basis(Vector3.UP, ((r >> 12) & 255) * TAU / 256.0).scaled_local(Vector3(wide, tall, wide))
 			_instance(out.trees[to], b, Vector3(t[q], t[q + 2] - 0.05, t[q + 1]), tint)
+
+
+## What was planted round the houses is always there. Of what grows by itself one may
+## leave out a third or two.
+func _brush(out: Built, planted: Array[PackedFloat32Array]) -> void:
+	var heaps: Array = [planted]
+	for m in range(1, BrushKit.THIRDS):
+		heaps.append(BrushKit.heap())
+	var n := int(size / Island.CELL)
+	var i0 := int((x0 + Island.HALF) / Island.CELL)
+	var j0 := int((z0 + Island.HALF) / Island.CELL)
+	for j in n:
+		for i in n:
+			BrushKit.wild(isl, (j0 + j) * Island.CELLS + i0 + i, heaps)
+	for shape in BrushKit.SHAPES:
+		var all := PackedFloat32Array()
+		var many := PackedInt32Array()
+		for heap: Array[PackedFloat32Array] in heaps:
+			all.append_array(heap[shape])
+			many.append(all.size() / 16)
+		out.brush.append(all)
+		out.brush_many.append(many)
 
 
 # ------------------------------------------------------------ parked cars

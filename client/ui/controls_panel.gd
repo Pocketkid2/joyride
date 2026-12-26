@@ -12,6 +12,7 @@ const TABLE: Array[Array] = [
 	["Look around", "Mouse", "Right stick"],
 	["Drive, brake and go back", "W, S", "RT, LT"],
 	["Handbrake", "Space", "A or RB"],
+	["Tilt the car in the air", "A, D, Shift, Ctrl", "Left stick"],
 	["Get in and out", "F", "Y"],
 	["Horn; look behind", "H; V", "Left stick; right stick (press)"],
 	["Headlights", "L", "D-pad right"],

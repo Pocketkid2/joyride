@@ -27,6 +27,8 @@ var _wood := FastNoiseLite.new()
 var _rooms: Array[Array] = [] ## buildings one can go into: box, height of its floor, lowest ground
 var _level := {} ## heights that have been made level for one of them, and must stay as they are
 var _open: Array[Array] = [] ## lots behind the houses, for sheds, trees and pools
+var _lots: Array[Array] = [] ## homes with their piece of land, see _home
+var _ledge := FastNoiseLite.new() ## where the bare rock shows
 
 
 func _init(p_isl: I, p_grade: Grade, p_seed: int) -> void:
@@ -37,6 +39,9 @@ func _init(p_isl: I, p_grade: Grade, p_seed: int) -> void:
 	_wood.seed = p_seed + 77
 	_wood.frequency = 1.0 / 520.0
 	_wood.fractal_octaves = 3
+	_ledge.seed = p_seed + 78
+	_ledge.frequency = 1.0 / 130.0
+	_ledge.fractal_octaves = 2
 	_use_land()
 	_rails()
 	var order := range(isl.edge_a.size())
@@ -49,6 +54,11 @@ func _init(p_isl: I, p_grade: Grade, p_seed: int) -> void:
 			for side: float in [1.0, -1.0]:
 				_country(e, side)
 	_harbour()
+	_stairs()
+	_greens()
+	_playgrounds()
+	_hedges()
+	_retain()
 	_plant()
 	_landmarks()
 	_places()
@@ -87,14 +97,12 @@ func _use_land() -> void:
 			var z := (j + 0.5) * I.STEP - I.HALF
 			var y := isl.land_y(x, z)
 			var by := lay.land.inland(x, z)
-			var steep := Vector2(isl.land_y(x + 14, z) - isl.land_y(x - 14, z), isl.land_y(x, z + 14) - isl.land_y(x, z - 14)).length() / 28.0
+			var steep := _steep(x, z).length()
 			var zone := zone_at(x, z)
 			var wood := _wood.get_noise_2d(x, z)
 			var what: int = I.DRY
 			if y < I.WATER_Y - 0.1:
 				what = I.SEA
-			elif steep > 0.8 or y > 390.0 + wood * 90.0 and steep > 0.4:
-				what = I.ROCK
 			elif by < 46.0 + wood * 26.0 and y < 5.5 and zone != Layout.INDUSTRY and zone != Layout.MIDTOWN and zone != Layout.DOWNTOWN:
 				what = I.BEACH
 			elif zone in [Layout.DOWNTOWN, Layout.MIDTOWN, Layout.OLDTOWN, Layout.STEEP]:
@@ -112,15 +120,44 @@ func _use_land() -> void:
 				var turn := Vector2(x, z).rotated(0.21 + 0.5 * roundf(z / 2600.0))
 				var plot := Vector2i(floori(turn.x / 210.0), floori(turn.y / 150.0))
 				what = [I.FIELD_A, I.FIELD_B, I.FIELD_C, I.DRY, I.FIELD_A, I.PARK][hash(plot) % 6]
-			elif wood > (0.02 if y > 25.0 else 0.2) - clampf(y / 1500.0, 0.0, 0.16) or zone == Layout.CABINS:
-				what = I.FOREST
-			elif y > 60.0 and wood > -0.24:
-				what = I.SCRUB
+			elif zone == Layout.CABINS:
+				what = I.PINES
+			else:
+				what = _wild(x, z)
 			for p in PARKS:
 				if Vector2(x - p[0], z - p[1]).length() < p[2] and what != I.SEA:
 					what = I.PARK
 			u[j * I.M + i] = what
 	isl.use = u
+
+
+## Which way is up, and how steeply.
+func _steep(x: float, z: float) -> Vector2:
+	return Vector2(isl.land_y(x + 14, z) - isl.land_y(x - 14, z), isl.land_y(x, z + 14) - isl.land_y(x, z - 14)) / 28.0
+
+
+## What grows where nobody has done anything, as on the coast of California: live oaks
+## where the water gathers in the canyons, thick dark brush on the slopes and above all
+## on their shady side, low grey sage where it is drier, golden grass with an oak here
+## and there on the sunny backs, and pale rock where it is steep.
+func _wild(x: float, z: float) -> int:
+	var y := isl.land_y(x, z)
+	var up := _steep(x, z)
+	var steep := up.length()
+	var wood := _wood.get_noise_2d(x, z)
+	var hollow := clampf(((isl.land_y(x + 48, z) + isl.land_y(x - 48, z) + isl.land_y(x, z + 48) + isl.land_y(x, z - 48)) * 0.25 - y) / 11.0, -1.0, 1.0)
+	if steep > 1.0 or steep > 0.5 and hollow < 0.35 and _ledge.get_noise_2d(x, z) > 0.42 - clampf((y - 200.0) / 1500.0, 0.0, 0.16):
+		return I.ROCK
+	var shade := up.y / maxf(steep, 0.05) * minf(steep / 0.3, 1.0) # the sun stands in the south
+	var damp := hollow * 0.8 + shade * 0.3 + wood * 0.7
+	var village := Vector2(x + 620.0, z + 1720.0).length() - wood * 700.0
+	if village < 620.0 or village < 1000.0 and damp > 0.1 or y > 330.0 and damp > 0.42: # where it is cool and there is fog
+		return I.PINES
+	if y > 65.0 or steep > 0.14:
+		return I.FOREST if damp > 0.5 else (I.SCRUB if damp > -0.27 else (I.SAGE if damp > -0.52 else I.DRY))
+	if wood > 0.22:
+		return I.FOREST
+	return I.SAGE if wood > 0.08 or lay.land.inland(x, z) < 300.0 + wood * 400.0 else I.DRY
 
 
 func _fields(x: float, z: float) -> bool:
@@ -155,7 +192,7 @@ func fits(x: float, z: float, hx: float, hz: float, ax: Vector2, room: float, of
 	for cz in range(maxi(int((z - r + I.HALF) / I.CELL), 0), mini(int((z + r + I.HALF) / I.CELL), I.CELLS - 1) + 1):
 		for cx in range(maxi(int((x - r + I.HALF) / I.CELL), 0), mini(int((x + r + I.HALF) / I.CELL), I.CELLS - 1) + 1):
 			for o in isl.cells[cz * I.CELLS + cx]:
-				if o < but or but < 0:
+				if o < but or but < 0 or isl.ob_kind[o] == I.OB_STEPS:
 					if _meets(o, x, z, hx + room, hz + room, ax):
 						return false
 	return true
@@ -212,9 +249,16 @@ func put(kind: int, p: Vector2, n: Vector2, hx: float, hz: float, floors: int, t
 	var l := lie(p.x, p.y, hx, hz, ax)
 	if l.y - l.x > steepest:
 		return -1
+	var look := look_of(style, floors, palette if palette >= 0 else _rng.randi(), _rng.randi()) | flags
+	if kind == I.OB_HOUSE:
+		return _seat(p, ax, hx, hz, l, floors, look)
 	var front := p - n * hz
 	var y := maxf(isl.ground(front.x, front.y, -1e9).x, (l.x + l.y) * 0.5) + 0.12
-	return add(kind, p.x, p.y, hx, hz, ax, l.x - 0.6, y + tall, look_of(style, floors, palette if palette >= 0 else _rng.randi(), _rng.randi()) | flags)
+	var o := add(kind, p.x, p.y, hx, hz, ax, l.x - 0.6, y + tall, look)
+	if kind == I.OB_TRAILER and not _walk(o):
+		_undo()
+		return -1
+	return o
 
 
 ## Something that belongs to box `o`, given in that box's own directions.
@@ -226,7 +270,10 @@ func beside(o: int, lx: float, lz: float, hx: float, hz: float, kind: int, top: 
 	var l := lie(p.x, p.y, hx, hz, ax)
 	if l.y > top - 1.2:
 		return -1
-	return add(kind, p.x, p.y, hx, hz, ax, l.x - 0.6, top, isl.ob_look[o] & 0xFFFFFF | PART | flags)
+	var by := add(kind, p.x, p.y, hx, hz, ax, l.x - 0.6, top, isl.ob_look[o] & 0xFFFFFF | PART | flags)
+	if kind == I.OB_GARAGE:
+		_driveway(by, minf(hx - 0.35, 2.7))
+	return by
 
 
 # ------------------------------------------------------------ along a street
@@ -371,12 +418,14 @@ func _home(edge: Vector2, n: Vector2, t: Vector2, styles: Array, steepest: float
 	var top := isl.ob_y1[o]
 	var one := top - (floors - 1) * 2.9 # the eaves of the ground floor
 	var side := 1.0 if _rng.randf() < 0.5 else -1.0
+	if style == RANCH or style == SPANISH: # what stands out to the front does so on the side away from the door
+		side = 1.0 if isl.ob_look[o] >> 16 & 16 else -1.0
 	var odds := _rng.randf()
 	match style:
 		RANCH:
 			if odds < 0.8: # an L, with the garage towards the street
 				step += 1.0
-				beside(o, side * (hx - 3.1), -hz - 2.3, 3.1, 2.7, I.OB_GARAGE, top, TURNED)
+				beside(o, side * (hx - 2.4), -hz - 2.3, 3.1, 2.7, I.OB_GARAGE, top, TURNED)
 			elif odds < 0.95:
 				beside(o, side * (hx - 3.4), hz + 2.2, 3.4, 2.6, I.OB_HOUSE, top, TURNED)
 		CRAFTSMAN, BUNGALOW, VICTORIAN:
@@ -411,6 +460,7 @@ func _home(edge: Vector2, n: Vector2, t: Vector2, styles: Array, steepest: float
 			if odds < 0.4:
 				beside(o, side * (hx + 1.9), 0.4, 2.0, hz * 0.7, I.OB_HOUSE, one - 0.5)
 	_open.append([p + n * (hz + f(5.0, 9.0)), n, style])
+	_lots.append([o, edge, n, t, step, back + hz * 2.0, style])
 	return step
 
 
@@ -578,6 +628,10 @@ func _room(edge: Vector2, n: Vector2, t: Vector2, along: float, back: float, hx:
 		return -1
 	var kerb := edge + t * along
 	var y := roundf(isl.look(kerb.x, kerb.y, -1e9).x * 32.0) / 32.0
+	if style == Rooms.PETROL: # cars turn in all along its front
+		for s: float in [-0.9, 0.9]:
+			if absf(isl.look(kerb.x + t.x * hx * s, kerb.y + t.y * hx * s, -1e9).x - y) > 0.15:
+				return -1
 	var deep := (back + hz) * 0.5
 	if not _pave(edge + t * along + n * deep, ax, wide, deep, y):
 		return -1
@@ -726,6 +780,9 @@ func _rails() -> void:
 	for e in isl.edge_a.size():
 		var cls := isl.edge_cls[e]
 		var out: float = I.ROAD_HALF[cls] + I.ROAD_WALK[cls] + (0.15 if cls <= I.RAMP else -0.12)
+		var left := _edge_line(e, -out)
+		var right := _edge_line(e, out)
+		var first := isl.edge_first[e]
 		var since := 0.0
 		for p in range(isl.edge_first[e], isl.edge_first[e + 1] - 1):
 			var a := Vector2(isl.pt_x[p], isl.pt_z[p])
@@ -743,8 +800,18 @@ func _rails() -> void:
 				for q: float in [-0.5, 0.0, 0.5]:
 					free = free and not _other_road(e, mid + t * long * q + n * side * out, (ya + yb) * 0.5)
 				if free:
-					var o := add(I.OB_RAIL, mid.x + n.x * side * out, mid.y + n.y * side * out, long * 0.5 + 0.15, 0.14, t, minf(ya, yb) - 1.0, maxf(ya, yb) + 0.95, cls)
-					assert(o >= 0)
+					var from := (left if side < 0.0 else right)[p - first]
+					var to := (left if side < 0.0 else right)[p - first + 1]
+					var r0 := Vector2(from.x, from.z)
+					var r1 := Vector2(to.x, to.z)
+					# Short where it is steep, for what one runs into is level.
+					var parts := maxi(ceili(absf(to.y - from.y) / 0.4), 1)
+					var y0 := from.y
+					for q in parts:
+						var r := r0.lerp(r1, (q + 1.0) / parts)
+						var y1 := _beside(r - n * side * 0.5, lerpf(from.y, to.y, (q + 1.0) / parts)) if q < parts - 1 else to.y
+						_line(I.OB_RAIL, r0.lerp(r1, (q + 0.5) / parts), r0.distance_to(r1) / parts, 0.14, (r1 - r0).normalized(), y0, y1, 1.0, 0.95, cls)
+						y0 = y1
 			since += long
 			var ground := isl.land_y(b.x, b.y)
 			if since > 31.0 and yb - ground > 3.6 and cls != I.RAMP:
@@ -756,11 +823,189 @@ func _rails() -> void:
 	var s := 0.0
 	while s < lay.ring_long - 8.0:
 		var p := lay.ring_place(s)
-		if isl.ground(p.x, p.y).y != I.ROAD or true:
-			var y := grade.ring_height(p)
-			if lay.raised(s) < 0.02 and y - isl.land_y(p.x, p.y) < 2.4 and isl.land_y(p.x, p.y) > 0.0:
-				add(I.OB_WALL, p.x, p.y, 7.1, 0.25, lay.ring_way(s), y - 1.5, y + 0.85, 0)
+		if lay.raised(s) < 0.02 and grade.ring_height(p) - isl.land_y(p.x, p.y) < 2.4 and isl.land_y(p.x, p.y) > 0.0:
+			var from := lay.ring_place(s - 7.0)
+			var to := lay.ring_place(s + 7.0)
+			_line(I.OB_WALL, (from + to) * 0.5, from.distance_to(to), 0.25, (to - from).normalized(), _between(from, lay.ring_way(s - 7.0)), _between(to, lay.ring_way(s + 7.0)), 1.5, 0.85, 0)
 		s += 14.0
+
+
+## The line that a railing takes along a road, `out` metres to the right of its middle: as
+## high as the road is there, for that leans in its bends.
+func _edge_line(e: int, out: float) -> PackedVector3Array:
+	var line := PackedVector3Array()
+	var from := isl.edge_first[e]
+	var last := isl.edge_first[e + 1] - 1
+	for p in range(from, last + 1):
+		var here := Vector2(isl.pt_x[p], isl.pt_z[p])
+		var came := (here - Vector2(isl.pt_x[p - 1], isl.pt_z[p - 1])).normalized() if p > from else Vector2.ZERO
+		var goes := (Vector2(isl.pt_x[p + 1], isl.pt_z[p + 1]) - here).normalized() if p < last else Vector2.ZERO
+		var way := (came + goes).normalized()
+		var right := Vector2(-way.y, way.x)
+		var far := out / maxf(way.dot(goes if p < last else came), 0.7)
+		var y := isl.pt_y[p] - isl.pt_bank[p] * out
+		# Where two roads run into each other, both have a say in how high the ground is.
+		y = _beside(here + right * (far - signf(out) * 0.4), y)
+		line.append(Vector3(here.x + right.x * far, y, here.y + right.y * far))
+	return line
+
+
+## How high a road is at a place on it that should be about as high as `y`.
+func _beside(p: Vector2, y: float) -> float:
+	var l := isl.look(p.x, p.y, y + 1.0)
+	return l.x if (l.y == I.ROAD or l.y == I.DIRT) and absf(l.x - y) < 1.0 else y
+
+
+## How high the highway is where its two halves meet, for each of them leans by itself.
+func _between(p: Vector2, way: Vector2) -> float:
+	var y := grade.ring_height(p)
+	var sum := 0.0
+	for side: float in [-4.0, 4.0]:
+		sum += _beside(p + Vector2(-way.y, way.x) * side, y)
+	return sum * 0.5
+
+
+## A piece of railing, wall or hedge that runs along with the ground: `ya` is how high that
+## is at the end it comes from and `yb` at the other. See Island.line_of.
+func _line(kind: int, mid: Vector2, long: float, half: float, t: Vector2, ya: float, yb: float, deep: float, tall: float, look: int) -> int:
+	var hx := roundf((long * 0.5 + (0.15 if kind != I.OB_HEDGE else 0.0)) * 32.0) / 32.0
+	var up := clampi(roundi((yb - ya) / long * hx * 2.0 * 64.0), -32768, 32767)
+	var top := (ya + yb) * 0.5 + absf(up) / 128.0 + tall
+	var y1 := floorf(top * 16.0) / 16.0
+	if kind != I.OB_HEDGE:
+		look |= clampi(roundi((top - y1) * 1024.0), 0, 63) << 10
+	return add(kind, mid.x, mid.y, hx, half, t, minf(ya, yb) - deep, y1 if kind != I.OB_HEDGE else top, look & 0xFFFF | up << 16)
+
+
+## Where a road is cut into a hillside a wall of brick, block or stone holds back the
+## earth here and there, above all in bends. Behind it the ground is level as far as the
+## hillside goes on. Most cuts stay as they are.
+func _retain() -> void:
+	var many := 0
+	var long := 0.0
+	for e in isl.edge_a.size():
+		var cls := isl.edge_cls[e]
+		var first := isl.edge_first[e]
+		var n := isl.edge_first[e + 1] - first
+		if cls == I.PIER or cls == I.TRACK or n < 6:
+			continue
+		var out: float = I.ROAD_HALF[cls] + I.ROAD_WALK[cls] + (0.2 if I.ROAD_WALK[cls] > 0.0 else 1.1)
+		var town := cls == I.AVENUE or cls == I.STREET or cls == I.LANE
+		var least := 1.5 if town else 2.4
+		for side: float in [-1.0, 1.0]:
+			var foot := _edge_line(e, side * out)
+			var away := PackedVector2Array() # from the road, at each point
+			var high := PackedFloat32Array() # the wall, 0 where there cannot be one
+			var deep := PackedFloat32Array() # how far behind it the hillside comes up to its top
+			for k in n:
+				var p := first + k
+				var a := foot[maxi(k - 1, 0)]
+				var b := foot[mini(k + 1, n - 1)]
+				var way := Vector2(b.x - a.x, b.z - a.z).normalized()
+				away.append(Vector2(-way.y, way.x) * side)
+				high.append(0.0)
+				deep.append(0.0)
+				if k < 2 or k > n - 3 or isl.pt_deck[p] == 1 or isl.pt_deck[p - 1] == 1 or isl.pt_deck[p + 1] == 1:
+					continue
+				var at := Vector2(foot[k].x, foot[k].z)
+				var far := at + away[k] * 7.5
+				var rise := isl.look(far.x, far.y, -1e9).x - foot[k].y
+				if rise < least:
+					continue
+				var h := clampf(rise * 0.62, 1.2, 2.4 if town else 3.1)
+				while h >= 1.1:
+					var back := _hill_reaches(at, away[k], foot[k].y + h)
+					if back < 5.2:
+						high[k] = h
+						deep[k] = back
+						break
+					h -= 0.25
+			var k := 0
+			while k < n:
+				var from := k
+				while k < n and high[k] > 0.0:
+					k += 1
+				if k - from >= 3:
+					var turn := 0.0
+					for q in range(from + 1, k - 1):
+						turn += Vector2(foot[q].x - foot[q - 1].x, foot[q].z - foot[q - 1].z).angle_to(Vector2(foot[q + 1].x - foot[q].x, foot[q + 1].z - foot[q].z))
+					var luck := hash([e, from, side]) % 100
+					if luck < (62 if absf(turn) > 0.35 else (36 if town else 24)):
+						many += 1
+						long += _bank(e, foot, away, high, deep, from, mini(k - 1, from + 14), side)
+				k = maxi(k, from + 1)
+	print("  %d walls hold back a hillside, %.1f km in all" % [many, long / 1000.0])
+
+
+## How far from the foot of a wall the hillside is as high as its top.
+func _hill_reaches(at: Vector2, away: Vector2, top: float) -> float:
+	var far := 0.4
+	while far < 7.0:
+		var p := at + away * far
+		if isl.look(p.x, p.y, -1e9).x > top - 0.05:
+			return far
+		far += 0.3
+	return 99.0
+
+
+## One such wall from point to point of its road. How many metres of it there was room for.
+func _bank(e: int, foot: PackedVector3Array, away: PackedVector2Array, high: PackedFloat32Array, deep: PackedFloat32Array, from: int, to: int, side: float) -> float:
+	var cls := isl.edge_cls[e]
+	var r := hash([e, from, side, 3])
+	var stuff: int
+	match cls: # 0 brick, 1 blocks, 2 rough stone
+		I.HIGHWAY, I.RAMP:
+			stuff = 1
+		I.RURAL:
+			stuff = [1, 2, 0, 1, 2][r % 5]
+		_:
+			stuff = [0, 1, 0, 2, 0, 1][r % 6]
+	var look := stuff | (r >> 8 & 63) << 4
+	var done := 0.0
+	for k in range(from, to):
+		var a := Vector2(foot[k].x, foot[k].z)
+		var b := Vector2(foot[k + 1].x, foot[k + 1].z)
+		var way := (b - a).normalized()
+		var out := Vector2(-way.y, way.x) * side
+		# It is lower where it begins and ends.
+		var ta := foot[k].y + (minf(high[k], 1.3) if k == from else high[k])
+		var tb := foot[k + 1].y + (minf(high[k + 1], 1.3) if k + 1 == to else high[k + 1])
+		var back := maxf(deep[k], deep[k + 1])
+		for q: float in [0.25, 0.5, 0.75]:
+			back = maxf(back, _hill_reaches(a.lerp(b, q), out, lerpf(ta, tb, q)))
+		if back > 6.8:
+			continue
+		var hz := (back + 0.7) * 0.5
+		var parts := maxi(ceili(absf(tb - ta) / 0.45), 1)
+		for q in parts:
+			var from_t := float(q) / parts
+			var to_t := (q + 1.0) / parts
+			# Round the outside of a bend the pieces would part from each other at their back.
+			if q == 0 and k > from:
+				from_t -= maxf(-away[k].dot(way) / away[k].dot(out), 0.0) * hz * 2.0 / a.distance_to(b)
+			if q == parts - 1 and k + 1 < to:
+				to_t += maxf(away[k + 1].dot(way) / away[k + 1].dot(out), 0.0) * hz * 2.0 / a.distance_to(b)
+			var pa := a.lerp(b, from_t)
+			var pb := a.lerp(b, to_t)
+			var long := pa.distance_to(pb)
+			var mid := (pa + pb) * 0.5 + out * hz
+			var ax := way * side
+			var free := isl.land_y(mid.x, mid.y) > I.WATER_Y + 1.0
+			for x: float in [0.0, 0.5, 1.0]:
+				for z: float in [0.0, 1.0, 2.0]:
+					var g := pa.lerp(pb, x) + out * hz * z
+					free = free and isl.road_room(g.x, g.y) > 0.1
+			if not free or not _nothing_at(mid, long * 0.5 - 0.1, hz, ax, -1, true, I.OB_BANK):
+				continue
+			var ya := lerpf(ta, tb, from_t)
+			var yb := lerpf(ta, tb, to_t)
+			var hx := roundf((long * 0.5 + 0.03) * 32.0) / 32.0
+			var up := roundi((yb - ya) / long * hx * 2.0 * 64.0 * side)
+			var low := (ya + yb) * 0.5 - absf(up) / 128.0
+			var y1 := floorf(low * 16.0) / 16.0
+			add(I.OB_BANK, mid.x, mid.y, hx, hz, ax, minf(foot[k].y, foot[k + 1].y) - 0.8, y1, look | clampi(roundi((low - y1) * 1024.0), 0, 63) << 10 | up << 16)
+			done += long
+	return done
 
 
 ## At last every lane is rolled along, and what stands in it goes: railings where a ramp
@@ -853,7 +1098,7 @@ func _harbour() -> void:
 		var b := Vector2(isl.pt_x[isl.edge_first[e + 1] - 1], isl.pt_z[isl.edge_first[e + 1] - 1])
 		var t := (b - a).normalized()
 		var n := Vector2(-t.y, t.x)
-		var y := 2.4
+		var y := isl.pt_y[isl.edge_first[e]]
 		var fun := absf(a.x - 780.0) < 200.0 and a.y > 0.0
 		var small := a.y < 0.0
 		var long := a.distance_to(b)
@@ -934,10 +1179,383 @@ func _landmarks() -> void:
 				break
 
 
+# ------------------------------------------------------------ gardens and greens
+
+const HOMES: Array[int] = [I.OB_HOUSE, I.OB_GARAGE, I.OB_SHOP, I.OB_BLOCK, I.OB_TOWER, I.OB_SHED, I.OB_CHURCH, I.OB_CANOPY, I.OB_TRAILER]
+
+## What is further than a garden from any house, in a suburb: on the level that is a
+## green for everybody, and on the slopes the hills are as they always were.
+func _greens() -> void:
+	var home := PackedByteArray()
+	home.resize(I.M * I.M)
+	for o in isl.ob_x.size():
+		if isl.ob_kind[o] not in HOMES:
+			continue
+		var r := isl.ob_hx[o] + isl.ob_hz[o] + 17.0
+		for j in range(maxi(int((isl.ob_z[o] - r + I.HALF) / I.STEP), 0), mini(int((isl.ob_z[o] + r + I.HALF) / I.STEP), I.M - 1) + 1):
+			for i in range(maxi(int((isl.ob_x[o] - r + I.HALF) / I.STEP), 0), mini(int((isl.ob_x[o] + r + I.HALF) / I.STEP), I.M - 1) + 1):
+				var dx := (i + 0.5) * I.STEP - I.HALF - isl.ob_x[o]
+				var dz := (j + 0.5) * I.STEP - I.HALF - isl.ob_z[o]
+				var lx := maxf(absf(dx * isl.ob_c[o] + dz * isl.ob_s[o]) - isl.ob_hx[o], 0.0)
+				var lz := maxf(absf(dz * isl.ob_c[o] - dx * isl.ob_s[o]) - isl.ob_hz[o], 0.0)
+				if lx * lx + lz * lz < 16.0 * 16.0:
+					home[j * I.M + i] = 1
+	var greens := 0
+	for k in I.M * I.M:
+		if home[k] == 1 or isl.use[k] not in [I.LAWN, I.PARK, I.DRY]:
+			continue
+		var x := (k % I.M + 0.5) * I.STEP - I.HALF
+		var z := (k / I.M + 0.5) * I.STEP - I.HALF
+		if zone_at(x, z) not in [Layout.SUBURB, Layout.BEACH, Layout.TOWN, Layout.VILLAS]:
+			continue
+		var in_park := false
+		for p in PARKS:
+			in_park = in_park or Vector2(x - p[0], z - p[1]).length() < p[2]
+		if in_park:
+			continue
+		isl.use[k] = I.COMMON if _steep(x, z).length() < 0.13 else _wild(x, z)
+		greens += int(isl.use[k] == I.COMMON)
+	print("  %.2f km2 of open green in the suburbs" % (greens * I.STEP * I.STEP / 1e6))
+
+
+## What has to stay free, from a door or a garage to the street: a box deep below the
+## ground, where nobody runs into it, but where nothing is built, planted or grows.
+func _keep_free(o: int, r: Rect2) -> void:
+	var p := _in_front(o, r.get_center().x, r.get_center().y)
+	var y := isl.ground(p.x, p.y, -1e9).x
+	add(I.OB_STEPS, p.x, p.y, maxf(r.size.x * 0.5, 0.05), maxf(r.size.y * 0.5, 0.05), Vector2(isl.ob_c[o], isl.ob_s[o]), y - 9.0, y - 8.0)
+
+
+## The driveway of a garage, or of a house that stands on one.
+func _driveway(o: int, half: float) -> void:
+	var hz := isl.ob_hz[o]
+	var far := 0.0
+	while far < 18.0:
+		var p := _in_front(o, 0.0, -hz - far)
+		if isl.road_room(p.x, p.y) < 0.05:
+			break
+		far += 0.5
+	_keep_free(o, Rect2(-half, -hz - far, half * 2.0, far))
+
+
+## From the directions of box `o` to those of the island.
+func _in_front(o: int, x: float, z: float) -> Vector2:
+	return Vector2(isl.ob_x[o] + x * isl.ob_c[o] - z * isl.ob_s[o], isl.ob_z[o] + x * isl.ob_s[o] + z * isl.ob_c[o])
+
+
+## The way from the door of `o` to the street, and what it needs free for that. False if
+## there is none: then nothing should stand there.
+func _walk(o: int) -> bool:
+	var ways: Array[Vector2i] = [Vector2i(-1, 0)]
+	var style := isl.ob_look[o] & 15
+	if isl.ob_kind[o] == I.OB_HOUSE:
+		var out := 1 if HouseKit.front_of(style, isl.ob_hx[o], isl.ob_look[o] >> 16 & 255).x > 0.0 else -1
+		if style == STILTS:
+			ways = [Vector2i(-1, 0), Vector2i(1, 0)]
+		else: # stairs along the front, if there is no room for them straight on
+			for n in range(1, 8):
+				ways.append(Vector2i(out, n))
+				if style != VICTORIAN: # there is a bay in the way
+					ways.append(Vector2i(-out, n))
+	for way in ways:
+		var w := FrontWalk.build(isl, o, way.x, way.y)
+		if w == null:
+			continue
+		var free := true
+		for r in w.legs:
+			var m := r.get_center()
+			var p := _in_front(o, m.x, m.y)
+			free = free and _nothing_at(p, r.size.x * 0.5 + 0.1, maxf(r.size.y * 0.5 - 0.05, 0.05), Vector2(isl.ob_c[o], isl.ob_s[o]), o, way.y > 0 or style == STILTS)
+		if way.y > 0 or style == STILTS: # and not out on the street
+			for r in w.legs.slice(0, 1):
+				for c: Vector2 in [r.position, r.position + Vector2(r.size.x, 0)]:
+					var p := _in_front(o, c.x, c.y)
+					free = free and isl.road_room(p.x, p.y) > 0.05
+		if not free:
+			continue
+		if way.x > 0:
+			isl.ob_look[o] |= FrontWalk.TURN
+		isl.ob_look[o] |= way.y << FrontWalk.FLIGHT
+		for r in w.legs:
+			_keep_free(o, r)
+		return true
+	return false
+
+
+func _nothing_at(p: Vector2, hx: float, hz: float, ax: Vector2, but: int, not_even_ways: bool, or_kind := -1) -> bool:
+	var r := Vector2(hx, hz).length()
+	for cz in range(int((p.y - r + I.HALF) / I.CELL), int((p.y + r + I.HALF) / I.CELL) + 1):
+		for cx in range(int((p.x - r + I.HALF) / I.CELL), int((p.x + r + I.HALF) / I.CELL) + 1):
+			for o in isl.cells[cz * I.CELLS + cx]:
+				if o != but and isl.ob_kind[o] != or_kind and (not_even_ways or isl.ob_kind[o] != I.OB_STEPS) and _meets(o, p.x, p.y, hx, hz, ax):
+					return false
+	return true
+
+
+## The last box again, as if it had never been.
+func _undo() -> void:
+	var o := isl.ob_x.size() - 1
+	count[isl.ob_kind[o]] -= 1
+	var r := Vector2(isl.ob_hx[o], isl.ob_hz[o]).length()
+	for cz in range(maxi(int((isl.ob_z[o] - r + I.HALF) / I.CELL), 0), mini(int((isl.ob_z[o] + r + I.HALF) / I.CELL), I.CELLS - 1) + 1):
+		for cx in range(maxi(int((isl.ob_x[o] - r + I.HALF) / I.CELL), 0), mini(int((isl.ob_x[o] + r + I.HALF) / I.CELL), I.CELLS - 1) + 1):
+			var here := isl.cells[cz * I.CELLS + cx]
+			if here.size() > 0 and here[-1] == o:
+				here.resize(here.size() - 1)
+				isl.cells[cz * I.CELLS + cx] = here
+	for list: String in ["ob_kind", "ob_x", "ob_z", "ob_hx", "ob_hz", "ob_c", "ob_s", "ob_y0", "ob_y1", "ob_look"]:
+		var all: Variant = isl.get(list)
+		all.resize(o)
+		isl.set(list, all)
+
+
+## A house with its front to the street, as high as the ground wants it: no door lies in
+## the earth, and from each there is a way to the street. -1 if there cannot be one.
+func _seat(p: Vector2, ax: Vector2, hx: float, hz: float, l: Vector2, floors: int, look: int) -> int:
+	var o := add(I.OB_HOUSE, p.x, p.y, hx, hz, ax, l.x - 0.6, l.y + 9.0, look)
+	if _settle(o, l):
+		if look & 15 == STILTS:
+			_driveway(o, minf(hx * 0.7, 2.6))
+		return o
+	_undo()
+	return -1
+
+
+## Lifts house `o` until its door is free and has a way to the street.
+func _settle(o: int, l: Vector2) -> bool:
+	var style := isl.ob_look[o] & 15
+	var hx := isl.ob_hx[o]
+	var hz := isl.ob_hz[o]
+	var floors := isl.ob_look[o] >> 4 & 63
+	var chance := isl.ob_look[o] >> 16 & 255
+	var front := HouseKit.front_of(style, hx, chance)
+	var porch := HouseKit.porch_of(style, hx, chance)
+	if style == MANSION:
+		porch = Vector3(front.x, 3.0, front.y)
+	elif front.z > 0.0:
+		porch = Vector3(front.x, front.z, front.y)
+	var base := -1e9 # what the door and the landing need
+	for n in 7:
+		for deep: float in [0.0, 0.5, 1.0]:
+			var q := _in_front(o, porch.x + porch.y * (n - 3) / 3.0, -hz - porch.z * deep)
+			base = maxf(base, isl.ground(q.x, q.y, -1e9).x + 0.12)
+	var high := base # and what the windows would like
+	for n in 9:
+		var q := _in_front(o, hx * (n - 4) / 4.0, -hz - 0.5)
+		high = maxf(high, isl.ground(q.x, q.y, -1e9).x)
+	var each := HouseKit.storey_of(style, hz, floors, false)
+	var tried := {}
+	for y: float in [maxf((l.x + l.y) * 0.5 + 0.12, high - 0.4), maxf(lerpf(l.x, l.y, 0.3) + 0.12, high - 0.7), high - 1.1, base]:
+		y = ceilf(clampf(y, base, base + 2.4) * 16.0) / 16.0
+		if tried.has(y):
+			continue
+		tried[y] = true
+		isl.ob_y1[o] = y + floors * each.x + each.y
+		if _walk(o):
+			return true
+	return false
+
+
+## Stairs and porches that are too high to just walk through are something to stand on.
+func _stairs() -> void:
+	var before := isl.ob_x.size()
+	var lost := 0
+	for o in before:
+		if isl.ob_kind[o] != I.OB_TRAILER and (isl.ob_kind[o] != I.OB_HOUSE or isl.ob_look[o] & PART != 0):
+			continue
+		var w := FrontWalk.of(isl, o)
+		if w == null and isl.ob_kind[o] == I.OB_HOUSE: # the ground was made level for a store since
+			if _settle(o, lie(isl.ob_x[o], isl.ob_z[o], isl.ob_hx[o], isl.ob_hz[o], Vector2(isl.ob_c[o], isl.ob_s[o]))):
+				w = FrontWalk.of(isl, o)
+		if w == null:
+			lost += 1
+			continue
+		var ax := Vector2(isl.ob_c[o], isl.ob_s[o])
+		if isl.ob_kind[o] == I.OB_HOUSE:
+			var style := isl.ob_look[o] & 15
+			var hx := isl.ob_hx[o]
+			var hz := isl.ob_hz[o]
+			var porch := HouseKit.porch_of(style, hx, isl.ob_look[o] >> 16 & 255)
+			var lies := HouseKit.floor_at(isl, o)
+			var y := lies.x
+			if style == MANSION:
+				porch = Vector3(HouseKit.front_of(style, hx, isl.ob_look[o] >> 16 & 255).x, 3.0, 2.2)
+			elif style == STILTS:
+				porch = Vector3(0.0, hx, HouseKit.DECK)
+				y += lies.y if lies.z > 1.0 else 0.0
+			if porch.z > 0.0:
+				var q := _in_front(o, porch.x, -hz - porch.z * 0.5)
+				var low := lie(q.x, q.y, porch.y, porch.z * 0.5, ax).x
+				if y - low > 0.25:
+					add(I.OB_STEPS, q.x, q.y, porch.y, porch.z * 0.5, ax, low - 0.4 if style != STILTS else y - 0.2, y)
+		var pair := PackedFloat32Array()
+		for k in w.parts.size() + 1:
+			var part := w.parts[k] if k < w.parts.size() else PackedFloat32Array()
+			var solid := not part.is_empty() and int(part[0]) != FrontWalk.SLAB and part[5] - part[6] > 0.28
+			if not pair.is_empty(): # two steps make one
+				var both := solid and int(part[0]) == FrontWalk.TREAD
+				var t := pair
+				if both:
+					t = PackedFloat32Array([1.0, minf(t[1], part[1]), minf(t[2], part[2]), maxf(t[3], part[3]), maxf(t[4], part[4]), (t[5] + part[5]) * 0.5, minf(t[6], part[6])])
+				_solid_step(o, t, ax)
+				pair = PackedFloat32Array()
+				if both:
+					continue
+			if solid:
+				if int(part[0]) == FrontWalk.TREAD:
+					pair = part
+				else:
+					_solid_step(o, part, ax)
+	print("  %d boxes of stairs and porches, %d houses without a way" % [isl.ob_x.size() - before, lost])
+
+
+func _solid_step(o: int, t: PackedFloat32Array, ax: Vector2) -> void:
+	var p := _in_front(o, (t[1] + t[3]) * 0.5, (t[2] + t[4]) * 0.5)
+	add(I.OB_STEPS, p.x, p.y, (t[3] - t[1]) * 0.5, (t[4] - t[2]) * 0.5, ax, t[6] - 0.4, t[5])
+
+
+## Clipped hedges round the gardens of the better homes: tall ones that nobody sees or
+## walks through, and low ones along the street that are no obstacle.
+func _hedges() -> void:
+	var before := isl.ob_x.size()
+	var wants: Array[Array] = []
+	for l in _lots:
+		var edge: Vector2 = l[1]
+		var zone := zone_at(edge.x + l[2].x * 14.0, edge.y + l[2].y * 14.0)
+		var odds := 0.0
+		match zone:
+			Layout.VILLAS:
+				odds = 0.72
+			Layout.SUBURB:
+				odds = 0.7 if hash(Vector2i((edge / 260.0).floor())) % 100 < 42 else 0.0
+		if l[6] == MANSION and odds > 0.0:
+			odds = 1.0
+		if _rng.randf() < odds:
+			# Neighbours do as their neighbours do.
+			var tall: bool = hash(Vector2i((edge / 110.0).floor()) + Vector2i(7, 3)) % 100 < (60 if zone == Layout.VILLAS else 12) or l[6] == MANSION
+			wants.append([l, tall, _rng.randi()])
+	for w in wants: # behind the garden first: two gardens that meet there share it
+		var l: Array = w[0]
+		var a: Vector2 = l[1] + l[2] * (l[5] + 12.5)
+		if w[2] % 5 > 1:
+			_hedge(a - l[3] * 2.2, a + l[3] * (l[4] - 2.2), 1.9 + (w[2] >> 4) % 6 * 0.1, 0.45, w[2], 3.0)
+	for w in wants: # between the gardens
+		var l: Array = w[0]
+		for s: float in [-2.2, l[4] - 2.2]:
+			var a: Vector2 = l[1] + l[3] * s
+			var front: float = 1.7 if w[1] else l[5] * 0.45
+			_hedge(a + l[2] * front, a + l[2] * (l[5] + 11.3), 1.75 + (w[2] >> 7) % 5 * 0.1, 0.4, w[2], 0.05)
+	for w in wants: # and along the street
+		var l: Array = w[0]
+		var a: Vector2 = l[1] + l[2] * 0.75
+		_hedge(a - l[3] * 1.6, a + l[3] * (l[4] - 2.9), 1.9 + (w[2] >> 10) % 7 * 0.1 if w[1] else 0.65 + (w[2] >> 10) % 4 * 0.08, 0.42 if w[1] else 0.32, w[2], 0.05)
+	print("  %d pieces of hedge round %d gardens" % [isl.ob_x.size() - before, wants.size()])
+
+
+## One hedge from place to place, in as many pieces as the ground needs, with gaps where
+## something is in the way.
+func _hedge(a: Vector2, b: Vector2, tall: float, half: float, r: int, room: float) -> void:
+	var ax := (b - a).normalized()
+	var n := maxi(roundi(a.distance_to(b) / 1.0), 1)
+	var step := a.distance_to(b) / n
+	var from := -1
+	var high := PackedFloat32Array() # how high the ground is where a piece can begin or end
+	for k in n + 1:
+		var p := a + ax * step * k
+		high.append(isl.ground(p.x, p.y, -1e9).x)
+	for k in n + 1:
+		var free := k < n
+		if free:
+			var p := a + ax * step * (k + 0.5)
+			free = isl.use_at(p.x, p.y) == I.LAWN and fits(p.x, p.y, step * 0.5 - 0.1, half, ax, room, 0.25)
+			if free:
+				var y := lie(p.x, p.y, step * 0.5, half, ax)
+				free = y.y - y.x < 0.7
+		var ends := from >= 0 and (not free or k - from > 13 or absf(high[k + 1] - high[from]) > 0.7)
+		if from >= 0 and not ends: # and it follows the ground
+			for q in range(from + 1, k + 1):
+				ends = ends or absf(lerpf(high[from], high[k + 1], (q - from) / (k + 1.0 - from)) - high[q]) > 0.12
+		if ends:
+			if k - from > 1: # a single bush is not a hedge
+				var m := a + ax * step * (from + k) * 0.5
+				var look := look_of(0 if tall > 1.3 else 1, roundi(tall * 10.0), r, 0)
+				if tall > 1.3:
+					_line(I.OB_HEDGE, m, step * (k - from), half, ax, high[from], high[k], 0.5, tall, look)
+				else: # deep below, where nobody runs into it
+					_line(I.OB_HEDGE, m, step * (k - from), half, ax, high[from], high[k], 6.0, -5.0, look)
+			from = -1
+		if free and from < 0:
+			from = k
+
+
+## What stands on a playground. How it looks is in client/house_kit.gd.
+enum { PAD, SWINGS, TOWER, SEESAW, BENCH, TABLE, RIDER, ARCH, SOLID }
+
+## Here and there on the greens a place for children, some 400 m from the next.
+func _playgrounds() -> void:
+	var where: Array[Vector2] = []
+	var order := range(I.M * I.M).filter(func(k: int) -> bool: return isl.use[k] == I.COMMON or isl.use[k] == I.PARK and zone_at((k % I.M + 0.5) * I.STEP - I.HALF, (k / I.M + 0.5) * I.STEP - I.HALF) != Layout.WILD)
+	order.sort_custom(func(a: int, b: int) -> bool: return hash([a, 9]) < hash([b, 9]))
+	for near: float in [30.0, 75.0]: # rather close to a street
+		for k: int in order:
+			var p := Vector2((k % I.M + 0.5) * I.STEP - I.HALF, (k / I.M + 0.5) * I.STEP - I.HALF)
+			var free := true
+			for q in where:
+				free = free and q.distance_to(p) > 410.0
+			if not free or not fits(p.x, p.y, 9.0, 7.5, Vector2(1, 0), 5.0, 4.0):
+				continue
+			var t := Vector2.ZERO # along the nearest street
+			for a in 16:
+				var q := p + Vector2.from_angle(a * TAU / 16.0) * near
+				var e := isl.road_at(q.x, q.y)
+				if e >= 0:
+					var m := _place(e, _long(e) * 0.5)
+					t = m[1]
+					break
+			if t == Vector2.ZERO:
+				continue
+			var y := lie(p.x, p.y, 8.0, 6.5, t)
+			if y.y - y.x > 0.75 or not fits(p.x, p.y, 8.5, 7.0, t, 2.5, 3.0):
+				continue
+			where.append(p)
+			_playground(p, t, y)
+	print("  %d playgrounds" % where.size())
+
+
+func _playground(p: Vector2, ax: Vector2, y: Vector2) -> void:
+	var r := _rng.randi()
+	var top := y.y + 0.06
+	var pal := r >> 8
+	var put_at := func(what: int, lx: float, lz: float, hx: float, hz: float, high: float, turned := false) -> void:
+		var q := p + ax * lx + Vector2(-ax.y, ax.x) * lz
+		add(I.OB_PLAY, q.x, q.y, hx, hz, ax if not turned else Vector2(-ax.y, ax.x), top - 0.05, top + high, look_of(what, 0, pal, r >> 16))
+	var side := 1.0 if r & 1 else -1.0
+	put_at.call(TOWER, -3.6 * side, -1.6, 0.9, 0.9, 1.45)
+	put_at.call(SOLID, -3.6 * side, 0.9, 0.35, 1.35, 0.55) # the slide
+	put_at.call(SWINGS, 3.0 * side - 2.4, 2.4, 0.1, 0.95, 2.35)
+	put_at.call(SOLID, 3.0 * side + 2.4, 2.4, 0.1, 0.95, 2.35)
+	put_at.call(ARCH if r & 2 else SEESAW, 3.0 * side, -2.6, 1.7 if r & 2 else 0.12, 0.5 if r & 2 else 0.12, 1.9 if r & 2 else 0.55)
+	put_at.call(RIDER, -0.2 * side, -4.2, 0.2, 0.45, 0.75)
+	put_at.call(RIDER, -1.6 * side, 3.8, 0.2, 0.45, 0.75)
+	put_at.call(PAD, 0.0, 0.0, 7.2, 5.7, 0.0)
+	isl.ob_y0[-1] = y.x - 0.4
+	for q: Array in [[-3.0, 6.9, false], [3.0, 6.9, false], [8.4, 0.0, true]]:
+		var at: Vector2 = p + ax * q[0] + Vector2(-ax.y, ax.x) * q[1]
+		var g := isl.ground(at.x, at.y, -1e9).x
+		var way := (Vector2(-ax.y, ax.x) * -1.0 if q[2] else ax) as Vector2
+		if fits(at.x, at.y, 0.9, 0.3, way, 0.2, 1.0):
+			add(I.OB_PLAY, at.x, at.y, 0.85, 0.28, way, g - 0.2, g + 0.45, look_of(BENCH, 0, pal, r >> 16))
+	for q: Vector2 in [Vector2(-11.5, 3.0), Vector2(-11.5, -2.5)]:
+		var at := p + ax * q.x * side + Vector2(-ax.y, ax.x) * q.y
+		if fits(at.x, at.y, 1.0, 0.9, ax, 0.6, 1.5):
+			var g := isl.ground(at.x, at.y, -1e9).x
+			add(I.OB_PLAY, at.x, at.y, 0.95, 0.42, ax, g - 0.2, g + 0.76, look_of(TABLE, 0, pal, r >> 16))
+
+
 # ------------------------------------------------------------ trees
 
 func _tree(p: Vector2, kind: int, off := 0.4) -> void:
-	if isl.in_something(p.x, p.y, 0.9 if kind != I.T_BUSH else 0.3) or isl.land_y(p.x, p.y) < I.WATER_Y + 1.4:
+	if isl.in_something(p.x, p.y, (1.6 if kind == I.T_CYPRESS else 0.9) if kind != I.T_BUSH else 0.3) or isl.land_y(p.x, p.y) < I.WATER_Y + 1.4:
 		return
 	if off > 0.0 and isl.road_room(p.x, p.y) < off:
 		return
@@ -984,7 +1602,7 @@ func _plant() -> void:
 		if l[2] == -1:
 			continue
 		var n: Vector2 = l[1]
-		for k in _rng.randi_range(1, 4):
+		for k in _rng.randi_range(2, 5):
 			var p: Vector2 = l[0] + n * f(-4.0, 7.0) + Vector2(n.y, -n.x) * f(-9.0, 9.0)
 			var luck := _rng.randf()
 			var kind := I.T_BROAD if luck < 0.2 else (I.T_OAK if luck < 0.32 else (I.T_PALM if luck < 0.45 else (I.T_BLOSSOM if luck < 0.55 else (I.T_CYPRESS if luck < 0.65 else I.T_BUSH))))
@@ -993,6 +1611,18 @@ func _plant() -> void:
 			elif l[2] == -2:
 				kind = I.T_DEAD if luck < 0.3 else I.T_BUSH
 			_tree(p, kind, 1.0)
+	for l in _lots: # and one in front of the house
+		var p: Vector2 = l[1] + l[2] * f(2.6, 4.5) + l[3] * f(0.0, l[4] - 3.0)
+		if _rng.randf() < 0.45:
+			var luck := _rng.randf()
+			_tree(p, I.T_PINE if l[6] == CABIN else (I.T_BROAD if luck < 0.25 else (I.T_PALM if luck < 0.5 else (I.T_BLOSSOM if luck < 0.68 else (I.T_CYPRESS if luck < 0.85 else I.T_OAK)))), 1.6)
+	# Behind the closed rows of houses in the old quarters.
+	for k in I.M * I.M:
+		var h := hash([k, 21])
+		if isl.use[k] == I.LAWN and h % 100 < 45:
+			var p := Vector2((k % I.M + (h >> 8 & 255) / 256.0) * I.STEP - I.HALF, (k / I.M + (h >> 16 & 255) / 256.0) * I.STEP - I.HALF)
+			if zone_at(p.x, p.y) in [Layout.OLDTOWN, Layout.STEEP] and isl.road_room(p.x, p.y) > 5.0:
+				_tree(p, [I.T_BROAD, I.T_BLOSSOM, I.T_OAK, I.T_CYPRESS, I.T_PALM, I.T_GUM][(h >> 5) % 6], 3.0)
 
 
 ## Not in the way of another road that joins this one.

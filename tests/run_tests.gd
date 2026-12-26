@@ -67,6 +67,128 @@ func test_the_island_is_as_big_as_wanted() -> void:
 	check(Protocol.get_pos(out).distance_to(Vector3(-5050.3, 412.4, 5049.8)) < 0.05, "its furthest corner fits into a snapshot")
 
 
+## Long ridges with canyons between them, as behind Malibu, and no needles of rock.
+func test_mountains_are_ridges() -> void:
+	var needles := 0
+	var steep := 0
+	var high := 0
+	for j in range(4, Island.N - 4, 4):
+		for i in range(4, Island.N - 4, 4):
+			var y := _plan.h[j * Island.N + i]
+			if y < 90.0:
+				continue
+			high += 1
+			var around := maxf(maxf(_plan.h[j * Island.N + i - 4], _plan.h[j * Island.N + i + 4]), maxf(_plan.h[(j - 4) * Island.N + i], _plan.h[(j + 4) * Island.N + i]))
+			needles += int(y - around > Island.STEP * 4.0 * 0.6)
+			steep += int(absf(_plan.h[j * Island.N + i + 1] - _plan.h[j * Island.N + i - 1]) > Island.STEP * 2.0 * 1.3)
+	check(high > 1500 and needles == 0 and steep < high / 50, "%d high places, %d needles, %d cliffs" % [high, needles, steep])
+
+
+## Trees and here and there a playground on the open green between the houses.
+func test_greens_have_trees_and_playgrounds() -> void:
+	var squares := 0
+	var bare := 0
+	for c in range(0, Island.CELLS * Island.CELLS, 3):
+		var x := (c % Island.CELLS + 0.5) * Island.CELL - Island.HALF
+		var z := (c / Island.CELLS + 0.5) * Island.CELL - Island.HALF
+		var green := true
+		for p: Vector2 in [Vector2(-12, -12), Vector2(12, -12), Vector2(12, 12), Vector2(-12, 12), Vector2.ZERO]:
+			green = green and _plan.use_at(x + p.x, z + p.y) == Island.COMMON
+		if green:
+			squares += 1
+			var trees := 0
+			for d: int in [0, 1, -1, Island.CELLS, -Island.CELLS]:
+				trees += _plan.trees_in(c + d).size() / 5
+			bare += int(trees < 3)
+	check(squares > 200 and bare < squares / 20, "%d of %d greens have hardly a tree" % [bare, squares])
+	var pads := PackedVector2Array()
+	for o in _plan.ob_kind.size():
+		if _plan.ob_kind[o] != Island.OB_PLAY or _plan.ob_look[o] & 15 != 0:
+			continue
+		var p := Vector2(_plan.ob_x[o], _plan.ob_z[o])
+		pads.append(p)
+		for q: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1), Vector2.ZERO]:
+			var x := q.x * _plan.ob_hx[o]
+			var z := q.y * _plan.ob_hz[o]
+			var at := p + Vector2(x * _plan.ob_c[o] - z * _plan.ob_s[o], x * _plan.ob_s[o] + z * _plan.ob_c[o])
+			var up := _plan.ob_y1[o] - _plan.land_y(at.x, at.y)
+			if _plan.road_room(at.x, at.y) < 2.0 or up < 0.0 or up > 1.3:
+				check(false, "the playground at %s: %.1f m from a road, %.2f m above the ground" % [p, _plan.road_room(at.x, at.y), up])
+	var close := 0
+	for a in pads.size():
+		for b in a:
+			close += int(pads[a].distance_to(pads[b]) < 300.0)
+	check(pads.size() >= 40 and pads.size() < 200 and close == 0, "%d playgrounds, %d close together" % [pads.size(), close])
+
+
+## Hedges stand round gardens, in some neighborhoods and not in others, and leave doors
+## and roads alone.
+func test_hedges() -> void:
+	var with := {}
+	var houses := {}
+	var on_road := 0
+	var lone := 0
+	var hard := 0
+	for o in _plan.ob_kind.size():
+		var x := _plan.ob_x[o]
+		var z := _plan.ob_z[o]
+		var place := Vector2i(floori(x / 260.0), floori(z / 260.0))
+		if _plan.ob_kind[o] == Island.OB_HOUSE:
+			houses[place] = houses.get(place, 0) + 1
+		elif _plan.ob_kind[o] == Island.OB_HEDGE:
+			with[place] = with.get(place, 0) + 1
+			for s: float in [-1.0, 0.0, 1.0]:
+				on_road += int(_plan.road_room(x + s * _plan.ob_hx[o] * _plan.ob_c[o], z + s * _plan.ob_hx[o] * _plan.ob_s[o]) < 0.0)
+			if o % 7 == 0:
+				var near := false
+				for d: Vector2 in [Vector2.ZERO, Vector2(24, 0), Vector2(-24, 0), Vector2(0, 24), Vector2(0, -24)]:
+					for q in _plan.cells[Island._cell(x + d.x, z + d.y)]:
+						near = near or _plan.ob_kind[q] == Island.OB_HOUSE or _plan.ob_kind[q] == Island.OB_GARAGE
+				lone += int(not near)
+				if _plan.ob_look[o] & 15 == 1: # one can step over it
+					var y := _plan.land_y(x, z)
+					hard += int(_plan.push_out(x, z, 0.1, y + 0.1, y + 1.8).distance_to(Vector2(x, z)) > 0.01)
+	var plain := 0
+	var many := 0
+	for place: Vector2i in houses:
+		if houses[place] > 15:
+			many += 1
+			plain += int(not with.has(place))
+	check(with.size() > 60 and plain > many / 3, "%d places have hedges; %d of %d with many houses have none" % [with.size(), plain, many])
+	check(on_road == 0 and lone == 0 and hard == 0, "%d on a road, %d far from any house, %d low ones that stop one" % [on_road, lone, hard])
+
+
+## Bushes grow all over, but not the same ones everywhere, and nowhere in the way.
+func test_bushes_grow_by_biome() -> void:
+	WorldView.prepare()
+	var squares := PackedInt32Array()
+	var plants := PackedInt32Array()
+	squares.resize(LandColours.USE.size())
+	plants.resize(LandColours.USE.size())
+	var wrong := 0
+	for c in range(5, Island.CELLS * Island.CELLS, 11):
+		var x := (c % Island.CELLS + 0.5) * Island.CELL - Island.HALF
+		var z := (c / Island.CELLS + 0.5) * Island.CELL - Island.HALF
+		var heaps: Array = [BrushKit.heap(), BrushKit.heap(), BrushKit.heap()]
+		BrushKit.wild(_plan, c, heaps)
+		var u := _plan.use_at(x, z)
+		squares[u] += 1
+		for heap: Array[PackedFloat32Array] in heaps:
+			for some in heap:
+				plants[u] += some.size() / 16
+				for k in range(0, some.size(), 16):
+					var px := some[k + 3]
+					var pz := some[k + 11]
+					var wide := Vector2(some[k], some[k + 2]).length()
+					wrong += int(_plan.in_something(px, pz, 0.4) and absf(_plan.bank_top(px, pz) - some[k + 7]) > 0.6 or _plan.road_room(px, pz) < wide * 0.8 - 0.35 or some[k + 7] < Island.WATER_Y)
+	check(wrong == 0, "%d stand on a road, in a house or in the sea" % wrong)
+	var each := func(u: int) -> float: return plants[u] / maxf(squares[u], 1.0)
+	check(each.call(Island.SCRUB) > 20.0 and each.call(Island.SAGE) > 15.0, "brush on the mountains: %.0f and %.0f in 32 m" % [each.call(Island.SCRUB), each.call(Island.SAGE)])
+	for u: int in [Island.DRY, Island.FOREST, Island.PINES, Island.BEACH, Island.PARK, Island.COMMON]:
+		check(each.call(u) > 1.5 and each.call(u) < 30.0, "some of them on %d: %.1f" % [u, each.call(u)])
+	check(each.call(Island.CITY) < 1.5 and each.call(Island.FIELD_A) < 5.0, "hardly any in the city and on the fields: %.1f, %.1f" % [each.call(Island.CITY), each.call(Island.FIELD_A)])
+
+
 func test_the_highway_goes_all_the_way_round() -> void:
 	# Along it from one place, and back to it from the other side.
 	var next := {}
@@ -230,7 +352,7 @@ func test_squares_are_sound() -> void:
 					if a == b.ground and face.length() > 0.01 and face.normalized().y < -0.5 and n[idx[k]].y > 0.5:
 						upside_down += 1
 			var again := TileBuilder.build(key)
-			check(hash(again.ground) == hash(b.ground) and hash(again.walls) == hash(b.walls) and hash(again.trees) == hash(b.trees), "level %d at %s comes out the same twice" % [level, p])
+			check(hash(again.ground) == hash(b.ground) and hash(again.walls) == hash(b.walls) and hash(again.trees) == hash(b.trees) and hash(again.brush) == hash(b.brush), "level %d at %s comes out the same twice" % [level, p])
 		check(corners > 5000 and bad == 0 and upside_down == 0, "level %d: %d corners, %d broken, %d upside down" % [level, corners, bad, upside_down])
 
 
@@ -261,6 +383,211 @@ func test_what_hides_others_is_solid() -> void:
 			if inside and at.y > b.solid[k].y and at.y < b.solid[k + 4].y:
 				check(false, "store %d with its windows hides what is behind it" % r)
 	check(seen.size() > 15 and boxes > 100, "%d buildings around %d stores" % [boxes, seen.size()])
+
+
+## From every front door a way leads to the street that one can walk, with nothing on it.
+func test_every_home_has_a_way_to_the_street() -> void:
+	var homes := 0
+	var none := 0
+	var steep := 0
+	var short := 0
+	var blocked := 0
+	var overgrown := 0
+	var walked := 0
+	var stuck := 0
+	for o in _plan.ob_kind.size():
+		if _plan.ob_kind[o] != Island.OB_TRAILER and (_plan.ob_kind[o] != Island.OB_HOUSE or _plan.ob_look[o] & HouseKit.PART != 0):
+			continue
+		homes += 1
+		var w := FrontWalk.of(_plan, o)
+		if w == null:
+			none += 1
+			continue
+		if w.parts.is_empty(): # the porch reaches as far as the street
+			continue
+		var y := INF
+		var places: Array[Vector3] = []
+		for p in w.parts:
+			var laid := int(p[0]) == FrontWalk.SLAB
+			var from := (p[5] + p[6]) * 0.5 if laid else p[5]
+			steep += int(y != INF and absf(from - y) > 0.3)
+			y = (p[7] + p[8]) * 0.5 if laid else p[5]
+			var at := w.place((p[1] + p[3]) * 0.5, (p[2] + p[4]) * 0.5)
+			places.append(Vector3(at.x, (from + y) * 0.5, at.y))
+		var last := w.parts[w.parts.size() - 1]
+		var end := w.place((last[1] + last[3]) * 0.5, last[2] - 0.05)
+		var kerb := _plan.look(end.x, end.y, y + 1.0)
+		short += int(_plan.road_room(end.x, end.y) > 0.1 or absf(kerb.x + kerb.z - y) > 0.35)
+		if homes % 7 != 0:
+			continue
+		for p in places:
+			var free := _plan.push_out(p.x, p.z, 0.3, p.y + 0.6, p.y + 1.7)
+			blocked += int(free.distance_to(Vector2(p.x, p.z)) > 0.05)
+		var trees := _plan.trees_in(Island._cell(places[-1].x, places[-1].z))
+		for t in range(0, trees.size(), 5):
+			for p in places:
+				overgrown += int(Vector2(trees[t] - p.x, trees[t + 1] - p.z).length() < 0.6)
+		if homes % 210 != 0:
+			continue
+		# Somebody comes home.
+		walked += 1
+		var st := ActorState.new()
+		st.alive = true
+		st.pos = Vector3(end.x, kerb.x + kerb.z, end.y)
+		st.grounded = true
+		var cmd := InputCmd.new()
+		cmd.move_y = 90
+		var k := places.size() - 1
+		for tick in 1500:
+			if k < 0:
+				break
+			var d := places[k] - st.pos
+			if Vector2(d.x, d.z).length() < 0.25:
+				k -= 1
+				continue
+			cmd.yaw = atan2(-d.x, -d.z)
+			FootMotor.step(st, cmd, _plan, DT)
+		for n in 20: # until it has come down from the last step
+			FootMotor.step(st, InputCmd.new(), _plan, DT)
+		if k >= 0 or absf(st.pos.y - places[0].y) > 0.4:
+			stuck += 1
+			print("        house %d: %d of %d parts to go, at %s for %s" % [o, k + 1, places.size(), st.pos, places[maxi(k, 0)]])
+	check(homes > 12000 and none == 0, "%d of %d homes have no way to the street" % [none, homes])
+	check(steep == 0, "%d steps are too high" % steep)
+	check(short == 0, "%d ways end before the street, or above it" % short)
+	check(blocked == 0, "something stands on them in %d places" % blocked)
+	check(overgrown == 0, "%d trees grow on them" % overgrown)
+	check(walked > 50 and stuck == 0, "%d of %d could not walk home" % [stuck, walked])
+
+
+## Railings and the walls of the highway run along with the road, and meet at their ends.
+func test_railings_follow_the_road() -> void:
+	var worst := 0.0
+	var off := 0
+	var many := 0
+	for o in _plan.ob_kind.size():
+		var kind := _plan.ob_kind[o]
+		if kind != Island.OB_RAIL and kind != Island.OB_WALL or _plan.ob_y1[o] < _plan.land_y(_plan.ob_x[o], _plan.ob_z[o]) - 20.0:
+			continue
+		many += 1
+		var line := _plan.line_of(o)
+		var ax := Vector2(_plan.ob_c[o], _plan.ob_s[o])
+		var out := Vector2(-ax.y, ax.x)
+		var hx := _plan.ob_hx[o]
+		for s: float in [-1.0, 1.0]:
+			var x := s * maxf(hx - 0.3, 0.0)
+			var top := line.x + line.y * x / (hx * 2.0)
+			var p := Vector2(_plan.ob_x[o], _plan.ob_z[o]) + ax * x
+			var best := 1e9
+			if kind == Island.OB_RAIL:
+				for side: float in [-0.9, -0.5, 0.5, 0.9]:
+					var g := _plan.look(p.x + out.x * side, p.y + out.y * side, top)
+					if g.y == Island.ROAD or g.y == Island.PAVING:
+						best = minf(best, absf(top - 0.95 - g.x))
+			else: # between two halves of a highway, each of which leans by itself
+				var a := _plan.look(p.x + out.x * 4.0, p.y + out.y * 4.0, top + 0.3)
+				var b := _plan.look(p.x - out.x * 4.0, p.y - out.y * 4.0, top + 0.3)
+				if a.y == Island.ROAD and b.y == Island.ROAD:
+					best = absf(top - 0.85 - (a.x + b.x) * 0.5)
+			if best < 1e8:
+				worst = maxf(worst, best)
+				off += int(best > 0.16)
+	check(many > 5000 and off == 0, "%d ends of %d railings are not as high above the road as they should, up to %.2f m off" % [off, many, worst])
+
+
+## Where a road is cut into a hillside a wall holds it back here and there. One can walk
+## on the level ground behind it, drive along before it, and it stands on no road.
+func test_walls_hold_back_the_hills() -> void:
+	var long := 0.0
+	var stuffs := {}
+	var low := 0
+	var gaps := 0
+	var wrong := 0
+	for o in _plan.ob_kind.size():
+		if _plan.ob_kind[o] != Island.OB_BANK or _plan.ob_y1[o] < _plan.land_y(_plan.ob_x[o], _plan.ob_z[o]) - 20.0:
+			continue
+		long += _plan.ob_hx[o] * 2.0
+		stuffs[_plan.ob_look[o] & 15] = true
+		var line := _plan.line_of(o)
+		var ax := Vector2(_plan.ob_c[o], _plan.ob_s[o])
+		var back := Vector2(-ax.y, ax.x)
+		var mid := Vector2(_plan.ob_x[o], _plan.ob_z[o])
+		var hz := _plan.ob_hz[o]
+		var before := mid - back * (hz + 0.5)
+		var behind := mid + back * (hz + 0.1)
+		low += int(line.x - _plan.ground(before.x, before.y, -1e9).x < 0.7)
+		gaps += int(_plan.ground(behind.x, behind.y, -1e9).x < line.x - 0.35)
+		# From above one stands on it, from the road one stands before it.
+		wrong += int(absf(_plan.ground(mid.x, mid.y, line.x + 0.5).x - line.x) > 0.25 or _plan.ground(mid.x, mid.y, line.x - 1.0).x > line.x - 0.05 or _plan.road_room(before.x, before.y) < 0.0 and _plan.road_room(mid.x, mid.y) < 0.0)
+	check(long > 1500.0 and long < 9000.0 and stuffs.size() == 3, "here and there, not everywhere: %.1f km, of %d kinds" % [long / 1000.0, stuffs.size()])
+	check(low == 0 and gaps < 6 and wrong == 0, "%d are too low, behind %d the ground falls away, %d are not solid ground" % [low, gaps, wrong])
+
+
+## No crown floats: some wood ends in every cloud of leaves, near by and further off.
+func test_crowns_sit_on_their_trunks() -> void:
+	for kind in Island.TREES:
+		if kind in [Island.T_BUSH, Island.T_BOULDER, Island.T_DEAD]:
+			continue
+		for shape: Vector2i in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1)]:
+			var k := TreeKit.grow(kind, shape.x, shape.y)
+			var called := "tree %d, shape %d%s" % [kind, shape.x, ", further off" if shape.y == 1 else ""]
+			var ends: Array[Vector3] = [] # of every piece of wood
+			var top := 0.0
+			var foot := 1.0
+			var clouds: Array = [] # triangles that hang together
+			var of := {}
+			for t in k.idx.size() / 3:
+				var p: Array[Vector3] = [k.v[k.idx[t * 3]], k.v[k.idx[t * 3 + 1]], k.v[k.idx[t * 3 + 2]]]
+				if k.uv[k.idx[t * 3]].y < 0.9:
+					for q in p:
+						foot = minf(foot, q.y)
+						top = maxf(top, q.y)
+					ends.append_array(p)
+					continue
+				var mine := []
+				for q in p:
+					var at := Vector3i((q * 20000.0).round())
+					if of.has(at) and of[at] != mine:
+						var other: Array = of[at]
+						for b: Array in mine:
+							for r: Vector3 in b:
+								of[Vector3i((r * 20000.0).round())] = other
+						other.append_array(mine)
+						clouds.erase(mine)
+						mine = other
+					of[at] = mine
+				mine.append(p)
+				for q in p:
+					of[Vector3i((q * 20000.0).round())] = mine
+				if not clouds.any(func(c: Array) -> bool: return is_same(c, mine)):
+					clouds.append(mine)
+			check(foot < -0.02, "%s stands in the ground: %.2f" % [called, foot])
+			if kind in [Island.T_PALM, Island.T_PINE, Island.T_CYPRESS]: # leaves all along the trunk
+				var low := 1.0
+				for c: Array in clouds:
+					for b: Array in c:
+						for q: Vector3 in b:
+							low = minf(low, q.y)
+				check(top > low + 0.05, "%s: the trunk ends at %.2f, the leaves begin at %.2f" % [called, top, low])
+				continue
+			var loose := 0
+			for c: Array in clouds:
+				var held := false
+				for q in ends:
+					var under := 0
+					for b: Array in c: # an odd number of leaves below it: it is inside
+						var a2 := Vector2(b[0].x, b[0].z)
+						var b2 := Vector2(b[1].x, b[1].z)
+						var c2 := Vector2(b[2].x, b[2].z)
+						if Geometry2D.point_is_inside_triangle(Vector2(q.x, q.z), a2, b2, c2):
+							var n: Vector3 = (b[1] - b[0]).cross(b[2] - b[0])
+							if absf(n.y) > 1e-9:
+								under += int(b[0].y - ((q.x - b[0].x) * n.x + (q.z - b[0].z) * n.z) / n.y < q.y)
+					if under % 2 == 1:
+						held = true
+						break
+				loose += int(not held)
+			check(clouds.size() > 0 and loose == 0, "%s: %d of %d clouds of leaves float" % [called, loose, clouds.size()])
 
 
 func test_the_ground_has_no_gaps() -> void:
@@ -417,19 +744,25 @@ func test_graphics_settings() -> void:
 	Settings.fps_limit = 144
 	Settings.vsync = false
 	Settings.scale = 0.67
+	Settings.brush = 0
 	var kept := ConfigFile.new()
 	Settings.write_video(kept)
 	Settings.use_preset(1)
+	check(Settings.brush == 1, "a preset sets the bushes as well")
 	Settings.occlusion = 0
 	Settings.fps_limit = 0
 	Settings.vsync = true
 	Settings.read_video(kept)
-	check(Settings.view == 2 and Settings.shadows == 0 and Settings.occlusion == 2 and Settings.fps_limit == 144 and not Settings.vsync and is_equal_approx(Settings.scale, 0.67), "all of it is kept")
+	check(Settings.view == 2 and Settings.brush == 0 and Settings.shadows == 0 and Settings.occlusion == 2 and Settings.fps_limit == 144 and not Settings.vsync and is_equal_approx(Settings.scale, 0.67), "all of it is kept")
 	# What 0.3 wrote down.
 	var old := ConfigFile.new()
 	old.set_value("video", "preset", 0)
 	Settings.read_video(old)
 	check(Settings.preset_now() == 0, "settings of an older version are taken over")
+	old = ConfigFile.new()
+	old.set_value("video", "trees", 2)
+	Settings.read_video(old)
+	check(Settings.brush == 2, "who had many trees gets many bushes")
 	var odd := ConfigFile.new()
 	odd.set_value("video", "fps_limit", 7)
 	odd.set_value("video", "shadows", 99)
@@ -444,8 +777,8 @@ func test_graphics_settings() -> void:
 	await process_frame
 	var picks := page.find_children("*", "OptionButton", true, false)
 	picks[0].item_selected.emit(2)
-	check(Settings.preset_now() == 2 and picks[1].selected == 2 and picks[4].selected == 2, "high makes everything high")
-	picks[4].item_selected.emit(0)
+	check(Settings.preset_now() == 2 and picks[1].selected == 2 and picks[5].selected == 2, "high makes everything high")
+	picks[5].item_selected.emit(0)
 	check(Settings.shadows == 0 and picks[0].selected == 3, "and without shadows it says Custom")
 	var size := page.get_combined_minimum_size()
 	check(size.x <= 1240.0 and size.y <= 640.0, "it fits: %d x %d" % [size.x, size.y])
@@ -609,6 +942,7 @@ func _any_cmd(rng: RandomNumberGenerator, was: InputCmd) -> InputCmd:
 	c.pitch = rng.randf_range(-0.5, 0.5)
 	c.move_x = was.move_x if rng.randf() < 0.95 else rng.randi_range(-127, 127)
 	c.move_y = was.move_y if rng.randf() < 0.95 else rng.randi_range(-60, 127)
+	c.lean = was.lean if rng.randf() < 0.95 else rng.randi_range(-127, 127)
 	c.buttons = was.buttons if rng.randf() < 0.9 else rng.randi() & (InputCmd.JUMP | InputCmd.SPRINT | InputCmd.FIRE | InputCmd.AIM | InputCmd.RELOAD)
 	c.quantize()
 	return c
@@ -862,6 +1196,37 @@ func test_a_car_on_its_roof_can_be_rolled_back() -> void:
 	check(not c.tipped(), "the police know that too")
 
 
+## In the air the left stick tilts it, the way it is pushed.
+func test_the_stick_tilts_a_car_in_the_air() -> void:
+	for m in CarDB.COUNT:
+		var called := CarDB.NAMES[m]
+		for way: Vector2 in [Vector2(0, 1), Vector2(0, -1), Vector2(1, 0), Vector2(-1, 0), Vector2.ZERO]:
+			var c := _on_plain(m, 25.0)
+			c.pos.y += 4.0
+			c.vel.y = 5.0
+			c.grounded = false
+			var cmd := InputCmd.new()
+			cmd.move_x = roundi(way.x * 127.0)
+			cmd.lean = roundi(way.y * 127.0)
+			for k in 42:
+				CarMotor.step(c, cmd, _plain, DT)
+				c.snap()
+			var nose := rad_to_deg(asin((c.rot * Vector3.FORWARD).y))
+			var right := rad_to_deg(asin(c.right_up()))
+			if way.y != 0.0:
+				check(nose * way.y < -20.0 and nose * way.y > -75.0 and absf(right) < 1.0, "%s: stick %s, nose %.0f degrees" % [called, "ahead" if way.y > 0.0 else "back", nose])
+			elif way.x != 0.0:
+				check(right * way.x < -25.0 and right * way.x > -85.0 and absf(nose) < 1.0, "%s: stick to the %s, right side %.0f degrees" % [called, "right" if way.x > 0.0 else "left", right])
+			else:
+				check(absf(nose) < 1.0 and absf(right) < 1.0, "%s flies level when nobody touches the stick" % called)
+			check(absf(c.vel.z + 25.0) < 1.0, "%s: and it flies on the same way" % called)
+		# A kerb is no jump: steering stays steering.
+		var c := _on_plain(m, 20.0)
+		c.pos.y += 0.25
+		_drive(c, 0.6, 1.0 if CarDB.CENTRE[m] < 0.9 else 0.5)
+		check(absf(c.right_up()) < 0.3 and not c.tipped(), "%s: a hop does not roll it: %.2f" % [called, c.right_up()])
+
+
 func test_the_heavy_one_wins() -> void:
 	for pair: Array in [[CarDB.BARROW, CarDB.WREN], [CarDB.WREN, CarDB.BARROW]]:
 		var a := _on_plain(pair[0], 15.0)
@@ -1046,6 +1411,8 @@ func test_cars_can_be_taken_and_left() -> void:
 	var v := _visit()
 	v.put(_road())
 	var car := _give_car(v)
+	var along := _city_lane(400).pts[4] - _road()
+	car.st.face(atan2(-along.x, -along.z))
 	v.tap(InputCmd.USE)
 	check(v.p.body.car == car and v.p.body.st.seat == 0, "F gets one in")
 	var from := car.st.pos

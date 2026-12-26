@@ -53,7 +53,12 @@ void fragment() {
 	float up = UV.y;
 	vec2 blur = fwidth(UV) + 0.0001;
 	float fine = clamp(1.3 - max(blur.x, blur.y) * 16.0, 0.0, 1.0); // 1 close up
-	if (stuff == 0) { // plaster
+	if (stuff == 0 && id > 1.5) { // the leaves of a hedge
+		float leaf = noise(mat2(vec2(13.0, 9.0), vec2(-9.0, 13.0)) * UV);
+		float twig = noise(mat2(vec2(3.0, 4.0), vec2(-4.0, 3.0)) * UV);
+		col *= 0.72 + 0.26 * noise(UV * 1.3) + 0.12 * clamp(up, 0.0, 1.5) + fine * (0.75 * (leaf - 0.5) + 0.35 * (twig - 0.5));
+		col = mix(col, col * vec3(1.25, 1.2, 0.8), fine * smoothstep(0.72, 0.9, leaf));
+	} else if (stuff == 0) { // plaster
 		col *= 0.93 + 0.1 * noise(UV * 0.9 + id * 50.0) + 0.05 * (noise(UV * 23.0) - 0.5) * fine;
 	} else if (stuff == 1) { // bricks
 		vec2 b = vec2(UV.x / 0.24, up / 0.075);
@@ -198,7 +203,7 @@ void fragment() {
 	}
 	// The street lights the foot of every wall.
 	if (stuff != 8 && stuff != 9 && stuff != 10 && glazing < 14) {
-		shine += col * vec3(1.0, 0.68, 0.36) * exp(-max(up, 0.0) * 0.22) * night * 0.42 * step(0.01, id);
+		shine += col * vec3(1.0, 0.68, 0.36) * exp(-max(up, 0.0) * 0.22) * night * 0.42 * step(0.01, id) * step(id, 1.5);
 	}
 	ALBEDO = col * (1.0 - 0.08 * wet);
 	ROUGHNESS = rough;

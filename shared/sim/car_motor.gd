@@ -36,6 +36,11 @@ const BOUNCE := 0.2
 const SCRAPE := 0.35 ## of metal along a wall
 const SKID := 0.55 ## and along the road
 
+const TIP := 2.0 ## radians a second: how quickly the stick turns a car over its nose in the air
+const TIP_GAIN := 3.6 ## and how quickly it gets there, per second
+const SPIN := 2.6 ## the same about the line from its nose to its tail
+const SPIN_GAIN := 5.0
+
 ## How well tyres hold on what Island.look says is there: road, paving, yard, grass, water, sand, dirt.
 const HOLDS: Array[float] = [1.0, 1.0, 1.0, 0.82, 0.6, 0.74, 0.86]
 
@@ -244,6 +249,14 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 		var how := cmd.move_x / 127.0
 		if turn.dot(fwd) * signf(how) < minf(2.6, 2.0 / high):
 			twist += fwd * how * GRAVITY * 1.75 * maxf(high, CarDB.HALF_WIDE[m])
+	# In the air the stick tilts it: ahead and back over its nose, to the sides about
+	# its length. A hop over a kerb is too low for that, so nothing happens there.
+	elif touching == 0 and not c.grounded and not c.dead and (cmd.move_x != 0 or cmd.lean != 0):
+		var free := clampf(com.y - high - plan.ground(com.x, com.z, com.y).x - 0.3, 0.0, 1.0) * minf(2.35 / CarDB.HALF_LONG[m], 1.0)
+		if cmd.lean != 0:
+			turn += right * _tilt(turn.dot(right), cmd.lean / -127.0 * TIP, TIP_GAIN * free * dt)
+		if cmd.move_x != 0:
+			turn += fwd * _tilt(turn.dot(fwd), cmd.move_x / 127.0 * SPIN, SPIN_GAIN * free * dt)
 
 	vel += push * dt
 	vel -= vel * minf(vel.length() * DRAG, 0.5) * dt
@@ -369,6 +382,16 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 	c.vel = vel
 	c.turn = turn
 	c.lie(rot)
+
+
+## How much quicker or slower it turns after a step in which the stick asks for `want`.
+## Whoever steers against a spin gets out of it quicker than they got in.
+static func _tilt(has: float, want: float, most: float) -> float:
+	if has * want < 0.0:
+		most *= 1.6
+	elif absf(has) > absf(want): # the ramp gave it more than that already
+		return 0.0
+	return clampf(want - has, -most, most)
 
 
 ## How much a push at the end of an arm turns a body rather than moving it.

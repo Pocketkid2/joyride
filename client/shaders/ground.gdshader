@@ -2,11 +2,15 @@ shader_type spatial;
 // Streets, pavements and open land. All markings are worked out here, so the island
 // needs no textures: UV is metres across and along the road, UV2 its class plus one
 // and the distance to the nearest crossing. COLOR.a says what lies here: 1 road, 0.7
-// a track, 0.5 pavement, 0.45 a bare edge of stone, 0.2 a field, 0 whatever grows.
+// a track, 0.5 pavement, 0.45 a bare edge of stone, 0.2 a field, 0 whatever grows; there
+// UV.x is how much of it is hidden by bushes.
 
 global uniform float night;
 global uniform float wet;
 #include "beams.gdshaderinc"
+
+uniform float reach = 200.0; // as far off as there are real bushes
+uniform float bushes = 1.0; // how many of them
 
 varying vec3 where;
 varying float lamp;
@@ -121,10 +125,29 @@ void fragment() {
 		}
 	} else {
 		// Grass, stones and earth: rougher the nearer one looks.
-		float tufts = noise(where.xz * 6.3) * exp(-far * 0.035);
+		float tufts = noise(where.xz * 6.3) * exp(-far * 0.035) + 0.9 * (noise(where.xz * 17.0) - 0.5) * exp(-far * 0.09);
 		float broad = noise(where.xz * 0.045);
 		col *= 0.85 + 0.12 * grain + 0.13 * (tufts - 0.35) + 0.12 * broad;
 		col = mix(col, col * vec3(1.08, 1.0, 0.86), smoothstep(0.35, 0.8, noise(where.xz * 0.021 + 4.0)) * 0.5);
+		if (UV.x > 0.01) {
+			// Dark brush with pale earth in between. Near by there are bushes enough that one
+			// can touch, and the ground shows what lies under them.
+			float close = (1.0 - smoothstep(reach * 0.55, reach, far)) * bushes;
+			float bumps = noise(where.xz * 0.31) * 0.55 + noise(where.xz * 0.12 + 3.0) * 0.45;
+			float melt = clamp(1.3 - fwidth(where.x + where.z) * 0.16, 0.0, 1.0);
+			float cover = mix(UV.x, UV.x * 0.45, close);
+			float shrub = smoothstep(-0.07, 0.07, cover * 0.72 + 0.14 - bumps) * step(0.02, cover);
+			shrub = mix(cover, shrub, melt);
+			vec3 earth = mix(col * min((1.0 - 0.76 * UV.x) / (1.0 - UV.x), 1.4), vec3(0.62, 0.53, 0.37), 0.42 * UV.x);
+			col = mix(earth, col * vec3(0.74, 0.79, 0.7), shrub);
+		}
+		// Dry grass stands in tufts, some paler and some darker than the rest.
+		float dry = smoothstep(-0.03, 0.06, col.r - col.g) * exp(-far * 0.022);
+		if (dry > 0.02) {
+			float straw = noise(where.xz * 2.3) - noise(where.xz * 3.7 + 20.0);
+			float blades = noise(where.xz * vec2(11.0, 23.0)) - 0.5;
+			col *= 1.0 + dry * (0.34 * straw + 0.3 * blades * exp(-far * 0.06));
+		}
 		if (COLOR.a > 0.1) { // rows in a field
 			vec2 dir = noise(floor(where.xz * 0.004)) > 0.5 ? vec2(0.98, 0.2) : vec2(-0.2, 0.98);
 			float row = dot(where.xz, dir);

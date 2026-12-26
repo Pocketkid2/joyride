@@ -10,10 +10,12 @@ extends RefCounted
 
 enum { ROAD, PAVING, LOT, GRASS, WATER, SAND, DIRT }
 ## What the land is used for, in squares of 16 m.
-enum { SEA, BEACH, DRY, LAWN, PARK, FOREST, SCRUB, ROCK, FIELD_A, FIELD_B, FIELD_C, CITY, YARD, PLAZA, BARE }
+## DRY is golden grass, SAGE low grey bushes, SCRUB the thick dark ones higher up, FOREST
+## the oaks in the canyons and COMMON the open green between the houses of a suburb.
+enum { SEA, BEACH, DRY, LAWN, PARK, FOREST, SCRUB, ROCK, FIELD_A, FIELD_B, FIELD_C, CITY, YARD, PLAZA, BARE, SAGE, PINES, COMMON }
 enum { HIGHWAY, RAMP, AVENUE, STREET, LANE, RURAL, TRACK, PIER }
-enum { OB_TOWER, OB_BLOCK, OB_HOUSE, OB_GARAGE, OB_SHOP, OB_SHED, OB_BOX, OB_BARN, OB_SILO, OB_TANK, OB_TRAILER, OB_CANOPY, OB_CHURCH, OB_RAIL, OB_WALL, OB_LEG, OB_SIGN, OB_CRANE, OB_ROOM, OB_PANE }
-enum { T_BROAD, T_PALM, T_PINE, T_CYPRESS, T_OAK, T_BLOSSOM, T_BUSH, T_DEAD, TREES }
+enum { OB_TOWER, OB_BLOCK, OB_HOUSE, OB_GARAGE, OB_SHOP, OB_SHED, OB_BOX, OB_BARN, OB_SILO, OB_TANK, OB_TRAILER, OB_CANOPY, OB_CHURCH, OB_RAIL, OB_WALL, OB_LEG, OB_SIGN, OB_CRANE, OB_ROOM, OB_PANE, OB_HEDGE, OB_PLAY, OB_STEPS, OB_BANK }
+enum { T_BROAD, T_PALM, T_PINE, T_CYPRESS, T_OAK, T_BLOSSOM, T_BUSH, T_DEAD, T_GUM, T_BOULDER, TREES }
 
 const FILE := "res://world/island.bin"
 const LIMIT := 5060.0 ## nobody gets further out than this
@@ -31,9 +33,9 @@ const ROAD_WALK: Array[float] = [0.0, 0.0, 3.5, 3.0, 1.8, 0.0, 0.0, 0.0]
 const BULB := 9.5 ## where a street ends one can turn round
 const UNDER := 1.7 ## so far below a bridge one still counts as on it
 ## Trunks by kind of tree: how thick, and the least and the most height.
-const TRUNK: Array[float] = [0.3, 0.24, 0.3, 0.22, 0.45, 0.2, 0.0, 0.25]
-const TREE_LOW: Array[float] = [6.5, 9.0, 9.0, 7.0, 7.0, 4.5, 0.8, 5.0]
-const TREE_HIGH: Array[float] = [11.0, 15.0, 19.0, 12.0, 11.0, 7.0, 1.9, 9.0]
+const TRUNK: Array[float] = [0.3, 0.24, 0.3, 0.22, 0.45, 0.2, 0.0, 0.25, 0.35, 0.8]
+const TREE_LOW: Array[float] = [6.5, 9.0, 9.0, 7.0, 7.0, 4.5, 0.8, 5.0, 13.0, 1.1]
+const TREE_HIGH: Array[float] = [11.0, 15.0, 19.0, 12.0, 11.0, 7.0, 1.9, 9.0, 23.0, 2.0]
 
 static var _one: Island
 
@@ -67,7 +69,7 @@ var ob_c := PackedFloat32Array()
 var ob_s := PackedFloat32Array()
 var ob_y0 := PackedFloat32Array()
 var ob_y1 := PackedFloat32Array()
-var ob_look := PackedInt32Array() ## colour, style and chance for whoever draws it
+var ob_look := PackedInt32Array() ## colour, style and chance for whoever draws it; or the slope, see line_of
 var cells: Array[PackedInt32Array] = []
 
 # Buildings one can go into, see Rooms. The box of the whole building lies deep under
@@ -120,6 +122,8 @@ var _first := PackedInt32Array() ## square of 16 m -> the first of its entries i
 var _segs := PackedInt32Array()
 var _top := PackedFloat32Array() ## and the highest ground in it
 var _has_deck := PackedByteArray()
+var _has_bank := PackedByteArray() ## 1 where a wall holds back the earth beside a road
+var _banks := {} ## square of 16 m -> those walls
 var _planted: Array[PackedInt32Array] = []
 var _trees := {} ## square of 32 m -> what trees_in found, for the simulation
 
@@ -138,6 +142,7 @@ func _init(d: Dictionary) -> void:
 		set(key, d[key])
 	_index_roads()
 	cells.resize(CELLS * CELLS)
+	_has_bank.resize(M * M)
 	_planted.resize(CELLS * CELLS)
 	for o in ob_x.size():
 		_index(o)
@@ -295,6 +300,14 @@ func _index(o: int) -> void:
 	for cz in range(maxi(int((ob_z[o] - ez + HALF) / CELL), 0), mini(int((ob_z[o] + ez + HALF) / CELL), CELLS - 1) + 1):
 		for cx in range(maxi(int((ob_x[o] - ex + HALF) / CELL), 0), mini(int((ob_x[o] + ex + HALF) / CELL), CELLS - 1) + 1):
 			cells[cz * CELLS + cx].append(o)
+	if ob_kind[o] == OB_BANK:
+		for cz in range(int((ob_z[o] - ez + HALF) / STEP), int((ob_z[o] + ez + HALF) / STEP) + 1):
+			for cx in range(int((ob_x[o] - ex + HALF) / STEP), int((ob_x[o] + ex + HALF) / STEP) + 1):
+				var c := cz * M + cx
+				_has_bank[c] = 1
+				if not _banks.has(c):
+					_banks[c] = PackedInt32Array()
+				_banks[c].append(o)
 
 
 func _index_roads() -> void:
@@ -369,7 +382,34 @@ func _piece(e: int, p: int, q: int, half: float, walk: float, deck: int) -> void
 	_sdeck.append(deck)
 
 
+## Railings, walls beside a road and hedges are not level: they run along with what they
+## stand on. Their box holds all of that. What this says is how high the top is in the
+## middle, and how many metres it rises from one end to the other. What holds back the
+## earth is walked upon, so that its box is as high as its lower end.
+func line_of(o: int) -> Vector2:
+	var up := (ob_look[o] >> 16) / 64.0
+	if ob_kind[o] == OB_BANK:
+		return Vector2(ob_y1[o] + absf(up) * 0.5 + (ob_look[o] >> 10 & 63) / 1024.0, up)
+	return Vector2(ob_y1[o] - absf(up) * 0.5 + (ob_look[o] >> 10 & 63) / 1024.0 * float(ob_kind[o] != OB_HEDGE), up)
+
+
 # ------------------------------------------------------------ the ground
+
+## How high the earth lies behind a wall that holds it back, or -1e9 where there is none.
+func bank_top(x: float, z: float) -> float:
+	var c := clampi(int((z + HALF) / STEP), 0, M - 1) * M + clampi(int((x + HALF) / STEP), 0, M - 1)
+	var best := -1e9
+	if _has_bank[c] == 0:
+		return best
+	for o: int in _banks[c]:
+		var dx := x - ob_x[o]
+		var dz := z - ob_z[o]
+		var along := dx * ob_c[o] + dz * ob_s[o]
+		if absf(along) <= ob_hx[o] and absf(dz * ob_c[o] - dx * ob_s[o]) <= ob_hz[o] and ob_y1[o] > -500.0:
+			var line := line_of(o)
+			best = maxf(best, line.x + line.y * along / (ob_hx[o] * 2.0))
+	return best
+
 
 ## The lie of the land, without roads.
 func land_y(x: float, z: float) -> float:
@@ -382,7 +422,7 @@ func land_y(x: float, z: float) -> float:
 
 
 ## x is how high the ground is, y what it is made of. Where one road passes above
-## another, `y` says from how high one is looking down.
+## another, or a wall holds back the earth, `y` says from how high one is looking down.
 func ground(x: float, z: float, y := 1e9) -> Vector2:
 	var l := look(x, z, y)
 	return Vector2(l.x + l.z, l.y)
@@ -486,6 +526,10 @@ func look(x: float, z: float, y := 1e9) -> Vector3:
 		most = most * most * (3.0 - 2.0 * most)
 		out = lerpf(out, sum / weight, most)
 		kerbs /= weight
+		if _has_bank[c] == 1 and not on_road and not on_walk and deck_weight == 0.0:
+			var top := bank_top(x, z)
+			if top > out and y > top - 0.2:
+				return Vector3(top, KIND_OF[use[c]], 0.0)
 	if deck_weight > 0.0:
 		if on_deck:
 			deck_kerb = 0.0
@@ -504,7 +548,7 @@ func look(x: float, z: float, y := 1e9) -> Vector3:
 	return Vector3(out, KIND_OF[use[c]], KERB * most * kerbs)
 
 
-const KIND_OF: Array[int] = [SAND, SAND, GRASS, GRASS, GRASS, GRASS, GRASS, GRASS, GRASS, GRASS, GRASS, LOT, LOT, LOT, DIRT]
+const KIND_OF: Array[int] = [SAND, SAND, GRASS, GRASS, GRASS, GRASS, GRASS, GRASS, GRASS, GRASS, GRASS, LOT, LOT, LOT, DIRT, GRASS, GRASS, GRASS]
 
 
 func ground_y(x: float, z: float, y := 1e9) -> float:
@@ -585,24 +629,30 @@ func trees_in(c: int) -> PackedFloat32Array:
 		var luck := (r >> 20) & 0xFF
 		var kind := T_BUSH
 		match u:
-			FOREST:
-				kind = T_PINE if g.x > 110.0 or luck < 60 else (T_OAK if luck < 150 else (T_BROAD if luck < 225 else T_BUSH))
+			FOREST: # live oaks and sycamores
+				kind = T_OAK if luck < 145 else (T_BROAD if luck < 205 else T_BUSH)
+			PINES:
+				kind = T_PINE if luck < 175 else (T_OAK if luck < 205 else T_BUSH)
 			PARK:
-				kind = T_BROAD if luck < 110 else (T_OAK if luck < 190 else T_BLOSSOM)
+				kind = T_BROAD if luck < 95 else (T_OAK if luck < 160 else (T_GUM if luck < 205 else T_BLOSSOM))
+			COMMON:
+				kind = T_BROAD if luck < 80 else (T_OAK if luck < 135 else (T_GUM if luck < 165 else (T_PALM if luck < 188 else (T_BLOSSOM if luck < 222 else (T_PINE if luck < 240 else T_CYPRESS)))))
 			BEACH:
-				kind = T_PALM if luck < 150 else T_BUSH
+				kind = T_PALM if luck < 130 else T_BUSH
 			DRY:
-				kind = T_OAK if luck < 90 else T_BUSH
+				kind = T_OAK if luck < 120 else T_BUSH
+			SAGE:
+				kind = T_BUSH if luck < 225 else T_OAK
 			SCRUB:
-				kind = T_BUSH if luck < 200 else (T_PINE if g.x > 160.0 else T_DEAD)
+				kind = T_BUSH if luck < 222 else (T_OAK if luck < 246 else T_BOULDER)
 			ROCK:
-				kind = T_PINE if luck < 130 else T_BUSH
+				kind = T_BOULDER if luck < 165 else T_BUSH
 		out.append_array([x, z, g.x, lerpf(TREE_LOW[kind], TREE_HIGH[kind], ((hash(r) >> 4) & 0xFF) / 255.0), kind])
 	return out
 
 
 ## Trees in every 14 places of a square, by use.
-const WILD: Array[float] = [0.0, 0.09, 0.16, 0.0, 0.62, 1.0, 0.5, 0.14, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+const WILD: Array[float] = [0.0, 0.09, 0.15, 0.0, 0.5, 1.0, 0.5, 0.3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.2, 0.75, 0.3]
 
 
 func _trees_here(c: int) -> PackedFloat32Array:

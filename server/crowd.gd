@@ -147,7 +147,7 @@ static func _busy(use: int) -> float:
 	match use:
 		Island.CITY, Island.PLAZA:
 			return 1.0
-		Island.BEACH, Island.PARK:
+		Island.BEACH, Island.PARK, Island.COMMON:
 			return 0.7
 		Island.LAWN, Island.YARD, Island.BARE:
 			return 0.4

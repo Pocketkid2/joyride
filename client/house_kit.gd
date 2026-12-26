@@ -16,6 +16,7 @@ enum { RANCH, CRAFTSMAN, COLONIAL, SPANISH, MODERN, VICTORIAN, BUNGALOW, STILTS,
 const PART := 1 << 24
 const TURNED := 1 << 25
 const FLIP := 1 << 26
+const DECK := 1.9 ## how deep the one of a house on stilts is
 
 const CELL_WIDE: Array[float] = [3.0, 3.1, 3.6, 2.7, 1.6, 6.0, 5.4, 3.2, 6.0, 4.2, 4.0, 2.0, 4.0, 2.4]
 
@@ -31,6 +32,8 @@ const GLASSES: Array[String] = ["4d6470", "5f7880", "3f5560", "6f8a86", "56606e"
 const TRIM: Array[String] = ["f4f1e8", "f4f1e8", "3a3f42", "5a4636", "f4f1e8", "2f4a44"]
 const DOORS: Array[String] = ["8b2f27", "2f5560", "3b3a36", "6b4a30", "c08a2e", "3f5d43", "e8e2d2", "244056"]
 const BOXES: Array[String] = ["b04a35", "2f6f88", "c8902f", "5d7a52", "8a8f91", "7a3f52", "d1c8b2", "3f5f8f"]
+const HEDGE: Array[String] = ["4f6b34", "587539", "466030", "5f7a3d"]
+const PLAY: Array[String] = ["d8432f", "2f78c4", "f0b429", "3f9a4c"]
 const SIGNS: Array[String] = ["d23b2e", "1f6fb0", "e0a02a", "2f8a5a", "7b3fa0", "e8562a", "14857d", "c22e6a"]
 
 static var _colours := {}
@@ -41,6 +44,7 @@ var k := MeshKit.new()
 ## Plain boxes a little smaller than the buildings, for finding what stands behind them.
 var solid := PackedVector3Array()
 var solid_idx := PackedInt32Array()
+var brush: Array[PackedFloat32Array] = [] ## what is planted round the houses, by shape, see BrushKit
 
 # The building at hand.
 var _t := Transform3D.IDENTITY
@@ -53,6 +57,8 @@ var _style := 0
 func _init(p_isl: Island, p_level: int) -> void:
 	isl = p_isl
 	level = p_level
+	if level == 0:
+		brush = BrushKit.heap()
 
 
 ## Called once before threads start, so that they only read.
@@ -60,11 +66,11 @@ static func prepare() -> void:
 	if not _colours.is_empty():
 		return
 	var all := {}
-	for list: Array[String] in [STUCCO, WOOD, LADIES, PASTEL, DARK_ROOF, CLAY, BRICKS, TOWER_COLOURS, GLASSES, TRIM, DOORS, BOXES, SIGNS]:
+	for list: Array[String] in [STUCCO, WOOD, LADIES, PASTEL, DARK_ROOF, CLAY, BRICKS, TOWER_COLOURS, GLASSES, TRIM, DOORS, BOXES, SIGNS, HEDGE, PLAY, BLOCKS, RUBBLE]:
 		for hex in list:
 			all[hex] = MeshKit.hex(hex)
 	for hex: String in ["7b4d3d", "8b9090", "3d4244", "9a9890", "b9b6ab", "6b5a48", "8d7358", "f4f1e8", "2a2d2f", "c9c4b6", "4a5558", "2f7f9a", "d7d0bf", "c9622f", "2f7f86", "ff5a36", "ffe2a0", "2c3436", "1f6d74", "b33a2c",
-			"40666a", "9da3a4", "7a5b41", "a9a79d", "5f6a6c", "8a3a2c", "e8e4d8", "9b9a94", "b0b4b4", "54616a", "c43a2e", "7f8b8f", "6d5a45", "cfc9b8", "4b4038", "1c2022", "ffffff"]:
+			"40666a", "9da3a4", "7a5b41", "a9a79d", "5f6a6c", "8a3a2c", "e8e4d8", "9b9a94", "b0b4b4", "54616a", "c43a2e", "7f8b8f", "6d5a45", "cfc9b8", "4b4038", "1c2022", "ffffff", "d9c08a", "b5533c", "a57d63", "5b4632", "2b2f33"]:
 		all[hex] = MeshKit.hex(hex)
 	_colours = all
 
@@ -119,13 +125,18 @@ func add(o: int) -> void:
 	var y0 := isl.ob_y0[o]
 	var y1 := isl.ob_y1[o]
 	var look := isl.ob_look[o]
-	if y1 < isl.land_y(isl.ob_x[o], isl.ob_z[o]) - 20.0: # taken out of the way
+	if kind == Island.OB_STEPS or y1 < isl.land_y(isl.ob_x[o], isl.ob_z[o]) - 20.0: # drawn with its house; or taken out of the way
 		return
 	if level == 2:
-		if kind == Island.OB_RAIL or kind == Island.OB_WALL or kind == Island.OB_SIGN and look & 15 != 8 or kind == Island.OB_CRANE:
+		if kind == Island.OB_BANK or kind == Island.OB_HEDGE or kind == Island.OB_PLAY or kind == Island.OB_RAIL or kind == Island.OB_WALL or kind == Island.OB_SIGN and look & 15 != 8 or kind == Island.OB_CRANE:
 			return
 		y0 -= 4.0
 	_begin(o)
+	if kind == Island.OB_RAIL or kind == Island.OB_WALL or kind == Island.OB_HEDGE:
+		var line := isl.line_of(o)
+		_t.basis.x.y = line.y / (hx * 2.0) # upright, but along the slope
+		y0 += absf(line.y) * 0.5
+		y1 = line.x
 	var floors := (look >> 4) & 63
 	# Low houses in the distance hide next to nothing, but there are ten thousand of them.
 	if level < 2 and y1 - y0 > (4.0 if level == 0 else 12.0) and kind in [Island.OB_TOWER, Island.OB_BLOCK, Island.OB_HOUSE, Island.OB_SHOP, Island.OB_SHED]:
@@ -135,7 +146,7 @@ func add(o: int) -> void:
 		Island.OB_HOUSE:
 			_house(o, hx, hz, y0, y1, floors, look)
 		Island.OB_GARAGE:
-			_garage(hx, hz, y0, y1, look)
+			_garage(o, hx, hz, y0, y1, look)
 		Island.OB_BLOCK:
 			_block(hx, hz, y0, y1, floors, look)
 		Island.OB_TOWER:
@@ -153,7 +164,7 @@ func add(o: int) -> void:
 		Island.OB_TANK:
 			_tank(hx, y0, y1)
 		Island.OB_TRAILER:
-			_trailer(hx, hz, y0, y1)
+			_trailer(o, hx, hz, y0, y1)
 		Island.OB_CANOPY:
 			_canopy(hx, hz, y0, y1)
 		Island.OB_CHURCH:
@@ -167,6 +178,12 @@ func add(o: int) -> void:
 			_leg(hx, hz, y0, y1)
 		Island.OB_SIGN:
 			_sign(y0, y1)
+		Island.OB_HEDGE:
+			_hedge(hx, hz, y0, y1, floors * 0.1)
+		Island.OB_PLAY:
+			_play(hx, hz, y0, y1)
+		Island.OB_BANK:
+			_bank(hx, hz, y0, isl.line_of(o), look >> 4 & 63)
 
 
 ## A box that nothing can be seen through.
@@ -358,7 +375,7 @@ func _post(at: Vector3, r: float, high: float, col: Color, sides := 4) -> void:
 		k.column(_t * Transform3D(Basis.IDENTITY, at), r, r * 0.88, high, sides, col, false)
 
 
-## A door in the front wall, with its frame, a step and a lamp beside it.
+## A door in the front wall, with its frame and a lamp beside it.
 func _door(x: float, z: float, floor_y: float, col: Color, wide := 0.52, tall := 2.15, glass := false) -> void:
 	if level > 0:
 		if level == 1:
@@ -379,13 +396,27 @@ func _door(x: float, z: float, floor_y: float, col: Color, wide := 0.52, tall :=
 		_mat(PLASTER)
 		k.tag.y = 0.0
 	_box(Vector3(x + wide * 0.8, floor_y + 1.0, z - 0.13), Vector3(0.03, 0.03, 0.04), _c("c9c4b6"))
-	_mat(CONCRETE)
-	_box(Vector3(x, floor_y - 0.35, z - 0.5), Vector3(wide + 0.3, 0.33, 0.5), _c("b9b6ab"))
-	_box(Vector3(x, floor_y - 0.5, z - 1.1), Vector3(wide + 0.3, 0.33, 0.3), _c("b9b6ab"))
 	_mat(GLOW)
 	_box(Vector3(x + wide + 0.42, floor_y + 1.95, z - 0.1), Vector3(0.06, 0.1, 0.07), _c("ffe2a0"))
 
 
+## Steps before a door that no path leads to, as many as it takes down to the ground.
+## `way` is 1 for a door at the back.
+func _stoop(x: float, z: float, floor_y: float, wide := 0.52, way := -1.0) -> void:
+	if level > 0:
+		return
+	_mat(CONCRETE)
+	var top := floor_y - 0.02
+	var from := z
+	for m in 12:
+		var deep := 0.95 if m == 0 else 0.29
+		var at := _t * Vector3(x, 0, from + way * deep)
+		var ground := isl.ground(at.x, at.z, -1e9).x
+		if top < ground + 0.03:
+			return
+		_box(Vector3(x, (top + ground) * 0.5 - 0.15, from + way * deep * 0.5), Vector3(wide + 0.3, (top - ground) * 0.5 + 0.15, deep * 0.5), _c("b9b6ab"))
+		from += way * deep
+		top -= 0.17
 func _chimney(x: float, z: float, y0: float, y1: float, col: Color, stuff := BRICK, half := 0.42) -> void:
 	if level == 2:
 		return
@@ -441,7 +472,7 @@ func _fence(a: Vector3, b: Vector3, high: float, col: Color, solid := false) -> 
 
 
 ## How many whole windows the front has, and the middle of the one nearest to `x`.
-func _between_windows(hx: float, cell: float, x: float) -> float:
+static func _between_windows(hx: float, cell: float, x: float) -> float:
 	var n := maxi(roundi(hx * 2.0 / cell), 1)
 	var m := clampi(int((x + hx) / (hx * 2.0) * n), 0, n - 1)
 	return -hx + (m + 0.5) * hx * 2.0 / n
@@ -449,18 +480,99 @@ func _between_windows(hx: float, cell: float, x: float) -> float:
 
 # ------------------------------------------------------------ homes
 
-func _house(_o: int, hx: float, hz: float, y0: float, y1: float, floors: int, look: int) -> void:
+## Where the front door of a house is, in its own directions. Whoever plants the garden
+## has to know: see tools/world/build.gd.
+static func door_x(style: int, hx: float, chance: int) -> float:
+	var side := 1.0 if chance & 16 else -1.0
+	match style:
+		RANCH:
+			return _between_windows(hx, CELL_WIDE[SASH], side * -hx * 0.2)
+		CRAFTSMAN, BUNGALOW:
+			return _between_windows(hx, CELL_WIDE[SASH], side * hx * 0.3)
+		SPANISH:
+			return _between_windows(hx, CELL_WIDE[SASH], -side * hx * 0.25)
+		MODERN:
+			return side * hx * 0.7
+		VICTORIAN:
+			return -side * hx * 0.55
+		STILTS:
+			return _between_windows(hx, CELL_WIDE[WIDE if chance & 2 else SASH], 0.0)
+		CABIN:
+			return _between_windows(hx, CELL_WIDE[SASH], side * hx * 0.2)
+	return _between_windows(hx, CELL_WIDE[SASH], 0.0)
+
+
+## How high a floor of a house is, and how much there is above the last one.
+static func storey_of(style: int, hz: float, floors: int, part: bool) -> Vector2:
+	if style == VICTORIAN and (not part and hz > 6.9 or floors == 3):
+		return Vector2(3.1, 0.8)
+	return Vector2(2.9, 0.4)
+
+
+## Where the lowest floor of a house lies, how high each is, and how many there are.
+## What stands beside a house may be lower: as many as fit above the ground.
+static func floor_at(on: Island, o: int, y0 := on.ob_y0[o]) -> Vector3:
+	var look := on.ob_look[o]
+	var floors := (look >> 4) & 63
+	var each := storey_of(look & 15, on.ob_hz[o], floors, look & PART != 0)
+	var top := on.ob_y1[o] - each.y
+	floors = clampi(roundi((top - y0 - 0.6) / each.x), 1, maxi(floors, 1))
+	return Vector3(top - floors * each.x, each.x, floors)
+
+
+## The covered porch along the front, for styles that have one: its middle, half its
+## width and how deep it is.
+static func porch_of(style: int, hx: float, chance: int) -> Vector3:
+	match style:
+		CRAFTSMAN:
+			return Vector3(0.0, hx * 0.98, 2.3)
+		BUNGALOW:
+			return Vector3(0.0, hx * 0.98, 2.3) if chance & 64 else Vector3((1.0 if chance & 16 else -1.0) * hx * 0.45, hx * 0.55, 2.3)
+		FARMHOUSE:
+			return Vector3(0.0, hx, 2.2)
+		CABIN:
+			return Vector3(0.0, hx * 0.96, 1.9)
+	return Vector3.ZERO
+
+
+static func posts_of(porch: Vector3) -> int:
+	return clampi(roundi(porch.y * 2.0 / 2.7), 1, 5)
+
+
+## Where one leaves the house: x, how far that is before the wall, half the width of the
+## landing there or 0 if it is a porch, and half the width of the path.
+static func front_of(style: int, hx: float, chance: int) -> Vector4:
+	var x := door_x(style, hx, chance)
+	match style:
+		CRAFTSMAN, BUNGALOW, FARMHOUSE, CABIN:
+			# Between two posts, the nearest pair to the door.
+			var porch := porch_of(style, hx, chance)
+			var step := (porch.y * 2.0 - 0.32) / posts_of(porch)
+			var first := porch.x - porch.y + 0.16
+			first += clampf(floorf((x - first) / step), 0.0, posts_of(porch) - 1.0) * step
+			return Vector4(clampf(x, first + minf(1.0, step * 0.5), first + step - minf(1.0, step * 0.5)), porch.z, 0.0, 0.6)
+		MANSION:
+			return Vector4(x, 2.2, 0.0, 1.0)
+		RANCH:
+			return Vector4(x, 1.5, 0.95, 0.6)
+		COLONIAL:
+			return Vector4(x, 1.25, 1.28, 0.65)
+		MODERN:
+			return Vector4(x, 1.35, 1.0, 0.7)
+	return Vector4(x, 1.1, 0.95, 0.6)
+
+
+static func trailer_floor(on: Island, o: int) -> float:
+	return maxf(on.ground(on.ob_x[o], on.ob_z[o], -1e9).x + 0.55, on.ob_y0[o] + 0.6)
+
+
+func _house(o: int, hx: float, hz: float, y0: float, y1: float, _floors: int, look: int) -> void:
 	var part := look & PART != 0
 	var turned := look & TURNED != 0
-	var each := 2.9
-	var eaves := 0.4
-	if _style == VICTORIAN and not part and hz > 6.9 or _style == VICTORIAN and floors == 3:
-		each = 3.1
-		eaves = 0.8
-	# What stands beside a house may be lower: as many floors as fit above the ground.
-	var ground := y0 + 0.6
-	floors = clampi(roundi((y1 - eaves - ground) / each), 1, maxi(floors, 1))
-	var floor_y := y1 - eaves - floors * each
+	var lies := floor_at(isl, o, y0)
+	var floor_y := lies.x
+	var each := lies.y
+	var floors := int(lies.z)
 	var stuff := PLASTER
 	var windows := SASH
 	var col := _of(STUCCO, _pal)
@@ -554,11 +666,14 @@ func _house(_o: int, hx: float, hz: float, y0: float, y1: float, floors: int, lo
 			roof = [_c("3d4244"), _c("4b4038"), _c("8a3a2c"), _c("44503f")][_chance >> 4 & 3]
 			roof_stuff = RIBBED if _chance & 4 else ROOFING
 	col.a = trim.get_luminance()
+	if level == 0 and not part:
+		_garden(hx, hz)
+		_walk(o)
 	if _style == MODERN:
 		_modern(hx, hz, y0, y1, floor_y, floors, each, stuff, windows, col, part)
 		return
 	if _style == STILTS and not part:
-		_on_stilts(hx, hz, y0, y1, floor_y, floors, each, stuff, windows, col, roof, pitch, over)
+		_on_stilts(o, hx, hz, y0, y1, floor_y, floors, each, stuff, windows, col, roof, pitch, over, look)
 		return
 	_storeys(hx, hz, y0, y1, floor_y, each, stuff, windows, col)
 	var width := hx if turned else hz
@@ -577,7 +692,7 @@ func _house(_o: int, hx: float, hz: float, y0: float, y1: float, floors: int, lo
 	var cell := CELL_WIDE[windows]
 	match _style:
 		RANCH:
-			var x := _between_windows(hx, cell, side * -hx * 0.2)
+			var x := door_x(_style, hx, _chance)
 			_door(x, -hz, floor_y, door, 0.52, 2.12, _chance & 32 == 0)
 			_porch_roof(x, hz, 1.9, 1.5, floor_y, roof, roof_stuff, trim, 2)
 			_chimney(side * -hx * 0.62, hz * 0.2, y1, y1 + rise + 0.7, _of(BRICKS, _pal))
@@ -587,17 +702,14 @@ func _house(_o: int, hx: float, hz: float, y0: float, y1: float, floors: int, lo
 					_box(Vector3(0, floor_y + 0.3, -hz - 0.04), Vector3(hx * 0.98, 0.42, 0.05), _c("a9a79d"))
 			_shutters(hx, -hz, floor_y, each, 1, cell, door, clampi(int((x + hx) / (hx * 2.0) * maxi(roundi(hx * 2.0 / cell), 1)), 0, 9))
 		CRAFTSMAN, BUNGALOW:
-			var x := _between_windows(hx, cell, side * hx * 0.3)
+			var x := door_x(_style, hx, _chance)
 			_door(x, -hz, floor_y, door, 0.52, 2.15, true)
-			var deep := 2.3
-			var wide := hx * (0.98 if _style == CRAFTSMAN or _chance & 64 else 0.55)
-			var mid := 0.0 if wide > hx * 0.9 else side * (hx - wide)
-			_porch(mid, wide, hz, deep, floor_y, y1 if floors == 1 else floor_y + each, roof, roof_stuff, _c("f4f1e8"), true)
+			_porch(hx, hz, floor_y, y1 if floors == 1 else floor_y + each, roof, roof_stuff, _c("f4f1e8"), true)
 			_chimney(-side * (hx + 0.2), 0.0, y0, y1 + rise * 0.72 + 0.8, _of(BRICKS, _pal >> 1), STONE if _chance & 32 else BRICK, 0.5)
 			if _style == CRAFTSMAN and floors == 1 and _chance & 128: # a dormer
 				_dormer(0.0, hx, hz, y1, rise, turned, roof, roof_stuff, col)
 		COLONIAL:
-			var x := _between_windows(hx, cell, 0.0)
+			var x := door_x(_style, hx, _chance)
 			_door(x, -hz, floor_y, door, 0.56, 2.3)
 			_shutters(hx, -hz, floor_y, each, floors, cell, [_c("2f4a44"), _c("1c2022"), _c("8a3a2c"), _c("54616a")][_pal & 3], clampi(int((x + hx) / (hx * 2.0) * maxi(roundi(hx * 2.0 / cell), 1)), 0, 9))
 			_porch_roof(x, hz, 1.25, 1.2, floor_y, roof, roof_stuff, _c("f4f1e8"), 8)
@@ -606,7 +718,7 @@ func _house(_o: int, hx: float, hz: float, y0: float, y1: float, floors: int, lo
 				for s: float in [-0.5, 0.5]:
 					_dormer(s * hx * 1.1, hx, hz, y1, rise, turned, roof, roof_stuff, col)
 		SPANISH:
-			var x := _between_windows(hx, cell, -side * hx * 0.25)
+			var x := door_x(_style, hx, _chance)
 			_door(x, -hz, floor_y, _c("6d5a45"), 0.6, 2.3)
 			if level == 0: # an arch over the door, beams that stick out of the wall
 				_mat(PLASTER)
@@ -626,7 +738,7 @@ func _house(_o: int, hx: float, hz: float, y0: float, y1: float, floors: int, lo
 			_chimney(side * hx * 0.55, 0.2, y1, y1 + rise + 0.7, col, PLASTER)
 		VICTORIAN:
 			_bay(side, hx, hz, floor_y, floors, each, col, y1)
-			var x := -side * hx * 0.55
+			var x := door_x(_style, hx, _chance)
 			_door(x, -hz, floor_y, door, 0.5, 2.4, true)
 			if level == 0:
 				_mat(PLASTER)
@@ -644,19 +756,19 @@ func _house(_o: int, hx: float, hz: float, y0: float, y1: float, floors: int, lo
 					_box(Vector3(0, y1 + rise * 0.36, -hz - 0.08), Vector3(0.33, 0.38, 0.05), _c("2a2d2f"))
 			_chimney(-side * hx * 0.6, hz * 0.4, y1, y1 + rise * 0.6 + 1.0, _of(BRICKS, _pal), BRICK, 0.34)
 		FARMHOUSE:
-			var x := _between_windows(hx, cell, 0.0)
+			var x := door_x(_style, hx, _chance)
 			_door(x, -hz, floor_y, door, 0.52, 2.15)
-			_porch(0.0, hx * 1.0, hz, 2.2, floor_y, floor_y + each, roof, roof_stuff, _c("f4f1e8"), false)
+			_porch(hx, hz, floor_y, floor_y + each, roof, roof_stuff, _c("f4f1e8"), false)
 			# A gable across the front.
 			_roof(Vector3(0, y1, -hz * 0.5), hx * 0.4, hz * 0.52, hx * 0.4 * 0.95, 0.35, roof, roof_stuff, col, BOARDS, false, true, trim)
 			_chimney(side * hx * 0.7, 0.0, y1, y1 + rise + 0.6, _of(BRICKS, _pal))
 		MANSION:
-			var x := _between_windows(hx, cell, 0.0)
+			var x := door_x(_style, hx, _chance)
 			_door(x, -hz, floor_y, door, 0.95, 2.7, true)
 			if level < 2: # a portico as high as the house
 				var deep := 2.2
 				_mat(CONCRETE)
-				_box(Vector3(x, floor_y - 0.4, -hz - deep * 0.5), Vector3(3.0, 0.42, deep * 0.5), _c("b9b6ab"))
+				_box(Vector3(x, (floor_y + 0.02 + y0) * 0.5, -hz - deep * 0.5), Vector3(3.0, (floor_y + 0.02 - y0) * 0.5, deep * 0.5), _c("b9b6ab"))
 				_mat(PLASTER)
 				k.tag.y = 0.0
 				for m in 4:
@@ -668,9 +780,9 @@ func _house(_o: int, hx: float, hz: float, y0: float, y1: float, floors: int, lo
 				_chimney(s * hx * 0.72, 0.3, y1, y1 + rise + 0.5, _of(BRICKS, _pal), STONE)
 			_pool(hx, hz, side)
 		CABIN:
-			var x := _between_windows(hx, cell, side * hx * 0.2)
+			var x := door_x(_style, hx, _chance)
 			_door(x, -hz, floor_y, door, 0.5, 2.05)
-			_porch(0.0, hx * 0.96, hz, 1.9, floor_y, floor_y + each, roof, roof_stuff, _c("8d7358"), false)
+			_porch(hx, hz, floor_y, floor_y + each, roof, roof_stuff, _c("8d7358"), false)
 			_chimney(-side * (hx + 0.3), 0.0, y0, y1 + rise * 0.8 + 1.0, _c("9b9a94"), STONE, 0.55)
 	if level == 0:
 		_bits(hx, hz, y1, floor_y, rise, side)
@@ -681,12 +793,20 @@ func _bits(hx: float, hz: float, y1: float, floor_y: float, _rise: float, side: 
 	_mat(PLASTER)
 	k.tag.y = 0.0
 	if _chance & 3 != 0:
-		_box(Vector3(side * hx * 0.5, floor_y + 0.2, hz + 0.55), Vector3(0.45, 0.42, 0.36), _c("b0b4b4"))
-		_box(Vector3(side * hx * 0.5, floor_y + 0.64, hz + 0.55), Vector3(0.36, 0.02, 0.28), _c("3d4244"))
+		var on := _t * Vector3(side * hx * 0.5, 0, hz + 0.55)
+		var y := isl.ground(on.x, on.z, -1e9).x
+		_box(Vector3(side * hx * 0.5, y + 0.36, hz + 0.55), Vector3(0.45, 0.46, 0.36), _c("b0b4b4"))
+		_box(Vector3(side * hx * 0.5, y + 0.84, hz + 0.55), Vector3(0.36, 0.02, 0.28), _c("3d4244"))
 	_box(Vector3(side * (hx + 0.06), floor_y + 1.3, hz * 0.6), Vector3(0.07, 0.24, 0.16), _c("7f8b8f"))
 	if _chance & 24 == 8:
 		k.column(_t * Transform3D(Basis(Vector3.RIGHT, -1.1), Vector3(-side * hx * 0.8, y1 + 0.35, -hz - 0.2)), 0.05, 0.36, 0.1, 9, _c("b0b4b4"))
-	# A back door.
+	# A back door with its steps, unless something was built there or the hill is in the way.
+	var out := _t * Vector3(-side * hx * 0.35, 0, hz + 0.8)
+	if isl.ground(out.x, out.z, -1e9).x > floor_y + 0.2 or isl.push_out(out.x, out.z, 0.2, floor_y + 0.3, floor_y + 1.5) != Vector2(out.x, out.z):
+		return
+	_stoop(-side * hx * 0.35, hz, floor_y, 0.45, 1.0)
+	_mat(PLASTER)
+	k.tag.y = 0.0
 	_box(Vector3(-side * hx * 0.35, floor_y + 1.05, hz + 0.03), Vector3(0.62, 1.12, 0.05), _c("f4f1e8"))
 	_mat(GLASS)
 	_box(Vector3(-side * hx * 0.35, floor_y + 1.05, hz + 0.06), Vector3(0.5, 1.0, 0.05), _c("2a2d2f"))
@@ -706,14 +826,23 @@ func _porch_roof(x: float, hz: float, wide: float, deep: float, floor_y: float, 
 
 
 ## A covered porch along the front.
-func _porch(mid: float, wide: float, hz: float, deep: float, floor_y: float, y_wall: float, roof: Color, stuff: int, trim: Color, stout: bool) -> void:
+func _porch(hx: float, hz: float, floor_y: float, y_wall: float, roof: Color, stuff: int, trim: Color, stout: bool) -> void:
 	if level == 2:
 		return
+	var porch := porch_of(_style, hx, _chance)
+	var mid := porch.x
+	var wide := porch.y
+	var deep := porch.z
 	var z := -hz - deep
 	_lean_to(mid - wide - 0.25, mid + wide + 0.25, z - 0.3, -hz, y_wall - 0.55, y_wall + 0.12, roof, stuff)
 	_mat(PLANKS)
-	_box(Vector3(mid, floor_y - 0.42, -hz - deep * 0.5), Vector3(wide, 0.41, deep * 0.5), _c("9b9a94"))
-	var n := clampi(roundi(wide * 2.0 / 2.7), 1, 5)
+	var foot := floor_y - 0.83
+	if level == 0: # closed down to the ground
+		for q: Vector2 in [Vector2(mid - wide, z), Vector2(mid, z), Vector2(mid + wide, z)]:
+			var p := _t * Vector3(q.x, 0, q.y)
+			foot = minf(foot, isl.ground(p.x, p.z, -1e9).x - 0.15)
+	_box(Vector3(mid, (floor_y - 0.01 + foot) * 0.5, -hz - deep * 0.5), Vector3(wide, (floor_y - 0.01 - foot) * 0.5, deep * 0.5), _c("9b9a94"))
+	var n := posts_of(porch)
 	_mat(PLASTER)
 	k.tag.y = 0.0
 	for m in n + 1:
@@ -732,11 +861,13 @@ func _porch(mid: float, wide: float, hz: float, deep: float, floor_y: float, y_w
 	if level == 0:
 		_box(Vector3(mid, y_wall - 0.6, z + 0.16), Vector3(wide, 0.1, 0.07), trim)
 		var gap := 0.75
-		var x_door := clampf(0.3 * wide * (1.0 if _chance & 16 else -1.0), -wide + 1.0, wide - 1.0)
-		_fence(Vector3(mid + wide - 0.2, floor_y, z + 0.16), Vector3(mid + x_door + gap, floor_y, z + 0.16), 0.85, trim)
-		_fence(Vector3(mid + x_door - gap, floor_y, z + 0.16), Vector3(mid - wide + 0.2, floor_y, z + 0.16), 0.85, trim)
-		_mat(PLANKS)
-		_box(Vector3(mid + x_door, floor_y - 0.5, z - 0.18), Vector3(gap, 0.36, 0.2), _c("9b9a94"))
+		var gate := front_of(_style, hx, _chance).x
+		if mid + wide - 0.2 > gate + gap:
+			_fence(Vector3(mid + wide - 0.2, floor_y, z + 0.16), Vector3(gate + gap, floor_y, z + 0.16), 0.85, trim)
+		if gate - gap > mid - wide + 0.2:
+			_fence(Vector3(gate - gap, floor_y, z + 0.16), Vector3(mid - wide + 0.2, floor_y, z + 0.16), 0.85, trim)
+		for s: float in [-1.0, 1.0]: # and at its ends
+			_fence(Vector3(mid + s * (wide - 0.06), floor_y, z + 0.16), Vector3(mid + s * (wide - 0.06), floor_y, -hz), 0.85, trim)
 
 
 func _dormer(x: float, _hx: float, hz: float, y1: float, rise: float, turned: bool, roof: Color, stuff: int, col: Color) -> void:
@@ -799,7 +930,7 @@ func _modern(hx: float, hz: float, y0: float, y1: float, floor_y: float, floors:
 		return
 	# One strip of the front is clad in wood, or stone.
 	var w := hx * 0.3
-	var x := side * (hx - w)
+	var x := door_x(MODERN, hx, _chance)
 	_mat(PLANKS if _chance & 4 else STONE)
 	_box(Vector3(x, (floor_y + y1) * 0.5, -hz - 0.06), Vector3(w, (y1 - floor_y) * 0.5 + 0.1, 0.1), _c("a57d63") if _chance & 4 else _c("9b9a94"))
 	_door(x, -hz - 0.12, floor_y, _of(DOORS, _pal >> 1), 0.6, 2.4, true)
@@ -824,7 +955,7 @@ func _modern(hx: float, hz: float, y0: float, y1: float, floor_y: float, floors:
 
 
 ## Up on posts by the beach, with a deck in front and stairs.
-func _on_stilts(hx: float, hz: float, y0: float, y1: float, floor_y: float, floors: int, each: float, stuff: int, windows: int, col: Color, roof: Color, pitch: float, over: float) -> void:
+func _on_stilts(o: int, hx: float, hz: float, y0: float, y1: float, floor_y: float, floors: int, each: float, stuff: int, windows: int, col: Color, roof: Color, pitch: float, over: float, look: int) -> void:
 	var up := floor_y + (each if floors > 1 else 0.0)
 	var white := _c("f4f1e8")
 	if floors > 1: # the space underneath, behind a lattice
@@ -834,24 +965,23 @@ func _on_stilts(hx: float, hz: float, y0: float, y1: float, floor_y: float, floo
 	_roof(Vector3(0, y1, 0), hx, hz, (hx if hz > hx else hz) * pitch, over, roof, RIBBED, col, stuff, _chance & 8 != 0, hz > hx)
 	if level == 2:
 		return
-	var deep := 1.9
+	var deep := DECK
 	_mat(PLANKS)
 	_slab(Vector3(0, up - 0.1, -hz - deep * 0.5), Vector3(hx, 0.1, deep * 0.5), _c("a57d63"))
 	_mat(PLASTER)
 	k.tag.y = 0.0
 	for m in 4:
 		_post(Vector3(-hx + 0.12 + m * (hx * 2.0 - 0.24) / 3.0, y0, -hz - deep + 0.15), 0.11, up - y0 - 0.1, _c("8d7358"), 4)
-	_door(_between_windows(hx, CELL_WIDE[windows], 0.0), -hz, up, _of(DOORS, _pal), 0.8, 2.15, true)
+	_door(door_x(STILTS, hx, _chance), -hz, up, _of(DOORS, _pal), 0.8, 2.15, true)
 	if level > 0:
 		return
-	_fence(Vector3(hx - 0.05, up, -hz - deep + 0.05), Vector3(-hx + 1.1, up, -hz - deep + 0.05), 0.95, white)
-	_fence(Vector3(hx - 0.05, up, -hz), Vector3(hx - 0.05, up, -hz - deep + 0.05), 0.95, white)
-	if floors > 1: # stairs down the side
-		_mat(PLANKS)
-		for m in 10:
-			_box(Vector3(-hx - 0.55, up - 0.29 * (m + 0.5), -hz - deep + 0.5 + m * 0.3), Vector3(0.5, 0.05, 0.17), _c("a57d63"))
-		_mat(GARAGE_DOOR)
+	_fence(Vector3(hx - 0.05, up, -hz - deep + 0.05), Vector3(-hx + 0.05, up, -hz - deep + 0.05), 0.95, white)
+	for s: float in [-1.0, 1.0]: # on one side the stairs begin, see FrontWalk
+		var stairs := s == (1.0 if look & FrontWalk.TURN else -1.0)
+		_fence(Vector3(s * (hx - 0.05), up, -hz), Vector3(s * (hx - 0.05), up, -hz - deep + (FrontWalk.WIDE if stairs else 0.05)), 0.95, white)
+	if floors > 1:
 		_garage_door(0.0, -hz, floor_y - 0.05, minf(hx * 0.7, 2.6), 2.3, white)
+		_drive(o, minf(hx * 0.7, 2.6) + 0.35, hz)
 
 
 func _garage_door(x: float, z: float, y: float, half: float, high: float, col: Color) -> void:
@@ -868,7 +998,7 @@ func _garage_door(x: float, z: float, y: float, half: float, high: float, col: C
 
 
 ## The garage of a home, always with its door to the street.
-func _garage(hx: float, hz: float, y0: float, y1: float, look: int) -> void:
+func _garage(o: int, hx: float, hz: float, y0: float, y1: float, look: int) -> void:
 	var col := _of(STUCCO, _pal)
 	var roof := _of(DARK_ROOF, _chance >> 3)
 	var roof_stuff := ROOFING
@@ -930,36 +1060,364 @@ func _garage(hx: float, hz: float, y0: float, y1: float, look: int) -> void:
 			_garage_door(s * (half * 0.5 + 0.06), -hz, y, half * 0.5 - 0.12, high, door)
 	else:
 		_garage_door(0.0, -hz, y, minf(half, 2.6), high, door)
-	_drive(hx, hz)
+	_drive(o, hx, hz)
 
 
 ## The way from a garage down to the street, laid on the ground.
-func _drive(hx: float, hz: float) -> void:
+func _drive(o: int, hx: float, hz: float) -> void:
 	var half := minf(hx - 0.35, 2.7)
-	var last_l := Vector3.ZERO
-	var last_r := Vector3.ZERO
-	var n := 12 if level == 0 else 6
-	var step := 1.5 if level == 0 else 3.0
+	var w := FrontWalk.before(isl, o)
+	var far := w.reach(0.0, -hz)
+	if far < 0.0 or far > 24.0:
+		return
+	var n := maxi(ceili(far / (1.2 if level == 0 else 3.0)), 1)
 	_mat(CONCRETE)
 	k.tag.y = 0.0
 	var col := _c("a9a79d") if _chance & 32 else _c("9b9a94")
+	var up := Vector3.ONE * FrontWalk.LAID
+	var down := Vector3(0, -0.3, 0)
+	var last := w.row(0.0, -hz, half) + up
+	for m in n:
+		var z0 := -hz - far * m / n
+		var z1 := -hz - far * (m + 1) / n
+		var next := w.row(0.0, z1, half) + up
+		for s: float in [-1.0, 1.0]: # in two halves, for it may bend
+			var a := last.x if s < 0.0 else last.y
+			var b := last.y if s < 0.0 else last.z
+			var c := next.y if s < 0.0 else next.z
+			var d := next.x if s < 0.0 else next.y
+			var x0 := -half if s < 0.0 else 0.0
+			_quad(Vector3(x0, a, z0), Vector3(x0 + half, b, z0), Vector3(x0 + half, c, z1), Vector3(x0, d, z1), col, Vector2(x0, z0), Vector2(x0 + half, z0), Vector2(x0 + half, z1), Vector2(x0, z1))
+		if level == 0:
+			_quad(Vector3(half, last.z, z0) + down, Vector3(half, next.z, z1) + down, Vector3(half, next.z, z1), Vector3(half, last.z, z0), col.darkened(0.1))
+			_quad(Vector3(-half, next.x, z1) + down, Vector3(-half, last.x, z0) + down, Vector3(-half, last.x, z0), Vector3(-half, next.x, z1), col.darkened(0.1))
+		last = next
+
+
+# ------------------------------------------------------------ gardens
+
+## What a garden begins with: shrubs along the front of the house, to its taste, left and
+## right of the door and wherever no garage stands.
+func _garden(hx: float, hz: float) -> void:
+	var door := front_of(_style, hx, _chance).x
+	var out := 0.75
+	if _style == CRAFTSMAN or _style == BUNGALOW or _style == FARMHOUSE or _style == CABIN:
+		out = 2.3 + 0.7 # in front of the porch
+	elif _style == STILTS:
+		out = 2.5
+	var step := 1.25 if _style != MODERN else 1.0
+	var n := int((hx * 2.0 - 0.6) / step)
+	for m in n:
+		var h := hash(_chance * 97 + _pal * 13 + m)
+		var x := -hx + 0.3 + (m + 0.5) * (hx * 2.0 - 0.6) / n
+		if absf(x - door) < 1.35:
+			if _style != MANSION and _style != COLONIAL or absf(absf(x - door) - 1.2) > 0.5:
+				continue
+		_shrub(x, -hz - out - (h & 3) * 0.05, h, m)
+	if _chance & 96 != 0: # and something at the corners
+		for s: float in [-1.0, 1.0]:
+			_shrub(s * (hx + 0.7), -hz - 0.2, hash(_chance + _pal * 5 + int(s)), 0 if s < 0.0 else 1)
+
+
+func _shrub(x: float, z: float, h: int, m: int) -> void:
+	var p := _t * Vector3(x, 0, z)
+	if isl.in_something(p.x, p.z, 0.5) or isl.road_room(p.x, p.z) < 0.7:
+		return
+	p.y = isl.ground(p.x, p.z, -1e9).x - 0.05
+	var some := (h >> 8 & 255) / 255.0
+	var turn := (h >> 16 & 63) * 0.1
+	var green := BrushKit.tint(BrushKit.LEAFY, h)
+	match _style:
+		COLONIAL, MANSION, RANCH: # clipped round, all alike, and roses between them
+			if m % 3 == 1 and _chance & 1:
+				BrushKit.plant(brush, BrushKit.BLOOM, p, 0.5, 0.85, turn, green, [BrushKit.WHITE, BrushKit.CRIMSON, BrushKit.ROSE, BrushKit.WHITE][_pal & 3])
+			else:
+				BrushKit.plant(brush, BrushKit.DOME, p, 0.52, 0.95, turn, _of(HEDGE, _pal))
+		SPANISH:
+			if m % 4 == 0: # bougainvillea climbs the wall
+				BrushKit.plant(brush, BrushKit.BLOOM, p + _t.basis * Vector3(0, 0, 0.4), 0.95, 2.3 + some * 0.5, turn, green, BrushKit.MAGENTA if _chance & 4 else BrushKit.ORANGE)
+			elif m % 4 == 2:
+				BrushKit.plant(brush, BrushKit.SPIKE, p, 0.55, 0.7, turn, BrushKit.tint(BrushKit.AGAVE, h))
+			else:
+				BrushKit.plant(brush, BrushKit.BLOOM, p, 0.5, 0.6, turn, BrushKit.tint(BrushKit.SAGE_GREY, h), BrushKit.VIOLET)
+		MODERN:
+			if (m + _pal) % 3 == 0:
+				BrushKit.plant(brush, BrushKit.SPIKE, p, 0.5, 0.72, turn, BrushKit.tint(BrushKit.AGAVE, h))
+			else:
+				BrushKit.plant(brush, BrushKit.TUFT, p, 0.5, 0.85, turn, BrushKit.tint(BrushKit.STRAW if _pal & 1 else BrushKit.FERN, h))
+		CABIN:
+			if h & 1:
+				BrushKit.plant(brush, BrushKit.TUFT, p, 0.6, 0.6, turn, BrushKit.tint(BrushKit.FERN, h))
+		STILTS:
+			BrushKit.plant(brush, BrushKit.TUFT if h & 1 else BrushKit.SPIKE, p, 0.5, 0.75, turn, BrushKit.tint(BrushKit.DUNE if h & 1 else BrushKit.AGAVE, h))
+		_: # a bit of everything
+			if h % 5 < 2:
+				BrushKit.plant(brush, BrushKit.BLOOM, p, 0.55 + some * 0.2, 0.7 + some * 0.4, turn, green, [BrushKit.ROSE, BrushKit.VIOLET, BrushKit.WHITE, BrushKit.GOLD, BrushKit.CRIMSON, BrushKit.VIOLET][(h >> 3) % 6])
+			elif h % 5 < 4:
+				BrushKit.plant(brush, BrushKit.DOME, p, 0.5 + some * 0.2, 0.7 + some * 0.4, turn, green)
+			else:
+				BrushKit.plant(brush, BrushKit.TUFT, p, 0.5, 0.7, turn, BrushKit.tint(BrushKit.FERN, h))
+
+
+## From the door to the street, see FrontWalk: what lies on the ground, the stairs, and
+## railings where one would fall.
+func _walk(o: int) -> void:
+	var w := FrontWalk.of(isl, o)
+	if w == null:
+		return
+	var stuff := CONCRETE
+	var laid := _c("b9b6ab") if _chance & 32 else _c("a9a79d")
+	var rail := _c("1c2022")
+	var tile := 1.0
+	if isl.ob_kind[o] == Island.OB_TRAILER:
+		laid = _c("a9a79d")
+	else:
+		match _style:
+			SPANISH:
+				laid = _c("b5533c")
+				tile = 1.8
+			CRAFTSMAN, BUNGALOW, VICTORIAN, FARMHOUSE:
+				rail = _c("f4f1e8")
+				if _chance & 7 == 1:
+					laid = _c("b5533c")
+			CABIN: # trodden earth
+				laid = _c("8d7358")
+				rail = _c("6d5a45")
+			STILTS:
+				stuff = PLANKS
+				rail = _c("f4f1e8")
+			MANSION:
+				rail = _c("f4f1e8")
+	var steps := laid if stuff == CONCRETE else _c("a57d63")
+	if isl.ob_kind[o] == Island.OB_TRAILER or _style == CABIN:
+		stuff = PLANKS
+		steps = _c("8d7358")
+	var hand: Array[Vector3] = [Vector3.INF, Vector3.INF, Vector3.INF, Vector3.INF] # where each railing has got to
+	var number := 0
+	for p in w.parts:
+		var x0 := p[1]
+		var z0 := p[2]
+		var x1 := p[3]
+		var z1 := p[4]
+		if int(p[0]) == FrontWalk.SLAB:
+			_mat(CONCRETE)
+			k.tag.y = 0.0
+			var gap := 0.07 if _style == MODERN else 0.0
+			var c: Array[Vector3] = [Vector3(x0, p[5], z1), Vector3(x1, p[6], z1), Vector3(x1, p[8], z0 + gap), Vector3(x0, p[7], z0 + gap)]
+			_quad(c[0], c[1], c[2], c[3], laid, Vector2(x0, z1) * tile, Vector2(x1, z1) * tile, Vector2(x1, z0 + gap) * tile, Vector2(x0, z0 + gap) * tile)
+			var down := Vector3(0, -0.22, 0)
+			_quad(c[1] + down, c[2] + down, c[2], c[1], laid.darkened(0.1))
+			_quad(c[3] + down, c[0] + down, c[0], c[3], laid.darkened(0.1))
+			hand.fill(Vector3.INF)
+			continue
+		var y := p[5]
+		var low := minf(p[6] - 0.12, y - 0.12)
+		var high := y - p[6]
+		_mat(stuff if high > 0.2 else CONCRETE)
+		k.tag.y = 0.0
+		if stuff == PLANKS and high > 0.75: # one sees through under these
+			_slab(Vector3((x0 + x1) * 0.5, y - 0.04, (z0 + z1) * 0.5), Vector3((x1 - x0) * 0.5, 0.04, (z1 - z0) * 0.5 + 0.02), steps)
+			if int(p[0]) == FrontWalk.PLATE:
+				for q: Vector2 in [Vector2(x0 + 0.06, z0 + 0.06), Vector2(x1 - 0.06, z0 + 0.06), Vector2(x0 + 0.06, z1 - 0.06), Vector2(x1 - 0.06, z1 - 0.06)]:
+					_box(Vector3(q.x, (y + low) * 0.5, q.y), Vector3(0.05, (y - low) * 0.5 - 0.05, 0.05), steps.darkened(0.2), false)
+		else:
+			_box(Vector3((x0 + x1) * 0.5, (y + low) * 0.5, (z0 + z1) * 0.5), Vector3((x1 - x0) * 0.5, (y - low) * 0.5, (z1 - z0) * 0.5), steps if high > 0.2 else laid)
+		_mat(PLASTER)
+		k.tag.y = 0.0
+		var sides := int(p[7])
+		number += 1
+		for m in 4:
+			if sides & (1 << m) == 0 or high < (0.62 if int(p[0]) == FrontWalk.PLATE else 0.5):
+				hand[m] = Vector3.INF
+				continue
+			var a := Vector3([x0 + 0.05, x1 - 0.05, x1, x1][m], y, [z1, z1, z0 + 0.05, z1 - 0.05][m])
+			var b := Vector3([x0 + 0.05, x1 - 0.05, x0, x0][m], y, [z0, z0, z0 + 0.05, z1 - 0.05][m])
+			var up := Vector3(0, 0.92, 0)
+			if int(p[0]) == FrontWalk.PLATE:
+				_fence(a, b, 0.92, rail)
+				hand[m] = Vector3.INF
+				continue
+			var mid := (a + b) * 0.5
+			if hand[m] != Vector3.INF:
+				_beam(hand[m], mid + up, 0.03, rail)
+				if stuff == PLANKS: # what the steps rest on
+					_beam(hand[m] - Vector3(0, 1.04, 0), mid - Vector3(0, 0.12, 0), 0.06, steps.darkened(0.2))
+			hand[m] = mid + up
+			if number % 2 == 0:
+				_box(mid + Vector3(0, 0.42, 0), Vector3(0.018, 0.46, 0.018), rail, false)
+
+
+## Green walls, clipped straight but still leaves. Low ones are kept deep below the
+## ground, where nobody runs into them.
+func _hedge(hx: float, hz: float, y0: float, y1: float, tall: float) -> void:
+	if _style == 1:
+		y0 = y1 + 5.0 - 0.3
+		y1 = y0 + 0.3 + tall
+	_mat(PLASTER)
+	k.tag.y = 2.0 # leaves, see the shader
+	var col := _of(HEDGE, _pal)
+	if level > 0:
+		_box(Vector3(0, (y0 + y1) * 0.5, 0), Vector3(hx, (y1 - y0) * 0.5, hz), col)
+		return
+	var n := maxi(roundi(hx * 2.0 / 0.9), 1)
+	var last: Array[Vector3] = []
 	for m in n + 1:
-		var z := -hz - m * step
-		var l := _t * Vector3(-half, 0, z)
-		var r := _t * Vector3(half, 0, z)
-		var gl := isl.ground(l.x, l.z, -1e9)
-		var gr := isl.ground(r.x, r.z, -1e9)
-		var ends := gl.y == Island.PAVING or gl.y == Island.ROAD or gr.y == Island.PAVING or gr.y == Island.ROAD
-		l.y = gl.x + 0.035
-		r.y = gr.x + 0.035
+		var h := hash(int(_t.origin.x * 8.0) * 31 + int(_t.origin.z * 8.0) + m * 7)
+		var x := -hx + m * hx * 2.0 / n
+		var bulge := (h & 15) * 0.006 - 0.045
+		var lift := (h >> 4 & 15) * 0.006 - 0.045
+		var ring: Array[Vector3] = [Vector3(x, y0, -hz * 0.92), Vector3(x, y1 - 0.14 + lift, -hz - bulge), Vector3(x, y1 + lift, -hz * 0.68), Vector3(x, y1 + lift, hz * 0.68), Vector3(x, y1 - 0.14 + lift, hz + bulge), Vector3(x, y0, hz * 0.92)]
+		if m == 0 or m == n:
+			var a := [ring[0], ring[5], ring[4], ring[1]] if m == n else [ring[5], ring[0], ring[1], ring[4]]
+			var b := [ring[1], ring[4], ring[3], ring[2]] if m == n else [ring[4], ring[1], ring[2], ring[3]]
+			for f: Array in [a, b]:
+				_quad(f[1], f[0], f[3], f[2], col, Vector2(f[1].z, f[1].y - y0), Vector2(f[0].z, f[0].y - y0), Vector2(f[3].z, f[3].y - y0), Vector2(f[2].z, f[2].y - y0))
 		if m > 0:
-			if absf(l.y - last_l.y) > step * 0.45:
-				return
-			k.quad(last_l, last_r, r, l, col, Vector2(0, z + step), Vector2(half * 2.0, z + step), Vector2(half * 2.0, z), Vector2(0, z))
-		if ends:
-			return
-		last_l = l
-		last_r = r
+			var from := x - hx * 2.0 / n
+			var up := PackedFloat32Array([0.0, y1 - y0 - 0.14, y1 - y0, y1 - y0 + hz * 1.36, y1 - y0 + 0.14, 0.0])
+			for q in 5:
+				var light := 1.12 if q == 2 else (1.05 if q == 1 or q == 3 else 1.0)
+				_quad(last[q + 1], ring[q + 1], ring[q], last[q], col * light, Vector2(from, up[q + 1]), Vector2(x, up[q + 1]), Vector2(x, up[q]), Vector2(from, up[q]))
+		last = ring
+
+
+const BLOCKS: Array[String] = ["b3a184", "a59a86", "9f917a", "b8a88c", "a39c8e"]
+const RUBBLE: Array[String] = ["8d8577", "9a8f7c", "857c6e", "958a78"]
+
+## A wall that holds back a hillside, with its front at -hz: of brick, of large blocks or of
+## rough stone. Its rows are level, its top runs along with the road. The earth behind it
+## belongs to the ground, see TileBuilder._banks.
+func _bank(hx: float, hz: float, y0: float, line: Vector2, pal: int) -> void:
+	var col := _of([BRICKS, BLOCKS, RUBBLE][_style], pal)
+	var each := 0.4 if _style == 1 else 1.0 # blocks are bricks, only larger
+	_mat(STONE if _style == 2 else BRICK)
+	var ya := line.x - line.y * 0.5
+	var yb := line.x + line.y * 0.5
+	var foot := floorf(y0 / 3.0) * 3.0 # so that the rows of two pieces meet
+	for side: Array in [[Vector2(hx, -hz), Vector2(-hx, -hz), yb, ya], [Vector2(-hx, -hz), Vector2(-hx, hz), ya, ya], [Vector2(hx, hz), Vector2(hx, -hz), yb, yb]]:
+		var a: Vector2 = side[0]
+		var b: Vector2 = side[1]
+		var w := a.distance_to(b) * each
+		_quad(Vector3(a.x, y0, a.y), Vector3(b.x, y0, b.y), Vector3(b.x, side[3], b.y), Vector3(a.x, side[2], a.y), col,
+				Vector2(0, (y0 - foot) * each), Vector2(w, (y0 - foot) * each), Vector2(w, (side[3] - foot) * each), Vector2(0, (side[2] - foot) * each))
+	_t.basis.x.y = line.y / (hx * 2.0)
+	_mat(CONCRETE)
+	_box(Vector3(0, line.x + 0.03, -hz + 0.13), Vector3(hx, 0.08, 0.21), _c("b9b6ab") if _style != 2 else col.lightened(0.08))
+
+
+## As in tools/world/build.gd.
+enum { PAD, SWINGS, TOWER, SEESAW, BENCH, TABLE, RIDER, ARCH, NOTHING }
+
+## What children climb on, and where their parents sit.
+func _play(hx: float, hz: float, y0: float, y1: float) -> void:
+	_mat(PLASTER)
+	k.tag.y = 0.0
+	var steel := _c("9da3a4")
+	var a := _of(PLAY, _pal)
+	var b := _of(PLAY, _pal + 1)
+	var c := _of(PLAY, _pal + 2)
+	match _style:
+		PAD:
+			_quad(Vector3(-hx, y1, hz), Vector3(hx, y1, hz), Vector3(hx, y1, -hz), Vector3(-hx, y1, -hz), _c("d9c08a"), Vector2(0, hz), Vector2(hx, hz), Vector2(hx, 0), Vector2(0, 0))
+			_mat(PLANKS)
+			for s: float in [-1.0, 1.0]: # a sill of wood all round
+				_box(Vector3(s * hx, (y0 + y1) * 0.5 + 0.06, 0), Vector3(0.12, (y1 - y0) * 0.5 + 0.06, hz + 0.12), _c("a57d63"))
+				_box(Vector3(0, (y0 + y1) * 0.5 + 0.06, s * hz), Vector3(hx, (y1 - y0) * 0.5 + 0.06, 0.12), _c("a57d63"))
+		SWINGS: # two frames 4.8 m apart: this is the left one
+			for s: float in [0.0, 4.8]:
+				for q: float in [-1.0, 1.0]:
+					_beam(Vector3(s, y0, q * hz), Vector3(s, y1, 0), 0.05, a)
+				_beam(Vector3(s, y0 + 1.0, -hz * 0.55), Vector3(s, y0 + 1.0, hz * 0.55), 0.035, a)
+			_beam(Vector3(-0.1, y1, 0), Vector3(4.9, y1, 0), 0.055, a)
+			if level == 0:
+				for m in 3:
+					var x := 0.9 + m * 1.5
+					var away := [0.0, 0.35, -0.15][m] as float
+					for q: float in [-0.22, 0.22]:
+						_beam(Vector3(x + q, y1, 0), Vector3(x + q, y0 + 0.55, away), 0.012, steel)
+					_box(Vector3(x, y0 + 0.53, away), Vector3(0.25, 0.025, 0.11), _c("2b2f33"))
+		TOWER: # a platform with a roof, a slide at the back and rungs in front
+			_mat(PLANKS)
+			_box(Vector3(0, y1 - 0.06, 0), Vector3(hx, 0.06, hz), _c("a57d63"))
+			_mat(PLASTER)
+			k.tag.y = 0.0
+			for q: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+				_post(Vector3(q.x * (hx - 0.05), y0, q.y * (hz - 0.05)), 0.05, y1 - y0 + 1.7, b)
+			var top := y1 + 1.7
+			var tip := _t * Vector3(0, top + 0.75, 0)
+			var e: Array[Vector3] = [Vector3(-hx - 0.2, top, hz + 0.2), Vector3(hx + 0.2, top, hz + 0.2), Vector3(hx + 0.2, top, -hz - 0.2), Vector3(-hx - 0.2, top, -hz - 0.2)]
+			for m in 4:
+				k.tri(_t * e[m], _t * e[(m + 1) % 4], tip, a)
+				k.tri(_t * e[(m + 1) % 4], _t * e[m], _t * Vector3(0, top + 0.1, 0), a.darkened(0.4))
+			for s: float in [-1.0, 1.0]:
+				_box(Vector3(s * hx, y1 + 0.42, 0), Vector3(0.025, 0.36, hz - 0.1), c)
+			if level == 0:
+				for m in 5:
+					_beam(Vector3(-0.4, y0 + 0.28 + m * 0.27, -hz - 0.08), Vector3(0.4, y0 + 0.28 + m * 0.27, -hz - 0.08), 0.022, steel)
+			# The slide, 2.7 m long.
+			var up := Vector3(0, y1, hz)
+			var low := Vector3(0, y0 + 0.25, hz + 2.3)
+			var end := Vector3(0, y0 + 0.2, hz + 2.75)
+			var w := Vector3(0.3, 0, 0)
+			var rim := Vector3(0, 0.17, 0)
+			for p: Array in [[up, low], [low, end]]:
+				_quad(p[1] - w, p[1] + w, p[0] + w, p[0] - w, c)
+				_quad(p[0] - w, p[0] + w, p[1] + w, p[1] - w, c.darkened(0.35))
+				for s: float in [-1.0, 1.0]:
+					_quad(p[0] + w * s, p[1] + w * s, p[1] + w * s + rim, p[0] + w * s + rim, c.lightened(0.08))
+					_quad(p[1] + w * s, p[0] + w * s, p[0] + w * s + rim, p[1] + w * s + rim, c.lightened(0.08))
+		SEESAW:
+			_beam(Vector3(0, y0, -0.25), Vector3(0, y1, 0), 0.05, a)
+			_beam(Vector3(0, y0, 0.25), Vector3(0, y1, 0), 0.05, a)
+			var lean := 0.24
+			_beam(Vector3(-1.6, y1 - lean, 0), Vector3(1.6, y1 + lean, 0), 0.07, c)
+			for s: float in [-1.0, 1.0]:
+				_box(Vector3(s * 1.45, y1 + lean * s * 0.9 + 0.08, 0), Vector3(0.17, 0.03, 0.14), b)
+				_beam(Vector3(s * 1.15, y1 + lean * s * 0.72, 0), Vector3(s * 1.15, y1 + lean * s * 0.72 + 0.34, 0), 0.02, steel)
+				_beam(Vector3(s * 1.15, y1 + lean * s * 0.72 + 0.34, -0.17), Vector3(s * 1.15, y1 + lean * s * 0.72 + 0.34, 0.17), 0.02, steel)
+		RIDER: # a horse on a spring
+			_beam(Vector3(0, y0, 0), Vector3(0, y0 + 0.4, 0), 0.07, steel)
+			_box(Vector3(0, y0 + 0.55, 0), Vector3(0.1, 0.13, 0.36), a)
+			_box(Vector3(0, y0 + 0.78, -0.33), Vector3(0.07, 0.2, 0.1), a)
+			_box(Vector3(0, y0 + 0.92, -0.42), Vector3(0.065, 0.08, 0.15), a)
+			_beam(Vector3(-0.2, y0 + 0.82, -0.22), Vector3(0.2, y0 + 0.82, -0.22), 0.018, _c("2b2f33"))
+		ARCH: # a ladder that bends over
+			var before := Vector3.ZERO
+			var n := 9 if level == 0 else 5
+			for m in n + 1:
+				var t := PI * m / n
+				var p := Vector3(-cos(t) * hx, y0 + sin(t) * (y1 - y0), 0)
+				if m > 0:
+					for s: float in [-1.0, 1.0]:
+						_beam(before + Vector3(0, 0, s * hz), p + Vector3(0, 0, s * hz), 0.032, b)
+				_beam(p - Vector3(0, 0, hz), p + Vector3(0, 0, hz), 0.022, c)
+				before = p
+		BENCH:
+			_mat(PLANKS)
+			_box(Vector3(0, y1 - 0.03, 0), Vector3(hx, 0.03, hz * 0.8), _c("a57d63"))
+			_box(Vector3(0, y1 + 0.32, hz * 0.85), Vector3(hx, 0.17, 0.03), _c("a57d63"))
+			_mat(PLASTER)
+			k.tag.y = 0.0
+			for s: float in [-0.75, 0.75]:
+				_box(Vector3(s * hx, (y0 + y1) * 0.5 - 0.03, 0), Vector3(0.035, (y1 - y0) * 0.5, hz * 0.7), _c("2b2f33"))
+				_box(Vector3(s * hx, y1 + 0.2, hz * 0.95), Vector3(0.03, 0.28, 0.03), _c("2b2f33"))
+		TABLE:
+			_mat(PLANKS)
+			_box(Vector3(0, y1 - 0.03, 0), Vector3(hx, 0.035, hz * 0.85), _c("a57d63"))
+			for s: float in [-1.0, 1.0]:
+				_slab(Vector3(0, y1 - 0.32, s * 0.78), Vector3(hx, 0.03, 0.14), _c("a57d63"))
+				_beam(Vector3(s * hx * 0.7, y0, -0.75), Vector3(s * hx * 0.7, y1 - 0.06, 0.3), 0.045, _c("5b4632"))
+				_beam(Vector3(s * hx * 0.7, y0, 0.75), Vector3(s * hx * 0.7, y1 - 0.06, -0.3), 0.045, _c("5b4632"))
+
+
+## A bar from one place to another, with four sides.
+func _beam(a: Vector3, b: Vector3, r: float, col: Color) -> void:
+	var d := (b - a).normalized()
+	var x := d.cross(Vector3.UP if absf(d.y) < 0.9 else Vector3.RIGHT).normalized() * r
+	var y := x.cross(d).normalized() * r
+	var c: Array[Vector3] = [x + y, y - x, -x - y, x - y]
+	for m in 4:
+		_quad(a + c[(m + 1) % 4], a + c[m], b + c[m], b + c[(m + 1) % 4], col)
 
 
 ## Behind the better houses, where the ground is level enough.
@@ -1129,6 +1587,7 @@ func _block(hx: float, hz: float, y0: float, y1: float, floors: int, look: int) 
 						else:
 							_fence(Vector3(x - 1.5, y, z + 0.52), Vector3(x + 1.5, y, z + 0.52), 0.95, _c("1c2022"), _chance & 8 != 0)
 			_door(0.0, -hz, floor_y, _c("2a2d2f"), 0.95, 2.35, true)
+			_stoop(0.0, -hz, floor_y, 0.95)
 			_box(Vector3(0, floor_y + 2.75, -hz - 0.8), Vector3(1.6, 0.1, 0.8), light)
 		2, 3:
 			_box(Vector3(0, floor_y + 3.6, -hz - 0.7), Vector3(hx * 0.4, 0.12, 0.7), _c("2a2d2f"))
@@ -1650,6 +2109,7 @@ func _shed(hx: float, hz: float, y0: float, y1: float) -> void:
 		m += 1
 	if level == 0:
 		_door(hx - 1.4, -hz, floor_y, _c("4a5558"), 0.48, 2.1)
+		_stoop(hx - 1.4, -hz, floor_y, 0.48)
 		_mat(GLOW)
 		for q in m:
 			_box(Vector3(-hx + 4.0 + q * 7.0, floor_y + 4.5, -hz - 0.25), Vector3(0.25, 0.1, 0.2), _c("ffe2a0"))
@@ -1770,9 +2230,8 @@ func _round(at: Transform3D, r0: float, r1: float, high: float, sides: int, col:
 		k.quad(at * (da * r0), at * (db * r0), at * (db * r1 + up), at * (da * r1 + up), col, Vector2(a * r0, 0), Vector2(b * r0, 0), Vector2(b * r0, high), Vector2(a * r0, high))
 
 
-func _trailer(hx: float, hz: float, y0: float, y1: float) -> void:
-	var front := _t * Vector3(0, 0, 0)
-	var floor_y := maxf(isl.ground(front.x, front.z, -1e9).x + 0.55, y0 + 0.6)
+func _trailer(o: int, hx: float, hz: float, y0: float, y1: float) -> void:
+	var floor_y := trailer_floor(isl, o)
 	var col := _of(PASTEL if _chance & 1 else WOOD, _pal)
 	col.a = 0.95
 	_mat(BATTENS)
@@ -1795,9 +2254,7 @@ func _trailer(hx: float, hz: float, y0: float, y1: float) -> void:
 	# A door in the side, steps, an awning on two poles.
 	var s := 1.0 if _chance & 2 else -1.0
 	_box(Vector3(s * (hx + 0.03), floor_y + 1.0, -hz * 0.3), Vector3(0.04, 1.0, 0.42), _of(DOORS, _pal))
-	_mat(PLANKS)
-	for m in 3:
-		_box(Vector3(s * (hx + 0.25 + m * 0.26), floor_y - 0.1 - m * 0.2, -hz * 0.3), Vector3(0.14, 0.04, 0.5), _c("8d7358"))
+	_walk(o)
 	_mat(PLASTER)
 	k.tag.y = 0.0
 	if _style > 1:
@@ -1839,6 +2296,7 @@ func _church(hx: float, hz: float, y0: float, y1: float) -> void:
 	for s: Vector3 in [Vector3(0, 0, -1), Vector3(1, 0, 0), Vector3(-1, 0, 0)]:
 		_box(Vector3(0, y1 + 4.4, -hz + 0.2) + s * 1.62, Vector3(0.6 if s.z != 0.0 else 0.04, 0.9, 0.6 if s.x != 0.0 else 0.04), _c("2a2d2f"))
 	_door(0.0, -hz - 1.4, floor_y, _c("8a3a2c"), 0.9, 2.6)
+	_stoop(0.0, -hz - 1.4, floor_y, 0.9)
 
 
 func _rail(hx: float, y0: float, y1: float, cls: int) -> void:
@@ -1895,6 +2353,7 @@ func _leg(hx: float, hz: float, y0: float, y1: float) -> void:
 			k.column(top.translated_local(Vector3(0, 2.4, 0)), 1.6, 0.0, 1.5, sides, _c("2c3436"))
 			if level == 0:
 				_door(0.0, -2.55, y0 + 1.0, _c("2f5560"), 0.5, 2.0)
+				_stoop(0.0, -2.55, y0 + 1.0, 0.5)
 		3: # a mast on a summit
 			var high := y1 - y0
 			for m in 3:

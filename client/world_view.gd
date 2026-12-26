@@ -19,6 +19,7 @@ const FAR_LAYER := 2
 
 ## From here on a tree in a finer square is as plain as one in the next coarser one.
 const PLAIN_TREES := 130.0
+const PLAIN_BRUSH := 70.0 ## and bushes
 const STRIDE := 16.0 ## metres one has to move before the squares are looked over again
 ## Each time a building that hides others comes or goes, Godot sorts all of them anew on
 ## every core. While squares are being built as well, that made a picture wait for up to
@@ -33,6 +34,9 @@ class Tile:
 	var far_sun := false ## lit by the sun that throws no shadows
 	var plain := false
 	var trees := {} ## MultiMesh -> kind and shape, of those close enough to change
+	var brush: Array[MultiMeshInstance3D] = [] ## bushes, by shape where there are any
+	var brush_many: Array[PackedInt32Array] = [] ## how many of them, see TileBuilder.Built
+	var brush_plain := false
 
 
 var isl: Island
@@ -85,6 +89,7 @@ static func prepare() -> void:
 	Streets.get_it()
 	HouseKit.prepare()
 	TreeKit.prepare()
+	BrushKit.prepare()
 	CarKit.prepare()
 	if not _rehearsed:
 		_rehearsed = true
@@ -106,7 +111,7 @@ static func _rehearse() -> void:
 		var seen := {}
 		for o in on.ob_kind.size():
 			# Of every kind, style and number of floors one.
-			var sort := on.ob_kind[o] << 12 | on.ob_look[o] & 1023
+			var sort := on.ob_kind[o] << 12 | on.ob_look[o] & 1023 | (on.ob_look[o] >> 27 & 15) << 20
 			if not seen.has(sort):
 				seen[sort] = true
 				if seen.size() % (level + 1) == 0 or on.ob_kind[o] != Island.OB_BLOCK:
@@ -116,6 +121,15 @@ static func _rehearse() -> void:
 			if not seen.has(sort):
 				seen[sort] = true
 				kit.room(r)
+	# Of everything that grows some.
+	var heaps: Array = [BrushKit.heap(), BrushKit.heap(), BrushKit.heap()]
+	var grown := PackedInt32Array()
+	grown.resize(LandColours.USE.size())
+	for m in range(0, on.use.size(), 7):
+		var u := on.use[m]
+		if grown[u] < 12:
+			grown[u] += 1
+			BrushKit.wild(on, Island._cell((m % Island.M + 0.5) * Island.STEP - Island.HALF, (m / Island.M + 0.5) * Island.STEP - Island.HALF), heaps)
 	# And of every kind of road one, on the ground and as a bridge.
 	var keys := {}
 	var roads := {}
@@ -240,7 +254,13 @@ func apply_settings() -> void:
 	_since = 99
 	for key: Vector3i in tiles:
 		if tiles[key].node != null:
-			_thin(tiles[key].node, key.z)
+			_thin(tiles[key], key.z)
+	var reach := _reach(TileBuilder.MID)
+	Looks.material("brush").set_shader_parameter("reach", reach)
+	Looks.material("ground").set_shader_parameter("reach", reach)
+	for shader: String in ["brush", "prop"]:
+		Looks.material(shader).set_shader_parameter("leaves", 1.0 if Settings.detail > 0 else 0.0)
+	Looks.material("ground").set_shader_parameter("bushes", BrushKit.SHARE[Settings.brush])
 
 
 ## Which sun something is lit by that is so far from the camera.
@@ -272,6 +292,7 @@ func follow(at: Vector3) -> void:
 	if blind:
 		return
 	var here := Vector2(at.x, at.z)
+	Looks.material("brush").set_shader_parameter("eye", here)
 	_since += 1
 	if _since > 9 and (_since > 90 or here.distance_to(_thought) > STRIDE):
 		_since = 0
@@ -377,6 +398,16 @@ func _dress(here: Vector2) -> void:
 			for mm: MultiMesh in tile.trees:
 				var q: int = tile.trees[mm]
 				mm.mesh = TreeKit.mid(q >> 1) if plain else TreeKit.near(q >> 1, q & 1)
+		plain = off > PLAIN_BRUSH - (STRIDE if tile.brush_plain else 0.0) or Settings.detail == 0
+		if plain != tile.brush_plain:
+			tile.brush_plain = plain
+			for shape in tile.brush.size():
+				if tile.brush[shape] != null:
+					tile.brush[shape].multimesh.mesh = BrushKit.plain(shape) if plain else BrushKit.near(shape)
+		var gone := off > _reach(TileBuilder.MID) # they have all shrunk to nothing
+		for m in tile.brush:
+			if m != null and m.visible == gone:
+				m.visible = not gone
 
 
 ## Lets the houses of all squares that are shown hide what is behind them, and no others.
@@ -489,6 +520,17 @@ func _place(b: TileBuilder.Built) -> void:
 			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if near and p[1] else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			m.layers = NEAR_LAYER if near else FAR_LAYER
 			tile.node.add_child(m)
+	for shape in b.brush.size():
+		if b.brush[shape].is_empty():
+			tile.brush.append(null)
+			continue
+		var m := MultiMeshInstance3D.new()
+		m.multimesh = _many(BrushKit.near(shape), b.brush[shape])
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if BrushKit.SHADOW[shape] else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		m.layers = NEAR_LAYER
+		tile.node.add_child(m)
+		tile.brush.append(m)
+	tile.brush_many = b.brush_many
 	if not b.solid.is_empty() and not _hides.has(key):
 		var hides := OccluderInstance3D.new()
 		var box := ArrayOccluder3D.new()
@@ -500,7 +542,7 @@ func _place(b: TileBuilder.Built) -> void:
 	tile.node.visible = false
 	add_child(tile.node)
 	tiles[key] = tile
-	_thin(tile.node, key.z)
+	_thin(tile, key.z)
 
 
 ## The meshes of a square: [mesh, whether it throws a shadow] each, and which trees.
@@ -546,11 +588,14 @@ static func _many(mesh: Mesh, at: PackedFloat32Array) -> MultiMesh:
 	return mm
 
 
-## Far woods are drawn in part only where the graphics card has less to spare.
-func _thin(node: Node3D, level: int) -> void:
+## Far woods and bushes are drawn in part only where the graphics card has less to spare.
+func _thin(tile: Tile, level: int) -> void:
+	for shape in tile.brush.size():
+		if tile.brush[shape] != null:
+			tile.brush[shape].multimesh.visible_instance_count = tile.brush_many[shape][Settings.brush]
 	if level != TileBuilder.FAR:
 		return
-	for c in node.get_children():
+	for c in tile.node.get_children():
 		if c is MultiMeshInstance3D:
 			var mm: MultiMesh = c.multimesh
 			mm.visible_instance_count = int(mm.instance_count * Settings.FAR_TREES[Settings.trees])

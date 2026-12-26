@@ -35,6 +35,18 @@ nobody had planned it.
 **Roads are level across.** They climb and fall as they like, but lean to a side only as
 the banking of a bend, and a crossing is flat to within 2 %. Tests measure it.
 
+**The land looks like the coast of California.** Ridges with canyons between them
+(`tools/world/rivers.gd` lets water find its way down), oaks where it is damp, dark brush on
+the shady side, grey sage and golden grass on the sunny one. What grows by itself is worked
+out where one is, square by square (`BrushKit`), and never sent or stored. Hedges stand only
+round the gardens of the better neighborhoods.
+
+**Nothing floats and nothing is cut off.** Every home has a way to its street, worked out
+by the same code for the walls one bumps into and for what is drawn (`FrontWalk`): a path,
+steps, a flight along the front, or a driveway. Railings, highway walls and hedges run along
+with the road or the ground. Where a road is cut into a hillside, a wall of brick, block or
+stone holds the earth back here and there. Tests walk to the doors and measure the railings.
+
 **The mountains are always in sight.** Fog begins at 1 km on Low, 1.6 on Medium and 2.6
 on High. Near by, houses have porches, gutters and window frames; further off they are
 simpler and drawn by the square; at the horizon the land is a picture with the larger
@@ -62,15 +74,17 @@ consistent, and it does not age.
 tick on a fast machine. If measurements on slow servers ask for it, `Island.push_out`,
 `Island.look` and `CarMotor.step` move to C++ first: they are small, and have tests.
 
-## What works (0.4.1)
+## What works (0.5.0)
 
 - The island: a city, seven towns, farms, forest and mountains; 500 km of roads
+- Playgrounds and trees in the greens of the suburbs, bushes everywhere by what the land is
 - Day and night, rain, 16 models of car, traffic with headlights, crowds
 - Gas stations, diners and burger bars one can go into, with goods at the till
 - Glass in their windows and in those of the cars: any bullet, a fist or a crash breaks it
 - On foot: run, jump, climb, swim, three guns and fists. In cars: drive, ride along
 - Cars that are moved by their four tires: springs, weight and how high it sits by model,
-  leaning, drifting, tipping over and rolling back (`shared/sim/car_motor.gd`; the
+  leaning, drifting, tipping over and rolling back, and tilting in the air
+  (`shared/sim/car_motor.gd`; the
   numbers of each model are in `car_db.gd`)
 - Police: they need a witness, chase, get out, arrest, and shoot from three stars of four on
 - Cargo runs, the tide's cargo, shops, money and weapons that are kept

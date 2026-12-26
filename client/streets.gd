@@ -106,7 +106,7 @@ func lamps_of(e: int) -> Array:
 	if cls == Island.HIGHWAY:
 		var p := isl.edge_first[e]
 		var u := isl.use_at(isl.pt_x[p], isl.pt_z[p])
-		if u != Island.CITY and u != Island.YARD and u != Island.LAWN:
+		if u != Island.CITY and u != Island.YARD and u != Island.LAWN and u != Island.COMMON:
 			return out
 	var first := maxf(back_a[e], 0.0) + 7.0
 	var room := long[e] - maxf(back_b[e], 0.0) - 7.0 - first

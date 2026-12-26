@@ -106,6 +106,8 @@ func drive(car: CarState, dt: float) -> InputCmd:
 		cmd.move_x = -cmd.move_x
 	else:
 		cmd.move_y = clampi(int((want - speed) * 45.0), -127, 127)
+	if not car.grounded: # there the wheel would roll it over
+		cmd.move_x = 0
 	cmd.quantize()
 	return cmd
 

@@ -9,6 +9,7 @@ var _isl: Island
 var _px := PackedByteArray()
 var _glow := PackedFloat32Array()
 var _rows: Array[PackedByteArray] = []
+var _bumps := FastNoiseLite.new()
 
 
 func _init() -> void:
@@ -17,6 +18,8 @@ func _init() -> void:
 	_isl = Island.get_it()
 	var st := Streets.get_it()
 	_glow.resize(SIZE * SIZE)
+	_bumps.frequency = 1.0 / 14.0
+	_bumps.fractal_octaves = 2
 	var per := Island.HALF * 2.0 / SIZE
 	for e in _isl.edge_a.size():
 		for l: Array in st.lamps_of(e):
@@ -40,6 +43,16 @@ func _init() -> void:
 	if OS.has_environment("OUT"):
 		img.convert(Image.FORMAT_RGB8)
 		img.save_png(OS.get_environment("OUT") + "/picture.png")
+
+
+## Dark bushes with pale earth between them, as in ground.gdshader.
+func _grown(col: Color, x: float, z: float) -> Color:
+	var cover := col.a
+	if cover < 0.02:
+		return col
+	var shrub := smoothstep(-0.12, 0.12, (cover - 0.5) * 0.75 + _bumps.get_noise_2d(x, z))
+	var earth := (col * minf((1.0 - 0.76 * cover) / (1.0 - cover), 1.4)).lerp(Color(0.62, 0.53, 0.37), 0.42 * cover)
+	return earth.lerp(col * Color(0.74, 0.79, 0.7), shrub)
 
 
 func _row(j: int) -> void:
@@ -68,7 +81,7 @@ func _row(j: int) -> void:
 				_:
 					var e := 6.0
 					var up := Vector3(_isl.land_y(x - e, z) - _isl.land_y(x + e, z), 2.0 * e, _isl.land_y(x, z - e) - _isl.land_y(x, z + e)).normalized().y
-					col = track if g.y == Island.DIRT and _isl.use_at(x, z) != Island.BARE else LandColours.at(_isl, x, z, up)
+					col = track if g.y == Island.DIRT and _isl.use_at(x, z) != Island.BARE else _grown(LandColours.at(_isl, x, z, up), x, z)
 			sum += col * 0.25
 		out[i * 4] = clampi(roundi(sum.r * 255.0), 0, 255)
 		out[i * 4 + 1] = clampi(roundi(sum.g * 255.0), 0, 255)

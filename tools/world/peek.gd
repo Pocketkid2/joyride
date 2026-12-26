@@ -60,7 +60,7 @@ static func part(l: RefCounted, path: String, net: RefCounted, lo: Vector2, size
 static func from_above(isl: RefCounted, path: String, mid: Vector2, size: Vector2i, px: float) -> void:
 	var img := Image.create_empty(size.x, size.y, false, Image.FORMAT_RGB8)
 	var kinds: Array[Color] = [Color("4a4e52"), Color("b9b5a8"), Color("a09c90"), Color("7d8f55"), Color("2f5d70"), Color("dcc995"), Color("9a7c55")]
-	var uses := {5: Color("4d6b3a"), 6: Color("8a8a55"), 7: Color("8d8478"), 8: Color("b8a555"), 9: Color("8fa04c"), 10: Color("a5803f"), 3: Color("79a052"), 4: Color("6a9a4a"), 2: Color("a49d66")}
+	var uses := {5: Color("4d6b3a"), 6: Color("6d7040"), 7: Color("d8c8a8"), 8: Color("b8a555"), 9: Color("8fa04c"), 10: Color("a5803f"), 3: Color("79a052"), 4: Color("6a9a4a"), 2: Color("c2aa62"), 15: Color("9a9a78"), 16: Color("3f6048"), 17: Color("86b85a")}
 	var lo := mid - Vector2(size) / px * 0.5
 	for y in size.y:
 		for x in size.x:
@@ -73,7 +73,7 @@ static func from_above(isl: RefCounted, path: String, mid: Vector2, size: Vector
 			if g.y != 4.0:
 				c *= clampf(0.95 + g2 * 0.05, 0.45, 1.3)
 			img.set_pixel(x, y, c)
-	var obs: Array[Color] = [Color("e8ecf2"), Color("d8b08a"), Color("c8553d"), Color("8a4a3c"), Color("e0c040"), Color("8898a8"), Color("3f7fbf"), Color("a02c20"), Color("d0d0d0"), Color("e8e8e8"), Color("d8e0d0"), Color("ffffff"), Color("f0f0ff"), Color("ff3020"), Color("ffff60"), Color("202020"), Color("ff40ff"), Color("ff8000")]
+	var obs: Array[Color] = [Color("e8ecf2"), Color("d8b08a"), Color("c8553d"), Color("8a4a3c"), Color("e0c040"), Color("8898a8"), Color("3f7fbf"), Color("a02c20"), Color("d0d0d0"), Color("e8e8e8"), Color("d8e0d0"), Color("ffffff"), Color("f0f0ff"), Color("ff3020"), Color("ffff60"), Color("202020"), Color("ff40ff"), Color("ff8000"), Color("c0c0c0"), Color("80c0ff"), Color("1f4a1a"), Color("ff50a0"), Color("6080ff"), Color("b04a30")]
 	for o: int in isl.ob_x.size():
 		var at := Vector2(isl.ob_x[o], isl.ob_z[o])
 		var r := Vector2(isl.ob_hx[o], isl.ob_hz[o]).length()

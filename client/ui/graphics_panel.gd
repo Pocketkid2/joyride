@@ -30,6 +30,8 @@ func _ready() -> void:
 	_pick(left, "View distance", Settings.PRESETS, func() -> int: return Settings.view, func(k: int) -> void: Settings.view = k)
 	_pick(left, "Detail distance", Settings.PRESETS, func() -> int: return Settings.detail, func(k: int) -> void: Settings.detail = k)
 	_pick(left, "Far trees", Settings.PRESETS, func() -> int: return Settings.trees, func(k: int) -> void: Settings.trees = k)
+	_pick(left, "Bushes", Settings.PRESETS, func() -> int: return Settings.brush, func(k: int) -> void: Settings.brush = k,
+			"How many bushes and tufts of grass grow near you. Gardens keep theirs.")
 	_pick(left, "Shadows", ["Off", "Medium", "High"], func() -> int: return Settings.shadows, func(k: int) -> void: Settings.shadows = k)
 	_pick(left, "Lights and sky", Settings.PRESETS, func() -> int: return Settings.effects, func(k: int) -> void: Settings.effects = k)
 	_pick(left, "Smooth edges", ["Off", "2x", "4x", "8x"], func() -> int: return Settings.smoothing, func(k: int) -> void: Settings.smoothing = k)

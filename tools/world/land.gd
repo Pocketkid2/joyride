@@ -2,6 +2,8 @@ extends RefCounted
 ## The shape of the island before anything is built on it: where the sea begins, how
 ## high the land is and what grows there.
 
+const Rivers := preload("res://tools/world/rivers.gd")
+
 const HALF := 5120.0
 const STEP := 16.0
 const N := 641 ## heights along one side
@@ -26,6 +28,14 @@ const SIGNAL: Array[float] = [2060.0, 2040.0, 30.0, 250.0, 185.0]
 const PLAIN := 5.0
 ## Towns on level ground of their own: x, z, radius, height.
 const SHELVES: Array[Array] = [[2950, -520, 480, 34], [-1950, -3250, 400, 20], [3750, 760, 380, 9], [520, -3700, 420, 6]]
+## Where the land rises and rivers cut mountains out of it: x, z, radius east-west and
+## north-south, how much.
+const RANGES: Array[Array] = [[0, -950, 2900, 1900, 1.0], [-2650, -2050, 1550, 1500, 0.72], [2350, -2150, 1300, 1050, 0.55]]
+## Where it does not, for the farms and towns: x, z, both radii.
+const VALLEYS: Array[Array] = [[2950, -650, 900, 850], [-1950, -3250, 420, 420], [520, -3700, 440, 440], [2950, -3000, 640, 640], [-3000, -2750, 330, 330]]
+## The suburbs above the city begin where the second of them is, and north of the first
+## it is all mountains.
+const FOOT := Vector2(130.0, 720.0)
 ## The channel that comes up from the harbour.
 const CHANNEL: Array[Vector2] = [Vector2(-1500, 4100), Vector2(-1420, 3500), Vector2(-1180, 3000), Vector2(-1080, 2500), Vector2(-820, 2050), Vector2(-780, 1750)]
 
@@ -142,8 +152,29 @@ static func blob(x: float, z: float, cx: float, cz: float, rx: float, rz: float)
 	return Vector2((x - cx) / rx, (z - cz) / rz).length()
 
 
+## Rivers on a grid like to run straight along it. This bends them all a little.
+func _bend(lift: PackedFloat32Array) -> void:
+	var straight := h.duplicate()
+	var wind := FastNoiseLite.new()
+	wind.seed = _rough.seed + 90
+	wind.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	wind.frequency = 1.0 / 1100.0
+	wind.fractal_type = FastNoiseLite.FRACTAL_NONE
+	for j in N:
+		for i in N:
+			var k := j * N + i
+			if lift[k] > 0.0:
+				var x := i * STEP - HALF
+				var z := j * STEP - HALF
+				var much := smoothstep(0.0, 0.3, lift[k])
+				h[k] = _between(straight, x + much * (wind.get_noise_2d(x, z) * 125.0 + wind.get_noise_2d(x * 2.6, z * 2.6 + 9000.0) * 24.0),
+						z + much * (wind.get_noise_2d(x + 7000.0, z) * 125.0 + wind.get_noise_2d(x * 2.6 + 7000.0, z * 2.6) * 24.0))
+
+
 func _raise() -> void:
 	h.resize(N * N)
+	var lift := PackedFloat32Array()
+	lift.resize(N * N)
 	for j in N:
 		for i in N:
 			var x := i * STEP - HALF
@@ -156,24 +187,41 @@ func _raise() -> void:
 			var rough := _rough.get_noise_2d(x * 1.7 + 900.0, z * 1.7)
 			var y := SEA - 0.4 + 5.2 * smoothstep(0.0, 110.0, d) + 13.0 * smoothstep(110.0, 1500.0, d) * (1.0 + rough)
 			var warp := _soft.get_noise_2d(x * 0.35, z * 0.35) * 420.0
-			# The mountains in the middle, and lower ones to the north-west.
-			var m := 1.0 - smoothstep(0.42, 1.0, blob(x + warp, z - warp, 0.0, -950.0, 2850.0, 2050.0))
 			var ridge := 0.5 + 0.5 * _ridge.get_noise_2d(x + warp * 0.6, z)
-			y += m * (75.0 + 430.0 * ridge * ridge)
-			var nw := 1.0 - smoothstep(0.2, 1.0, blob(x - warp, z, -2500.0, -2250.0, 1500.0, 1300.0))
-			y += nw * (30.0 + 230.0 * ridge)
-			var ne := 1.0 - smoothstep(0.2, 1.0, blob(x, z + warp, 2500.0, -2650.0, 1250.0, 900.0))
-			y += ne * (20.0 + 150.0 * ridge)
+			# The foot of the mountains, on which the suburbs above the city lie. Everything
+			# north of it is left to the rivers.
+			var foot := smoothstep(FOOT.y, FOOT.x, z)
+			var m := 1.0 - smoothstep(0.42, 1.0, blob(x + warp, z - warp, 0.0, -950.0, 2850.0, 2050.0))
+			y += m * (75.0 + 430.0 * ridge * ridge) * (1.0 - foot)
 			for q in HILLS:
 				var e := blob(x + warp * 0.18, z + warp * 0.12, q[0], q[1], q[3], q[4])
 				y += q[2] * exp(-e * e * 0.9)
+			y += _soft.get_noise_2d(x, z) * 9.0 * smoothstep(80.0, 400.0, d)
+			var up := 0.0
+			for q in RANGES:
+				up = maxf(up, q[4] * (1.0 - smoothstep(0.3, 1.0, blob(x + warp * 0.6, z - warp * 0.6, q[0], q[1], q[2], q[3]))))
+			for q in VALLEYS:
+				up *= smoothstep(0.75, 1.9, blob(x, z, q[0], q[1], q[2], q[3]))
+			lift[j * N + i] = up * foot * smoothstep(90.0, 480.0, d) if up * foot > 0.004 and d > 100.0 else 0.0
+			h[j * N + i] = y
+	h = Rivers.carve(h, lift, N, STEP, _rough.seed)
+	_bend(lift)
+	Rivers.soften(h, lift, N, 1, 0.5)
+	for j in N:
+		for i in N:
+			var x := i * STEP - HALF
+			var z := j * STEP - HALF
+			var d := coast[j * N + i]
+			if d < 0.0:
+				continue
+			var y := h[j * N + i]
+			var rough := _rough.get_noise_2d(x * 1.7 + 900.0, z * 1.7)
 			# The farmland in the east is a wide shelf.
 			var shelf := 1.0 - smoothstep(0.55, 1.15, blob(x, z, 2950.0, -650.0, 1250.0, 1200.0))
 			y = lerpf(y, 34.0 + 7.0 * rough, shelf * smoothstep(60.0, 500.0, d))
 			# A high valley for the village in the mountains.
 			var basin := 1.0 - smoothstep(0.55, 1.6, blob(x, z, -620.0, -1720.0, 520.0, 440.0))
 			y = lerpf(y, 205.0 + (x + 620.0) * 0.035 - (z + 1720.0) * 0.05 + 14.0 * rough, basin)
-			y += _soft.get_noise_2d(x, z) * 9.0 * smoothstep(80.0, 400.0, d)
 			for q in SHELVES:
 				y = lerpf(y, minf(q[3], SEA - 0.4 + 5.2 * smoothstep(0.0, 110.0, d) + q[3] * smoothstep(110.0, 500.0, d)), 1.0 - smoothstep(0.85, 1.7, blob(x, z, q[0], q[1], q[2], q[2])))
 			var level := SEA - 0.4 + 5.2 * smoothstep(0.0, 110.0, d) + PLAIN * smoothstep(110.0, 1700.0, d)
