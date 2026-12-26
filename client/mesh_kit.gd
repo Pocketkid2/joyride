@@ -1,0 +1,123 @@
+class_name MeshKit
+extends RefCounted
+## Builds low-poly meshes in code. Works on plain arrays, so a worker thread may
+## do all of it but the last step.
+##
+## Corners are given anticlockwise as seen from outside.
+
+var v := PackedVector3Array()
+var n := PackedVector3Array()
+var c := PackedColorArray()
+var uv := PackedVector2Array()
+var uv2 := PackedVector2Array()
+var glow := PackedFloat32Array() ## lamplight, one per corner; only for the ground
+var idx := PackedInt32Array()
+
+## What the next faces get as their second pair of numbers, and as the first one
+## where a function does not say otherwise.
+var tag := Vector2.ZERO
+var tag1 := Vector2.ZERO
+
+
+func quad(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, col: Color, t0 := tag1, t1 := tag1, t2 := tag1, t3 := tag1) -> void:
+	var k := v.size()
+	var nrm := (p1 - p0).cross(p2 - p0)
+	if nrm.length_squared() < 1e-12:
+		nrm = (p2 - p0).cross(p3 - p0)
+	nrm = nrm.normalized()
+	v.append(p0)
+	v.append(p1)
+	v.append(p2)
+	v.append(p3)
+	for m in 4:
+		n.append(nrm)
+		c.append(col)
+		uv2.append(tag)
+	uv.append(t0)
+	uv.append(t1)
+	uv.append(t2)
+	uv.append(t3)
+	idx.append_array(PackedInt32Array([k, k + 2, k + 1, k, k + 3, k + 2]))
+
+
+func tri(p0: Vector3, p1: Vector3, p2: Vector3, col: Color) -> void:
+	var k := v.size()
+	var nrm := (p1 - p0).cross(p2 - p0).normalized()
+	v.append(p0)
+	v.append(p1)
+	v.append(p2)
+	for m in 3:
+		n.append(nrm)
+		c.append(col)
+		uv.append(tag1)
+		uv2.append(tag)
+	idx.append_array(PackedInt32Array([k, k + 2, k + 1]))
+
+
+## A box; `top` makes its upper face narrower or wider than the lower one.
+func box(xf: Transform3D, half: Vector3, col: Color, top := Vector2.ONE, bottom := true) -> void:
+	var b: Array[Vector3] = []
+	for y: float in [-1.0, 1.0]:
+		var s := Vector2.ONE if y < 0.0 else top
+		for q: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+			b.append(xf * Vector3(q.x * half.x * s.x, y * half.y, q.y * half.z * s.y))
+	quad(b[7], b[6], b[5], b[4], col)
+	if bottom:
+		quad(b[0], b[1], b[2], b[3], col)
+	quad(b[1], b[0], b[4], b[5], col)
+	quad(b[2], b[1], b[5], b[6], col)
+	quad(b[3], b[2], b[6], b[7], col)
+	quad(b[0], b[3], b[7], b[4], col)
+
+
+func at_box(centre: Vector3, half: Vector3, col: Color, top := Vector2.ONE) -> void:
+	box(Transform3D(Basis.IDENTITY, centre), half, col, top)
+
+
+## A round column, or a cone, standing on `xf`.
+func column(xf: Transform3D, r0: float, r1: float, high: float, sides: int, col: Color, cap := true) -> void:
+	for k in sides:
+		var a := TAU * k / sides
+		var b := TAU * (k + 1) / sides
+		var da := Vector3(cos(a), 0, -sin(a))
+		var db := Vector3(cos(b), 0, -sin(b))
+		var up := Vector3(0, high, 0)
+		if r1 > 0.001:
+			quad(xf * (da * r0), xf * (db * r0), xf * (db * r1 + up), xf * (da * r1 + up), col)
+			if cap:
+				tri(xf * up, xf * (da * r1 + up), xf * (db * r1 + up), col)
+		else:
+			tri(xf * (da * r0), xf * (db * r0), xf * up, col)
+
+
+func is_empty() -> bool:
+	return v.is_empty()
+
+
+func arrays() -> Array:
+	var a := []
+	a.resize(Mesh.ARRAY_MAX)
+	a[Mesh.ARRAY_VERTEX] = v
+	a[Mesh.ARRAY_NORMAL] = n
+	a[Mesh.ARRAY_COLOR] = c
+	a[Mesh.ARRAY_TEX_UV] = uv
+	a[Mesh.ARRAY_TEX_UV2] = uv2
+	if not glow.is_empty():
+		a[Mesh.ARRAY_CUSTOM0] = glow
+	a[Mesh.ARRAY_INDEX] = idx
+	return a
+
+
+static func to_mesh(a: Array, mat: Material) -> ArrayMesh:
+	var m := ArrayMesh.new()
+	var flags := 0
+	if a[Mesh.ARRAY_CUSTOM0] != null:
+		flags = Mesh.ARRAY_CUSTOM_R_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, flags)
+	m.surface_set_material(0, mat)
+	return m
+
+
+## Colours are written the way one picks them; shaders want them linear.
+static func lin(hex: String) -> Color:
+	return Color(hex).srgb_to_linear()

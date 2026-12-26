@@ -1,0 +1,953 @@
+class_name GameClient
+extends Node3D
+## One player's view of a server: predicts their own body and car, draws everybody
+## else a moment in the past, and turns keys into commands.
+
+signal closed(why: String)
+signal ask_for_letters(line: LineEdit) ## there may be no keyboard
+
+const DT := NetConfig.TICK_DT
+const RATE := NetConfig.TICK_RATE
+
+# --- set before the node enters the tree
+var address := "127.0.0.1"
+var port := NetConfig.DEFAULT_PORT
+var net_lag_ms := 0.0
+var net_jitter_ms := 0.0
+var net_loss := 0.0
+var autopilot_kind := ""
+var hosted := false ## this computer is also the server for friends
+var server_build := "" ## the version of a server that turned us away because of ours
+
+# --- the city
+var transport: NetTransport
+var plan: CityPlan
+var graph: RoadGraph
+var world: WorldView
+var signals: Signals
+var fx: Fx
+var sfx: Sfx
+var hud: Hud
+var cam: Camera3D
+var things: Node3D
+
+# --- me
+var my_eid := 0
+var state := ActorState.new()
+var prev := ActorState.new()
+var car: CarState = null ## the car I drive or ride in
+var prev_car: CarState = null
+var me: Remote
+var my_car: Remote = null
+var autopilot: Autopilot
+var cease_fire := false
+
+# --- what the server said
+var remotes := {} ## number -> Remote
+var names := {}
+var board := {} ## number -> {cash, ping, at, level, cargo}
+var drops := {} ## number -> {pos, pay, tide}
+var has_job := false
+var job_goal := Vector3.ZERO
+var job_pay := 0
+var job_until := 0.0 ## server tick
+var cash := 0
+var heat := 0.0
+var seen := false ## the police have me in view
+var server_time := 0.0 ## our best guess of the server's tick
+var in_game := false
+
+# --- numbers for tests and the F3 line
+var _frame_ms := PackedFloat32Array()
+var _frame_at := 0
+var _seen_frames := 0
+var stat_corrections := 0
+var stat_correction_sum := 0.0
+var stat_correction_max := 0.0
+var stat_hits := 0
+var stat_shots := 0
+var stat_snapshots := 0
+var stat_delivered := 0
+
+var paused := false
+var typing := false
+
+var _pending: Array[InputCmd] = []
+var _predicted := {} ## seq -> [ActorState, CarState or null]
+var _seq := 0
+var _newest := 0 ## snapshot tick
+var _before := 0 ## which of the 32 snapshots before that have come
+var _srv: ActorState = null
+var _srv_car: CarState = null
+var _srv_ack := -1
+var _early := {} ## number -> Sample, for entities we have not been introduced to
+var _yaw := 0.0
+var _pitch := -0.12
+var _zoom := 1
+var _offset := Vector3.ZERO ## what is left of the last correction, to blend it away
+var _yaw_offset := 0.0
+var _aim_t := 0.0
+var _look_idle := 0.0
+var _waiting := 0.0
+var _sounds_due := 0.0
+var _lamps: SpotLight3D
+var _cam_dist := 4.0
+var _shake := 0.0
+var _presses := 0 ## buttons that went down since the last tick
+var _gas := 0.0 ## for the sound of the engine
+var _runs := false ## the controller's stick was pressed: until one stands
+var _full_tilt := 0.0 ## for how long the right stick has been all the way out
+var _help := AimHelp.new()
+
+
+func _ready() -> void:
+	transport = NetTransport.new()
+	add_child(transport)
+	transport.sim_lag_ms = net_lag_ms
+	transport.sim_jitter_ms = net_jitter_ms
+	transport.sim_loss = net_loss
+	transport.connected.connect(_say_hello)
+	transport.connection_failed.connect(func() -> void: _close("No server answered at %s, port %d." % [address, port]))
+	transport.disconnected.connect(func(_silent: float) -> void: _close("The connection to the server was lost."))
+	transport.packet.connect(_on_packet)
+	var err := transport.join(address, port)
+	if err != OK:
+		_close("Cannot connect: %s" % error_string(err))
+	hud = Hud.new()
+	hud.client = self
+	add_child(hud)
+
+
+func _say_hello() -> void:
+	var w := Protocol.writer(Protocol.C_HELLO)
+	w.put_u16(NetConfig.PROTOCOL_VERSION)
+	w.put_utf8_string(BuildInfo.id())
+	w.put_utf8_string(CmdArgs.get_string("name", Settings.player_name))
+	w.put_utf8_string(Settings.token if not CmdArgs.has("anonymous") else "")
+	transport.send(NetTransport.SERVER_PEER, w.data_array, true)
+
+
+func _exit_tree() -> void:
+	RenderingServer.global_shader_parameter_set("beam", Vector4.ZERO)
+	if graph != null:
+		graph.forget()
+
+
+func leave() -> void:
+	transport.leave(PackedByteArray([Protocol.C_LEAVE]))
+
+
+func _close(why: String) -> void:
+	transport.close()
+	in_game = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	closed.emit(why)
+
+
+# ------------------------------------------------------------ every tick
+
+func _physics_process(delta: float) -> void:
+	transport.poll()
+	if not in_game:
+		_waiting += delta
+		if _waiting > 12.0 and transport.is_active():
+			_close("No server answered at %s, port %d." % [address, port])
+		transport.flush()
+		return
+	server_time += 1.0
+	_reconcile()
+	var cmd := autopilot.command(DT) if autopilot != null else _read_keys()
+	cmd.seq = _seq
+	cmd.render_tick = server_time - NetConfig.INTERP_TICKS
+	cmd.quantize()
+	_seq += 1
+	prev.copy_from(state)
+	if car != null and state.seat == 0:
+		prev_car = car.clone()
+	var shot := _step(cmd)
+	_pending.append(cmd)
+	if _pending.size() > 120:
+		_pending.pop_front()
+	_predicted[cmd.seq] = [state.clone(), car.clone() if car != null and state.seat == 0 else null]
+	if shot != null:
+		_my_shot(shot)
+	_send_commands()
+	transport.flush()
+
+
+## For whoever drives, a car close by is where it will be when the server gets this
+## command, not where it was a moment ago: those are the ones one runs into. From
+## there to the edge of `near` it goes over into the past that everything else is
+## drawn in.
+func _time_for(r: Remote, then: float) -> float:
+	if car == null or state.seat != 0 or r.kind != Protocol.CAR:
+		return then
+	var ping: float = board.get(my_eid, {}).get("ping", 0) * 0.001 * RATE
+	var near := smoothstep(34.0, 14.0, r.pos.distance_to(car.pos))
+	return then + (NetConfig.INTERP_TICKS + minf(ping, 12.0)) * near
+
+
+## The part of a tick that is worked out here and on the server alike. `ago` is how
+## many ticks back the command was given.
+func _step(cmd: InputCmd, ago := 0) -> PlayerSim.Shot:
+	var around: Array[CarState] = []
+	var near: Array[Remote] = []
+	for r: Remote in remotes.values():
+		if r.kind == Protocol.CAR and r != my_car and r.pos.distance_squared_to(state.pos) < 40.0:
+			near.append(r)
+			if r.last.flags & Protocol.V_DRIVEN == 0 and r.pos.distance_squared_to(state.pos) < 16.0:
+				around.append(r.cs)
+	if state.car != 0 and state.seat != 0 and my_car != null:
+		car = my_car.cs
+	var shot := PlayerSim.step(state, car, cmd, plan, DT, around)
+	if car != null and state.seat == 0:
+		for r in near:
+			r.sample(_time_for(r, server_time - NetConfig.INTERP_TICKS) - ago)
+			var driven := r.last.flags & Protocol.V_DRIVEN != 0
+			CarMotor.collide(car, r.cs.clone(), driven and (car.vel - r.cs.vel).length() < 4.5)
+	return shot
+
+
+func _send_commands() -> void:
+	var w := Protocol.writer(Protocol.C_INPUT)
+	w.put_u32(_newest)
+	w.put_u32(_before)
+	w.put_u32(_pending[-1].seq)
+	var n := mini(_pending.size(), NetConfig.INPUT_REDUNDANCY)
+	w.put_u8(n)
+	for k in n:
+		_pending[-1 - k].write(w)
+	transport.send(NetTransport.SERVER_PEER, w.data_array, false)
+
+
+## Compare what the server says with what we had predicted for the same command. If
+## it differs, start from the server's state and run the unanswered commands again.
+func _reconcile() -> void:
+	if _srv == null:
+		return
+	var srv := _srv
+	var srv_car := _srv_car
+	_srv = null
+	while not _pending.is_empty() and _pending[0].seq <= _srv_ack:
+		_pending.pop_front()
+	var was: Variant = _predicted.get(_srv_ack)
+	for seq: int in _predicted.keys():
+		if seq <= _srv_ack:
+			_predicted.erase(seq)
+	var moved := srv.spawns != state.spawns or srv.alive != state.alive or srv.car != state.car or srv.seat != state.seat
+	if was != null and not moved and not was[0].differs(srv) and (srv.seat != 0 or was[1] == null or srv_car == null or not was[1].differs(srv_car)):
+		state.health = srv.health
+		return
+	var old := car.pos if car != null and state.seat == 0 else state.pos
+	var old_yaw := car.yaw if car != null and state.seat == 0 else 0.0
+	var died := state.alive and not srv.alive
+	var entered := srv.car != state.car
+	state = srv
+	if srv.car == 0:
+		car = null
+	elif srv.seat == 0:
+		car = srv_car
+	my_car = remotes.get(srv.car)
+	for k in _pending.size():
+		var cmd := _pending[k]
+		_step(cmd, _pending.size() - k)
+		_predicted[cmd.seq] = [state.clone(), car.clone() if car != null and state.seat == 0 else null]
+	if moved or was == null:
+		prev.copy_from(state)
+		prev_car = car.clone() if car != null else null
+		_offset = Vector3.ZERO
+		_yaw_offset = 0.0
+		if entered:
+			_look_idle = 9.0
+			sfx.at("door", state.pos)
+		if died:
+			sfx.flat("bad")
+			_shake = 0.6
+			Pad.rumble(1.0, 1.0, 0.6)
+		return
+	var now := car.pos if car != null and state.seat == 0 else state.pos
+	var error := old.distance_to(now)
+	if error > 0.005:
+		stat_corrections += 1
+		if CmdArgs.has("hitch-log"):
+			var close := 1e9
+			for r: Remote in remotes.values():
+				if r.kind == Protocol.CAR and r != my_car:
+					close = minf(close, r.pos.distance_to(state.pos))
+			print("MISPREDICT ack %d pending %d  off %.3f m  %s  nearest car %.1f m  foot %.3f  %s" % [_srv_ack, _pending.size(), error, "drives" if car != null else "on foot", close, was[0].pos.distance_to(srv.pos),
+					"car pos %.4f yaw %.4f vel %.3f" % [was[1].pos.distance_to(srv_car.pos), absf(was[1].yaw - srv_car.yaw), was[1].vel.distance_to(srv_car.vel)] if was[1] != null and srv_car != null else ""])
+		stat_correction_sum += error
+		stat_correction_max = maxf(stat_correction_max, error)
+	if error < 5.0:
+		_offset += old - now
+		prev.pos += now - old
+		if prev_car != null and car != null:
+			prev_car.pos += now - old
+			_yaw_offset += angle_difference(car.yaw, old_yaw)
+			prev_car.yaw += angle_difference(old_yaw, car.yaw)
+	else:
+		prev.copy_from(state)
+		prev_car = car.clone() if car != null else null
+		_offset = Vector3.ZERO
+
+
+# ------------------------------------------------------------ keys
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not in_game or paused:
+		return
+	var motion := event as InputEventMouseMotion
+	if motion != null and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		var k := 0.0024 * Settings.sensitivity * lerpf(1.0, 0.6, _aim_t)
+		_yaw = wrapf(_yaw - motion.relative.x * k, -PI, PI)
+		_pitch = clampf(_pitch - motion.relative.y * k, -1.25, 1.0)
+		_look_idle = 0.0
+	var button := event as InputEventMouseButton
+	if button != null and button.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not hud.wants_mouse():
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		return
+	if button != null and button.pressed:
+		match button.button_index:
+			MOUSE_BUTTON_LEFT:
+				_presses |= InputCmd.FIRE
+			MOUSE_BUTTON_WHEEL_UP:
+				_next_weapon(-1)
+			MOUSE_BUTTON_WHEEL_DOWN:
+				_next_weapon(1)
+	var pad := event as InputEventJoypadButton
+	if pad != null and pad.pressed and not Pad.menu:
+		_pad_button(pad.button_index)
+	var key := event as InputEventKey
+	if key == null or not key.pressed or key.echo:
+		return
+	match key.physical_keycode:
+		KEY_F:
+			_presses |= InputCmd.USE
+		KEY_E:
+			_take_or_shop()
+		KEY_C:
+			_zoom = (_zoom + 1) % 3
+
+
+func _pad_button(button: JoyButton) -> void:
+	match button:
+		JOY_BUTTON_Y:
+			_presses |= InputCmd.USE
+		JOY_BUTTON_X:
+			_presses |= InputCmd.RELOAD
+		JOY_BUTTON_B:
+			_take_or_shop()
+		JOY_BUTTON_LEFT_SHOULDER:
+			_next_weapon(-1)
+		JOY_BUTTON_RIGHT_SHOULDER:
+			_next_weapon(1)
+		JOY_BUTTON_LEFT_STICK:
+			_runs = not _runs
+		JOY_BUTTON_DPAD_DOWN:
+			_zoom = (_zoom + 1) % 3
+
+
+## The next one of those one has, round and round.
+func _next_weapon(by: int) -> void:
+	if state.car != 0 and state.seat == 0:
+		return
+	var slot := state.slot
+	for k in WeaponDB.COUNT:
+		if _presses & (InputCmd.SLOT_0 << k): # two clicks within one tick
+			slot = k
+			_presses &= ~(InputCmd.SLOT_0 << k)
+	for k in WeaponDB.COUNT:
+		slot = posmod(slot + by, WeaponDB.COUNT)
+		if state.owned & (1 << slot):
+			break
+	_presses |= InputCmd.SLOT_0 << slot
+
+
+func _take_or_shop() -> void:
+	if hud.shop_near() and not has_job:
+		hud.toggle_shop()
+	else:
+		_presses |= InputCmd.TAKE
+
+
+func _read_keys() -> InputCmd:
+	var cmd := InputCmd.new()
+	cmd.yaw = _yaw
+	cmd.pitch = _pitch
+	var pressed := _presses
+	_presses = 0
+	if paused or typing:
+		return cmd
+	var k := func(code: Key) -> bool: return Input.is_physical_key_pressed(code)
+	var move := Vector2(float(k.call(KEY_D)) - float(k.call(KEY_A)), float(k.call(KEY_W)) - float(k.call(KEY_S)))
+	var drives := state.car != 0 and state.seat == 0
+	var mouse := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	if mouse and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		cmd.buttons |= InputCmd.FIRE
+	if mouse and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+		cmd.buttons |= InputCmd.AIM
+	if k.call(KEY_SPACE):
+		cmd.buttons |= InputCmd.JUMP
+	if k.call(KEY_SHIFT):
+		cmd.buttons |= InputCmd.SPRINT
+	if k.call(KEY_R):
+		cmd.buttons |= InputCmd.RELOAD
+	if k.call(KEY_H):
+		cmd.buttons |= InputCmd.HORN
+	if not Pad.menu:
+		move += _read_pad(cmd, drives)
+	for n in WeaponDB.COUNT:
+		if k.call(KEY_1 + n) and not hud.shop_open():
+			cmd.buttons |= InputCmd.SLOT_0 << n
+	cmd.buttons |= pressed
+	if cmd.buttons & (InputCmd.AIM | InputCmd.FIRE) and not drives:
+		# The crosshair belongs to the camera, the gun to the shoulder: aim the one
+		# at what the other points at, and keep walking the way the camera looks.
+		var to := _aim_point() - PlayerSim.eye(state, car)
+		if to.length() > 1.2:
+			cmd.yaw = atan2(-to.x, -to.z)
+			cmd.pitch = atan2(to.y, Vector2(to.x, to.z).length())
+		move = move.rotated(angle_difference(cmd.yaw, _yaw))
+	move = move.limit_length(1.0) if not drives else move.clamp(-Vector2.ONE, Vector2.ONE)
+	cmd.move_x = roundi(move.x * 127.0)
+	cmd.move_y = roundi(move.y * 127.0)
+	_gas = maxf(move.y, 0.0) if drives else 0.0
+	return cmd
+
+
+## The controller's share of a command. Gives back where to walk, or wheel and pedals.
+func _read_pad(cmd: InputCmd, drives: bool) -> Vector2:
+	var stick := Pad.stick(true)
+	var right := Pad.trigger(false)
+	var left := Pad.trigger(true)
+	if Pad.down(JOY_BUTTON_A) or drives and Pad.down(JOY_BUTTON_RIGHT_SHOULDER):
+		cmd.buttons |= InputCmd.JUMP
+	if drives:
+		_runs = false
+		if Pad.down(JOY_BUTTON_LEFT_STICK):
+			cmd.buttons |= InputCmd.HORN
+		# Fine near the middle, for a long bend at speed.
+		return Vector2(signf(stick.x) * pow(absf(stick.x), 1.5), right - left)
+	if right > 0.35:
+		cmd.buttons |= InputCmd.FIRE
+	if left > 0.35:
+		cmd.buttons |= InputCmd.AIM
+	if stick.length() < 0.4 or left > 0.35:
+		_runs = false
+	if _runs:
+		cmd.buttons |= InputCmd.SPRINT
+		stick = stick.normalized()
+	return Vector2(stick.x, -stick.y)
+
+
+## The right stick, every frame and not every tick, so that it turns smoothly.
+func _pad_look(delta: float) -> void:
+	if not Pad.active or Pad.menu or paused or autopilot != null or not state.alive:
+		return
+	var stick := Pad.stick(false)
+	var drives := state.car != 0 and state.seat == 0
+	var aims := state.held & InputCmd.AIM != 0 and not drives
+	var out := stick.length()
+	_full_tilt = _full_tilt + delta if out > 0.95 and not aims else 0.0
+	var speed := Vector2(3.0, 2.0) * Settings.stick_speed * lerpf(1.0, 0.5, _aim_t)
+	speed.x *= 1.0 + 0.7 * smoothstep(0.25, 0.6, _full_tilt) # all the way round
+	var turn := -stick * pow(out, 0.8) * speed * delta
+	if Settings.invert_look:
+		turn.y = -turn.y
+	if not drives and state.slot != WeaponDB.FISTS and Settings.aim_help:
+		var help := _help.step(cam.global_transform, _in_sight(), aims, out > 0.0 or Pad.stick(true) != Vector2.ZERO, delta)
+		turn *= help.z
+		_help.turned(turn)
+		turn += Vector2(help.x, help.y)
+	if out > 0.0:
+		_look_idle = 0.0
+	_yaw = wrapf(_yaw + turn.x, -PI, PI)
+	_pitch = clampf(_pitch + turn.y, -1.25, 1.0)
+
+
+## Whoever stands near the middle of the picture with nothing in between.
+func _in_sight() -> Dictionary:
+	var found := {}
+	var from := cam.global_position
+	var ahead := -cam.global_basis.z
+	for eid: int in remotes:
+		var r: Remote = remotes[eid]
+		if r.kind != Protocol.PERSON or not r.alive() or r.in_car():
+			continue
+		var chest := r.pos + Vector3(0, 1.15, 0)
+		var to := chest - from
+		var dist := to.length()
+		if dist < AimHelp.REACH and dist > 1.0 and to.dot(ahead) > dist * 0.98 and plan.ray(from, to / dist, dist) >= dist - 0.4:
+			found[eid] = chest
+	return found
+
+
+## What the middle of the picture shows.
+func _aim_point() -> Vector3:
+	var from := cam.global_position
+	var dir := -cam.global_basis.z
+	# Nothing between the camera and the player counts.
+	var skip := maxf((PlayerSim.eye(state, car) - from).dot(dir), 0.0)
+	from += dir * skip
+	var best := plan.ray(from, dir, 150.0)
+	for r: Remote in remotes.values():
+		var s := Vector4(r.pos.x, r.pos.y, r.pos.z, r.yaw)
+		if r.kind == Protocol.PERSON and r.alive() and not r.in_car():
+			best = minf(best, GameServer._ray_person(from, dir, s, 0.32))
+		elif r.kind == Protocol.CAR and r != my_car:
+			best = minf(best, GameServer._ray_car(from, dir, s, r.model))
+	return from + dir * best
+
+
+# ------------------------------------------------------------ every frame
+
+func _process(delta: float) -> void:
+	if not in_game:
+		return
+	_time_frame()
+	var f := Engine.get_physics_interpolation_fraction()
+	var now := server_time + f
+	var then := now - NetConfig.INTERP_TICKS
+	_offset *= exp(-10.0 * delta)
+	_yaw_offset *= exp(-10.0 * delta)
+	var drives := car != null and state.seat == 0
+	for r: Remote in remotes.values():
+		if r == my_car and drives:
+			continue
+		r.sample(_time_for(r, then))
+		r.draw(plan, delta)
+	if drives and my_car != null and prev_car != null:
+		my_car.pos = prev_car.pos.lerp(car.pos, f) + _offset
+		my_car.yaw = lerp_angle(prev_car.yaw, car.yaw, f) + _yaw_offset
+		my_car.vel = car.vel
+		my_car.steer = car.steer
+		my_car.cs.copy_from(car)
+		if my_car.last != null:
+			my_car.last.flags = my_car.last.flags & ~Protocol.V_BRAKES | (Protocol.V_BRAKES if car.brakes else 0)
+			my_car.last.slides = car.slides
+		my_car.draw(plan, delta)
+	_draw_me(delta, f)
+	_pad_look(delta)
+	_place_camera(delta, f)
+	world.follow(cam.global_position)
+	world.set_time(now, delta)
+	signals.follow(cam.global_position, now, delta)
+	_smoke(delta)
+	_sounds(delta)
+
+
+func _draw_me(delta: float, f: float) -> void:
+	me.last.flags = Protocol.PERSON | (Protocol.P_ALIVE if state.alive else 0) | (Protocol.P_SWIMS if state.swims else 0)
+	if state.held & (InputCmd.AIM | InputCmd.FIRE):
+		me.last.flags |= Protocol.P_AIMS
+	me.last.slot = state.slot
+	me.last.car = state.car
+	me.pos = prev.pos.lerp(state.pos, f) + _offset
+	me.vel = state.vel
+	me.yaw = lerp_angle(prev.yaw, state.yaw, f)
+	me.pitch = state.pitch
+	me.draw(plan, delta)
+
+
+func _place_camera(delta: float, _f: float) -> void:
+	var aims := state.held & InputCmd.AIM != 0 and state.car == 0 and state.alive
+	_aim_t = move_toward(_aim_t, 1.0 if aims else 0.0, delta * 6.0)
+	_look_idle += delta
+	var pivot: Vector3
+	var dist: float
+	var side := 0.0
+	if state.car != 0 and my_car != null:
+		pivot = my_car.pos + Vector3(0, CarDB.HIGH[my_car.model] + 0.35, 0)
+		var speed := my_car.vel.length()
+		dist = [5.2, 6.8, 10.0][_zoom] + speed * 0.045
+		if _look_idle > 1.1 and speed > 1.5 or autopilot != null:
+			var back := my_car.vel.dot(my_car.cs.forward()) < -2.0
+			_yaw = lerp_angle(_yaw, my_car.yaw + (PI if back else 0.0), 1.0 - exp(-3.2 * delta))
+			_pitch = lerpf(_pitch, -0.16, 1.0 - exp(-2.0 * delta))
+	else:
+		pivot = me.pos + Vector3(0, 1.62, 0)
+		dist = lerpf([2.6, 3.9, 6.0][_zoom], 1.9, _aim_t)
+		side = lerpf(0.38, 0.55, _aim_t)
+		if autopilot != null:
+			_yaw = lerp_angle(_yaw, state.yaw, 1.0 - exp(-3.0 * delta))
+	var b := Basis.from_euler(Vector3(_pitch, _yaw, 0))
+	if state.car != 0 and state.seat == 0 and my_car != null and not typing and (Pad.down(JOY_BUTTON_RIGHT_STICK) or Input.is_physical_key_pressed(KEY_V)):
+		b = Basis.from_euler(Vector3(-0.14, my_car.yaw + PI, 0))
+	if side > 0.0:
+		pivot += b.x * minf(side, maxf(plan.ray(pivot, b.x, side + 0.3) - 0.3, 0.0))
+	var room := maxf(plan.ray(pivot, b.z, dist + 0.35) - 0.35, 0.25)
+	_cam_dist = minf(room, lerpf(_cam_dist, dist, 1.0 - exp(-8.0 * delta)))
+	var at := pivot + b.z * _cam_dist
+	at.y = maxf(at.y, maxf(plan.ground(at.x, at.z).x, CityPlan.WATER_Y) + 0.3)
+	_shake = maxf(_shake - delta * 1.6, 0.0)
+	at += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * _shake * _shake * 0.35
+	cam.global_transform = Transform3D(b, at)
+	cam.fov = lerpf(Settings.fov, Settings.fov * 0.74, _aim_t) + (minf(my_car.vel.length(), 50.0) * 0.18 if state.car != 0 and my_car != null else 0.0)
+	me.node.visible = me.node.visible and _cam_dist > 0.7
+	# The road is lit by its own shader, at no cost; the lamp is for what stands on it.
+	var lit := my_car != null and state.car != 0 and not my_car.last.flags & Protocol.V_DEAD and (world.hour > 18.0 or world.hour < 7.0)
+	var beam := Vector4.ZERO
+	if lit:
+		var fwd := -my_car.shown_basis.z
+		var nose := my_car.pos + fwd * CarDB.HALF_LONG[my_car.model]
+		beam = Vector4(nose.x, nose.z, fwd.x * 5.0, fwd.z * 5.0)
+		_lamps.global_transform = Transform3D(my_car.shown_basis, nose + Vector3(0, 0.8, 0))
+	RenderingServer.global_shader_parameter_set("beam", beam)
+	_lamps.visible = lit and Settings.preset > 0
+
+
+func _smoke(delta: float) -> void:
+	for r: Remote in remotes.values():
+		if r.kind != Protocol.CAR or r.last == null or r.pos.distance_squared_to(cam.global_position) > 14400.0:
+			continue
+		r.smoke_due -= delta
+		if r.smoke_due > 0.0:
+			continue
+		if r.last.flags & Protocol.V_BURNS:
+			r.smoke_due = 0.07
+			var hood := r.pos + r.cs.forward() * CarDB.HALF_LONG[r.model] * 0.7 + Vector3(0, 0.95, 0)
+			fx.puff(hood, 0.22, Color(1.0, 0.5, 0.15, 0.8), 0.3, 0.6, Vector3(0, 1.6, 0))
+			fx.puff(hood, 0.25, Color(0.15, 0.15, 0.15, 0.55), 1.3, 0.7, Vector3(0.2, 2.0, 0.1))
+		elif r.last.hp < 45 or r.last.flags & Protocol.V_DEAD and r.pos.y > CityPlan.WATER_Y:
+			r.smoke_due = 0.22
+			fx.puff(r.pos + r.cs.forward() * CarDB.HALF_LONG[r.model] * 0.7 + Vector3(0, 1.0, 0), 0.18, Color(0.4, 0.42, 0.43, 0.4), 1.2, 0.6, Vector3(0.1, 1.5, 0.1))
+		elif r.last.slides and r.vel.length() > 5.0:
+			r.smoke_due = 0.05
+			for s: float in [-1.0, 1.0]:
+				fx.puff(r.pos - r.cs.forward() * CarDB.BASE[r.model] * 0.5 + r.shown_basis.x * s * 0.7 + Vector3(0, 0.2, 0), 0.16, Color(0.78, 0.8, 0.8, 0.3), 0.7, 1.1, Vector3(0, 0.5, 0))
+
+
+func _sounds(delta: float) -> void:
+	sfx.rain(world.rain)
+	for r: Remote in [me]:
+		var speed := Vector2(r.vel.x, r.vel.z).length()
+		if state.grounded and state.car == 0 and speed > 1.0:
+			r.step_due -= delta * speed
+			if r.step_due < 0.0:
+				r.step_due = 1.9 if speed > 5.0 else 1.5
+				sfx.at("step", r.pos, -8.0)
+	_sounds_due -= delta
+	if _sounds_due > 0.0:
+		return
+	_sounds_due = 0.05
+	var cars: Array = []
+	for r: Remote in remotes.values():
+		if r.kind != Protocol.CAR or r.last == null or r.last.flags & Protocol.V_DEAD:
+			continue
+		var d := r.pos.distance_squared_to(cam.global_position)
+		if d < 90000.0 and r.last.flags & Protocol.V_DRIVEN:
+			var gas := 0.0
+			if r == my_car:
+				gas = _gas
+			cars.append([r.pos, r.vel.length(), gas, r.last.flags & Protocol.V_SIREN != 0, r.last.flags & Protocol.V_HORN != 0, d])
+	cars.sort_custom(func(a: Array, b: Array) -> bool: return a[5] < b[5])
+	sfx.hear(cars)
+
+
+# ------------------------------------------------------------ packets
+
+func _on_packet(_peer: int, data: PackedByteArray) -> void:
+	if data.is_empty():
+		return
+	var r := Protocol.reader(data)
+	var type := r.get_u8()
+	if type == Protocol.S_WELCOME:
+		_welcome(r)
+		return
+	if type == Protocol.S_REJECT:
+		var why := Protocol.get_text(r)
+		if r.get_available_bytes() > 4:
+			server_build = BuildInfo.tidy(Protocol.get_text(r))
+		_close(why)
+		return
+	if not in_game:
+		return
+	match type:
+		Protocol.S_SNAPSHOT:
+			_snapshot(r, data.size())
+		Protocol.S_ENTER:
+			var tick := r.get_u32()
+			for k in r.get_u8():
+				var e := Remote.new()
+				e.read_fixed(r, r.get_u8())
+				var s := Remote.Sample.read(r, tick)
+				e.eid = s.eid
+				if remotes.has(s.eid):
+					remotes[s.eid].free_node()
+				e.push(s)
+				if _early.has(s.eid) and _early[s.eid].kind == s.kind:
+					e.push(_early[s.eid])
+				_early.erase(s.eid)
+				e.make_node(things)
+				e.sample(server_time)
+				remotes[s.eid] = e
+				if state.car == s.eid:
+					my_car = e
+		Protocol.S_GONE:
+			r.get_u32()
+			for k in r.get_u8():
+				var eid := r.get_u16()
+				if remotes.has(eid):
+					remotes[eid].free_node()
+					remotes.erase(eid)
+				if my_car != null and my_car.eid == eid:
+					my_car = null
+		Protocol.S_ROSTER:
+			names.clear()
+			for k in r.get_u8():
+				var eid := r.get_u16()
+				names[eid] = Protocol.get_text(r)
+		Protocol.S_BOARD:
+			board.clear()
+			for k in r.get_u8():
+				var row := {}
+				var eid := r.get_u16()
+				row.cash = r.get_u32()
+				row.ping = r.get_u16()
+				var x := r.get_16()
+				row.at = Vector3(x, 0, r.get_16())
+				var b := r.get_u8()
+				row.level = b & 7
+				row.cargo = b & 8 != 0
+				board[eid] = row
+		Protocol.S_SHOT:
+			_their_shot(r)
+		Protocol.S_HIT:
+			r.get_u16()
+			var _harm := r.get_u8()
+			var over := r.get_u8() == 1
+			stat_hits += 1
+			hud.hit(over)
+			sfx.flat("hit", 2.0 if over else -4.0)
+		Protocol.S_HURT:
+			var harm := r.get_u8()
+			hud.hurt(Protocol.get_v3(r), harm)
+			_shake = maxf(_shake, clampf(harm / 60.0, 0.15, 0.7))
+			Pad.rumble(0.4, clampf(harm / 45.0, 0.3, 1.0), 0.22)
+			sfx.flat("punch")
+		Protocol.S_BOOM:
+			var at := Protocol.get_v3(r)
+			fx.boom(at)
+			sfx.at("boom", at, 8.0)
+			var near := clampf(1.0 - at.distance_to(state.pos) / 60.0, 0.0, 1.0)
+			_shake = maxf(_shake, near)
+			if near > 0.0:
+				Pad.rumble(near, near, 0.55)
+		Protocol.S_NOTE:
+			var tone := r.get_u8()
+			var text := Protocol.get_text(r)
+			if text.begins_with("Delivered"):
+				stat_delivered += 1
+			hud.note(text, tone)
+			if tone != Protocol.NOTE_PLAIN:
+				sfx.flat("good" if tone == Protocol.NOTE_GOOD else "bad", -4.0)
+		Protocol.S_CHAT:
+			var who := Protocol.get_text(r)
+			hud.chat(who, Protocol.get_text(r))
+		Protocol.S_DROPS:
+			drops.clear()
+			for k in r.get_u8():
+				var eid := r.get_u16()
+				var at := Protocol.get_v3(r)
+				var pay := r.get_u16()
+				drops[eid] = {"pos": at, "pay": pay, "tide": r.get_u8() == 1}
+		Protocol.S_JOB:
+			has_job = r.get_u8() == 1
+			if has_job:
+				job_goal = Protocol.get_v3(r)
+				job_until = server_time + r.get_u16() * RATE
+				job_pay = r.get_u16()
+		Protocol.S_BUMP:
+			var eid := r.get_u16()
+			var how := r.get_u8() / 8.0
+			if remotes.has(eid):
+				var at: Vector3 = remotes[eid].pos
+				sfx.at("crash", at, clampf(how - 10.0, -9.0, 5.0), randf_range(0.85, 1.15))
+				fx.hit(at + Vector3(0, 0.7, 0))
+				if eid == state.car:
+					_shake = maxf(_shake, clampf(how / 16.0, 0.0, 0.7))
+					Pad.rumble(clampf(how / 12.0, 0.1, 0.7), clampf(how / 14.0, 0.0, 1.0), clampf(how / 30.0, 0.12, 0.4))
+
+
+func _welcome(r: StreamPeerBuffer) -> void:
+	my_eid = r.get_u16()
+	var city := r.get_u32()
+	var print_of_it := r.get_u32()
+	server_time = r.get_u32()
+	plan = CityPlan.new(city)
+	if plan.fingerprint() != print_of_it:
+		_close("This server has another version of the city. Whoever is behind has to update.")
+		return
+	graph = RoadGraph.new(plan)
+	world = WorldView.new(plan)
+	add_child(world)
+	signals = Signals.new(graph)
+	add_child(signals)
+	things = Node3D.new()
+	add_child(things)
+	fx = Fx.new()
+	add_child(fx)
+	sfx = Sfx.new()
+	add_child(sfx)
+	cam = Camera3D.new()
+	cam.near = 0.12
+	cam.far = 2400.0
+	add_child(cam)
+	cam.make_current()
+	_lamps = SpotLight3D.new()
+	_lamps.spot_range = 48.0
+	_lamps.spot_angle = 34.0
+	_lamps.light_energy = 5.0
+	_lamps.light_color = Color("fff0d0")
+	_lamps.visible = false
+	add_child(_lamps)
+	me = Remote.new()
+	me.kind = Protocol.PERSON
+	me.role = Person.PLAYER
+	me.look = hash(CmdArgs.get_string("name", Settings.player_name) + (Settings.token if not CmdArgs.has("anonymous") else "")) & 0xFFFF
+	me.last = Remote.Sample.new()
+	me.make_node(self)
+	state.pos = plan.clinics[0]
+	prev.copy_from(state)
+	world.start_wet(server_time)
+	if DisplayServer.get_name() != "headless":
+		world.hurry(state.pos, 170.0)
+		var warm := WarmUp.new()
+		warm.cam = cam
+		add_child(warm)
+	if autopilot_kind != "":
+		autopilot = Autopilot.new(self, autopilot_kind)
+	elif DisplayServer.get_name() != "headless":
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	in_game = true
+	hud.start()
+	hud.note("Take any car with %s. The orange marks are cargo that pays." % Pad.key("use"), Protocol.NOTE_PLAIN)
+	hud.note("%s, then Controls, shows what everything does." % Pad.key("menu"), Protocol.NOTE_PLAIN)
+
+
+func _snapshot(r: StreamPeerBuffer, size: int) -> void:
+	var tick := r.get_u32()
+	var newer := tick > _newest
+	if newer:
+		var gap := (tick - _newest) / NetConfig.SNAPSHOT_INTERVAL
+		_before = ((_before << gap) | (1 << (gap - 1))) & 0xFFFFFFFF if gap < 32 and _newest > 0 else 0
+		_newest = tick
+	else:
+		var back := (_newest - tick) / NetConfig.SNAPSHOT_INTERVAL
+		if back >= 1 and back <= 32:
+			_before |= 1 << (back - 1)
+	stat_snapshots += 1
+	# Follow the server's clock gently; jump only if it is far off.
+	var off := tick - server_time
+	server_time = float(tick) if absf(off) > 20.0 else server_time + off * 0.08
+	var ack := r.get_32()
+	var how_hot := r.get_u8() / 2.0
+	var in_view := r.get_u8() == 1
+	var money := r.get_u32()
+	var st := ActorState.read(r)
+	var cs: CarState = CarState.read(r) if st.car != 0 else null
+	if newer:
+		heat = how_hot
+		seen = in_view
+		cash = money
+		_srv = st
+		_srv_car = cs
+		_srv_ack = ack
+	while r.get_position() < size:
+		var s := Remote.Sample.read(r, tick)
+		if remotes.has(s.eid):
+			remotes[s.eid].push(s)
+		elif not _early.has(s.eid) or _early[s.eid].tick < tick:
+			_early[s.eid] = s
+	if _early.size() > 200:
+		_early.clear()
+
+
+# ------------------------------------------------------------ shots
+
+const _SOUND: Array[String] = ["punch", "tern", "rook", "breaker"]
+
+
+func _my_shot(shot: PlayerSim.Shot) -> void:
+	stat_shots += 1
+	var eye := PlayerSim.eye(state, car)
+	var dir := Vector3.FORWARD.rotated(Vector3.RIGHT, shot.pitch).rotated(Vector3.UP, shot.yaw)
+	sfx.at(_SOUND[shot.weapon], eye)
+	if shot.weapon == WeaponDB.FISTS:
+		me.punch()
+		return
+	var right := dir.cross(Vector3.UP).normalized()
+	var muzzle := eye + dir * 0.75 + right * 0.18 - Vector3(0, 0.16, 0)
+	fx.shot(muzzle)
+	var kick: float = [0.0, 0.012, 0.007, 0.03][shot.weapon]
+	_pitch = minf(_pitch + kick, 1.0)
+	_help.turned(Vector2(0, kick))
+	Pad.rumble([0.0, 0.3, 0.35, 0.8][shot.weapon], [0.0, 0.25, 0.1, 0.9][shot.weapon], [0.0, 0.09, 0.07, 0.18][shot.weapon])
+	_shake = maxf(_shake, 0.12)
+	for k in WeaponDB.PELLETS[shot.weapon]:
+		var spread := WeaponDB.SPREAD[shot.weapon] * (1.0 if shot.aimed else 2.0) * 0.6
+		var d := (dir + Vector3(randfn(0, spread), randfn(0, spread), randfn(0, spread))).normalized()
+		var far := plan.ray(eye, d, WeaponDB.REACH[shot.weapon])
+		fx.tracer(muzzle, eye + d * far)
+		if far < WeaponDB.REACH[shot.weapon] - 0.1:
+			fx.hit(eye + d * far)
+
+
+func _their_shot(r: StreamPeerBuffer) -> void:
+	var eid := r.get_u16()
+	var weapon := r.get_u8()
+	var from := Protocol.get_v3(r)
+	var n := r.get_u8()
+	sfx.at(_SOUND[weapon % 4], from, 3.0 if weapon > 0 else -4.0)
+	if weapon == WeaponDB.FISTS:
+		if remotes.has(eid):
+			remotes[eid].punch()
+		return
+	for k in n:
+		var d := Protocol.get_dir(r).normalized()
+		var far := r.get_u8() * 2.0
+		if k == 0:
+			fx.shot(from + d * 0.8 - Vector3(0, 0.15, 0), false)
+		fx.tracer(from + d * 0.8 - Vector3(0, 0.15, 0), from + d * far)
+		fx.hit(from + d * far)
+
+
+# ------------------------------------------------------------ what the interface asks
+
+func buy(what: int) -> void:
+	transport.send(NetTransport.SERVER_PEER, PackedByteArray([Protocol.C_BUY, what]), true)
+
+
+func say(text: String) -> void:
+	var w := Protocol.writer(Protocol.C_CHAT)
+	w.put_utf8_string(text)
+	transport.send(NetTransport.SERVER_PEER, w.data_array, true)
+
+
+func look_yaw() -> float:
+	return _yaw
+
+
+func _time_frame() -> void:
+	var us := Time.get_ticks_usec()
+	_seen_frames += 1
+	if _seen_frames > 120: # after the first pictures, for which everything is built
+		_frame_ms.append((us - _frame_at) * 0.001)
+		if CmdArgs.has("hitch-log") and us - _frame_at > 25000:
+			print("HITCH %.1f ms  chunks %d  frame %d" % [(us - _frame_at) * 0.001, world.chunks.size(), _seen_frames])
+	_frame_at = us
+
+
+## Typical, one in a hundred, and the worst.
+func _frame_line() -> String:
+	if _frame_ms.is_empty():
+		return ""
+	_frame_ms.sort()
+	var n := _frame_ms.size()
+	return "  frames %.1f / %.1f / %.1f ms" % [_frame_ms[n / 2], _frame_ms[n * 99 / 100], _frame_ms[n - 1]]
+
+
+func stats_line() -> String:
+	var per := stat_correction_sum / maxi(stat_corrections, 1)
+	return "shots %d hits %d  corrections %d (avg %.3f m, max %.2f m)  snapshots %d  in %.1f KB  delivered %d  cash %d" % [
+			stat_shots, stat_hits, stat_corrections, per, stat_correction_max, stat_snapshots, transport.bytes_in / 1024.0, stat_delivered, cash] + _frame_line()

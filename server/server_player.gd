@@ -1,0 +1,53 @@
+class_name ServerPlayer
+extends RefCounted
+## A connected player as the server sees them.
+
+var peer := 0
+var name := ""
+var token := "" ## hash of what their copy of the game calls itself
+var body: Person
+var inputs: Array[InputCmd] = []
+var last_seq := -1 ## last command simulated
+var newest_seq := -1 ## last command received
+var last_cmd := InputCmd.new()
+var starved := 0
+var owed := 3.0 ## ticks they may still make up for, by moving two commands in one
+var ping_ms := 0
+var rewind := NetConfig.MAX_REWIND_TICKS
+
+var cash := 0
+var respawn_tick := 0
+var protect_until := 0
+var last_hurt := -10000
+
+## How badly they are wanted, 0 to 100, and when police last had them in view.
+var heat := 0.0
+var seen_tick := 0
+
+## The cargo they carry.
+var cargo: Crate = null
+var cargo_until := 0
+var said_at := 0 ## when they last wrote something
+
+# --- whom they are told about
+var knows := {} ## entity number -> version they are known to have
+var sent := {} ## snapshot tick -> what was in it: numbers and versions, in turn
+var near: Array[Ent] = [] ## the nearest first
+var stride := PackedByteArray()
+var going := PackedInt32Array() ## what they have to be told is gone
+var met := 0 ## when they joined
+
+
+func level() -> int:
+	return ceili(heat / 25.0)
+
+
+## Commands wait here for their tick. Whoever sends more of them than there are
+## ticks gains nothing: what is too much is thrown away.
+func take_command() -> InputCmd:
+	if inputs.is_empty():
+		starved += 1
+		owed = minf(owed + 1.0, 30.0)
+		return null
+	starved = 0
+	return inputs.pop_front()

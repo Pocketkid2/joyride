@@ -1,0 +1,67 @@
+class_name ControlsPanel
+extends PanelContainer
+## What every key and button does, and how the controller is set up. Both menus
+## open it.
+
+signal done
+
+const TABLE: Array[Array] = [
+	["Walk; steer", "W A S D", "Left stick"],
+	["Look around", "Mouse", "Right stick"],
+	["Drive, brake and go back", "W, S", "RT, LT"],
+	["Handbrake", "Space", "A or RB"],
+	["Get in and out", "F", "Y"],
+	["Horn; look behind", "H; V", "Left stick; right stick (press)"],
+	["Run", "Shift", "Left stick (press)"],
+	["Jump, climb", "Space", "A"],
+	["Aim, shoot", "Right, left button", "LT, RT"],
+	["Reload", "R", "X"],
+	["Next weapon", "Wheel, 1 to 4", "LB, RB"],
+	["Cargo, shop", "E", "B"],
+	["Map; who is here", "M; Tab", "View; D-pad up"],
+	["Camera; chat", "C; T", "D-pad down; D-pad left"],
+	["Menu", "Esc", "Menu"],
+]
+
+
+func _ready() -> void:
+	add_to_group("menu_panel")
+	custom_minimum_size = Vector2(640, 0)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	add_child(v)
+	v.add_child(UiKit.label("Controls", 24, UiKit.AMBER))
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 26)
+	grid.add_theme_constant_override("v_separation", 1)
+	v.add_child(grid)
+	for head: String in ["", "Keyboard and mouse", "Controller"]:
+		grid.add_child(UiKit.label(head, 13, UiKit.MUTED))
+	for row in TABLE:
+		grid.add_child(UiKit.label(row[0], 14, UiKit.MUTED))
+		grid.add_child(UiKit.label(row[1], 14))
+		grid.add_child(UiKit.label(row[2], 14))
+	v.add_child(HSeparator.new())
+	v.add_child(UiKit.row("Right stick", UiKit.slider(0.3, 2.5, Settings.stick_speed, func(x: float) -> void: Settings.stick_speed = x)))
+	var two := HBoxContainer.new()
+	two.add_theme_constant_override("separation", 12)
+	two.add_child(UiKit.toggle("Up is down", Settings.invert_look, func(on: bool) -> void: Settings.invert_look = on))
+	two.add_child(UiKit.toggle("Aim help", Settings.aim_help, func(on: bool) -> void: Settings.aim_help = on))
+	two.add_child(UiKit.toggle("Rumble", Settings.rumble, func(on: bool) -> void:
+		Settings.rumble = on
+		if on:
+			Pad.rumble(0.4, 0.6, 0.25)))
+	v.add_child(two)
+	v.add_child(UiKit.button("Back", close))
+
+
+func open() -> void:
+	visible = true
+	UiKit.focus_last(self)
+
+
+func close() -> void:
+	Settings.save_settings()
+	visible = false
+	done.emit()

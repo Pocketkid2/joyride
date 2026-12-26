@@ -1,0 +1,8 @@
+.godot/
+*.translation
+/build/
+.DS_Store
+*.tmp
+# The editor makes its own; what is packed is in tools/package/presets.cfg
+/export_presets.cfg
+/build_id.txt

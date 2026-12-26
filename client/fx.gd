@@ -1,0 +1,112 @@
+class_name Fx
+extends Node3D
+## Tracers, flashes, smoke and blasts: a fixed number of simple shapes that are
+## used over and over, so that a big fight costs no more than a small one.
+
+const MOST := 90
+
+var _nodes: Array[MeshInstance3D] = []
+var _life := PackedFloat32Array()
+var _span := PackedFloat32Array()
+var _grow := PackedFloat32Array()
+var _vel := PackedVector3Array()
+var _col := PackedColorArray()
+var _next := 0
+var _ball: ArrayMesh
+var _beam: BoxMesh
+var _flash: OmniLight3D
+
+
+func _ready() -> void:
+	var k := MeshKit.new()
+	for band in 3: # a rough ball
+		var a := PI * band / 3.0
+		var b := PI * (band + 1) / 3.0
+		k.column(Transform3D(Basis.IDENTITY, Vector3(0, -cos(a), 0)), maxf(sin(a), 0.02), maxf(sin(b), 0.02), cos(a) - cos(b), 7, Color.WHITE, false)
+	_ball = MeshKit.to_mesh(k.arrays(), Looks.material("fx"))
+	_beam = BoxMesh.new()
+	_beam.size = Vector3(0.03, 0.03, 1.0)
+	_beam.material = Looks.material("fx")
+	for m in MOST:
+		var n := MeshInstance3D.new()
+		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		n.visible = false
+		add_child(n)
+		_nodes.append(n)
+	_life.resize(MOST)
+	_span.resize(MOST)
+	_grow.resize(MOST)
+	_vel.resize(MOST)
+	_col.resize(MOST)
+	_flash = OmniLight3D.new()
+	_flash.visible = false
+	_flash.omni_range = 14.0
+	_flash.light_color = Color("ffb060")
+	add_child(_flash)
+
+
+func _put(mesh: Mesh, xf: Transform3D, col: Color, span: float, grow := 0.0, vel := Vector3.ZERO) -> void:
+	var k := _next
+	_next = (_next + 1) % MOST
+	_nodes[k].mesh = mesh
+	_nodes[k].transform = xf
+	_nodes[k].visible = true
+	_nodes[k].set_instance_shader_parameter("colour", col)
+	_life[k] = span
+	_span[k] = span
+	_grow[k] = grow
+	_vel[k] = vel
+	_col[k] = col
+
+
+func _process(delta: float) -> void:
+	_flash.light_energy = move_toward(_flash.light_energy, 0.0, delta * 30.0)
+	_flash.visible = _flash.light_energy > 0.0
+	for k in MOST:
+		if _life[k] <= 0.0:
+			continue
+		_life[k] -= delta
+		var n := _nodes[k]
+		if _life[k] <= 0.0:
+			n.visible = false
+			continue
+		n.position += _vel[k] * delta
+		if _grow[k] != 0.0:
+			n.scale += Vector3.ONE * _grow[k] * delta
+		var c := _col[k]
+		c.a *= _life[k] / _span[k]
+		n.set_instance_shader_parameter("colour", c)
+
+
+func puff(at: Vector3, size: float, col: Color, span: float, grow: float, vel := Vector3.ZERO) -> void:
+	_put(_ball, Transform3D(Basis(Vector3.UP, randf() * TAU).scaled(Vector3.ONE * size), at), col, span, grow, vel)
+
+
+func tracer(from: Vector3, to: Vector3) -> void:
+	var d := to - from
+	var len := d.length()
+	if len > 1.5:
+		var b := Basis.looking_at(d / len, Vector3.UP if absf(d.y) < len * 0.98 else Vector3.RIGHT)
+		_put(_beam, Transform3D(b.scaled_local(Vector3(1, 1, len)), (from + to) * 0.5), Color(1.0, 0.86, 0.55, 0.5), 0.07)
+
+
+func shot(from: Vector3, light := true) -> void:
+	puff(from, 0.09, Color(1.0, 0.8, 0.4, 0.95), 0.05, 1.5)
+	if light:
+		_flash.position = from
+		_flash.light_energy = 2.4
+
+
+func hit(at: Vector3) -> void:
+	puff(at, 0.07, Color(0.72, 0.7, 0.65, 0.75), 0.35, 0.6, Vector3(0, 0.7, 0))
+
+
+func boom(at: Vector3) -> void:
+	_flash.position = at + Vector3(0, 1, 0)
+	_flash.light_energy = 11.0
+	for k in 9:
+		var d := Vector3(randf_range(-1, 1), randf_range(0.1, 1.2), randf_range(-1, 1))
+		puff(at + d * 0.6, randf_range(0.6, 1.1), Color(1.0, randf_range(0.42, 0.75), 0.18, 0.95), randf_range(0.3, 0.6), 4.5, d * 4.0)
+	for k in 10:
+		var d := Vector3(randf_range(-1, 1), randf_range(0.4, 1.4), randf_range(-1, 1))
+		puff(at + d, randf_range(0.7, 1.3), Color(0.12, 0.12, 0.12, 0.7), randf_range(1.2, 2.6), 1.6, d * 2.2)

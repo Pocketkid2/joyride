@@ -1,0 +1,243 @@
+class_name Remote
+extends RefCounted
+## Something the server tells us about: what it is, where it was at the last few
+## snapshots, and the one mesh that shows it.
+
+const KEEP := 8
+const GUESS := 15.0 ## ticks one goes on by speed alone when nothing newer has come
+
+
+## What a snapshot says about one entity.
+class Sample:
+	var tick := 0
+	var eid := 0
+	var kind := 0
+	var flags := 0
+	var pos := Vector3.ZERO
+	var vel := Vector3.ZERO
+	var yaw := 0.0
+	var pitch := 0.0
+	var steer := 0.0
+	var slot := 0
+	var spawns := 0
+	var hp := 100
+	var slides := false
+	var car := 0
+	var seat := 0
+
+
+	static func read(r: StreamPeerBuffer, p_tick: int) -> Sample:
+		var s := Sample.new()
+		s.tick = p_tick
+		s.eid = r.get_u16()
+		s.flags = r.get_u8()
+		s.kind = s.flags & 3
+		match s.kind:
+			Protocol.PERSON:
+				var b := r.get_u8()
+				s.slot = b & 15
+				s.spawns = b >> 4
+				if s.flags & Protocol.P_IN_CAR:
+					s.car = r.get_u16()
+					s.seat = r.get_u8()
+				else:
+					s.pos = Protocol.get_pos(r)
+					s.yaw = r.get_u8() / 256.0 * TAU
+					s.pitch = r.get_8() / 80.0
+					var vx := r.get_8() / 10.0
+					s.vel = Vector3(vx, 0, r.get_8() / 10.0)
+			Protocol.CAR:
+				var b := r.get_u8()
+				s.hp = b & 127
+				s.slides = b & 128 != 0
+				s.pos = Protocol.get_pos(r)
+				s.yaw = r.get_u16() / 65536.0 * TAU
+				var vx := r.get_16() / 200.0
+				s.vel = Vector3(vx, 0, r.get_16() / 200.0)
+				s.steer = r.get_8() / 127.0
+			_:
+				s.pos = Protocol.get_pos(r)
+		return s
+
+
+var eid := 0
+var kind := 0
+var role := 0
+var look := 0
+var model := 0
+var paint := 0
+var tide := false
+var last: Sample ## the newest there is
+
+# --- as it is drawn now
+var pos := Vector3.ZERO
+var vel := Vector3.ZERO
+var yaw := 0.0
+var pitch := 0.0
+var steer := 0.0
+var cs := CarState.new() ## the same as a car the simulation can run into
+var node: MeshInstance3D
+var shown_basis := Basis.IDENTITY
+
+var _past: Array[Sample] = []
+var _phase := 0.0
+var _stride := 0.0
+var _aims := 0.0
+var _fallen := 0.0
+var _swims := 0.0
+var _rolled := 0.0
+var _punch := 0.0
+var _stood := false
+var smoke_due := 0.0
+var step_due := 0.0
+
+
+func read_fixed(r: StreamPeerBuffer, p_kind: int) -> void:
+	kind = p_kind
+	match kind:
+		Protocol.PERSON:
+			role = r.get_u8()
+			look = r.get_u16()
+		Protocol.CAR:
+			model = r.get_u8()
+			paint = r.get_u16()
+			cs.model = model
+		_:
+			tide = r.get_u8() == 1
+
+
+func push(s: Sample) -> void:
+	if last != null and s.tick <= last.tick:
+		return
+	if last != null and (s.spawns != last.spawns or s.car != last.car or s.pos.distance_squared_to(last.pos) > 400.0):
+		_past.clear()
+	elif last != null and s.tick - last.tick > 12:
+		# Nothing was sent because nothing changed: it stood there until just now.
+		var still := Sample.new()
+		still.tick = s.tick - NetConfig.SNAPSHOT_INTERVAL
+		still.pos = last.pos
+		still.yaw = last.yaw
+		_past.clear()
+		_past.append(still)
+	_past.append(s)
+	if _past.size() > KEEP:
+		_past.pop_front()
+	last = s
+
+
+func alive() -> bool:
+	return last != null and last.flags & Protocol.P_ALIVE != 0
+
+
+func in_car() -> bool:
+	return kind == Protocol.PERSON and last != null and last.car != 0
+
+
+## Work out where it is at a tick, between the snapshots either side of it.
+func sample(at: float) -> void:
+	if last == null or in_car():
+		return
+	var a: Sample = null
+	var b: Sample = null
+	for k in range(_past.size() - 1, -1, -1):
+		if _past[k].tick <= at:
+			a = _past[k]
+			if k + 1 < _past.size():
+				b = _past[k + 1]
+			break
+	if a == null:
+		a = _past[0]
+	if b == null:
+		var ahead := clampf(at - a.tick, 0.0, GUESS) * NetConfig.TICK_DT
+		pos = a.pos + a.vel * ahead
+		vel = a.vel
+		yaw = a.yaw
+		pitch = a.pitch
+		steer = a.steer
+	else:
+		var f := (at - a.tick) / (b.tick - a.tick)
+		pos = a.pos.lerp(b.pos, f)
+		vel = a.vel.lerp(b.vel, f)
+		yaw = lerp_angle(a.yaw, b.yaw, f)
+		pitch = lerpf(a.pitch, b.pitch, f)
+		steer = lerpf(a.steer, b.steer, f)
+	if kind == Protocol.CAR:
+		cs.pos = pos
+		cs.vel = vel
+		cs.yaw = yaw
+		cs.steer = steer
+		cs.dead = last.flags & Protocol.V_DEAD != 0
+
+
+# ------------------------------------------------------------ the picture
+
+func make_node(parent: Node3D) -> void:
+	node = MeshInstance3D.new()
+	match kind:
+		Protocol.PERSON:
+			node.mesh = Looks.person()
+			Looks.dress(node, role, look)
+		Protocol.CAR:
+			node.mesh = Looks.car(model)
+			node.set_instance_shader_parameter("paint", CarDB.PAINTS[paint % CarDB.PAINTS.size()])
+			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		_:
+			node.mesh = Looks.crate()
+			if tide:
+				node.scale = Vector3.ONE * 1.5
+	parent.add_child(node)
+
+
+func free_node() -> void:
+	if node != null:
+		node.queue_free()
+		node = null
+
+
+func punch() -> void:
+	_punch = 1.0
+
+
+func draw(plan: CityPlan, delta: float) -> void:
+	if node == null or last == null:
+		return
+	match kind:
+		Protocol.PERSON:
+			_draw_person(delta)
+		Protocol.CAR:
+			_draw_car(plan, delta)
+		_:
+			node.position = last.pos
+
+
+func _draw_person(delta: float) -> void:
+	node.visible = not in_car()
+	if not node.visible:
+		return
+	var up := alive()
+	var speed := Vector2(vel.x, vel.z).length() if up else 0.0
+	var fwd := Vector3(-sin(yaw), 0, -cos(yaw))
+	var gait := speed / 1.7 if speed < 1.7 else 1.0 + clampf((speed - 2.4) / 2.6, 0.0, 1.0)
+	_stride = move_toward(_stride, gait, delta * 6.0)
+	_phase = fmod(_phase + delta * (speed * 2.6 if speed < 2.4 else 4.2 + speed * 1.35) * (1.0 if vel.dot(fwd) > -0.3 else -1.0), TAU)
+	_aims = move_toward(_aims, 1.0 if up and last.flags & Protocol.P_AIMS and last.slot > 0 else 0.0, delta * 8.0)
+	_fallen = move_toward(_fallen, 0.0 if up else 1.0, delta * (3.2 if not up else 100.0))
+	_swims = move_toward(_swims, 1.0 if last.flags & Protocol.P_SWIMS else 0.0, delta * 3.0)
+	if _swims > 0.0:
+		_phase += delta * 3.0
+	_punch = move_toward(_punch, 0.0, delta * 4.0)
+	node.position = pos + Vector3(0, _swims * 0.45, 0)
+	node.rotation.y = yaw
+	node.set_instance_shader_parameter("gait", Vector4(_phase, _stride, _aims, last.slot))
+	node.set_instance_shader_parameter("pose", Vector4(_fallen * _fallen, _swims, pitch, _punch))
+
+
+func _draw_car(plan: CityPlan, delta: float) -> void:
+	var want := CarMotor.stand(plan, pos, yaw, model)
+	# Springs: the body follows the ground a little later than the wheels.
+	shown_basis = want if not _stood else shown_basis.slerp(want, 1.0 - exp(-14.0 * delta)).orthonormalized()
+	_stood = true
+	node.transform = Transform3D(shown_basis, pos)
+	_rolled = fmod(_rolled + vel.dot(-want.z) * delta, 207.0)
+	node.set_instance_shader_parameter("drive", Vector4(_rolled, steer, 1.0 if last.flags & Protocol.V_BRAKES else 0.0, 1.0 if last.flags & Protocol.V_SIREN else 0.0))
+	node.set_instance_shader_parameter("state", Vector2(1.0 if last.flags & Protocol.V_DEAD else 0.0, last.hp / 100.0))

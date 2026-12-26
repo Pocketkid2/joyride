@@ -1,0 +1,105 @@
+class_name FootMotor
+extends RefCounted
+## People on foot: walk, run, jump, climb onto things and swim.
+##
+## step() depends on nothing but the state, the command and the plan of the city.
+## The client runs it to predict and to replay, the server for the truth.
+
+const RADIUS := 0.34
+const HEIGHT := 1.78
+const EYE := 1.6
+const RUN := 4.6
+const SPRINT := 7.4
+const AIMING := 2.7
+const SWIM := 2.6
+const ACCEL := 38.0
+const AIR_ACCEL := 9.0
+const GRAVITY := 19.0
+const JUMP := 6.2
+const STEP := 0.5
+const CLIMB := 2.35 ## the highest edge one gets up to
+const FLOAT := 1.15 ## how deep the feet are when swimming
+
+
+static func step(st: ActorState, cmd: InputCmd, plan: CityPlan, dt: float) -> void:
+	var wish := Vector3(cmd.move_x, 0.0, -cmd.move_y) / 127.0
+	if wish.length_squared() > 1.0:
+		wish = wish.normalized()
+	wish = wish.rotated(Vector3.UP, cmd.yaw)
+	var aims := cmd.buttons & (InputCmd.AIM | InputCmd.FIRE) != 0
+	var speed := RUN
+	if st.swims:
+		speed = SWIM
+	elif aims:
+		speed = AIMING
+	elif cmd.buttons & InputCmd.SPRINT and cmd.move_y > -30:
+		speed = SPRINT
+	var goal := wish * speed
+	var flat := Vector3(st.vel.x, 0.0, st.vel.z)
+	flat = flat.move_toward(goal, (ACCEL if st.grounded else AIR_ACCEL) * dt)
+
+	st.pitch = cmd.pitch
+	if aims:
+		st.yaw = cmd.yaw
+	elif wish.length_squared() > 0.01:
+		st.yaw = rotate_toward(st.yaw, atan2(-wish.x, -wish.z), 12.0 * dt)
+
+	var vy := st.vel.y - GRAVITY * dt
+	var wants_up := cmd.buttons & InputCmd.JUMP != 0
+	if wants_up and st.vel.y < 4.0 and wish.length_squared() > 0.1:
+		var edge := _edge_ahead(st, wish.normalized(), plan)
+		if edge > 0.0:
+			vy = sqrt(2.0 * GRAVITY * (edge + 0.25))
+			st.grounded = false
+	if wants_up and st.grounded and st.held & InputCmd.JUMP == 0:
+		vy = JUMP
+		st.grounded = false
+
+	# Along the ground, then out of whatever that ran into.
+	var x := st.pos.x + flat.x * dt
+	var z := st.pos.z + flat.z * dt
+	var out := plan.push_out(x, z, RADIUS, st.pos.y + STEP, st.pos.y + HEIGHT)
+	var before := plan.ground(st.pos.x, st.pos.z).x
+	var under := plan.ground(out.x, out.y)
+	if under.x > st.pos.y + STEP + 0.2 and under.x > before + STEP: # the wall of a quay
+		var along_x := plan.ground(out.x, st.pos.z).x
+		var along_z := plan.ground(st.pos.x, out.y).x
+		if along_x <= st.pos.y + STEP + 0.2:
+			out.y = st.pos.z
+		elif along_z <= st.pos.y + STEP + 0.2:
+			out.x = st.pos.x
+		else:
+			out = Vector2(st.pos.x, st.pos.z)
+		under = plan.ground(out.x, out.y)
+	if absf(out.x - x) + absf(out.y - z) > 0.001:
+		flat = Vector3(out.x - st.pos.x, 0.0, out.y - st.pos.z) / dt
+		if flat.length() > speed:
+			flat = flat.normalized() * speed
+
+	var floor_y := maxf(under.x, plan.top_under(out.x, out.y, RADIUS * 0.8, st.pos.y + STEP))
+	var y := st.pos.y + vy * dt
+	st.swims = under.y == CityPlan.WATER and floor_y < CityPlan.WATER_Y - FLOAT and y < CityPlan.WATER_Y - FLOAT + 0.05
+	if st.swims:
+		y = move_toward(maxf(y, st.pos.y - 3.0 * dt), CityPlan.WATER_Y - FLOAT, 3.0 * dt)
+		vy = 0.0
+		st.grounded = false
+	elif y <= floor_y or st.grounded and vy <= 0.0 and y < floor_y + 0.35:
+		y = floor_y
+		vy = 0.0
+		st.grounded = true
+	else:
+		st.grounded = false
+	st.pos = Vector3(out.x, y, out.y)
+	st.vel = Vector3(flat.x, vy, flat.z)
+
+
+## How far up the edge is that somebody pushing this way could climb, or 0.
+static func _edge_ahead(st: ActorState, dir: Vector3, plan: CityPlan) -> float:
+	var p := st.pos + dir * (RADIUS + 0.35)
+	var top := maxf(plan.top_under(p.x, p.z, 0.1, st.pos.y + CLIMB), plan.ground(p.x, p.z).x)
+	var up := top - st.pos.y
+	if up < STEP or up > CLIMB:
+		return 0.0
+	# There has to be room to stand up there.
+	var room := plan.push_out(p.x, p.z, 0.2, top + 0.1, top + HEIGHT)
+	return up if absf(room.x - p.x) + absf(room.y - p.z) < 0.01 else 0.0

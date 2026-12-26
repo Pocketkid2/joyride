@@ -1,0 +1,23 @@
+# Keeps a Joyride server running on a Linux machine that is always on. See "Host a
+# server" in the README for the four commands that put it to work.
+[Unit]
+Description=Joyride server
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=joyride
+# Put options behind it: --help lists them all.
+ExecStart=/opt/joyride/Joyride/host-a-server.sh --max-players=32
+Restart=always
+RestartSec=5
+
+# It needs nothing on this machine but its own folder.
+ProtectSystem=strict
+ReadWritePaths=/opt/joyride
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,129 @@
+class_name Protocol
+extends RefCounted
+## Wire format. Every packet starts with one byte naming its type; all numbers are
+## little-endian. docs/NETCODE.md has the reasons.
+
+# --- client to server
+const C_HELLO := 1 ## u16 protocol (stays first for ever), string name, string token of this copy of the game
+const C_INPUT := 2 ## u32 newest snapshot received, u32 newest seq, u8 count, then commands, newest first
+const C_BUY := 3 ## u8 thing in the shop
+const C_CHAT := 4 ## string
+const C_LEAVE := 5
+
+# --- server to client
+const S_WELCOME := 16 ## u16 own entity, u32 seed of the city, u32 its fingerprint, u32 tick
+const S_REJECT := 17 ## string why
+const S_SNAPSHOT := 18 ## see GameServer._snapshot_for
+const S_ENTER := 19 ## u32 tick, u8 n, n x (what never changes, what does): now you see them
+const S_GONE := 20 ## u32 tick, u8 n, n x u16: and now you do not
+const S_ROSTER := 21 ## u8 n, n x (u16 entity, string name): everybody who is playing
+const S_BOARD := 22 ## u8 n, n x (u16 entity, u32 cash, u16 ping, i16 x, i16 z, u8 heat level | 8 if they have cargo)
+const S_SHOT := 23 ## u16 who, u8 weapon, v3 from, u8 n, n x (direction, u8 metres / 2)
+const S_HIT := 24 ## to the shooter: u16 whom, u8 damage, u8 1 if that was the end
+const S_HURT := 25 ## u8 damage, v3 from where
+const S_BOOM := 26 ## v3
+const S_NOTE := 27 ## u8 tone, string
+const S_CHAT := 28 ## string who, string what
+const S_DROPS := 29 ## u8 n, n x (u16 id, v3, u16 pay, u8 1 if the tide brought it)
+const S_JOB := 30 ## u8 1 if you have cargo, v3 where to, u16 seconds, u16 pay
+const S_BUMP := 31 ## u16 car, u8 how hard
+
+enum { PERSON, CAR, CRATE } ## kinds of entity: the lowest two bits of their flags
+enum { NOTE_PLAIN, NOTE_GOOD, NOTE_BAD }
+
+# Flags of a person
+const P_ALIVE := 4
+const P_AIMS := 8
+const P_IN_CAR := 16
+const P_SWIMS := 32
+const P_FIRED := 64
+# and of a car
+const V_BRAKES := 4
+const V_SIREN := 8
+const V_HORN := 16
+const V_BURNS := 32
+const V_DEAD := 64
+const V_DRIVEN := 128
+
+
+static func writer(type: int) -> StreamPeerBuffer:
+	var w := StreamPeerBuffer.new()
+	w.put_u8(type)
+	return w
+
+
+static func reader(data: PackedByteArray) -> StreamPeerBuffer:
+	var r := StreamPeerBuffer.new()
+	r.data_array = data
+	return r
+
+
+static func put_v3(w: StreamPeerBuffer, v: Vector3) -> void:
+	w.put_float(v.x)
+	w.put_float(v.y)
+	w.put_float(v.z)
+
+
+static func get_v3(r: StreamPeerBuffer) -> Vector3:
+	var x := r.get_float()
+	var y := r.get_float()
+	return Vector3(x, y, r.get_float())
+
+
+## Text that somebody sent, or nothing if it is no text. The engine's own way of
+## reading it writes an error to the log for that, as often as somebody likes.
+static func get_text(r: StreamPeerBuffer) -> String:
+	if r.get_available_bytes() < 4:
+		return ""
+	var n := r.get_u32()
+	if n > r.get_available_bytes():
+		return ""
+	var data: PackedByteArray = r.get_data(n)[1]
+	var k := 0
+	while k < n:
+		var b := data[k]
+		var more := 0 if b < 0x80 else (1 if b >> 5 == 6 else (2 if b >> 4 == 14 else (3 if b >> 3 == 30 else -1)))
+		if b == 0 or more < 0 or k + more >= n:
+			return ""
+		var code := b if more == 0 else b & (0x3F >> more)
+		for m in more:
+			k += 1
+			if data[k] >> 6 != 2:
+				return ""
+			code = code << 6 | data[k] & 0x3F
+		if code < [0, 0x80, 0x800, 0x10000][more] or code > 0x10FFFF or code >= 0xD800 and code < 0xE000:
+			return ""
+		k += 1
+	return data.get_string_from_utf8()
+
+
+## A place in 8 bytes: half a millimetre sideways, up to 4 km from the middle, and
+## 8 mm up and down.
+static func put_pos(w: StreamPeerBuffer, p: Vector3) -> void:
+	var x := clampi(roundi((p.x + 4096.0) * 2048.0), 0, 0xFFFFFF)
+	var z := clampi(roundi((p.z + 4096.0) * 2048.0), 0, 0xFFFFFF)
+	w.put_u16(x & 0xFFFF)
+	w.put_u16(z & 0xFFFF)
+	w.put_u16((x >> 16) | (z >> 16) << 8)
+	w.put_u16(clampi(roundi((p.y + 64.0) * 128.0), 0, 0xFFFF))
+
+
+static func get_pos(r: StreamPeerBuffer) -> Vector3:
+	var x := r.get_u16()
+	var z := r.get_u16()
+	var high := r.get_u16()
+	x |= (high & 255) << 16
+	z |= (high >> 8) << 16
+	return Vector3(x / 2048.0 - 4096.0, r.get_u16() / 128.0 - 64.0, z / 2048.0 - 4096.0)
+
+
+static func put_dir(w: StreamPeerBuffer, d: Vector3) -> void:
+	w.put_16(clampi(roundi(d.x * 32767.0), -32767, 32767))
+	w.put_16(clampi(roundi(d.y * 32767.0), -32767, 32767))
+	w.put_16(clampi(roundi(d.z * 32767.0), -32767, 32767))
+
+
+static func get_dir(r: StreamPeerBuffer) -> Vector3:
+	var x := r.get_16()
+	var y := r.get_16()
+	return Vector3(x, y, r.get_16()) / 32767.0

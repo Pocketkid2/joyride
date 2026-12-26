@@ -1,0 +1,1208 @@
+class_name GameServer
+extends Node
+## The city as it really is. Owns every player, car and passer-by, decides what
+## happens to them, and tells each client the part of it that is near them.
+##
+## Two speeds: players and the cars they drive move 60 times a second, by the same
+## code the client predicts with. Everything else moves 20 times a second, right
+## before a snapshot.
+
+const DT := NetConfig.TICK_DT
+const RATE := NetConfig.TICK_RATE
+const RESPAWN_TICKS := 4 * RATE
+const PROTECT_TICKS := 3 * RATE
+const START_CASH := 150
+const CELL := 32.0
+
+## What the shops sell: name, price, weapon it is or is for (-1 for none), ammunition.
+const GOODS: Array[Array] = [
+	["Tern pistol", 200, WeaponDB.TERN, 36],
+	["Rook submachine gun", 900, WeaponDB.ROOK, 96],
+	["Breaker shotgun", 1300, WeaponDB.BREAKER, 24],
+	["Ammunition for all you have", 90, -1, 1],
+	["Bandages: back to full health", 60, -1, 0],
+]
+
+# --- set before the node enters the tree
+var port := NetConfig.DEFAULT_PORT
+var max_players := 16
+var per_address := 8
+var city_seed := 1
+var keeps_ledger := true
+var quit_when_empty := false
+var print_stats := false
+var with_police := true ## off, and without spread, for measuring how shots land
+var with_spread := true
+var lag_compensation := true
+var start_at := Vector2.INF ## instead of the first clinic
+var net_lag_ms := 0.0
+var net_jitter_ms := 0.0
+var net_loss := 0.0
+
+# --- state
+var transport: NetTransport
+var plan: CityPlan
+var graph: RoadGraph
+var traffic: Traffic
+var crowd: Crowd
+var police: Police
+var runs: Runs
+var ledger: Ledger
+var tick := 0
+var ents := {} ## number -> Ent
+var players := {} ## ENet peer -> ServerPlayer
+var loose: Array[Car] = [] ## every car that is neither in traffic nor the police's
+var bodies: Array[Person] = [] ## officers who fell; walkers look after their own
+var runs_done := 0
+
+var _greeting := {} ## peer -> tick by which it has to say hello
+var _next_eid := 1
+var _rng := RandomNumberGenerator.new()
+var _dice := RandomNumberGenerator.new() ## where bullets go, and nothing else
+var _car_cells := {}
+var _person_cells := {}
+var _blockers := {}
+var _scratch := StreamPeerBuffer.new()
+var _idle := InputCmd.new()
+var _usec := 0
+var _usec_max := 0
+var _ticks := 0
+var _stats_at := 0
+var _empty_for := 0
+var _bytes_seen := 0
+var _busy := {} ## what each part of the tick has cost, for --stats
+
+
+func _ready() -> void:
+	_rng.randomize()
+	_dice.randomize()
+	plan = CityPlan.new(city_seed)
+	graph = RoadGraph.new(plan)
+	traffic = Traffic.new(self)
+	crowd = Crowd.new(self)
+	police = Police.new(self)
+	runs = Runs.new(self)
+	if keeps_ledger:
+		ledger = Ledger.new()
+	transport = NetTransport.new()
+	add_child(transport)
+	transport.sim_lag_ms = net_lag_ms
+	transport.sim_jitter_ms = net_jitter_ms
+	transport.sim_loss = net_loss
+	transport.peer_connected.connect(_on_peer)
+	transport.peer_disconnected.connect(_on_gone)
+	transport.packet.connect(_on_packet)
+	var err := transport.host(port, max_players)
+	if err != OK:
+		printerr("Cannot listen on UDP port %d: %s" % [port, error_string(err)])
+		get_tree().quit(1)
+		return
+	print("Joyride server on UDP port %d, city %d, up to %d players. %s." % [port, city_seed, max_players, BuildInfo.text()])
+
+
+func _exit_tree() -> void:
+	if ledger:
+		for p: ServerPlayer in players.values():
+			ledger.store(p)
+		ledger.save()
+
+
+func _physics_process(_delta: float) -> void:
+	transport.poll()
+	if players.is_empty():
+		_nobody_here()
+		transport.flush()
+		return
+	_empty_for = 0
+	step()
+	transport.flush()
+
+
+func _nobody_here() -> void:
+	if not ents.is_empty():
+		for e: Ent in ents.values():
+			remove(e)
+		runs.crates.clear()
+		loose.clear()
+		bodies.clear()
+		traffic.step(0.0)
+		crowd.step(0.0)
+		police.step(0.0)
+	_empty_for += 1
+	if quit_when_empty and _empty_for > 20 * RATE:
+		get_tree().quit()
+
+
+func step() -> void:
+	var t0 := Time.get_ticks_usec()
+	tick += 1
+	for p: ServerPlayer in players.values():
+		_run_player(p)
+	var t1 := _spent("players", t0)
+	police.drive(DT)
+	for car in loose:
+		if car.awake() and (car.riders[0] == null or car.riders[0].owner == null or car.riders[0].owner.starved > 20):
+			CarMotor.step(car.st, _idle, plan, DT)
+			car.st.snap()
+			_after_car(car)
+	_collide_cars()
+	_run_over()
+	t1 = _spent("cars", t1)
+	if tick % NetConfig.SNAPSHOT_INTERVAL == 0:
+		_index()
+		traffic.step(NetConfig.SLOW_DT)
+		t1 = _spent("traffic", t1)
+		crowd.step(NetConfig.SLOW_DT)
+		t1 = _spent("crowd", t1)
+		police.step(NetConfig.SLOW_DT)
+		_burn(NetConfig.SLOW_DT)
+		t1 = _spent("police", t1)
+		for e: Ent in ents.values():
+			e.refresh(tick, _scratch)
+		t1 = _spent("pack", t1)
+		_send_snapshots()
+		t1 = _spent("send", t1)
+	match tick % 15:
+		1:
+			traffic.populate()
+			_clear_wrecks()
+		4:
+			crowd.populate()
+		7:
+			police.populate(0.25)
+		10:
+			if tick % 30 == 10:
+				runs.step()
+	t1 = _spent("populate", t1)
+	if tick % RATE == 0:
+		_every_second()
+	var used := Time.get_ticks_usec() - t0
+	_usec += used
+	_usec_max = maxi(_usec_max, used)
+	_ticks += 1
+	if print_stats and tick % (5 * RATE) == 0:
+		_print_stats()
+
+
+func _spent(what: String, since: int) -> int:
+	var now := Time.get_ticks_usec()
+	_busy[what] = _busy.get(what, 0) + now - since
+	return now
+
+
+# ------------------------------------------------------------ entities
+
+func add(e: Ent) -> void:
+	while ents.has(_next_eid) or _next_eid == 0:
+		_next_eid = (_next_eid + 1) & 0xFFFF
+	e.eid = _next_eid
+	_next_eid = (_next_eid + 1) & 0xFFFF
+	ents[e.eid] = e
+	e.describe()
+	e.refresh(tick, _scratch)
+
+
+func remove(e: Ent) -> void:
+	if e.gone:
+		return
+	e.gone = true
+	ents.erase(e.eid)
+	for p: ServerPlayer in players.values():
+		if p.knows.erase(e.eid):
+			p.going.append(e.eid)
+	if e is Car:
+		var car: Car = e
+		for k in 4:
+			if car.riders[k] != null:
+				_leave_car(car.riders[k])
+		traffic.forget(car)
+		loose.erase(car)
+		if car.officer != null:
+			car.officer.beat = null
+			car.officer = null
+
+
+func nearest_player(at: Vector3) -> float:
+	var best := 1e18
+	for p: ServerPlayer in players.values():
+		best = minf(best, p.body.pos.distance_squared_to(at))
+	return sqrt(best)
+
+
+func _cell(p: Vector3) -> Vector2i:
+	return Vector2i(floori(p.x / CELL), floori(p.z / CELL))
+
+
+## Who is in which square, worked out afresh for every snapshot.
+func _index() -> void:
+	_car_cells.clear()
+	_person_cells.clear()
+	_blockers.clear()
+	for e: Ent in ents.values():
+		if e.kind == Protocol.CRATE:
+			continue
+		var c := _cell(e.pos)
+		if e.kind == Protocol.CAR:
+			if not _car_cells.has(c):
+				_car_cells[c] = []
+			_car_cells[c].append(e)
+			var car: Car = e
+			if car.mode == Car.LANE or car.spot >= 0 and not car.touched and not car.awake():
+				continue
+		else:
+			var who: Person = e
+			if who.car != null:
+				continue
+			if not _person_cells.has(c):
+				_person_cells[c] = []
+			_person_cells[c].append(e)
+			if who.role == Person.WALKER and who.st.alive:
+				continue
+		if not _blockers.has(c):
+			_blockers[c] = []
+		_blockers[c].append(e)
+
+
+## How far ahead something stands that is not part of the traffic.
+func something_ahead(car: Car, reach: float) -> float:
+	var fwd := car.st.forward()
+	var c := _cell(car.pos)
+	var tip := _cell(car.pos + fwd * reach)
+	var best := 1e9
+	for cx in range(mini(c.x, tip.x), maxi(c.x, tip.x) + 1):
+		for cz in range(mini(c.y, tip.y), maxi(c.y, tip.y) + 1):
+			for e: Ent in _blockers.get(Vector2i(cx, cz), []):
+				var d := e.pos - car.pos
+				var along := d.dot(fwd)
+				if along < 0.5 or along > reach or absf(d.y) > 3.0:
+					continue
+				var wide := 1.35 if e.kind == Protocol.PERSON else 2.0
+				if absf(d.x * fwd.z - d.z * fwd.x) < wide:
+					best = minf(best, along - (0.0 if e.kind == Protocol.PERSON else 1.8))
+	return best
+
+
+func cars_around(at: Vector3) -> Array[Car]:
+	var out: Array[Car] = []
+	var c := _cell(at)
+	for dx in range(-1, 2):
+		for dz in range(-1, 2):
+			for car: Car in _car_cells.get(c + Vector2i(dx, dz), []):
+				if not car.gone:
+					out.append(car)
+	return out
+
+
+func car_near(at: Vector3, reach: float) -> Car:
+	var best: Car = null
+	var least := reach
+	for car in cars_around(at):
+		var d := CarMotor.off_from(car.st, at)
+		if d < least:
+			least = d
+			best = car
+	return best
+
+
+# ------------------------------------------------------------ players
+
+func _run_player(p: ServerPlayer) -> void:
+	var b := p.body
+	if not b.st.alive and tick >= p.respawn_tick:
+		_spawn(p, plan.clinics)
+	var cmd := p.take_command()
+	if cmd == null:
+		return
+	_run_command(p, cmd)
+	while p.inputs.size() > 2 and p.owed >= 1.0:
+		p.owed -= 1.0
+		_run_command(p, p.inputs.pop_front())
+	p.owed = minf(p.owed + 0.02, 30.0) if p.owed < 3.0 else maxf(p.owed - 0.05, 3.0)
+
+
+func _run_command(p: ServerPlayer, cmd: InputCmd) -> void:
+	var st := p.body.st
+	var fresh := cmd.buttons & ~st.held
+	var around: Array[CarState] = []
+	if st.car == 0:
+		for car in cars_around(st.pos):
+			if car.mode == Car.LOOSE and car.riders[0] == null and car.pos.distance_squared_to(st.pos) < 16.0:
+				around.append(car.st)
+	var car := p.body.car
+	var shot := PlayerSim.step(st, car.st if car != null else null, cmd, plan, DT, around)
+	p.last_seq = cmd.seq
+	p.last_cmd = cmd
+	p.body.pos = st.pos
+	p.body.yaw = st.yaw
+	if car != null and st.seat == 0:
+		car.horn = cmd.buttons & InputCmd.HORN != 0
+		_after_car(car)
+	if not st.alive:
+		return
+	if fresh & InputCmd.USE:
+		_use(p)
+	if fresh & InputCmd.TAKE:
+		runs.take(p)
+	if shot != null:
+		_shoot(p, shot, cmd)
+
+
+func _after_car(car: Car) -> void:
+	car.pos = car.st.pos
+	car.yaw = car.st.yaw
+	if car.st.bump > 3.5:
+		_tell_bump(car, car.st.bump)
+		damage_car(car, (car.st.bump - 3.0) * 1.5, null)
+
+
+func _spawn(p: ServerPlayer, at: PackedVector3Array) -> void:
+	var st := p.body.st
+	var best := at[0]
+	for q in at:
+		if q.distance_squared_to(st.pos) < best.distance_squared_to(st.pos):
+			best = q
+	st.pos = best + Vector3(_rng.randf_range(-1.0, 1.0), 0.1, _rng.randf_range(-1.0, 1.0))
+	st.vel = Vector3.ZERO
+	st.health = ActorState.MAX_HEALTH
+	st.alive = true
+	st.car = 0
+	st.seat = 0
+	st.reload_left = 0.0
+	st.spawns = (st.spawns + 1) & 255
+	p.body.pos = st.pos
+	p.heat = 0.0
+	p.protect_until = tick + PROTECT_TICKS
+
+
+# ------------------------------------------------------------ getting in and out
+
+func _use(p: ServerPlayer) -> void:
+	var b := p.body
+	if b.car != null:
+		if b.car.st.vel.length() < 9.0:
+			b.car.left_at = tick
+			_leave_car(b)
+		return
+	var car := car_near(b.st.pos, CarMotor.GET_IN)
+	if car == null or car.st.dead or car.st.vel.length() > 7.0:
+		return
+	if car.mode == Car.POLICE:
+		if car.officer == null:
+			return # somebody is in it
+		car.officer.beat = null
+		car.officer = null
+		car.mode = Car.LOOSE
+		car.target = null
+		loose.append(car)
+		police.report(p, 25.0, b.st.pos, 60.0)
+	elif car.mode == Car.LANE:
+		traffic.let_go(car)
+		loose.append(car)
+		crowd.bail_out(beside(car, -1.0), car.driver_look)
+		crowd.scare(car.pos, 14.0)
+		police.report(p, 14.0, b.st.pos, 45.0)
+	elif not car.touched and car.riders[0] == null:
+		police.report(p, 8.0, b.st.pos, 30.0)
+	var seat := car.free_seat()
+	if seat < 0:
+		return
+	car.touched = true
+	car.riders[seat] = b
+	b.car = car
+	b.st.car = car.eid
+	b.st.seat = seat
+	b.st.reload_left = 0.0
+	PlayerSim.ride(b.st, car.st)
+
+
+func _leave_car(b: Person) -> void:
+	var car := b.car
+	if car == null:
+		return
+	car.riders[b.st.seat] = null
+	if b.st.seat == 0:
+		car.horn = false
+	b.car = null
+	b.st.pos = beside(car, 1.0 if b.st.seat % 2 == 1 else -1.0)
+	b.st.vel = car.st.vel * 0.4
+	b.st.car = 0
+	b.st.seat = 0
+	b.pos = b.st.pos
+
+
+## Room to stand next to a car, on the side asked for if there is any.
+func beside(car: Car, side: float) -> Vector3:
+	var fwd := car.st.forward()
+	var right := Vector3(-fwd.z, 0.0, fwd.x)
+	var off := CarDB.HALF_WIDE[car.st.model] + 0.6
+	for d: Vector3 in [right * side * off, right * -side * off, fwd * -(CarDB.HALF_LONG[car.st.model] + 0.6), fwd * (CarDB.HALF_LONG[car.st.model] + 0.6)]:
+		var at := car.st.pos + d
+		if plan.push_out(at.x, at.z, 0.34, car.st.pos.y + 0.5, car.st.pos.y + 1.7).distance_to(Vector2(at.x, at.z)) < 0.05:
+			at.y = maxf(plan.ground(at.x, at.z).x, car.st.pos.y if car.st.pos.y < CityPlan.WATER_Y else -1e9)
+			return at
+	return car.st.pos + Vector3(0, 1.6, 0)
+
+
+# ------------------------------------------------------------ cars against things
+
+func _collide_cars() -> void:
+	var moving: Array[Car] = []
+	for car in loose:
+		if car.awake():
+			moving.append(car)
+	moving.append_array(police.cars)
+	for a in moving:
+		if a.gone:
+			continue
+		for b in cars_around(a.pos):
+			if b == a or b.eid < a.eid and b.mode != Car.LANE and b.awake():
+				continue
+			if a.pos.distance_squared_to(b.pos) > 36.0:
+				continue
+			var hit := (a.st.vel - b.st.vel).length()
+			var fixed := b.mode == Car.LANE and hit < 4.5
+			var into := CarMotor.collide(a.st, b.st, fixed)
+			if into <= 0.0:
+				continue
+			if b.mode == Car.LANE and into > 4.0:
+				traffic.let_go(b)
+				loose.append(b)
+				crowd.bail_out(beside(b, -1.0), b.driver_look)
+			a.pos = a.st.pos
+			b.pos = b.st.pos
+			if into < 2.0:
+				continue
+			_tell_bump(a, into)
+			var pa := a.riders[0].owner if a.riders[0] != null else null
+			var pb := b.riders[0].owner if b.riders[0] != null else null
+			damage_car(a, (into - 1.5) * 1.3, pb)
+			damage_car(b, (into - 1.5) * 1.8, pa)
+			if pa != null and into > 4.0:
+				crowd.scare(a.pos, 12.0)
+				police.report(pa, 12.0 if b.mode == Car.POLICE else 3.0, a.pos, 35.0)
+
+
+func _run_over() -> void:
+	for car in loose:
+		if car.st.vel.length_squared() > 12.0:
+			_mow(car)
+	for car in police.cars:
+		if car.st.vel.length_squared() > 30.0:
+			_mow(car)
+
+
+func _mow(car: Car) -> void:
+	var speed := car.st.vel.length()
+	var fwd := car.st.forward()
+	var c := _cell(car.pos)
+	var by := car.riders[0].owner if car.riders[0] != null else null
+	for dx in range(-1, 2):
+		for dz in range(-1, 2):
+			for who: Person in _person_cells.get(c + Vector2i(dx, dz), []):
+				if who.gone or not who.st.alive or who.car != null or tick - who.run_over < 40:
+					continue
+				var d := who.st.pos - car.st.pos
+				if absf(d.y) > 1.6 or absf(d.dot(fwd)) > CarDB.HALF_LONG[car.st.model] + 0.35 or absf(d.x * fwd.z - d.z * fwd.x) > CarDB.HALF_WIDE[car.st.model] + 0.3:
+					continue
+				if car.mode == Car.POLICE and who.role != Person.PLAYER:
+					continue
+				who.run_over = tick
+				crowd.scare(car.pos, 25.0)
+				if by != null and who.role != Person.PLAYER:
+					police.report(by, 10.0, car.pos, 45.0)
+				who.st.vel += car.st.vel * 0.8 + Vector3(0, 3.0, 0)
+				hurt(who, speed * (6.5 if who.role != Person.PLAYER else 3.6), by, car.pos)
+
+
+func damage_car(car: Car, amount: float, by: ServerPlayer) -> void:
+	if car.st.dead or amount <= 0.0:
+		return
+	car.health -= amount * CarDB.TOUGH[car.st.model]
+	if by != null:
+		car.last_hit_by = by
+	if car.health <= 0.0:
+		_explode(car)
+
+
+func _explode(car: Car) -> void:
+	car.health = 0.0
+	car.st.dead = true
+	car.left_at = tick
+	var by := car.last_hit_by
+	if car.mode == Car.LANE:
+		traffic.let_go(car)
+		loose.append(car)
+	elif car.mode == Car.POLICE:
+		car.mode = Car.LOOSE
+		loose.append(car)
+		if by != null:
+			police.report(by, 30.0, car.pos, 120.0)
+	var at := car.pos + Vector3(0, 0.8, 0)
+	var w := Protocol.writer(Protocol.S_BOOM)
+	Protocol.put_v3(w, at)
+	_tell_near(at, 400.0, w.data_array, true)
+	for rider in car.riders.duplicate():
+		if rider != null:
+			_leave_car(rider)
+			hurt(rider, 500.0, by, at)
+	crowd.scare(at, 70.0)
+	for e: Ent in ents.values():
+		var d := e.pos.distance_to(at)
+		if d > 8.0 or e == car:
+			continue
+		var share := 1.0 - d / 8.0
+		if e is Person and (e as Person).car == null:
+			hurt(e, 150.0 * share, by, at)
+		elif e is Car:
+			damage_car(e, 75.0 * share, by)
+
+
+## Cars that are nearly done for burn, and what has sunk is lost.
+func _burn(dt: float) -> void:
+	for car: Car in loose.duplicate():
+		if car.st.dead:
+			if car.health > 0.0: # drowned: out one goes
+				car.health = 0.0
+				car.left_at = tick
+				for rider in car.riders.duplicate():
+					if rider != null:
+						_leave_car(rider)
+						rider.st.pos.y = CityPlan.WATER_Y - FootMotor.FLOAT
+		elif car.health < 25.0:
+			damage_car(car, 3.5 * dt / CarDB.TOUGH[car.st.model], null)
+
+
+func _clear_wrecks() -> void:
+	for car: Car in loose.duplicate():
+		if car.riders != [null, null, null, null]:
+			continue
+		var far := nearest_player(car.pos)
+		var since := tick - car.left_at
+		if car.spot >= 0 and not car.touched and not car.st.dead:
+			if far > Traffic.PARKED_NEAR + 45.0:
+				remove(car)
+		elif far > 240.0 or far > 60.0 and since > 60 * RATE or car.st.dead and since > 40 * RATE:
+			remove(car)
+	for k in range(bodies.size() - 1, -1, -1):
+		if tick - bodies[k].dead_since > Crowd.LIE_TICKS:
+			remove(bodies[k])
+			bodies.remove_at(k)
+
+
+# ------------------------------------------------------------ shots and wounds
+
+func _shoot(p: ServerPlayer, shot: PlayerSim.Shot, cmd: InputCmd) -> void:
+	var b := p.body
+	b.fired_until = tick + 20
+	var w := shot.weapon
+	var from := PlayerSim.eye(b.st, b.car.st if b.car != null else null)
+	var ahead := Vector3.FORWARD.rotated(Vector3.RIGHT, shot.pitch).rotated(Vector3.UP, shot.yaw)
+	var spread := (WeaponDB.SPREAD[w] * (1.0 if shot.aimed else 2.0) + (0.02 if b.car != null else 0.0)) * (1.0 if with_spread else 0.0)
+	var dirs: Array = []
+	for k in WeaponDB.PELLETS[w]:
+		dirs.append((ahead + Vector3(_dice.randfn(0, spread), _dice.randfn(0, spread), _dice.randfn(0, spread)) * 0.6).normalized())
+	# What they saw, but no further back than their connection explains.
+	var at := clampf(cmd.render_tick, tick - p.rewind, tick) if lag_compensation else -1.0
+	fire(b, p, w, from, dirs, at, 1.0)
+	if w != WeaponDB.FISTS:
+		crowd.scare(b.pos, 45.0)
+		police.report(p, 5.0, b.pos, 60.0)
+
+
+## Bullets fly at once here. `at` is the tick at which others are looked for, -1
+## for now.
+func fire(who: Person, by: ServerPlayer, weapon: int, from: Vector3, dirs: Array, at: float, scale: float) -> void:
+	var targets: Array[Ent] = []
+	if by != null:
+		targets.append_array(by.near)
+	else:
+		for p: ServerPlayer in players.values():
+			targets.append(p.body)
+			if p.body.car != null:
+				targets.append(p.body.car)
+	var w := Protocol.writer(Protocol.S_SHOT)
+	w.put_u16(who.eid)
+	w.put_u8(weapon)
+	Protocol.put_v3(w, from)
+	w.put_u8(dirs.size())
+	var reach := WeaponDB.REACH[weapon]
+	for dir: Vector3 in dirs:
+		var best := plan.ray(from, dir, reach)
+		var hit: Ent = null
+		var head := false
+		for e in targets:
+			if e == who or e.gone or e == who.car:
+				continue
+			if e.kind == Protocol.PERSON:
+				var person: Person = e
+				if not person.st.alive or person.car != null:
+					continue
+				var s := person.seen_at(at) if at >= 0.0 else Vector4(e.pos.x, e.pos.y, e.pos.z, e.yaw)
+				var d := _ray_person(from, dir, s, 0.32 if weapon != WeaponDB.FISTS else 0.75)
+				if d < best:
+					best = d
+					hit = e
+					head = weapon != WeaponDB.FISTS and from.y + dir.y * d > s.y + 1.48
+			elif e.kind == Protocol.CAR:
+				var s := e.seen_at(at) if at >= 0.0 else Vector4(e.pos.x, e.pos.y, e.pos.z, e.yaw)
+				var d := _ray_car(from, dir, s, (e as Car).st.model)
+				if d < best:
+					best = d
+					hit = e
+					head = false
+		Protocol.put_dir(w, dir)
+		w.put_u8(clampi(int(best / 2.0), 0, 255))
+		if hit == null:
+			continue
+		var harm := WeaponDB.DAMAGE[weapon] * scale * (1.0 if best < reach * 0.5 else 0.7)
+		if hit is Person:
+			hurt(hit, harm * (2.2 if head else 1.0), by, from)
+		elif weapon != WeaponDB.FISTS:
+			damage_car(hit, harm * 0.32, by)
+			for rider: Person in (hit as Car).riders:
+				if rider != null:
+					hurt(rider, harm * 0.35, by, from)
+			if by != null and (hit as Car).mode == Car.POLICE:
+				police.report(by, 6.0, from, 80.0)
+	_tell_near(from, 260.0, w.data_array, false, by)
+
+
+static func _ray_person(from: Vector3, dir: Vector3, s: Vector4, r: float) -> float:
+	var dx := from.x - s.x
+	var dz := from.z - s.z
+	var a := dir.x * dir.x + dir.z * dir.z
+	if a < 1e-6:
+		return 1e9
+	var b := dx * dir.x + dz * dir.z
+	var c := dx * dx + dz * dz - r * r
+	var disc := b * b - a * c
+	if disc < 0.0:
+		return 1e9
+	var t := maxf((-b - sqrt(disc)) / a, 0.0)
+	if (-b + sqrt(disc)) / a < 0.0:
+		return 1e9
+	var y := from.y + dir.y * t - s.y
+	return t if y > 0.0 and y < 1.8 else 1e9
+
+
+static func _ray_car(from: Vector3, dir: Vector3, s: Vector4, model: int) -> float:
+	var f := Vector2(-sin(s.w), -cos(s.w))
+	var d := Vector2(from.x - s.x, from.z - s.z)
+	var t0 := 0.0
+	var t1 := 1e9
+	for k in 3:
+		var p := d.dot(f) if k == 0 else (d.x * -f.y + d.y * f.x if k == 1 else from.y - s.y - 0.75)
+		var v := dir.x * f.x + dir.z * f.y if k == 0 else (dir.x * -f.y + dir.z * f.x if k == 1 else dir.y)
+		var h := CarDB.HALF_LONG[model] if k == 0 else (CarDB.HALF_WIDE[model] if k == 1 else CarDB.HIGH[model] * 0.5)
+		if absf(v) < 1e-9:
+			if absf(p) > h:
+				return 1e9
+			continue
+		var a := (-h - p) / v
+		var b := (h - p) / v
+		t0 = maxf(t0, minf(a, b))
+		t1 = minf(t1, maxf(a, b))
+		if t0 > t1:
+			return 1e9
+	return t0
+
+
+func hurt(who: Person, amount: float, by: ServerPlayer, from: Vector3) -> void:
+	var st := who.st
+	if not st.alive or amount < 0.5:
+		return
+	var p := who.owner
+	if p != null:
+		if tick < p.protect_until:
+			return
+		p.last_hurt = tick
+		var w := Protocol.writer(Protocol.S_HURT)
+		w.put_u8(clampi(int(amount), 1, 255))
+		Protocol.put_v3(w, from)
+		transport.send(p.peer, w.data_array, true)
+	st.health = maxi(st.health - maxi(int(amount), 1), 0)
+	var dead := st.health <= 0
+	if by != null and by.body != who:
+		var w := Protocol.writer(Protocol.S_HIT)
+		w.put_u16(who.eid)
+		w.put_u8(clampi(int(amount), 1, 255))
+		w.put_u8(int(dead))
+		transport.send(by.peer, w.data_array, true)
+		if who.role == Person.OFFICER:
+			police.report(by, 32.0 if dead else 14.0, who.pos, 100.0)
+		elif who.role == Person.WALKER:
+			police.report(by, 20.0 if dead else 9.0, who.pos, 50.0)
+		elif dead:
+			police.report(by, 16.0, who.pos, 50.0)
+	if who.role == Person.WALKER:
+		who.scared = 10.0
+		who.scare_from = from
+	if dead:
+		_die(who, by)
+
+
+func _die(who: Person, by: ServerPlayer) -> void:
+	who.st.alive = false
+	who.dead_since = tick
+	if who.car != null:
+		_leave_car(who)
+	if who.role == Person.OFFICER:
+		if who.beat != null:
+			who.beat.officer = null
+			who.beat.target = null
+		bodies.append(who)
+		return
+	var p := who.owner
+	if p == null:
+		return
+	p.respawn_tick = tick + RESPAWN_TICKS
+	runs.drop(p)
+	var fee := mini(p.cash / 10, 250)
+	p.cash -= fee
+	note(p, Protocol.NOTE_BAD, "%s The clinic takes %s." % ["%s got you." % by.name if by != null and by != p else "That was too much.", Money.text(fee)])
+
+
+## The police have somebody. It costs them their cargo and some of their money.
+func arrest(p: ServerPlayer) -> void:
+	if not p.body.st.alive or tick < p.protect_until:
+		return
+	var fine := mini(p.cash / 6, 500)
+	p.cash -= fine
+	p.cargo = null
+	send_job(p)
+	_leave_car(p.body)
+	_spawn(p, plan.stations)
+	note(p, Protocol.NOTE_BAD, "Arrested. They kept the cargo, and %s." % Money.text(fine))
+
+
+# ------------------------------------------------------------ now and then
+
+func _every_second() -> void:
+	for p: ServerPlayer in players.values():
+		transport.ping(p.peer)
+		var rtt := transport.round_trip(p.peer)
+		p.ping_ms = int(rtt.x)
+		p.rewind = minf((rtt.x + rtt.y) * 0.001 * RATE + NetConfig.INTERP_TICKS + NetConfig.REWIND_SLACK, NetConfig.MAX_REWIND_TICKS)
+		var st := p.body.st
+		if st.alive and st.health < 100 and tick - p.last_hurt > 8 * RATE:
+			st.health = mini(st.health + 4, 100)
+	for peer: int in _greeting.keys():
+		if tick > _greeting[peer]:
+			_greeting.erase(peer)
+			transport.kick(peer)
+	var w := Protocol.writer(Protocol.S_BOARD)
+	w.put_u8(players.size())
+	for p: ServerPlayer in players.values():
+		w.put_u16(p.body.eid)
+		w.put_u32(p.cash)
+		w.put_u16(clampi(p.ping_ms, 0, 65535))
+		w.put_16(int(p.body.pos.x))
+		w.put_16(int(p.body.pos.z))
+		w.put_u8(p.level() | (8 if p.cargo != null else 0))
+	_tell_all(w.data_array, false)
+	# A server can end at any moment, and nobody asks it first. So what somebody has
+	# earned or bought is on the disk soon, and how many bullets they have left later.
+	if ledger and tick % (3 * RATE) == 0:
+		for p: ServerPlayer in players.values():
+			if tick % (30 * RATE) == 0 or ledger.is_news(p):
+				ledger.store(p)
+		ledger.save()
+
+
+func _print_stats() -> void:
+	var now := Time.get_ticks_msec()
+	var secs := maxf((now - _stats_at) / 1000.0, 0.001)
+	var bytes := transport.bytes_out - _bytes_seen
+	var parts := PackedStringArray()
+	for k: String in _busy:
+		parts.append("%s %.2f" % [k, _busy[k] / 1000.0 / _ticks])
+	print("STATS players %d  entities %d (traffic %d, people %d, police %d)  tick %.2f ms avg %.1f max  %.1f KB/s to each  [%s]" % [
+			players.size(), ents.size(), traffic.cars.size(), crowd.walkers.size(), police.cars.size(), _usec / 1000.0 / _ticks, _usec_max / 1000.0,
+			bytes / 1024.0 / secs / maxi(players.size(), 1), ", ".join(parts)])
+	_stats_at = now
+	_bytes_seen = transport.bytes_out
+	_usec = 0
+	_usec_max = 0
+	_ticks = 0
+	_busy.clear()
+
+
+# ------------------------------------------------------------ whom to tell what
+
+## Which entities a player is told about, looked over five times a second.
+func _look_around(p: ServerPlayer) -> void:
+	var at := p.body.pos
+	var close: Array[Ent] = []
+	var mid: Array[Ent] = []
+	var far: Array[Ent] = []
+	var fresh: Array[Ent] = []
+	for e: Ent in ents.values():
+		if e == p.body:
+			continue
+		var d := e.pos.distance_squared_to(at)
+		var known := p.knows.has(e.eid)
+		var reach := NetConfig.SEE_CARS
+		if e.kind != Protocol.CAR and not (e.kind == Protocol.PERSON and (e as Person).car != null):
+			reach = NetConfig.SEE_PEOPLE
+		if known:
+			reach += NetConfig.HYSTERESIS
+		if d > reach * reach:
+			if known:
+				p.knows.erase(e.eid)
+				p.going.append(e.eid)
+			continue
+		if not known:
+			fresh.append(e)
+		if d < NetConfig.NEAR * NetConfig.NEAR:
+			close.append(e)
+		elif d < NetConfig.MID * NetConfig.MID:
+			mid.append(e)
+		else:
+			far.append(e)
+	p.stride.resize(close.size() + mid.size() + far.size())
+	p.stride.fill(4)
+	for k in close.size() + mid.size():
+		p.stride[k] = 1 if k < close.size() else 2
+	close.append_array(mid)
+	close.append_array(far)
+	p.near = close
+	_tell_gone(p)
+	var k := 0
+	while k < fresh.size():
+		var w := Protocol.writer(Protocol.S_ENTER)
+		w.put_u32(tick)
+		w.put_u8(0)
+		var n := 0
+		while k < fresh.size() and n < 255 and w.get_size() < 1100:
+			var e := fresh[k]
+			w.put_u8(e.kind)
+			w.put_data(e.fixed)
+			w.put_data(e.blob)
+			p.knows[e.eid] = e.version
+			n += 1
+			k += 1
+		var data := w.data_array
+		data[5] = n
+		transport.send(p.peer, data, true)
+
+
+func _tell_gone(p: ServerPlayer) -> void:
+	var from := 0
+	while from < p.going.size():
+		var part := p.going.slice(from, from + 250)
+		var w := Protocol.writer(Protocol.S_GONE)
+		w.put_u32(tick)
+		w.put_u8(part.size())
+		for eid in part:
+			w.put_u16(eid)
+		transport.send(p.peer, w.data_array, true)
+		from += 250
+	p.going.clear()
+
+
+func _send_snapshots() -> void:
+	var turn := tick / NetConfig.SNAPSHOT_INTERVAL
+	var n := 0
+	for p: ServerPlayer in players.values():
+		if (turn + n) % 4 == 0 or p.near.is_empty():
+			_look_around(p)
+		elif not p.going.is_empty():
+			_tell_gone(p)
+		n += 1
+		transport.send(p.peer, _snapshot_for(p, turn), false)
+
+
+## Tick, last command, the player's own state in full, and then whatever has
+## changed around them, the nearest first, until the packet is full. What did not
+## fit or got lost is still different from what they have, so it comes next time.
+func _snapshot_for(p: ServerPlayer, turn: int) -> PackedByteArray:
+	var w := Protocol.writer(Protocol.S_SNAPSHOT)
+	w.put_u32(tick)
+	w.put_32(p.last_seq)
+	w.put_u8(roundi(p.heat * 2.0))
+	w.put_u8(1 if p.level() > 0 and tick - p.seen_tick < RATE else 0)
+	w.put_u32(p.cash)
+	p.body.st.write(w)
+	if p.body.car != null:
+		p.body.car.st.write(w)
+	var room := NetConfig.SNAPSHOT_BYTES - w.get_size()
+	var had := PackedInt32Array()
+	for k in p.near.size():
+		var e := p.near[k]
+		if e.gone or p.knows.get(e.eid, -1) == e.version:
+			continue
+		if p.stride[k] > 1 and (turn + e.eid) % p.stride[k] != 0:
+			continue
+		room -= e.blob.size()
+		if room < 0:
+			break
+		w.put_data(e.blob)
+		had.append(e.eid)
+		had.append(e.version)
+	p.sent[turn] = had
+	p.sent.erase(turn - 40)
+	return w.data_array
+
+
+func _got(p: ServerPlayer, turn: int) -> void:
+	var had: Variant = p.sent.get(turn)
+	if had == null:
+		return
+	p.sent.erase(turn)
+	for k in range(0, had.size(), 2):
+		if p.knows.has(had[k]) and p.knows[had[k]] < had[k + 1]:
+			p.knows[had[k]] = had[k + 1]
+
+
+func _tell_all(data: PackedByteArray, reliable: bool) -> void:
+	for peer: int in players:
+		transport.send(peer, data, reliable)
+
+
+func _tell_near(at: Vector3, reach: float, data: PackedByteArray, reliable: bool, but: ServerPlayer = null) -> void:
+	for p: ServerPlayer in players.values():
+		if p != but and p.body.pos.distance_squared_to(at) < reach * reach:
+			transport.send(p.peer, data, reliable)
+
+
+func _tell_bump(car: Car, how: float) -> void:
+	var w := Protocol.writer(Protocol.S_BUMP)
+	w.put_u16(car.eid)
+	w.put_u8(clampi(int(how * 8.0), 0, 255))
+	_tell_near(car.pos, 90.0, w.data_array, false)
+
+
+func note(p: ServerPlayer, tone: int, text: String) -> void:
+	var w := Protocol.writer(Protocol.S_NOTE)
+	w.put_u8(tone)
+	w.put_utf8_string(text)
+	transport.send(p.peer, w.data_array, true)
+
+
+func note_all(tone: int, text: String) -> void:
+	for p: ServerPlayer in players.values():
+		note(p, tone, text)
+
+
+func send_job(p: ServerPlayer) -> void:
+	var w := Protocol.writer(Protocol.S_JOB)
+	w.put_u8(int(p.cargo != null))
+	if p.cargo != null:
+		Protocol.put_v3(w, p.cargo.goal)
+		w.put_u16(maxi((p.cargo_until - tick) / RATE, 0))
+		w.put_u16(p.cargo.pay)
+	transport.send(p.peer, w.data_array, true)
+
+
+func _drops_packet() -> PackedByteArray:
+	var w := Protocol.writer(Protocol.S_DROPS)
+	w.put_u8(mini(runs.crates.size(), 255))
+	for c in runs.crates.slice(0, 255):
+		w.put_u16(c.eid)
+		Protocol.put_v3(w, c.pos)
+		w.put_u16(c.pay)
+		w.put_u8(int(c.tide))
+	return w.data_array
+
+
+func send_drops() -> void:
+	_tell_all(_drops_packet(), true)
+
+
+func _roster() -> PackedByteArray:
+	var w := Protocol.writer(Protocol.S_ROSTER)
+	w.put_u8(players.size())
+	for p: ServerPlayer in players.values():
+		w.put_u16(p.body.eid)
+		w.put_utf8_string(p.name)
+	return w.data_array
+
+
+# ------------------------------------------------------------ who comes and goes
+
+func _on_peer(peer: int) -> void:
+	var from := transport.address(peer)
+	var many := 0
+	for other: int in transport.peers():
+		if transport.address(other) == from:
+			many += 1
+	if many > per_address and from != "127.0.0.1" and from != "::1" and from != "0:0:0:0:0:0:0:1":
+		transport.kick(peer)
+		return
+	_greeting[peer] = tick + 5 * RATE
+
+
+func _on_gone(peer: int) -> void:
+	_greeting.erase(peer)
+	var p: ServerPlayer = players.get(peer)
+	if p == null:
+		return
+	runs.drop(p)
+	if ledger:
+		ledger.store(p)
+		ledger.save()
+	players.erase(peer)
+	_leave_car(p.body)
+	remove(p.body)
+	p.body.owner = null
+	print("%s left." % p.name)
+	_tell_all(_roster(), true)
+	note_all(Protocol.NOTE_PLAIN, "%s left the city." % p.name)
+
+
+func _on_packet(peer: int, data: PackedByteArray) -> void:
+	if data.is_empty():
+		return
+	var r := Protocol.reader(data)
+	var type := r.get_u8()
+	var p: ServerPlayer = players.get(peer)
+	if p == null:
+		if type == Protocol.C_HELLO and _greeting.has(peer) and data.size() < 400:
+			_hello(peer, r)
+		return
+	match type:
+		Protocol.C_INPUT:
+			_commands(p, r, data.size())
+		Protocol.C_BUY:
+			if data.size() >= 2:
+				_buy(p, r.get_u8())
+		Protocol.C_CHAT:
+			if data.size() < 600 and tick - p.said_at > RATE / 2:
+				p.said_at = tick
+				var text := _tidy(Protocol.get_text(r), 160)
+				if text != "":
+					var w := Protocol.writer(Protocol.S_CHAT)
+					w.put_utf8_string(p.name)
+					w.put_utf8_string(text)
+					_tell_all(w.data_array, true)
+		Protocol.C_LEAVE:
+			_on_gone(peer)
+			transport.drop(peer)
+
+
+static func _tidy(text: String, most: int) -> String:
+	var out := ""
+	for ch in text:
+		if ch.unicode_at(0) >= 32 and ch.unicode_at(0) != 127:
+			out += ch
+	return out.strip_edges().left(most)
+
+
+func _hello(peer: int, r: StreamPeerBuffer) -> void:
+	# Only an identical copy of the game gets in: the client predicts with its own copy
+	# of the rules, and another copy predicts something else. The build comes first
+	# whatever the protocol, so that a client can always be told which one it needs.
+	var why := ""
+	var protocol := r.get_u16()
+	var build := BuildInfo.tidy(Protocol.get_text(r))
+	var other := protocol != NetConfig.PROTOCOL_VERSION or build != BuildInfo.id()
+	if other:
+		why = BuildInfo.refusal(BuildInfo.id(), build)
+		print(BuildInfo.refusal_note(BuildInfo.id(), build, _tidy(Protocol.get_text(r), 20)))
+	elif players.size() >= max_players:
+		why = "The server is full."
+	if why != "":
+		var w := Protocol.writer(Protocol.S_REJECT)
+		w.put_utf8_string(why)
+		if other:
+			w.put_utf8_string(BuildInfo.id())
+		transport.send(peer, w.data_array, true)
+		_greeting[peer] = tick + RATE # time to read it
+		return
+	_greeting.erase(peer)
+	var p := ServerPlayer.new()
+	p.peer = peer
+	p.name = _tidy(Protocol.get_text(r), 20)
+	if p.name == "":
+		p.name = "Stranger"
+	var word := Protocol.get_text(r)
+	p.token = word.sha256_text() if word.length() >= 16 else ""
+	for q: ServerPlayer in players.values():
+		if p.token != "" and q.token == p.token:
+			p.token = "" # the same copy twice: only the first one keeps what it earns
+	p.body = Person.new()
+	p.body.role = Person.PLAYER
+	p.body.owner = p
+	p.body.look = hash(p.name + word) & 0xFFFF
+	p.met = tick
+	var st := p.body.st
+	if not (ledger != null and p.token != "" and ledger.load_into(p)):
+		p.cash = START_CASH
+		st.owned = 1 | 1 << WeaponDB.TERN
+		st.spare[WeaponDB.TERN] = 36
+	for k in range(1, WeaponDB.COUNT):
+		if st.owned & (1 << k):
+			var n := mini(st.spare[k], WeaponDB.MAGAZINE[k])
+			st.mag[k] = n
+			st.spare[k] -= n
+	var start := plan.clinics[0]
+	if start_at.is_finite():
+		start = Vector3(start_at.x, plan.ground(start_at.x, start_at.y).x, start_at.y)
+	st.pos = start
+	_spawn(p, PackedVector3Array([start]))
+	add(p.body)
+	players[peer] = p
+	print("%s joined." % p.name)
+	var w := Protocol.writer(Protocol.S_WELCOME)
+	w.put_u16(p.body.eid)
+	w.put_u32(plan.city_seed)
+	w.put_u32(plan.fingerprint())
+	w.put_u32(tick)
+	transport.send(peer, w.data_array, true)
+	_tell_all(_roster(), true)
+	transport.send(peer, _drops_packet(), true)
+	for q: ServerPlayer in players.values():
+		if q != p:
+			note(q, Protocol.NOTE_PLAIN, "%s came to the city." % p.name)
+
+
+func _commands(p: ServerPlayer, r: StreamPeerBuffer, size: int) -> void:
+	if size < 14:
+		return
+	var newest := r.get_u32()
+	var before := r.get_u32()
+	var turn := newest / NetConfig.SNAPSHOT_INTERVAL
+	_got(p, turn)
+	for k in 32:
+		if before & (1 << k):
+			_got(p, turn - 1 - k)
+	var seq := r.get_u32()
+	var n := r.get_u8()
+	if n > 8 or size < 14 + n * InputCmd.WIRE_SIZE or seq > p.newest_seq + 600 and p.newest_seq >= 0:
+		return
+	var fresh: Array[InputCmd] = []
+	for k in n:
+		var c := InputCmd.read(r, seq - k)
+		if c.seq > p.newest_seq:
+			fresh.append(c)
+	for k in range(fresh.size() - 1, -1, -1):
+		if p.inputs.size() < 20:
+			p.inputs.append(fresh[k])
+	p.newest_seq = maxi(p.newest_seq, seq)
+
+
+func _buy(p: ServerPlayer, what: int) -> void:
+	if what >= GOODS.size() or not p.body.st.alive:
+		return
+	var near := false
+	for s in plan.shops:
+		if s.distance_to(p.body.pos) < 8.0:
+			near = true
+	var g: Array = GOODS[what]
+	if not near:
+		return
+	if p.cash < g[1]:
+		note(p, Protocol.NOTE_BAD, "That is %s more than you have." % Money.text(g[1] - p.cash))
+		return
+	var st := p.body.st
+	if g[2] >= 0:
+		st.owned |= 1 << g[2]
+		st.spare[g[2]] = mini(st.spare[g[2]] + g[3], 999)
+	elif g[3] == 1:
+		for k in range(1, WeaponDB.COUNT):
+			if st.owned & (1 << k):
+				st.spare[k] = mini(st.spare[k] + WeaponDB.AMMO_PACK[k], 999)
+	else:
+		st.health = ActorState.MAX_HEALTH
+	p.cash -= g[1]
+	note(p, Protocol.NOTE_GOOD, "%s: %s." % [g[0], Money.text(g[1])])

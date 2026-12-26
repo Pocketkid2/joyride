@@ -1,0 +1,58 @@
+class_name Ledger
+extends RefCounted
+## What people own, kept between visits. A copy of the game is known by the hash of
+## a word it made up for itself, so the file is of no use to whoever reads it.
+
+static var path := "user://ledger.json"
+
+var _rows := {}
+var _dirty := false
+
+
+func _init() -> void:
+	if FileAccess.file_exists(path):
+		var got: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+		if got is Dictionary:
+			_rows = got
+
+
+func load_into(p: ServerPlayer) -> bool:
+	var row: Variant = _rows.get(p.token)
+	if not (row is Dictionary):
+		return false
+	p.cash = clampi(int(row.get("cash", 0)), 0, 100000000)
+	p.body.st.owned = int(row.get("owned", 1)) & 15 | 1
+	var ammo: Variant = row.get("ammo", [])
+	if ammo is Array and ammo.size() == WeaponDB.COUNT:
+		for k in WeaponDB.COUNT:
+			p.body.st.spare[k] = clampi(int(ammo[k]), 0, 999)
+	return true
+
+
+## Whether they have earned, spent or bought something since they were last stored.
+func is_news(p: ServerPlayer) -> bool:
+	var row: Variant = _rows.get(p.token)
+	return p.token != "" and (row == null or int(row.get("cash", 0)) != p.cash or int(row.get("owned", 0)) != p.body.st.owned)
+
+
+func store(p: ServerPlayer) -> void:
+	if p.token == "":
+		return
+	var ammo: Array = []
+	for k in WeaponDB.COUNT:
+		ammo.append(p.body.st.spare[k] + p.body.st.mag[k])
+	_rows[p.token] = {"name": p.name, "cash": p.cash, "owned": p.body.st.owned, "ammo": ammo}
+	_dirty = true
+
+
+## Written beside the old one first, so that a crash never leaves half a file.
+func save() -> void:
+	if not _dirty:
+		return
+	_dirty = false
+	var f := FileAccess.open(path + ".new", FileAccess.WRITE)
+	if f == null:
+		return
+	f.store_string(JSON.stringify(_rows))
+	f.close()
+	DirAccess.rename_absolute(path + ".new", path)

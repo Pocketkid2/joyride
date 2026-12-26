@@ -1,0 +1,145 @@
+![Joyride](assets/logo/start.png)
+
+A free, open-source crime sandbox in a rainy harbour city, alone or with up to 32
+players on one server. Take any car, run cargo against the clock, lose the police,
+and be on the quay when the tide leaves something worth fighting over.
+
+![By the canal](docs/pictures/day.jpg)
+![Night drive](docs/pictures/night.jpg)
+
+It runs on Windows, Mac and Linux, with keyboard and mouse or a controller, and is
+made to run on old machines: the city is worked out from one number, and the whole
+game is half a megabyte beside the engine.
+
+**This is an original game.** It is of the same genre as Grand Theft Auto V but has
+nothing to do with it or its makers, and contains nothing from it: no names, places,
+characters, maps, models, sounds or code. Contributions have to keep it that way.
+
+## Play
+
+Download the game for your system, unpack it and start it. It gets every later
+version by itself.
+
+| | |
+| --- | --- |
+| **Windows** | [Joyride-windows.zip](https://github.com/Pocketkid2/joyride/releases/latest/download/Joyride-windows.zip) |
+| **Mac** | [Joyride-mac.zip](https://github.com/Pocketkid2/joyride/releases/latest/download/Joyride-mac.zip) |
+| **Linux** | [Joyride-linux.tar.gz](https://github.com/Pocketkid2/joyride/releases/latest/download/Joyride-linux.tar.gz), or [for ARM](https://github.com/Pocketkid2/joyride/releases/latest/download/Joyride-linux-arm64.tar.gz) |
+
+The first start needs a click more, because the game is not signed:
+
+- **Windows** may say that it protected your PC. Click **More info**, then **Run anyway**.
+- **Mac** says that it could not check the app. Click **Done**, open **System
+  Settings > Privacy & Security**, scroll down and click **Open Anyway**.
+
+*Play alone* starts a private server behind the scenes, so playing alone and
+together are the same game. *Host a city for friends* does the same on UDP port
+27665, which has to be open in your router for people from outside. They type your
+address and click *Join*. If their version is another one, the game gets yours and
+joins again.
+
+On an old machine, start with **Graphics: Low**.
+
+### Controls
+
+| | Keyboard and mouse | Controller |
+|---|---|---|
+| Walk; steer | W A S D | Left stick |
+| Look around | Mouse | Right stick |
+| Drive, brake and go back | W, S | RT, LT |
+| Handbrake | Space | A or RB |
+| Get in and out | F | Y |
+| Horn; look behind | H; V | Press the left stick; the right one |
+| Run | Shift | Press the left stick |
+| Jump, climb | Space | A |
+| Aim, shoot | Right, left button | LT, RT |
+| Reload | R | X |
+| Next weapon | Wheel, or 1 to 4 | LB, RB |
+| Cargo, shop | E | B |
+| Map; who is here | M; Tab | View; D-pad up |
+| Camera; chat | C; T | D-pad down; D-pad left |
+| Menu | Esc | Menu |
+| Numbers; full screen | F3; F11 | |
+
+The buttons are those of an Xbox controller; on others they are in the same places.
+Everything works without a keyboard, typing a name or an address included. The
+**Controls** page in both menus sets the speed of the right stick, turns it upside
+down, and switches rumble and aim help off. Aim help is only there for controllers.
+
+## Host a server
+
+A server is the same download. It gets new versions by itself when nobody is on it.
+
+- **Windows** and **Mac**: double-click **Host a server**, next to the game. On a Mac,
+  start the game once first, and allow this the same way.
+- **Linux**, also without a screen:
+  ```sh
+  curl -L https://github.com/Pocketkid2/joyride/releases/latest/download/Joyride-linux.tar.gz | tar xz
+  Joyride/host-a-server.sh --max-players=32
+  ```
+
+Open or forward UDP port 27665. `--help` lists all options; `--city=7` is another
+city, as is every other number. What people own is kept in `ledger.json` in the
+game's data folder, a few seconds after it changes.
+
+### One that is always on
+
+On a rented Linux machine, let the system run it. It then starts with the machine and
+again after a crash:
+
+```sh
+sudo useradd --system --create-home --home-dir /opt/joyride joyride
+curl -L https://github.com/Pocketkid2/joyride/releases/latest/download/Joyride-linux.tar.gz | sudo -u joyride tar xz -C /opt/joyride
+sudo cp /opt/joyride/Joyride/joyride.service /etc/systemd/system/
+sudo systemctl enable --now joyride
+```
+
+`journalctl -u joyride -f` shows what it says. Options go into the `ExecStart` line of
+`/etc/systemd/system/joyride.service`; after that, `sudo systemctl daemon-reload` and
+`sudo systemctl restart joyride`.
+
+**Docker** is not needed: the download has no dependencies and updates itself, which
+is most of what a container would be for. If everything else on your machine is in
+Docker, this works too, after the first two commands above. `/opt/joyride` stays outside, or
+money and updates would be gone with the container, and the server uses the host's
+network, so that it sees where people come from:
+
+```sh
+sudo docker run -d --init --name joyride --restart unless-stopped --network host \
+  -v /opt/joyride:/opt/joyride -e HOME=/opt/joyride --user "$(id -u joyride)" \
+  ubuntu:24.04 /opt/joyride/Joyride/host-a-server.sh --max-players=32
+```
+
+There is no way yet to kick or ban somebody, or to ask for a password. Until there is,
+give the address to people you know.
+
+## Change it
+
+You need [Godot 4.8](https://godotengine.org/download) (the standard one, not .NET).
+Open this folder in it and press F5, or:
+
+    tools/play.sh                         # the game
+    tools/server.sh --stats               # a server
+    tools/test.sh                         # the rules, the city, the wire format
+    tools/test_netcode.sh 8 60 50 15 0.02 # 8 bots, 60 s, 50 ms each way, jitter, 2% loss
+    tools/package.sh                      # the downloads (needs Godot's export templates)
+
+Everybody on a server needs the very same files: the version in the corner of the menu
+has a fingerprint of them behind it.
+
+- [docs/PLAN.md](docs/PLAN.md): what there is, what comes next, and why this way
+- [docs/NETCODE.md](docs/NETCODE.md): how the network works, with measurements
+
+`shared/` is the simulation, which client and server both run. `server/` decides.
+`client/` predicts, draws and makes all sounds. `boot/` is what people download: it
+gets the newest version and starts it.
+
+Every version pushed to `main` that passes the tests is built, tried on Windows and
+Linux and released by [release.yml](.github/workflows/release.yml), and tried on a Mac
+right after that.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). The network transport, the command-line reader, the Mac
+mouse fix and everything about downloads and updates come from
+[Open Fire](https://github.com/Pocketkid2/open-fire), also MIT.

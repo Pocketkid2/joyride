@@ -1,0 +1,94 @@
+class_name PlayerSim
+extends RefCounted
+## One tick of one player, on foot or at the wheel. Both sides run exactly this.
+
+
+## A shot that this tick fired: the server finds out what it hits, the client
+## only draws it.
+class Shot:
+	var weapon := 0
+	var from := Vector3.ZERO
+	var yaw := 0.0
+	var pitch := 0.0
+	var aimed := false
+
+
+## `cars` are those near enough to walk into.
+static func step(st: ActorState, car: CarState, cmd: InputCmd, plan: CityPlan, dt: float, cars: Array[CarState] = []) -> Shot:
+	var shot: Shot = null
+	if not st.alive:
+		st.held = cmd.buttons
+		return null
+	if st.car != 0:
+		if car != null:
+			if st.seat == 0:
+				CarMotor.step(car, cmd, plan, dt)
+				car.snap()
+			ride(st, car)
+		st.pitch = cmd.pitch
+		if st.seat != 0:
+			st.yaw = cmd.yaw
+	else:
+		FootMotor.step(st, cmd, plan, dt)
+		for c in cars:
+			CarMotor.keep_out(st, c)
+	if not st.swims and (st.car == 0 or st.seat != 0):
+		shot = _weapon(st, cmd, dt)
+	st.held = cmd.buttons
+	st.snap()
+	return shot
+
+
+static func ride(st: ActorState, car: CarState) -> void:
+	st.pos = car.pos
+	st.vel = car.vel
+	st.grounded = true
+	st.swims = false
+	if st.seat == 0:
+		st.yaw = car.yaw
+
+
+## Where the eyes are, which is also where shots start.
+static func eye(st: ActorState, car: CarState) -> Vector3:
+	if st.car == 0 or car == null:
+		return st.pos + Vector3(0, FootMotor.EYE, 0)
+	return car.pos + seat_offset(car, st.seat) + Vector3(0, CarDB.HIGH[car.model] * 0.75, 0)
+
+
+static func seat_offset(car: CarState, seat: int) -> Vector3:
+	var fwd := car.forward()
+	var right := Vector3(-fwd.z, 0.0, fwd.x)
+	return right * (0.4 if seat % 2 == 1 else -0.4) * CarDB.HALF_WIDE[car.model] * 2.0 + fwd * (-0.7 if seat >= 2 else 0.1)
+
+
+static func _weapon(st: ActorState, cmd: InputCmd, dt: float) -> Shot:
+	st.cooldown = maxf(st.cooldown - dt, 0.0)
+	if st.reload_left > 0.0:
+		st.reload_left -= dt
+		if st.reload_left <= 0.0:
+			st.reload_left = 0.0
+			var n := mini(WeaponDB.MAGAZINE[st.slot] - st.mag[st.slot], st.spare[st.slot])
+			st.mag[st.slot] += n
+			st.spare[st.slot] -= n
+	for k in WeaponDB.COUNT:
+		if cmd.buttons & (InputCmd.SLOT_0 << k) and st.owned & (1 << k) and k != st.slot:
+			st.slot = k
+			st.reload_left = 0.0
+			st.cooldown = 0.25
+	var w := st.slot
+	var pressed := cmd.buttons & InputCmd.FIRE != 0 and (WeaponDB.HOLDS[w] or st.held & InputCmd.FIRE == 0)
+	if w != WeaponDB.FISTS:
+		var wants := cmd.buttons & InputCmd.RELOAD != 0 or pressed and st.mag[w] == 0
+		if wants and st.reload_left <= 0.0 and st.mag[w] < WeaponDB.MAGAZINE[w] and st.spare[w] > 0:
+			st.reload_left = WeaponDB.RELOAD[w]
+	if not pressed or st.cooldown > 0.0 or st.reload_left > 0.0 or w != WeaponDB.FISTS and st.mag[w] == 0:
+		return null
+	st.cooldown = WeaponDB.WAIT[w]
+	if w != WeaponDB.FISTS:
+		st.mag[w] -= 1
+	var shot := Shot.new()
+	shot.weapon = w
+	shot.yaw = cmd.yaw
+	shot.pitch = cmd.pitch
+	shot.aimed = cmd.buttons & InputCmd.AIM != 0
+	return shot

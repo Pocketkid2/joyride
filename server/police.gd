@@ -1,0 +1,242 @@
+class_name Police
+extends RefCounted
+## What happens to somebody the police want.
+##
+## A crime only counts if somebody saw it. Cars then come from out of sight, chase
+## and block; when the wanted person is on foot an officer gets out to arrest them,
+## and from the third level on they shoot. Out of their sight long enough, the heat
+## goes down again.
+
+const UNITS: Array[int] = [0, 1, 2, 4, 6]
+const FORGET_AFTER := 12 * 60 ## ticks out of sight before the heat goes down: they need that long to come
+const FORGET := 5.0 ## and by how much a second
+const SIGHT := 75.0
+
+var game: GameServer
+var cars: Array[Car] = []
+var officers: Array[Person] = []
+var _rng := RandomNumberGenerator.new()
+
+
+func _init(p_game: GameServer) -> void:
+	game = p_game
+	_rng.randomize()
+
+
+## `seen_from` is how far off the deed could be seen.
+func report(p: ServerPlayer, how_bad: float, at: Vector3, seen_from: float) -> void:
+	if not game.with_police:
+		return
+	var known := p.level() > 0 and game.tick - p.seen_tick < FORGET_AFTER
+	if not known and not game.crowd.witness(at, seen_from):
+		return
+	var before := p.level()
+	p.heat = minf(p.heat + how_bad, 100.0)
+	p.seen_tick = game.tick
+	if p.level() > before:
+		game.note(p, Protocol.NOTE_BAD, "Somebody saw that. The Wardens are coming." if before == 0 else "The Wardens want you more.")
+
+
+## Every tick: the cars.
+func drive(dt: float) -> void:
+	for car in cars:
+		if car.cmd != null and not car.st.dead:
+			CarMotor.step(car.st, car.cmd, game.plan, dt)
+			car.st.snap()
+			car.pos = car.st.pos
+			car.yaw = car.st.yaw
+			if car.st.bump > 5.0:
+				game.damage_car(car, car.st.bump * 0.5, null)
+
+
+## Twenty times a second: what they are up to.
+func step(dt: float) -> void:
+	for car in cars:
+		if not car.gone:
+			_mind(car, dt)
+	for o in officers:
+		if not o.gone and o.st.alive:
+			_officer(o, dt)
+	for k in range(cars.size() - 1, -1, -1):
+		if cars[k].gone or cars[k].mode != Car.POLICE:
+			cars.remove_at(k)
+	for k in range(officers.size() - 1, -1, -1):
+		if officers[k].gone:
+			officers.remove_at(k)
+
+
+func _mind(car: Car, dt: float) -> void:
+	var t := car.target
+	if t != null and (not game.players.has(t.peer) or t.level() == 0 or not t.body.st.alive):
+		car.target = null
+		t = null
+	if t == null:
+		for p: ServerPlayer in game.players.values(): # somebody else, perhaps
+			if p.level() > 0 and p.body.st.alive and p.body.pos.distance_to(car.pos) < 260.0 and _units_on(p) < UNITS[p.level()]:
+				car.target = p
+				return
+		car.cmd = InputCmd.new()
+		if game.nearest_player(car.pos) > 120.0 or game.tick - car.left_at > 25 * 60:
+			game.remove(car)
+		return
+	car.left_at = game.tick
+	var goal := t.body.pos
+	var off := car.pos.distance_to(goal)
+	if off > 330.0:
+		game.remove(car) # a nearer one will come
+		return
+	if off < SIGHT and (game.tick / 3 + car.eid) % 4 == 0 and game.plan.clear(car.pos + Vector3(0, 1.4, 0), goal + Vector3(0, 1.2, 0)):
+		t.seen_tick = game.tick
+	if car.officer != null:
+		car.cmd = InputCmd.new()
+		car.cmd.buttons = InputCmd.JUMP
+		return
+	# Where they were last seen, not where they are.
+	if game.tick - t.seen_tick < 2 * 60:
+		car.mind.goal = goal + t.body.st.vel * clampf(off / 40.0, 0.0, 1.2)
+	car.mind.hurry = 1.15 + 0.12 * t.level()
+	var others: Array[CarState] = []
+	for c in game.cars_around(car.pos):
+		if c != car and c != t.body.car: # that one is to be run into
+			others.append(c.st)
+	car.mind.blocked = Driver.in_the_way(car.st, others)
+	car.cmd = car.mind.drive(car.st, dt)
+	var on_foot := t.body.car == null
+	var slow := t.body.st.vel.length() < 2.5
+	if off < 17.0 and (on_foot or slow) and not t.body.st.swims:
+		car.cmd.move_y = -127 if car.st.vel.dot(car.st.forward()) > 1.0 else 0
+		if car.st.vel.length() < 2.5:
+			_get_out(car, t)
+
+
+func _get_out(car: Car, t: ServerPlayer) -> void:
+	var o := Person.new()
+	o.role = Person.OFFICER
+	o.look = 7
+	o.beat = car
+	o.target = t
+	o.st.owned = 3
+	o.st.pos = game.beside(car, -1.0)
+	o.st.yaw = car.yaw
+	o.pos = o.st.pos
+	o.trigger = 1.0
+	car.officer = o
+	officers.append(o)
+	game.add(o)
+
+
+func _officer(o: Person, dt: float) -> void:
+	var t := o.target
+	var over := t == null or not game.players.has(t.peer) or t.level() == 0 or not t.body.st.alive
+	var goal := o.beat.pos if o.beat != null and not o.beat.gone else o.pos
+	var cmd := InputCmd.new()
+	if not over:
+		var off := o.pos.distance_to(t.body.pos)
+		var fled := off > 45.0 or t.body.car != null and t.body.st.vel.length() > 6.0 and off > 10.0
+		if fled:
+			over = true
+		else:
+			goal = t.body.pos
+			var sees := game.plan.clear(o.pos + Vector3(0, 1.6, 0), goal + Vector3(0, 1.2, 0))
+			if sees:
+				t.seen_tick = game.tick
+			_act(o, t, off, sees, cmd, dt)
+	if over and o.beat != null and not o.beat.gone and o.pos.distance_to(goal) < 3.2 or over and (o.beat == null or o.beat.gone or o.beat.mode != Car.POLICE):
+		if o.beat != null:
+			o.beat.officer = null
+		if o.beat != null and o.beat.mode == Car.POLICE or game.nearest_player(o.pos) > 60.0:
+			game.remove(o)
+		return
+	var d := goal - o.pos
+	cmd.yaw = atan2(-d.x, -d.z)
+	var near := 1.0 if not over else 2.0
+	if Vector2(d.x, d.z).length() > near and cmd.buttons & InputCmd.AIM == 0:
+		cmd.move_y = 127
+		cmd.buttons |= InputCmd.SPRINT
+		if o.st.vel.length() < 1.0:
+			cmd.buttons |= InputCmd.JUMP
+			cmd.move_x = 70 if o.eid % 2 == 0 else -70
+	cmd.quantize()
+	FootMotor.step(o.st, cmd, game.plan, dt)
+	o.st.held = cmd.buttons
+	o.pos = o.st.pos
+	o.yaw = o.st.yaw
+
+
+func _act(o: Person, t: ServerPlayer, off: float, sees: bool, cmd: InputCmd, dt: float) -> void:
+	o.st.slot = WeaponDB.TERN if t.level() >= 3 else WeaponDB.FISTS
+	if t.level() < 3:
+		# Hold on to them for a second and they are under arrest.
+		o.arrest = o.arrest + dt if off < 2.1 and t.body.st.vel.length() < 5.5 else maxf(o.arrest - dt, 0.0)
+		if o.arrest > 1.1:
+			game.arrest(t)
+		return
+	if not sees or off > 34.0:
+		return
+	cmd.buttons |= InputCmd.AIM
+	var d := t.body.pos + Vector3(0, 1.1, 0) - o.pos - Vector3(0, FootMotor.EYE, 0)
+	cmd.pitch = atan2(d.y, Vector2(d.x, d.z).length())
+	o.trigger -= dt
+	if o.trigger <= 0.0:
+		o.trigger = _rng.randf_range(0.45, 0.95)
+		cmd.buttons |= InputCmd.FIRE
+		# Worse the faster one moves and the further off one is.
+		var spread := 0.02 + off * 0.0012 + t.body.st.vel.length() * 0.007
+		var dir := d.normalized() + Vector3(_rng.randfn(0, spread), _rng.randfn(0, spread * 0.7), _rng.randfn(0, spread))
+		game.fire(o, null, WeaponDB.TERN, o.pos + Vector3(0, FootMotor.EYE, 0), [dir.normalized()], -1.0, 0.45)
+
+
+func _units_on(p: ServerPlayer) -> int:
+	var n := 0
+	for c in cars:
+		if c.target == p:
+			n += 1
+	return n
+
+
+## Four times a second: heat goes down, and more of them come.
+func populate(dt: float) -> void:
+	for p: ServerPlayer in game.players.values():
+		if p.heat <= 0.0:
+			continue
+		if game.tick - p.seen_tick > FORGET_AFTER:
+			var before := p.level()
+			p.heat = maxf(p.heat - FORGET * dt, 0.0)
+			if before > 0 and p.level() == 0:
+				game.note(p, Protocol.NOTE_GOOD, "They have lost you.")
+		if p.body.st.alive and p.level() > 0 and _units_on(p) < UNITS[p.level()]:
+			_send(p)
+
+
+func _send(p: ServerPlayer) -> void:
+	for tries in 16:
+		var a := _rng.randf() * TAU
+		var r := _rng.randf_range(110.0, 190.0)
+		var near := game.graph.near(p.body.pos + Vector3(cos(a) * r, 0, sin(a) * r))
+		if near.is_empty():
+			continue
+		var l: RoadGraph.Lane = near[_rng.randi() % near.size()]
+		var s := _rng.randf_range(4.0, l.length - 4.0)
+		var at := l.place(s)
+		if game.nearest_player(at) < 85.0 or game.car_near(at, 7.0) != null:
+			continue
+		var ahead := Vector3(-sin(l.heading(s)), 0, -cos(l.heading(s)))
+		if ahead.dot((p.body.pos - at).normalized()) < 0.35:
+			continue # they were on their way here already
+		var car := Car.new()
+		car.mode = Car.POLICE
+		car.st.model = CarDB.WARDEN
+		car.paint = 2
+		car.st.pos = at
+		car.st.yaw = l.heading(s)
+		car.st.vel = ahead * 14.0
+		car.pos = at
+		car.yaw = car.st.yaw
+		car.target = p
+		car.mind = Driver.new(game.graph)
+		car.mind.goal = p.body.pos
+		car.cmd = InputCmd.new()
+		car.left_at = game.tick
+		cars.append(car)
+		game.add(car)
+		return
