@@ -15,6 +15,7 @@ const PART := 1 << 24 ## belongs to the box before it
 const TURNED := 1 << 25 ## its ridge runs away from the street
 const FLIP := 1 << 26
 
+const GUN_STORES := 9
 const PARKS: Array[Array] = [ ## x, z, radius
 	[330, 1830, 185], [-1020, 1880, 0], [1130, 2700, 95], [-2350, 2130, 105], [2020, 2060, 150], [-150, 3060, 80], [3050, 2080, 130], [-3150, 2130, 120], [1900, 3150, 70], [2600, -350, 80], [560, -3480, 70]]
 
@@ -64,6 +65,7 @@ func _init(p_isl: I, p_grade: Grade, p_seed: int) -> void:
 	_retain()
 	_plant()
 	_landmarks()
+	_gun_stores()
 	_places()
 	_clear_ways()
 	_open_rooms()
@@ -122,7 +124,7 @@ func _use_land() -> void:
 				# Farmland lies in strips and squares of its own direction.
 				var turn := Vector2(x, z).rotated(0.21 + 0.5 * roundf(z / 2600.0))
 				var plot := Vector2i(floori(turn.x / 210.0), floori(turn.y / 150.0))
-				what = [I.FIELD_A, I.FIELD_B, I.FIELD_C, I.DRY, I.FIELD_A, I.PARK][hash(plot) % 6]
+				what = [I.FIELD_A, I.FIELD_B, I.FIELD_C, I.DRY, I.FIELD_A, I.FOREST][hash(plot) % 6]
 			elif zone == Layout.CABINS:
 				what = I.PINES
 			else:
@@ -764,7 +766,7 @@ func _country(e: int, side: float) -> void:
 			continue
 		var u := isl.use_at(there.x, there.y)
 		var odds := _rng.randf()
-		if u in [I.FIELD_A, I.FIELD_B, I.FIELD_C, I.PARK] and odds < 0.75:
+		if u in [I.FIELD_A, I.FIELD_B, I.FIELD_C, I.FOREST] and odds < 0.75:
 			_farm(edge, n, t)
 			s += f(130.0, 330.0)
 		elif odds < 0.1:
@@ -1229,8 +1231,9 @@ func _greens() -> void:
 				if lx * lx + lz * lz < 16.0 * 16.0:
 					home[j * I.M + i] = 1
 	var greens := 0
+	var mixed := PackedInt32Array()
 	for k in I.M * I.M:
-		if home[k] == 1 or isl.use[k] not in [I.LAWN, I.PARK, I.DRY]:
+		if isl.use[k] not in [I.LAWN, I.PARK, I.DRY]:
 			continue
 		var x := (k % I.M + 0.5) * I.STEP - I.HALF
 		var z := (k / I.M + 0.5) * I.STEP - I.HALF
@@ -1241,9 +1244,37 @@ func _greens() -> void:
 			in_park = in_park or Vector2(x - p[0], z - p[1]).length() < p[2]
 		if in_park:
 			continue
-		isl.use[k] = I.COMMON if _steep(x, z).length() < 0.13 else _wild(x, z)
+		if home[k] == 1: # what belongs to a house is watered and mown
+			isl.use[k] = I.LAWN
+			continue
+		isl.use[k] = I.COMMON if _steep(x, z).length() < 0.13 and not _by_the_wild(x, z) else _wild(x, z)
+		mixed.append(k)
+	# No single square of wild land between lawns, and no single green one on a hill.
+	for again in 3:
+		var turned := {}
+		for k in mixed:
+			var green := 0
+			for d: int in [-I.M - 1, -I.M, -I.M + 1, -1, 1, I.M - 1, I.M, I.M + 1]:
+				green += int(isl.use[k + d] in [I.LAWN, I.COMMON, I.PARK, I.CITY])
+			if isl.use[k] == I.COMMON and green <= 3:
+				turned[k] = _wild((k % I.M + 0.5) * I.STEP - I.HALF, (k / I.M + 0.5) * I.STEP - I.HALF)
+			elif isl.use[k] != I.COMMON and green >= 5:
+				turned[k] = I.COMMON
+		for k: int in turned:
+			isl.use[k] = turned[k]
+	for k in mixed:
 		greens += int(isl.use[k] == I.COMMON)
 	print("  %.2f km2 of open green in the suburbs" % (greens * I.STEP * I.STEP / 1e6))
+
+
+## At the edge of a suburb, where nobody waters anything. That edge is not a straight one.
+func _by_the_wild(x: float, z: float) -> bool:
+	var far := 62.0 + 75.0 * _ledge.get_noise_2d(x * 1.8, z * 1.8) + 60.0 * _wood.get_noise_2d(x * 2.0, z * 2.0)
+	for a in 8:
+		var p := Vector2(x, z) + Vector2.from_angle(a * TAU / 8.0) * maxf(far, 12.0)
+		if zone_at(p.x, p.y) in [Layout.WILD, Layout.FARM]:
+			return true
+	return false
 
 
 ## What has to stay free, from a door or a garage to the street: a box deep below the
@@ -1862,6 +1893,37 @@ func _own_kerb(e: int, p: Vector2) -> bool:
 
 # ------------------------------------------------------------ places that matter
 
+## Where one pays in one of the buildings one can go into.
+func _till(r: Array) -> Vector3:
+	var o: int = r[0]
+	var till := Rooms.of(isl.ob_look[o] & 15, isl.ob_hx[o], isl.ob_hz[o], (isl.ob_look[o] >> 16) & 255).till
+	return Vector3(isl.ob_x[o] + till.x * isl.ob_c[o] - till.y * isl.ob_s[o], r[1], isl.ob_z[o] + till.x * isl.ob_s[o] + till.y * isl.ob_c[o])
+
+
+## A few of the places to eat are gun stores instead, far enough from each other that a
+## trip to one has to be planned.
+func _gun_stores() -> void:
+	var order := range(_rooms.size()).filter(func(k: int) -> bool: return isl.ob_look[_rooms[k][0]] & 15 != Rooms.PETROL)
+	order.sort_custom(func(a: int, b: int) -> bool: return hash([a, 5]) < hash([b, 5]))
+	var list := PackedVector3Array()
+	var least := 3400.0
+	while list.size() < GUN_STORES and least > 900.0:
+		for k: int in order:
+			var o: int = _rooms[k][0]
+			var p := Vector3(isl.ob_x[o], 0.0, isl.ob_z[o])
+			if list.size() < GUN_STORES and _apart(p, [list], least):
+				list.append(p)
+				isl.ob_look[o] = isl.ob_look[o] & ~15 | Rooms.GUNS
+				for q in isl.ob_x.size(): # and so is the board by the road
+					if isl.ob_kind[q] == I.OB_SIGN and Vector2(isl.ob_x[q] - p.x, isl.ob_z[q] - p.z).length() < 26.0 and isl.ob_look[q] & 15 == 1:
+						isl.ob_look[q] = isl.ob_look[q] & ~15 | Rooms.GUNS
+		least -= 250.0
+	var by := {}
+	for r in _rooms:
+		by[isl.ob_look[r[0]] & 15] = by.get(isl.ob_look[r[0]] & 15, 0) + 1
+	print("  %d gun stores, none nearer than %.0f m to the next; by style %s; %s" % [list.size(), least + 250.0, by, list])
+
+
 func _places() -> void:
 	var pavements: Array[Array] = [] # place, zone, district
 	for e in isl.edge_a.size():
@@ -1882,30 +1944,25 @@ func _places() -> void:
 	var order := range(pavements.size())
 	order.sort_custom(func(a: int, b: int) -> bool: return hash([a, 3]) < hash([b, 3]))
 	# Every town gets one of each, and the city some at a distance from each other.
-	for want: Array in [["shops", 620.0], ["clinics", 950.0], ["stations", 1300.0]]:
+	var tills := PackedVector3Array()
+	for r in _rooms:
+		tills.append(_till(r))
+	for want: Array in [["clinics", 950.0], ["stations", 1300.0]]:
 		var list := PackedVector3Array()
-		if want[0] == "shops": # those of the petrol stations first, at the till
-			for r in _rooms:
-				if isl.ob_look[r[0]] & 15 == Rooms.PETROL:
-					var o: int = r[0]
-					var till := Rooms.of(Rooms.PETROL, isl.ob_hx[o], isl.ob_hz[o], (isl.ob_look[o] >> 16) & 255).till
-					list.append(Vector3(isl.ob_x[o] + till.x * isl.ob_c[o] - till.y * isl.ob_s[o], r[1], isl.ob_z[o] + till.x * isl.ob_s[o] + till.y * isl.ob_c[o]))
 		for t in Layout.TOWNS:
-			if want[0] == "shops" and not _apart(Vector3(t[1].x, isl.land_y(t[1].x, t[1].y), t[1].y), [list], 420.0):
-				continue
 			for k: int in order:
 				var p: Vector3 = pavements[k][0]
-				if Vector2(p.x, p.z).distance_to(t[1]) < 260.0 and pavements[k][3] != I.RURAL and _apart(p, [isl.shops, isl.clinics, isl.stations, list], 45.0):
+				if Vector2(p.x, p.z).distance_to(t[1]) < 260.0 and pavements[k][3] != I.RURAL and _apart(p, [tills, isl.clinics, isl.stations, list], 45.0):
 					list.append(p)
 					break
 		for k: int in order:
 			var p: Vector3 = pavements[k][0]
-			if pavements[k][2] >= 0 and pavements[k][2] < Layout.DISTRICTS.size() and pavements[k][3] != I.RURAL and _apart(p, [list], want[1]) and _apart(p, [isl.shops, isl.clinics, isl.stations], 60.0):
+			if pavements[k][2] >= 0 and pavements[k][2] < Layout.DISTRICTS.size() and pavements[k][3] != I.RURAL and _apart(p, [list], want[1]) and _apart(p, [tills, isl.clinics, isl.stations], 60.0):
 				list.append(p)
 		isl.set(want[0], list)
 	var spots := PackedVector3Array()
 	for k: int in order:
-		if spots.size() < 400 and _apart(pavements[k][0], [spots], 170.0) and _apart(pavements[k][0], [isl.shops, isl.clinics, isl.stations], 25.0):
+		if spots.size() < 400 and _apart(pavements[k][0], [spots], 170.0) and _apart(pavements[k][0], [tills, isl.clinics, isl.stations], 25.0):
 			spots.append(pavements[k][0])
 	isl.spots = spots
 	var quay := PackedVector3Array()
@@ -1924,7 +1981,7 @@ func _places() -> void:
 		var d: Array = lay.districts[k]
 		var town := k >= Layout.DISTRICTS.size()
 		isl.names.append([d[0], d[1].x, d[1].y, d[2] if town else 420.0, town])
-	print("  %d shops, %d clinics, %d stations, %d drops, %d at the water, %d starts" % [isl.shops.size(), isl.clinics.size(), isl.stations.size(), isl.spots.size(), isl.quay_spots.size(), isl.starts.size()])
+	print("  %d clinics, %d stations, %d drops, %d at the water, %d starts" % [isl.clinics.size(), isl.stations.size(), isl.spots.size(), isl.quay_spots.size(), isl.starts.size()])
 
 
 static func _apart(p: Vector3, lists: Array, least: float) -> bool:

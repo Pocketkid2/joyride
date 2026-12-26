@@ -31,6 +31,8 @@ const VERGE := 9.0 ## over so many metres the land beside a road comes level wit
 const ROAD_HALF: Array[float] = [5.4, 3.3, 8.5, 5.6, 4.7, 4.3, 3.0, 13.0]
 const ROAD_WALK: Array[float] = [0.0, 0.0, 3.5, 3.0, 1.8, 0.0, 0.0, 0.0]
 const BULB := 9.5 ## where a street ends one can turn round
+const BEHIND := 4.5 ## metres behind the box of such a wall where the ground is still shaped by it
+const ROUND := 1.0 ## the curve there begins and ends so far below and above the top of the wall
 const UNDER := 1.7 ## so far below a bridge one still counts as on it
 ## Trunks by kind of tree: how thick, and the least and the most height.
 const TRUNK: Array[float] = [0.3, 0.24, 0.3, 0.22, 0.45, 0.2, 0.0, 0.25, 0.35, 0.8]
@@ -96,7 +98,7 @@ var tree_z := PackedFloat32Array()
 var tree_kind := PackedByteArray()
 
 # Places that matter to the rules.
-var shops := PackedVector3Array()
+var tills := {} ## by the style of a building one can go into, see Rooms: where one pays, not from the file
 var clinics := PackedVector3Array()
 var stations := PackedVector3Array()
 var spots := PackedVector3Array() ## where cargo is left and wanted
@@ -174,6 +176,10 @@ func _furnish() -> void:
 		var p := room_plan(r)
 		for part in p.parts:
 			_put(OB_ROOM, r, Vector2(part.at.x, part.at.z), part.half.x, part.half.z, room_y[r] + part.at.y - part.half.y, room_top[r] if part.what == Rooms.ROOF else room_y[r] + part.at.y + part.half.y)
+		var style := ob_look[o] & 15
+		if not tills.has(style):
+			tills[style] = PackedVector3Array()
+		tills[style].append(in_room(r, Vector3(p.till.x, 0.0, p.till.y)))
 		room_panes.append(pane_ob.size())
 		for q in p.panes:
 			pane_ob.append(ob_x.size())
@@ -189,7 +195,7 @@ func _furnish() -> void:
 					_room_cells[c] = PackedInt32Array()
 				_room_cells[c].append(r)
 	room_panes.append(pane_ob.size())
-	_print = hash([ob_x, ob_z, ob_y1, h, fine_h, pt_x, pt_y, shops, spots]) & 0xFFFFFFFF
+	_print = hash([ob_x, ob_z, ob_y1, h, fine_h, pt_x, pt_y, clinics, spots]) & 0xFFFFFFFF
 
 
 func room_plan(r: int) -> Rooms.Plan:
@@ -230,6 +236,18 @@ func to_room(r: int, p: Vector3) -> Vector3:
 
 func rooms_near(x: float, z: float) -> PackedInt32Array:
 	return _room_cells.get(_cell(x, z), PackedInt32Array())
+
+
+## What kind of store has its till within `reach`, or -1.
+func store_at(p: Vector3, reach: float) -> int:
+	var best := -1
+	for style: int in tills:
+		for q: Vector3 in tills[style]:
+			var d := q.distance_to(p)
+			if d < reach:
+				reach = d
+				best = style
+	return best
 
 
 ## The room somebody stands in, or -1.
@@ -310,6 +328,8 @@ func _index(o: int) -> void:
 		for cx in range(maxi(int((ob_x[o] - ex + HALF) / CELL), 0), mini(int((ob_x[o] + ex + HALF) / CELL), CELLS - 1) + 1):
 			cells[cz * CELLS + cx].append(o)
 	if ob_kind[o] == OB_BANK:
+		ex += BEHIND
+		ez += BEHIND
 		for cz in range(int((ob_z[o] - ez + HALF) / STEP), int((ob_z[o] + ez + HALF) / STEP) + 1):
 			for cx in range(int((ob_x[o] - ex + HALF) / STEP), int((ob_x[o] + ex + HALF) / STEP) + 1):
 				var c := cz * M + cx
@@ -405,7 +425,9 @@ func line_of(o: int) -> Vector2:
 # ------------------------------------------------------------ the ground
 
 ## How high the earth lies behind a wall that holds it back, or -1e9 where there is none.
-func bank_top(x: float, z: float) -> float:
+## By the wall it is level with its top. Where the hillside, which is `hill` high here,
+## comes out of that, the one curves into the other.
+func bank_top(x: float, z: float, hill: float) -> float:
 	var c := clampi(int((z + HALF) / STEP), 0, M - 1) * M + clampi(int((x + HALF) / STEP), 0, M - 1)
 	var best := -1e9
 	if _has_bank[c] == 0:
@@ -414,9 +436,16 @@ func bank_top(x: float, z: float) -> float:
 		var dx := x - ob_x[o]
 		var dz := z - ob_z[o]
 		var along := dx * ob_c[o] + dz * ob_s[o]
-		if absf(along) <= ob_hx[o] and absf(dz * ob_c[o] - dx * ob_s[o]) <= ob_hz[o] and ob_y1[o] > -500.0:
+		var back := dz * ob_c[o] - dx * ob_s[o]
+		if absf(along) <= ob_hx[o] and back >= -ob_hz[o] and back < ob_hz[o] + BEHIND and ob_y1[o] > -500.0:
 			var line := line_of(o)
-			best = maxf(best, line.x + line.y * along / (ob_hx[o] * 2.0))
+			var top := line.x + line.y * along / (ob_hx[o] * 2.0)
+			var lift := maxf(ROUND - absf(hill - top), 0.0)
+			lift *= lift / (4.0 * ROUND)
+			if back > ob_hz[o]:
+				lift *= 1.0 - smoothstep(0.0, BEHIND, back - ob_hz[o])
+				top = hill
+			best = maxf(best, maxf(hill, top) + lift)
 	return best
 
 
@@ -554,7 +583,7 @@ func look(x: float, z: float, y := 1e9) -> Vector3:
 		out = lerpf(out, sum / weight, most)
 		kerbs /= weight
 	if _has_bank[c] == 1 and not on_road and not on_walk and deck_weight == 0.0:
-		var top := bank_top(x, z)
+		var top := bank_top(x, z, out)
 		if top > out and y > top - 0.2:
 			return Vector3(top, KIND_OF[use[c]], 0.0)
 	if deck_weight > 0.0:
@@ -865,6 +894,22 @@ func ray(from: Vector3, dir: Vector3, reach: float) -> float:
 		else:
 			tz += ddz
 			j += sz
+	return best
+
+
+## How far a level line gets before it meets something as big as a house.
+func wall_ahead(from: Vector3, dir: Vector3, reach: float) -> float:
+	var best := reach
+	var seen := -1
+	for step in range(0, int(reach) + 8, 8):
+		var p := from + dir * minf(step, reach)
+		var c := _cell(p.x, p.z)
+		if c == seen or step > best:
+			continue
+		seen = c
+		for o in cells[c]:
+			if ob_y1[o] > from.y + 1.5 and ob_y0[o] < from.y and ob_hx[o] > 1.5 and ob_hz[o] > 1.5 and ob_kind[o] < OB_RAIL:
+				best = minf(best, _ray_box(o, from, dir))
 	return best
 
 

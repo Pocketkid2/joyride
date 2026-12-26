@@ -24,14 +24,15 @@ func _init(p_game: GameServer) -> void:
 	_rng.randomize()
 
 
-## `seen_from` is how far off the deed could be seen.
-func report(p: ServerPlayer, how_bad: float, at: Vector3, seen_from: float) -> void:
+## `seen_from` is how far off the deed could be seen. Deeds of a kind never lead to more
+## than `most` stars, however often one does them.
+func report(p: ServerPlayer, how_bad: float, at: Vector3, seen_from: float, most: int) -> void:
 	if not game.with_police:
 		return
 	var known := p.level() > 0 and game.tick - p.seen_tick < FORGET_AFTER
 	if not known and not game.crowd.witness(at, seen_from):
 		return
-	p.heat = minf(p.heat + how_bad, 100.0)
+	p.heat = maxf(p.heat, minf(p.heat + how_bad, ServerPlayer.STARS[most] - 1.0 if most < ServerPlayer.STARS.size() else 100.0))
 	p.seen_tick = game.tick
 
 

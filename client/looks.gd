@@ -146,7 +146,5 @@ static func crate() -> ArrayMesh:
 		k.at_box(Vector3(0, 0.32, 0), Vector3(0.42, 0.3, 0.32), wood)
 		k.at_box(Vector3(0.2, 0.32, 0), Vector3(0.04, 0.31, 0.33), strap)
 		k.at_box(Vector3(-0.2, 0.32, 0), Vector3(0.04, 0.31, 0.33), strap)
-		var mat := StandardMaterial3D.new()
-		mat.vertex_color_use_as_albedo = true
-		_crate = MeshKit.to_mesh(k.arrays(), mat)
+		_crate = MeshKit.to_mesh(k.arrays(), material("prop"))
 	return _crate

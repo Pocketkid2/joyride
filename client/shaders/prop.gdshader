@@ -3,7 +3,7 @@ shader_type spatial;
 // UV.y is 1 on leaves, 0.8 on the wood under them, about 0.3 on bushes and 0 on what
 // stands still.
 
-global uniform float night;
+#include "lamps.gdshaderinc"
 #include "beams.gdshaderinc"
 #include "leaves.gdshaderinc"
 
@@ -25,7 +25,12 @@ void fragment() {
 	ROUGHNESS = 0.95;
 	SPECULAR = 0.1;
 	EMISSION = vec3(1.0, 0.72, 0.4) * UV.x * night * 3.5;
+	vec3 at = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 looks = normalize(mat3(INV_VIEW_MATRIX) * NORMAL);
+	if (night > 0.01) {
+		EMISSION += ALBEDO * lamplight(at, looks, on.y);
+	}
 	if (beam.x > 0.5) {
-		EMISSION += ALBEDO * beams((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, normalize(mat3(INV_VIEW_MATRIX) * NORMAL));
+		EMISSION += beams(at, looks, ALBEDO);
 	}
 }

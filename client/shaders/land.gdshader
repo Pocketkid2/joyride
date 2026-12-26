@@ -23,10 +23,10 @@ float noise(vec2 p) {
 
 void fragment() {
 	vec4 seen = texture(picture, where.xz / 10240.0 + 0.5);
-	vec3 col = seen.rgb * (0.93 + 0.13 * noise(where.xz * 0.045));
+	vec3 col = seen.rgb * (0.96 + 0.05 * noise(where.xz * 0.045));
 	ALBEDO = col * (1.0 - 0.09 * wet);
 	ROUGHNESS = 0.95;
 	SPECULAR = 0.1;
 	// Where many lamps stand, there is a glow at night.
-	EMISSION = vec3(1.0, 0.66, 0.36) * (1.0 - seen.a) * night * 0.16;
+	EMISSION = vec3(1.0, 0.66, 0.36) * (1.0 - seen.a) * night * 0.2;
 }

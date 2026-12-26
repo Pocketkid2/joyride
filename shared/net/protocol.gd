@@ -6,7 +6,7 @@ extends RefCounted
 # --- client to server
 const C_HELLO := 1 ## u16 protocol (stays first for ever), string name, string token of this copy of the game
 const C_INPUT := 2 ## u32 newest snapshot received, u32 newest seq, u8 count, then commands, newest first
-const C_BUY := 3 ## u8 thing in the shop
+const C_BUY := 3 ## u8 store and thing, see Stores.code
 const C_CHAT := 4 ## string
 const C_LEAVE := 5
 

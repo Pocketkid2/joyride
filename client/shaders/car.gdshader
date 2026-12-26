@@ -2,7 +2,7 @@ shader_type spatial;
 // A whole car in one mesh and one call. UV.x says what a face belongs to, UV2 the
 // axle a wheel turns about.
 
-global uniform float night;
+#include "lamps.gdshaderinc"
 #include "beams.gdshaderinc"
 instance uniform vec3 paint : source_color, instance_index(0) = vec3(0.6);
 instance uniform vec4 drive : instance_index(1); // how far the wheels have rolled, steering, brakes, siren
@@ -75,7 +75,12 @@ void fragment() {
 	METALLIC = part == 1 ? 0.25 : 0.0;
 	SPECULAR = 0.5;
 	EMISSION = shine * (1.0 - state.x);
+	vec3 at = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 looks = normalize(mat3(INV_VIEW_MATRIX) * NORMAL);
+	if (night > 0.01) {
+		EMISSION += ALBEDO * lamplight(at, looks, 0.0);
+	}
 	if (beam.x > 0.5) {
-		EMISSION += ALBEDO * beams((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, normalize(mat3(INV_VIEW_MATRIX) * NORMAL));
+		EMISSION += beams(at, looks, ALBEDO);
 	}
 }

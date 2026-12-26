@@ -1,6 +1,7 @@
 class_name Rooms
 extends RefCounted
-## Buildings one can go into: the stores of petrol stations, diners and burger bars.
+## Buildings one can go into: gas stations, diners, burger bars and gun stores. What they
+## sell is in Stores.
 ##
 ## The island keeps only where each stands and how large it is. What it is made of
 ## follows from that, here, for whoever asks: the island gets boxes to walk on and to
@@ -10,12 +11,13 @@ extends RefCounted
 ## are measured from its floor.
 
 ## What a part is.
-enum { FLOOR, WALL, LINTEL, ROOF, COUNTER, SHELF, COOLER, TABLE, BENCH, STOOL, KITCHEN, BIN }
+enum { FLOOR, WALL, LINTEL, ROOF, COUNTER, SHELF, COOLER, TABLE, BENCH, STOOL, KITCHEN, BIN, RACK }
 
 ## Styles, as in tools/world/build.gd.
 const DINER := 1
 const BURGERS := 3
 const PETROL := 4
+const GUNS := 9
 
 const W := 0.09 ## half as thick as a wall
 const HIGH := 3.0 ## to the ceiling
@@ -79,9 +81,14 @@ static func of(style: int, hx: float, hz: float, chance: int) -> Plan:
 	var glass_to := hz * (0.3 if style != PETROL else -0.1)
 	for s: float in [-1.0, 1.0]:
 		var x := s * (hx - W)
+		if style == GUNS: # nobody looks in from the side
+			_add(p, WALL, x - W, x + W, 0.0, HIGH, -hz + W * 2.0, hz - W * 2.0)
+			continue
 		_windows(p, Vector2(x, -hz + W * 2.0), Vector2(x, glass_to), Vector2(s, 0))
 		_add(p, WALL, x - W, x + W, 0.0, HIGH, glass_to, hz - W * 2.0)
-	if style == PETROL:
+	if style == GUNS:
+		_guns(p, hx, hz, side)
+	elif style == PETROL:
 		_store(p, hx, hz, side)
 	else:
 		_diner(p, hx, hz, side, style)
@@ -136,6 +143,19 @@ static func _store(p: Plan, hx: float, hz: float, side: float) -> void:
 		_add(p, SHELF, from, to, 0.0, 1.45, z, z + 0.62)
 		z += 2.1
 	_add(p, BIN, side * (hx - 0.75), side * (hx - 0.3), 0.0, 0.9, -hz + 0.5, -hz + 0.95)
+
+
+## Long guns on the wall, a counter of glass before them, and shelves along the sides.
+static func _guns(p: Plan, hx: float, hz: float, side: float) -> void:
+	var back := hz - W * 2.0
+	_add(p, RACK, -hx + 0.8, hx - 0.8, 0.85, 2.5, back - 0.12, back)
+	var z := back - 1.75
+	_add(p, COUNTER, -side * (hx - W * 2.0), side * (hx - 1.7), 0.0, 1.02, z, z + 0.6)
+	p.till = Vector2(p.door * 0.5, z - 0.75)
+	for s: float in [-1.0, 1.0]:
+		_add(p, SHELF, s * (hx - W * 2.0), s * (hx - W * 2.0 - 0.4), 0.0, 1.9, -hz + 1.9, z - 1.5)
+	# And one in the middle of the half without the door.
+	_add(p, SHELF, -side * 1.2, -side * (hx - 2.1), 0.0, 1.3, -hz + 2.3, -hz + 2.95)
 
 
 ## A long counter with stools or a menu above it, and tables by the windows.

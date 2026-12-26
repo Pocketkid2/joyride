@@ -60,7 +60,7 @@ func test_the_island_is_as_big_as_wanted() -> void:
 		p = p.clamp(-Vector2.ONE * (Island.HALF - 9.0), Vector2.ONE * (Island.HALF - 9.0))
 		if _plan.use_at(p.x, p.y) != Island.SEA:
 			check(false, "land at the rim: %s" % p.round())
-	check(_plan.spots.size() >= 100 and _plan.shops.size() >= 20 and _plan.clinics.size() >= 5 and _plan.stations.size() >= 5 and _plan.starts.size() >= 1 and _plan.lighthouses.size() == 4 and _plan.cranes.size() > 0 and _plan.quay_spots.size() > 0, "all that the rules need")
+	check(_plan.spots.size() >= 100 and _plan.tills.size() == 4 and _plan.tills[Rooms.GUNS].size() >= 6 and _plan.tills[Rooms.GUNS].size() <= 12 and _plan.clinics.size() >= 5 and _plan.stations.size() >= 5 and _plan.starts.size() >= 1 and _plan.lighthouses.size() == 4 and _plan.cranes.size() > 0 and _plan.quay_spots.size() > 0, "all that the rules need")
 	var out := StreamPeerBuffer.new()
 	Protocol.put_pos(out, Vector3(-5050.3, 412.4, 5049.8))
 	out.seek(0)
@@ -180,7 +180,7 @@ func test_bushes_grow_by_biome() -> void:
 					var px := some[k + 3]
 					var pz := some[k + 11]
 					var wide := Vector2(some[k], some[k + 2]).length()
-					wrong += int(_plan.in_something(px, pz, 0.4) and absf(_plan.bank_top(px, pz) - some[k + 7]) > 0.6 or _plan.road_room(px, pz) < wide * 0.8 - 0.35 or some[k + 7] < Island.WATER_Y)
+					wrong += int(_plan.in_something(px, pz, 0.4) and absf(_plan.bank_top(px, pz, _plan.look(px, pz, -1e9).x) - some[k + 7]) > 0.6 or _plan.road_room(px, pz) < wide * 0.8 - 0.35 or some[k + 7] < Island.WATER_Y)
 	check(wrong == 0, "%d stand on a road, in a house or in the sea" % wrong)
 	var each := func(u: int) -> float: return plants[u] / maxf(squares[u], 1.0)
 	check(each.call(Island.SCRUB) > 20.0 and each.call(Island.SAGE) > 15.0, "brush on the mountains: %.0f and %.0f in 32 m" % [each.call(Island.SCRUB), each.call(Island.SAGE)])
@@ -951,7 +951,7 @@ func test_one_can_walk_into_every_store() -> void:
 
 
 func test_all_places_can_be_walked_to() -> void:
-	for list: PackedVector3Array in [_plan.spots, _plan.shops, _plan.clinics, _plan.stations, _plan.quay_spots]:
+	for list: PackedVector3Array in [_plan.spots, _plan.clinics, _plan.stations, _plan.quay_spots]:
 		for p in list:
 			check(_walk_to_road(p), "from %s one gets to a road" % p)
 
@@ -1544,21 +1544,50 @@ func test_cargo_pays() -> void:
 	_over(v)
 
 
-func test_shops() -> void:
+func test_stores() -> void:
 	var v := _visit()
 	v.p.cash = 1000
 	v.put(_plan.spots[0])
-	v.game._buy(v.p, 1)
+	v.game._buy(v.p, Stores.code(Rooms.GUNS, 1))
 	check(v.p.cash == 1000, "nothing is sold out in the street")
-	v.put(_plan.shops[0])
-	v.game._buy(v.p, 1)
-	check(v.p.cash == 100 and v.p.body.st.owned & (1 << WeaponDB.SMG) != 0, "a gun for its price")
-	v.game._buy(v.p, 2)
-	check(v.p.cash == 100 and v.p.body.st.owned & (1 << WeaponDB.SHOTGUN) == 0, "no money, no gun")
+	v.put(_plan.tills[Rooms.PETROL][0])
+	v.game._buy(v.p, Stores.code(Rooms.GUNS, 1))
+	check(v.p.cash == 1000 and v.p.body.st.owned & (1 << WeaponDB.SMG) == 0, "nor guns at a gas station")
+	v.game._buy(v.p, Stores.code(Rooms.PETROL, 2))
+	check(v.p.cash == 1000, "nor bandages to those who are well")
 	v.p.body.st.health = 20
-	v.game._buy(v.p, 4)
-	check(v.p.body.st.health == ActorState.MAX_HEALTH, "bandages help")
+	v.game._buy(v.p, Stores.code(Rooms.PETROL, 2))
+	var little := v.p.body.st.health
+	check(little > 20 and little < 60 and v.p.cash < 1000, "bandages help a little: %d" % little)
+	v.put(_plan.tills[Rooms.DINER][0])
+	v.game._buy(v.p, Stores.code(Rooms.DINER, 2))
+	check(v.p.body.st.health == ActorState.MAX_HEALTH, "a steak helps a lot")
+	v.p.cash = 1000
+	v.p.body.st.owned = 1
+	v.put(_plan.tills[Rooms.GUNS][0])
+	v.game._buy(v.p, Stores.code(Rooms.GUNS, 3))
+	check(v.p.cash == 1000, "no ammunition for fists")
+	v.game._buy(v.p, Stores.code(Rooms.GUNS, 1))
+	check(v.p.cash == 100 and v.p.body.st.owned & (1 << WeaponDB.SMG) != 0, "a gun for its price")
+	v.game._buy(v.p, Stores.code(Rooms.GUNS, 2))
+	check(v.p.cash == 100 and v.p.body.st.owned & (1 << WeaponDB.SHOTGUN) == 0, "no money, no gun")
+	v.game._buy(v.p, 255)
+	check(v.p.cash == 100, "nonsense buys nothing")
+	v.p.body.st.health = 10
+	v.p.last_hurt = v.game.tick - 9 * GameServer.RATE
+	v.wait(15.0)
+	check(v.p.body.st.health == GameServer.HEALS_TO, "wounds heal by themselves, but only half: %d" % v.p.body.st.health)
 	_over(v)
+
+
+## Of all the ways to a gun store none is short, but each part of the island has one.
+func test_gun_stores_are_far_apart() -> void:
+	var list: PackedVector3Array = _plan.tills[Rooms.GUNS]
+	var least := 1e9
+	for a in list.size():
+		for b in a:
+			least = minf(least, list[a].distance_to(list[b]))
+	check(least > 1300.0, "%.0f m between the two nearest of %d" % [least, list.size()])
 
 
 func test_windows_break() -> void:
@@ -1835,8 +1864,37 @@ func test_police_lose_sight() -> void:
 func test_crime_needs_a_witness() -> void:
 	var v := _visit(true)
 	v.put(Vector3(-300, Island.WATER_Y, 4900))
-	v.game.police.report(v.p, 20.0, v.p.body.pos, 40.0)
+	v.game.police.report(v.p, 20.0, v.p.body.pos, 40.0, 4)
 	check(v.p.heat == 0.0, "nobody saw it")
+	_over(v)
+
+
+func test_stars_come_slowly() -> void:
+	var v := _visit(true)
+	v.put(_road())
+	v.p.heat = 10.0 # so that they know one already
+	v.p.seen_tick = v.game.tick
+	for k in 200:
+		v.game.police.report(v.p, 2.0, v.p.body.pos, 40.0, 1)
+	check(v.p.level() == 1, "however many dents one makes, it is one star")
+	v.p.heat = 10.0
+	var kills := 0
+	while v.p.level() < 3 and kills < 50:
+		var who := Person.new()
+		who.role = Person.WALKER
+		who.st.pos = v.p.body.pos + Vector3(2, 0, 0)
+		v.game.add(who)
+		for shot in 4:
+			v.game.hurt(who, 27.0, v.p, v.p.body.pos)
+		kills += 1
+		if kills == 1:
+			check(v.p.level() == 1, "nor does one walker lead to a second one")
+	check(kills >= 4, "three take a good deal: %d" % kills)
+	for k in 50:
+		v.game.police.report(v.p, 12.0, v.p.body.pos, 40.0, 3)
+	check(v.p.level() == 3, "and the fourth is for those who fight the police")
+	v.game.police.report(v.p, 30.0, v.p.body.pos, 40.0, 4)
+	check(v.p.level() == 4, "who do get it")
 	_over(v)
 
 

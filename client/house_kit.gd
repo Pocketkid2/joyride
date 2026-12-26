@@ -1292,12 +1292,29 @@ func _bank(hx: float, hz: float, y0: float, line: Vector2, pal: int) -> void:
 	var ya := line.x - line.y * 0.5
 	var yb := line.x + line.y * 0.5
 	var foot := floorf(y0 / 3.0) * 3.0 # so that the rows of two pieces meet
-	for side: Array in [[Vector2(hx, -hz), Vector2(-hx, -hz), yb, ya], [Vector2(-hx, -hz), Vector2(-hx, hz), ya, ya], [Vector2(hx, hz), Vector2(hx, -hz), yb, yb]]:
-		var a: Vector2 = side[0]
-		var b: Vector2 = side[1]
-		var w := a.distance_to(b) * each
-		_quad(Vector3(a.x, y0, a.y), Vector3(b.x, y0, b.y), Vector3(b.x, side[3], b.y), Vector3(a.x, side[2], a.y), col,
-				Vector2(0, (y0 - foot) * each), Vector2(w, (y0 - foot) * each), Vector2(w, (side[3] - foot) * each), Vector2(0, (side[2] - foot) * each))
+	var u := hx * 2.0 * each
+	_quad(Vector3(hx, y0, -hz), Vector3(-hx, y0, -hz), Vector3(-hx, ya, -hz), Vector3(hx, yb, -hz), col,
+			Vector2(0, (y0 - foot) * each), Vector2(u, (y0 - foot) * each), Vector2(u, (ya - foot) * each), Vector2(0, (yb - foot) * each))
+	for s: float in [-1.0, 1.0]: # its ends, as far as the earth behind it stands out from the hill
+		var y := ya if s < 0.0 else yb
+		var next := _t * Vector3(s * (hx + 0.4), 0, 0)
+		if absf(isl.bank_top(next.x, next.z, -1e8) - y) < 0.25:
+			continue # the next piece begins there
+		var was := y
+		var parts := 6 if level == 0 else 2
+		for m in parts:
+			var za := lerpf(-hz, hz + 0.3, float(m) / parts)
+			var zb := lerpf(-hz, hz + 0.3, (m + 1.0) / parts)
+			var p := _t * Vector3(s * (hx - 0.05), 0, zb)
+			var hill := isl.look(p.x, p.z, -1e9).x
+			var now := maxf(isl.bank_top(p.x, p.z, hill), hill)
+			var a := za if s < 0.0 else zb
+			var b := zb if s < 0.0 else za
+			var at_a := was if s < 0.0 else now
+			var at_b := now if s < 0.0 else was
+			_quad(Vector3(s * hx, y0, a), Vector3(s * hx, y0, b), Vector3(s * hx, at_b, b), Vector3(s * hx, at_a, a), col,
+					Vector2(a * each, (y0 - foot) * each), Vector2(b * each, (y0 - foot) * each), Vector2(b * each, (at_b - foot) * each), Vector2(a * each, (at_a - foot) * each))
+			was = now
 	_t.basis.x.y = line.y / (hx * 2.0)
 	_mat(CONCRETE)
 	_box(Vector3(0, line.x + 0.03, -hz + 0.13), Vector3(hx, 0.08, 0.21), _c("b9b6ab") if _style != 2 else col.lightened(0.08))
@@ -1788,6 +1805,16 @@ func _shop(hx: float, hz: float, y0: float, y1: float, floors: int, hollow := fa
 				_box(Vector3(0, y1 + 0.35, -hz - 0.1), Vector3(hx + 0.05, 0.4, 0.12), sign_col)
 				_mat(GLOW)
 				_box(Vector3(0, y1 + 0.35, -hz - 0.24), Vector3(hx * 0.3, 0.24, 0.04), _c("ffffff"))
+		Rooms.GUNS: # a gun store: blocks of concrete, dark above, and a rifle on a red board
+			if not hollow:
+				_shop_front(hx, hz, y0, y1, floor_y, _c("a9a79d"), BRICK)
+			_parapet(hx, hz, y1, 0.8, _c("2c3436"), _c("9b9a94"))
+			if level < 2:
+				_mat(PLASTER)
+				k.tag.y = 0.0
+				_box(Vector3(0, y1 + 0.5, -hz - 0.1), Vector3(hx * 0.62, 0.8, 0.12), _c("b33a2c"))
+				_mat(GLOW)
+				_long_gun(Vector3(0, y1 + 0.5, -hz - 0.24), 2.6, 0.03, _c("ffffff"))
 		5: # a motel: a gallery with a row of doors on both floors
 			var each := 2.9
 			_storeys(hx, hz, y0, y1, floor_y, each, PLASTER, SASH, _of(PASTEL, _pal), true)
@@ -1841,8 +1868,8 @@ func room(r: int) -> void:
 		_shop(hx, hz, isl.room_low[r] - (4.0 if level == 2 else 0.0), top, 1)
 		return
 	_shop(hx, hz, isl.room_low[r], top, 1, true)
-	var stuff := BRICK if _style == Rooms.BURGERS and _chance & 1 else PLASTER
-	var out: Color = [_c("cfc9b8"), _c("cfc9b8"), _c("cfc9b8"), _of(STUCCO, _pal >> 1), _c("e8e4d8")][_style]
+	var stuff := BRICK if _style == Rooms.GUNS or _style == Rooms.BURGERS and _chance & 1 else PLASTER
+	var out: Color = _c("a9a79d") if _style == Rooms.GUNS else [_c("cfc9b8"), _c("cfc9b8"), _c("cfc9b8"), _of(STUCCO, _pal >> 1), _c("e8e4d8")][_style]
 	var paint := [_c("f4f1e8"), _of(PASTEL, _pal), _c("e8e4d8"), _of(PASTEL, _pal + 3)][_chance % 4] as Color
 	var sign_col := _of(SIGNS, _pal)
 	_mat(CONCRETE)
@@ -1873,6 +1900,15 @@ func room(r: int) -> void:
 				_mat(PLASTER, INDOORS)
 				_slab(at + Vector3(0, p.half.y, 0), Vector3(p.half.x + 0.04, 0.03, p.half.z + 0.04), _c("3d4244"))
 				_till(Vector3(plan.till.x, y + 1.08, plan.till.y), at, p.half)
+			Rooms.RACK:
+				_mat(PLANKS, INDOORS)
+				_box(at, p.half, _c("a57d63"))
+				_mat(PLASTER, INDOORS)
+				var many := int(p.half.x * 2.0 / 1.5)
+				for m in many:
+					for row in 3:
+						if (_chance + m * 5 + row * 3) % 7 != 0: # one of them is sold
+							_long_gun(at + Vector3((m + 0.5) * p.half.x * 2.0 / many - p.half.x, (row - 1) * 0.52, -p.half.z - 0.03), 0.64, 0.03, _c("2a2d2f"), _c("5b4632") if (m + row) % 2 == 0 else _c("2b2f33"))
 			Rooms.SHELF:
 				_mat(PLASTER, GOODS)
 				_box(at, p.half, _c("cfc9b8"))
@@ -1911,6 +1947,19 @@ func room(r: int) -> void:
 	_mat(PLASTER)
 	k.tag.y = 0.0
 	_box(Vector3(plan.door, y + 0.01, -hz + 0.8), Vector3(0.75, 0.012, 0.5), _c("2c3436"))
+
+
+## A rifle seen from the side, its barrel towards +x.
+func _long_gun(at: Vector3, half: float, thick: float, iron: Color, wood := Color.TRANSPARENT) -> void:
+	if wood.a == 0.0:
+		wood = iron
+	_box(at + Vector3(half * 0.45, half * 0.055, 0), Vector3(half * 0.55, half * 0.025, thick * 0.6), iron) # the barrel
+	_box(at + Vector3(half * 0.2, 0, 0), Vector3(half * 0.22, half * 0.045, thick), wood)
+	_box(at + Vector3(-half * 0.2, half * 0.03, 0), Vector3(half * 0.2, half * 0.075, thick), iron)
+	_box(at + Vector3(-half * 0.16, half * 0.17, 0), Vector3(half * 0.16, half * 0.035, thick * 0.7), iron) # a telescope
+	_box(at + Vector3(-half * 0.24, -half * 0.1, 0), Vector3(half * 0.045, half * 0.08, thick * 0.8), wood)
+	_box(at + Vector3(-half * 0.55, -half * 0.03, 0), Vector3(half * 0.16, half * 0.06, thick), wood)
+	_box(at + Vector3(-half * 0.84, -half * 0.08, 0), Vector3(half * 0.14, half * 0.1, thick), wood)
 
 
 ## A box whose faces belong to the outside or to the inside.
@@ -2059,10 +2108,18 @@ func _sign(y0: float, y1: float) -> void:
 	_mat(PLASTER)
 	k.tag.y = 0.0
 	_box(Vector3(0, y1 - 0.9, 0), Vector3(0.22, 1.0, wide), _c("e8e4d8"))
-	_mat(GLOW)
+	_mat(GLOW if _style != Rooms.GUNS else PLASTER)
 	for s: float in [-1.0, 1.0]:
-		_box(Vector3(s * 0.2, y1 - 0.75, 0), Vector3(0.06, 0.75, wide - 0.12), col)
-		if level < 2:
+		_box(Vector3(s * 0.2, y1 - 0.75, 0), Vector3(0.06, 0.75, wide - 0.12), col if _style != Rooms.GUNS else _c("b33a2c"))
+		if _style == Rooms.GUNS:
+			if level < 2:
+				_mat(GLOW)
+				var flat := _t
+				_t = _t * Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3.ZERO)
+				_long_gun(Vector3(0, y1 - 0.75, s * 0.27), 1.3, 0.02, _c("ffffff"))
+				_t = flat
+				_mat(PLASTER)
+		elif level < 2:
 			_box(Vector3(s * 0.27, y1 - 0.7, 0), Vector3(0.02, 0.2, wide * 0.62), _c("ffffff"))
 			_box(Vector3(s * 0.27, y1 - 1.18, 0), Vector3(0.02, 0.09, wide * 0.42), _c("ffe2a0"))
 

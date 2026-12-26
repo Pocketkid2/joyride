@@ -59,6 +59,7 @@ var _env: Environment
 var _sky: ShaderMaterial
 var _sea: MeshInstance3D
 var _rain_mesh: MeshInstance3D
+var _eye := Vector3.ZERO ## where the camera is
 var _wet := 0.0
 var _since := 99
 var _thought := Vector2.INF ## where the camera was when the squares were last looked over
@@ -191,7 +192,8 @@ static func _load_picture(plain: bool) -> ImageTexture:
 
 func _ready() -> void:
 	add_to_group("world_view")
-	Looks.material("land").set_shader_parameter("picture", picture())
+	for shader: String in ["land", "prop", "brush", "car", "person"]:
+		Looks.material(shader).set_shader_parameter("picture", picture())
 	_sun = DirectionalLight3D.new()
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	_sun.shadow_bias = 0.09
@@ -293,6 +295,7 @@ func follow(at: Vector3) -> void:
 	if blind:
 		return
 	var here := Vector2(at.x, at.z)
+	_eye = at
 	Looks.material("brush").set_shader_parameter("eye", here)
 	_since += 1
 	if _since > 9 and (_since > 90 or here.distance_to(_thought) > STRIDE):
@@ -644,7 +647,16 @@ func set_time(tick: float, delta: float) -> void:
 	RenderingServer.global_shader_parameter_set("night", 1.0 - smoothstep(0.02, 0.3, high))
 	RenderingServer.global_shader_parameter_set("wet", _wet)
 	_rain_mesh.visible = rain > 0.05
-	(_rain_mesh.material_override as ShaderMaterial).set_shader_parameter("strength", rain * (0.45 if Settings.effects == 0 else 1.0))
+	if _rain_mesh.visible:
+		var m := _rain_mesh.material_override as ShaderMaterial
+		m.set_shader_parameter("strength", rain * (0.45 if Settings.effects == 0 else 1.0))
+		var r := isl.room_at(_eye)
+		if r >= 0:
+			var o := isl.room_ob[r]
+			m.set_shader_parameter("dry_at", Vector4(isl.ob_x[o], isl.ob_z[o], isl.ob_c[o], isl.ob_s[o]))
+			m.set_shader_parameter("dry", Vector4(isl.ob_hx[o], isl.ob_hz[o], isl.room_y[r] - 1.0, isl.room_y[r] + 30.0))
+		else:
+			m.set_shader_parameter("dry", Vector4.ZERO)
 
 
 func start_wet(tick: float) -> void:

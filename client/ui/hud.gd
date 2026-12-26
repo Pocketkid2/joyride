@@ -75,13 +75,23 @@ func _make_shop() -> void:
 	_shop_list = VBoxContainer.new()
 	_shop_list.add_theme_constant_override("separation", 7)
 	_shop.add_child(_shop_list)
-	_shop_list.add_child(UiKit.label("Store", 24, UiKit.AMBER))
-	_shop_list.add_child(UiKit.label("What the shelves do not show.", 14, UiKit.MUTED))
-	for k in GameServer.GOODS.size():
-		var g: Array = GameServer.GOODS[k]
-		_shop_list.add_child(UiKit.button("%s   —   %s" % [g[0], Money.text(g[1])], func() -> void: client.buy(k)))
-	_shop_list.add_child(UiKit.button("Done", toggle_shop))
 	_centre(_shop)
+
+
+## What this kind of store sells.
+func _fill_shop(kind: int) -> void:
+	for c in _shop_list.get_children():
+		_shop_list.remove_child(c)
+		c.queue_free()
+	_shop_list.add_child(UiKit.label(Stores.NAMES[kind], 24, UiKit.AMBER))
+	var list: Array = Stores.GOODS[kind]
+	for k in list.size():
+		var g: Array = list[k]
+		var words := "%s   —   %s" % [g[0], Money.text(g[1])]
+		if g[4] > 0:
+			words += "   +%d health" % g[4]
+		_shop_list.add_child(UiKit.button(words, func() -> void: client.buy(Stores.code(kind, k))))
+	_shop_list.add_child(UiKit.button("Done", toggle_shop))
 
 
 func _centre(panel: Control) -> void:
@@ -113,16 +123,16 @@ func shop_open() -> bool:
 	return _shop != null and _shop.visible
 
 
-func shop_near() -> bool:
-	for s in client.plan.shops:
-		if s.distance_to(client.state.pos) < 4.0:
-			return true
-	return false
+## The kind of store one stands at the till of, or -1.
+func shop_near() -> int:
+	return client.plan.store_at(client.state.pos, 4.0)
 
 
 func toggle_shop() -> void:
-	_shop.visible = not _shop.visible
+	var kind := shop_near()
+	_shop.visible = not _shop.visible and kind >= 0
 	if _shop.visible:
+		_fill_shop(kind)
 		UiKit.focus_first(_shop)
 	_mouse()
 
@@ -257,7 +267,7 @@ func _process(delta: float) -> void:
 			list[k][-1] -= delta
 			if list[k][-1] <= 0.0:
 				list.remove_at(k)
-	if _shop != null and _shop.visible and not shop_near():
+	if _shop != null and _shop.visible and shop_near() < 0:
 		toggle_shop()
 	_face.queue_redraw()
 
@@ -315,8 +325,8 @@ func _draw_face() -> void:
 	# How much the police want one, and the money. The stars say it all: they are there
 	# while one is wanted, and blink while the police do not know where one is.
 	var y2 := top + 22.0
-	if client.heat > 0.0:
-		var lit := ceili(client.heat / 25.0)
+	var lit := ServerPlayer.stars(client.heat)
+	if lit > 0:
 		var on := client.seen or Time.get_ticks_msec() / 350 % 2 == 0
 		for k in STARS:
 			_star(Vector2(size.x - 38.0 - (STARS - 1 - k) * 36.0, y2 + 15.0), 16.0, k < lit, on)
@@ -474,8 +484,9 @@ func _hint() -> Array:
 		for d: Dictionary in client.drops.values():
 			if d.pos.distance_to(st.pos) < 4.0:
 				return ["take", "take the cargo, %s" % Money.text(d.pay)]
-		if shop_near() and not _shop.visible:
-			return ["take", "see what the store sells"]
+		var store := shop_near()
+		if store >= 0 and not _shop.visible:
+			return ["take", Stores.HINTS[store]]
 	var best: Remote = null
 	var least := CarMotor.GET_IN
 	for r: Remote in client.remotes.values():

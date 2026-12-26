@@ -1,6 +1,8 @@
 shader_type spatial;
 // Traffic lights. COLOR of the instance says which lamp is on: red, yellow, green.
 
+#include "beams.gdshaderinc"
+
 varying flat int lamp;
 
 void vertex() {
@@ -12,4 +14,7 @@ void fragment() {
 	ALBEDO = lamp == 0 ? vec3(0.045, 0.055, 0.058) : vec3(0.02);
 	ROUGHNESS = 0.8;
 	EMISSION = lit * 2.2;
+	if (beam.x > 0.5) {
+		EMISSION += beams((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, normalize(mat3(INV_VIEW_MATRIX) * NORMAL), ALBEDO);
+	}
 }

@@ -8,17 +8,21 @@ extends Node3D
 const REACH := 330.0
 const MOST := 160
 const BEAMS := 8 ## as in beams.gdshaderinc
-const LIT: Array[String] = ["ground", "building", "car", "person", "prop"]
+const LIT: Array[String] = ["ground", "building", "car", "person", "prop", "brush", "signal"]
+const AWAY: Array[float] = [-1.0, -0.333, 0.333, 1.0] ## where walls are looked for, see beams.gdshaderinc
+const WALLS := 60.0 ## metres
 
 var _halos: MultiMesh
 var _pools: MultiMesh
 var _at: PackedVector4Array
 var _to: PackedVector4Array
+var _ends: PackedVector4Array
 
 
 func _ready() -> void:
 	_at.resize(BEAMS)
 	_to.resize(BEAMS)
+	_ends.resize(BEAMS)
 	var quad := QuadMesh.new()
 	quad.size = Vector2(1, 1)
 	quad.material = Looks.material("halo")
@@ -80,18 +84,21 @@ func follow(cars: Array[Remote], mine: Remote, cam: Camera3D, dark: float) -> vo
 		var lamp := CarKit.lamp_at(r.model)
 		var down := (b * Vector3(0, -0.035, -1)).normalized()
 		if beams < most and l[0] < 130.0:
+			var ends := _walls(at + b * (lamp * Vector3(0, 1, 1)), b)
 			# One's own car has two, for the others one that is as wide does.
 			if r == mine and Settings.effects > 0:
 				for s: float in [-1.0, 1.0]:
 					var p := at + b * (lamp * Vector3(s, 1, 1))
 					var out := (down + b.x * s * 0.035).normalized()
 					_at[beams] = Vector4(p.x, p.y, p.z, 0.22)
-					_to[beams] = Vector4(out.x, out.y, out.z, 1.75)
+					_to[beams] = Vector4(out.x, out.y, out.z, 2.4)
+					_ends[beams] = ends
 					beams += 1
 			else:
 				var p := at + b * (lamp * Vector3(0, 1, 1))
 				_at[beams] = Vector4(p.x, p.y, p.z, CarDB.HALF_WIDE[r.model])
-				_to[beams] = Vector4(down.x, down.y, down.z, 2.6)
+				_to[beams] = Vector4(down.x, down.y, down.z, 3.4)
+				_ends[beams] = ends
 				beams += 1
 		elif dark > 0.05 and b.y.y > 0.7:
 			var p := at + b * Vector3(0, 0.14, -CarDB.HALF_LONG[r.model])
@@ -120,3 +127,16 @@ func follow(cars: Array[Remote], mine: Remote, cam: Camera3D, dark: float) -> vo
 			var m := Looks.material(called)
 			m.set_shader_parameter("beam_at", _at)
 			m.set_shader_parameter("beam_to", _to)
+			m.set_shader_parameter("beam_ends", _ends)
+
+
+## How far the light of a car gets at four places from left to right.
+func _walls(from: Vector3, b: Basis) -> Vector4:
+	var ahead := Vector3(-b.z.x, 0, -b.z.z).normalized()
+	var ends := Vector4()
+	for n in 4:
+		var way := (ahead + Vector3(-ahead.z, 0, ahead.x) * AWAY[n] * 0.5).normalized()
+		ends[n] = Island.get_it().wall_ahead(from, way, WALLS) * way.dot(ahead)
+		if ends[n] > WALLS * 0.86:
+			ends[n] = 999.0
+	return ends

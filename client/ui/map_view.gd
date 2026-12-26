@@ -11,7 +11,7 @@ var client: GameClient
 var turns := true
 var scale_px := 0.6 ## dots a metre
 var middle := Vector2.ZERO ## of the large one, in the world
-var _near: Array[Array] = [] ## the doors to draw: place, letter, colour
+var _near: Array[Array] = [] ## the doors to draw: place, sign, from which scale on
 var _near_at := Vector2.INF
 
 
@@ -108,9 +108,9 @@ func _draw() -> void:
 	var font := get_theme_default_font()
 	for q: Array in _doors(here):
 		var p: Vector2 = spot.call(q[0])
-		if inside.call(p):
-			draw_circle(p, 7.5, Color(0.06, 0.1, 0.11, 0.85))
-			draw_string(font, p + Vector2(-8, 4.5), q[1], HORIZONTAL_ALIGNMENT_CENTER, 16, 12, q[2])
+		if inside.call(p) and (turns or scale_px > q[2]):
+			draw_circle(p, 8.5, Color(0.06, 0.1, 0.11, 0.85))
+			symbol(self, q[1], p)
 	if not turns:
 		for n: Array in client.plan.names:
 			var p: Vector2 = spot.call(Vector3(n[1], 0, n[2]))
@@ -158,15 +158,48 @@ func _draw() -> void:
 		draw_string(font, n + Vector2(-8, 5), "N", HORIZONTAL_ALIGNMENT_CENTER, 16, 13, Color("f2ead8"))
 
 
-## Shops, hospitals and police stations, for the small map only those that can be on it.
+## The signs of the places that matter, some 13 dots across.
+enum { GUNS, FOOD, GAS, HOSPITAL, POLICE }
+const SIGN_COLOURS: Array[Color] = [Color("ff8d7a"), Color("ffcf70"), Color("8fd0c8"), Color("f4f1e8"), Color("8fbfe6")]
+
+static func symbol(on: CanvasItem, what: int, p: Vector2) -> void:
+	var col := SIGN_COLOURS[what]
+	match what:
+		GUNS: # a pistol
+			on.draw_rect(Rect2(p + Vector2(-5.5, -3.5), Vector2(11.0, 3.2)), col)
+			on.draw_colored_polygon(PackedVector2Array([p + Vector2(-5.0, -1.0), p + Vector2(-1.2, -1.0), p + Vector2(-2.4, 4.6), p + Vector2(-5.6, 4.6)]), col)
+			on.draw_polyline(PackedVector2Array([p + Vector2(-2.0, 1.8), p + Vector2(1.2, 1.8), p + Vector2(1.6, -0.6)]), col, 1.1)
+		FOOD: # a fork and a knife
+			for x: float in [-4.4, -2.9, -1.4]:
+				on.draw_line(p + Vector2(x, -5.2), p + Vector2(x, -1.6), col, 1.0)
+			on.draw_line(p + Vector2(-4.9, -1.3), p + Vector2(-0.9, -1.3), col, 1.3)
+			on.draw_line(p + Vector2(-2.9, -1.3), p + Vector2(-2.9, 5.2), col, 1.5)
+			on.draw_colored_polygon(PackedVector2Array([p + Vector2(2.4, -5.2), p + Vector2(4.6, -3.2), p + Vector2(4.6, 0.8), p + Vector2(2.4, 0.8)]), col)
+			on.draw_line(p + Vector2(3.1, 0.5), p + Vector2(3.1, 5.2), col, 1.5)
+		GAS: # a pump
+			on.draw_rect(Rect2(p + Vector2(-4.6, -5.0), Vector2(6.0, 9.6)), col)
+			on.draw_rect(Rect2(p + Vector2(-3.4, -3.8), Vector2(3.6, 2.8)), Color(0.06, 0.1, 0.11))
+			on.draw_polyline(PackedVector2Array([p + Vector2(1.4, 0.2), p + Vector2(3.0, 0.2), p + Vector2(3.0, 3.4), p + Vector2(4.8, 3.4), p + Vector2(4.8, -2.0), p + Vector2(3.0, -4.2)]), col, 1.2)
+		HOSPITAL:
+			on.draw_rect(Rect2(p + Vector2(-5.0, -1.7), Vector2(10.0, 3.4)), Color("e8604f"))
+			on.draw_rect(Rect2(p + Vector2(-1.7, -5.0), Vector2(3.4, 10.0)), Color("e8604f"))
+		POLICE: # a badge
+			on.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -5.8), p + Vector2(5.0, -4.0), p + Vector2(4.6, 1.2), p + Vector2(0, 5.8), p + Vector2(-4.6, 1.2), p + Vector2(-5.0, -4.0)]), col)
+			var star := PackedVector2Array()
+			for k in 10:
+				star.append(p + Vector2(0, -0.6) + Vector2(0, -3.2 if k % 2 == 0 else -1.3).rotated(k * TAU / 10.0))
+			on.draw_colored_polygon(star, Color(0.06, 0.1, 0.11))
+
+
+## Stores, hospitals and police stations with their sign and from what scale on the large
+## map shows them; for the small map only those that can be on it.
 func _doors(here: Vector2) -> Array[Array]:
-	if not turns and scale_px < 0.1:
-		return []
 	if _near_at == Vector2.INF or turns and here.distance_to(_near_at) > 100.0:
 		_near_at = here
 		_near.clear()
 		var reach := size.length() * 0.5 / 0.26 + 100.0
-		for list: Array in [[client.plan.shops, "$", Color("8fd0c8")], [client.plan.clinics, "+", Color("e9857a")], [client.plan.stations, "P", Color("7fb4d8")]]:
+		var tills := client.plan.tills
+		for list: Array in [[tills[Rooms.PETROL], GAS, 0.19], [tills[Rooms.DINER], FOOD, 0.19], [tills[Rooms.BURGERS], FOOD, 0.19], [client.plan.clinics, HOSPITAL, 0.1], [client.plan.stations, POLICE, 0.1], [tills[Rooms.GUNS], GUNS, 0.0]]:
 			for q: Vector3 in list[0]:
 				if not turns or Vector2(q.x, q.z).distance_to(here) < reach:
 					_near.append([q, list[1], list[2]])

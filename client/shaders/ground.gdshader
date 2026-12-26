@@ -124,25 +124,23 @@ void fragment() {
 			col *= 0.97 + 0.05 * hash(floor(where.xz / 1.6 + 0.5)) * exp(-far * 0.02);
 		}
 	} else {
-		// Grass, stones and earth: rougher the nearer one looks.
+		// Grass, stones and earth: rougher the nearer one looks, and of one colour from afar.
 		float tufts = noise(where.xz * 6.3) * exp(-far * 0.035) + 0.9 * (noise(where.xz * 17.0) - 0.5) * exp(-far * 0.09);
-		float broad = noise(where.xz * 0.045);
-		col *= 0.85 + 0.12 * grain + 0.13 * (tufts - 0.35) + 0.12 * broad;
-		col = mix(col, col * vec3(1.08, 1.0, 0.86), smoothstep(0.35, 0.8, noise(where.xz * 0.021 + 4.0)) * 0.5);
+		col *= 0.9 + 0.06 * grain + 0.13 * (tufts - 0.35) + 0.05 * noise(where.xz * 0.045);
 		if (UV.x > 0.01) {
-			// Dark brush with pale earth in between. Near by there are bushes enough that one
-			// can touch, and the ground shows what lies under them.
-			float close = (1.0 - smoothstep(reach * 0.55, reach, far)) * bushes;
-			float bumps = noise(where.xz * 0.31) * 0.55 + noise(where.xz * 0.12 + 3.0) * 0.45;
-			float melt = clamp(1.3 - fwidth(where.x + where.z) * 0.16, 0.0, 1.0);
-			float cover = mix(UV.x, UV.x * 0.45, close);
-			float shrub = smoothstep(-0.07, 0.07, cover * 0.72 + 0.14 - bumps) * step(0.02, cover);
-			shrub = mix(cover, shrub, melt);
-			vec3 earth = mix(col * min((1.0 - 0.76 * UV.x) / (1.0 - UV.x), 1.4), vec3(0.62, 0.53, 0.37), 0.42 * UV.x);
-			col = mix(earth, col * vec3(0.74, 0.79, 0.7), shrub);
+			// The bushes that are too far off to be drawn: a dot for each, and further off still
+			// what they come to on the whole.
+			float gone = 1.0 - (1.0 - smoothstep(reach * 0.72, reach, far)) * bushes;
+			vec2 cell = where.xz / 4.2;
+			vec2 which = floor(cell);
+			vec2 off = fract(cell) - 0.5 - 0.5 * (vec2(hash(which), hash(which + 31.7)) - 0.5);
+			float blur_of = fwidth(cell.x) + fwidth(cell.y);
+			float dot_of = step(hash(which + 7.3), UV.x * 2.6) * (1.0 - smoothstep(0.28, 0.4 + blur_of, length(off)));
+			float shrub = mix(dot_of, UV.x, clamp(blur_of * 1.6 - 0.35, 0.0, 1.0));
+			col = mix(col, vec3(0.384, 0.412, 0.239), shrub * gone);
 		}
 		// Dry grass stands in tufts, some paler and some darker than the rest.
-		float dry = smoothstep(-0.03, 0.06, col.r - col.g) * exp(-far * 0.022);
+		float dry = 0.8 * smoothstep(-0.03, 0.06, col.r - col.g) * exp(-far * 0.022);
 		if (dry > 0.02) {
 			float straw = noise(where.xz * 2.3) - noise(where.xz * 3.7 + 20.0);
 			float blades = noise(where.xz * vec2(11.0, 23.0)) - 0.5;
@@ -164,6 +162,6 @@ void fragment() {
 	SPECULAR = 0.3 + 0.3 * wet;
 	EMISSION = col * vec3(1.0, 0.68, 0.36) * lamp * night * (2.8 + 1.4 * wet * road);
 	if (beam.x > 0.5) {
-		EMISSION += col * beams(where, normalize(mat3(INV_VIEW_MATRIX) * NORMAL)) * (1.0 - 0.3 * wet * road);
+		EMISSION += beams(where, normalize(mat3(INV_VIEW_MATRIX) * NORMAL), col) * (1.0 - 0.3 * wet * road);
 	}
 }

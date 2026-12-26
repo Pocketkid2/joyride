@@ -20,6 +20,10 @@ var respawn_tick := 0
 var protect_until := 0
 var last_hurt := -10000
 
+## From how much heat on one has so many stars. The first deeds count for little, and
+## the last star takes a small war.
+const STARS: Array[float] = [10.0, 35.0, 65.0, 92.0]
+
 ## How badly they are wanted, 0 to 100, and when police last had them in view.
 var heat := 0.0
 var seen_tick := 0
@@ -39,7 +43,14 @@ var met := 0 ## when they joined
 
 
 func level() -> int:
-	return ceili(heat / 25.0)
+	return stars(heat)
+
+
+static func stars(how_hot: float) -> int:
+	var n := 0
+	while n < STARS.size() and how_hot >= STARS[n]:
+		n += 1
+	return n
 
 
 ## Commands wait here for their tick. Whoever sends more of them than there are

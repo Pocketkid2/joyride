@@ -223,7 +223,7 @@ static func wild(isl: Island, c: int, heaps: Array) -> void:
 				if not isl.in_something(x, z, 1.4):
 					plant(out, BLOOM, Vector3(x, isl.ground(x, z, -1e9).x - 0.06, z), 1.3 + (l >> 4 & 7) * 0.09, 1.7 + (l >> 7 & 7) * 0.12, l & 63, tint(OLEANDER, l), [WHITE, ROSE, ROSE, WHITE][int(x / 60.0) & 3])
 				continue
-		var y := isl.bank_top(x, z) if by_road else -1e9
+		var y := isl.bank_top(x, z, isl.look(x, z, -1e9).x) if by_road else -1e9
 		if y < -1e8: # and not on the level ground behind a wall
 			if isl.in_something(x, z, 0.9):
 				continue

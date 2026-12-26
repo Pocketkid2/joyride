@@ -9,6 +9,7 @@ instance uniform vec3 legs : source_color = vec3(0.15);
 instance uniform vec3 hair : source_color = vec3(0.1);
 instance uniform vec4 gait; // phase, 0 standing .. 1 walking .. 2 running, aiming, weapon
 instance uniform vec4 pose; // fallen, swimming, looking up, punch
+#include "lamps.gdshaderinc"
 #include "beams.gdshaderinc"
 
 varying vec3 tint;
@@ -76,7 +77,12 @@ void fragment() {
 	ALBEDO = tint * mix(0.8, 1.0, COLOR.a);
 	ROUGHNESS = 0.9;
 	SPECULAR = 0.2;
+	vec3 at = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 looks = normalize(mat3(INV_VIEW_MATRIX) * NORMAL);
+	if (night > 0.01) {
+		EMISSION += ALBEDO * lamplight(at, looks, 0.0);
+	}
 	if (beam.x > 0.5) {
-		EMISSION += ALBEDO * beams((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, normalize(mat3(INV_VIEW_MATRIX) * NORMAL));
+		EMISSION += beams(at, looks, ALBEDO);
 	}
 }

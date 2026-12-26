@@ -388,7 +388,7 @@ func _next_weapon(by: int) -> void:
 
 
 func _take_or_shop() -> void:
-	if hud.shop_near() and not has_job:
+	if hud.shop_near() >= 0 and not has_job:
 		hud.toggle_shop()
 	else:
 		_presses |= InputCmd.TAKE

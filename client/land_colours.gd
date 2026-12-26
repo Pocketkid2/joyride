@@ -1,15 +1,18 @@
 class_name LandColours
 extends RefCounted
-## What colour the land has where nothing is built: dry golden hills, woods, fields,
-## beaches and bare rock. The ground near by, the far mountains and the map all ask
-## here, so that nothing changes colour on the way.
+## What colour the land has where nothing is built. Nearly all of it is brown, dry grass
+## of about one colour; the green out there is that of trees and bushes. Only lawns and
+## parks, which somebody waters, are green themselves. The ground near by, the far
+## mountains and the map all ask here, so that nothing changes colour on the way.
 
 ## By use of the land, see Island.
-const USE: Array[String] = ["8d8763", "d9c79a", "b8a062", "66803f", "6b8446", "535c37", "646740", "b7a27e", "7c9147", "c2a95a", "7a6246", "83837d", "7d7b74", "98958c", "a08a66", "8b8754", "596239", "6d8443"]
-## How much of the ground there is hidden by bushes, seen from afar.
-const COVER: Array[float] = [0.0, 0.0, 0.16, 0.0, 0.1, 0.7, 0.85, 0.35, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.58, 0.4, 0.0]
+const USE: Array[String] = ["9a8a66", "d9c79a", "ab9466", "6a8444", "6a8444", "a08a60", "a69064", "ab9672", "b39c62", "bda363", "86694a", "83837d", "7d7b74", "98958c", "a18a66", "aa9468", "9c875f", "6a8444"]
+## How much of the ground there is hidden by bushes. It is what BrushKit plants, and what
+## is seen of them from further off than they are drawn.
+const COVER: Array[float] = [0.0, 0.0, 0.06, 0.0, 0.0, 0.2, 0.42, 0.18, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.2, 0.14, 0.0]
+const BUSH := "62693d"
 ## Bare earth and sandstone, where a slope is cut.
-const EARTH := "b8a07a"
+const EARTH := "ad9570"
 ## How much of the use is pavement rather than anything that grows.
 const HARD: Array[float] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0]
 

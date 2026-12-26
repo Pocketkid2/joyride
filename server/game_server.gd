@@ -17,14 +17,8 @@ const CELL := 32.0
 const WIDE := 128.0 ## squares for finding what a player can see
 const PANE_TICKS := 240 * RATE ## until somebody puts new glass into a window
 
-## What the shops sell: name, price, weapon it is or is for (-1 for none), ammunition.
-const GOODS: Array[Array] = [
-	["Pistol", 200, WeaponDB.PISTOL, 36],
-	["Submachine gun", 900, WeaponDB.SMG, 96],
-	["Shotgun", 1300, WeaponDB.SHOTGUN, 24],
-	["Ammunition for all you have", 90, -1, 1],
-	["Bandages: back to full health", 60, -1, 0],
-]
+## Wounds heal by themselves, but only up to here. For the rest one has to eat, or see to them.
+const HEALS_TO := 50
 
 # --- set before the node enters the tree
 var port := NetConfig.DEFAULT_PORT
@@ -462,15 +456,15 @@ func _use(p: ServerPlayer) -> void:
 		car.mode = Car.LOOSE
 		car.target = null
 		_let_loose(car)
-		police.report(p, 25.0, b.st.pos, 60.0)
+		police.report(p, 36.0, b.st.pos, 60.0, 2)
 	elif car.mode == Car.LANE:
 		traffic.let_go(car)
 		_let_loose(car)
 		crowd.bail_out(beside(car, -1.0), car.driver_look)
 		crowd.scare(car.pos, 14.0)
-		police.report(p, 14.0, b.st.pos, 45.0)
+		police.report(p, 10.0, b.st.pos, 45.0, 1)
 	elif not car.touched and car.riders[0] == null:
-		police.report(p, 8.0, b.st.pos, 30.0)
+		police.report(p, 6.0, b.st.pos, 30.0, 1)
 	var seat := car.free_seat()
 	if seat < 0:
 		return
@@ -526,6 +520,8 @@ func _collide_cars() -> void:
 			if a.pos.distance_squared_to(b.pos) > 49.0:
 				continue
 			var hit := (a.st.vel - b.st.vel).length()
+			var to := (b.pos - a.pos).normalized()
+			var ran_into := a.st.vel.dot(to) >= -b.st.vel.dot(to) # rather than the other way round
 			var fixed := b.mode == Car.LANE and hit < 4.5
 			var into := CarMotor.collide(a.st, b.st, fixed)
 			if into <= 0.0:
@@ -546,9 +542,12 @@ func _collide_cars() -> void:
 			var pb := b.riders[0].owner if b.riders[0] != null else null
 			damage_car(a, (into - 1.5) * 1.3, pb)
 			damage_car(b, (into - 1.5) * 1.8, pa)
-			if pa != null and into > 4.0:
+			if into > 4.0 and (pa != null or pb != null):
 				crowd.scare(a.pos, 12.0)
-				police.report(pa, 12.0 if b.mode == Car.POLICE else 3.0, a.pos, 35.0)
+				var by := pa if ran_into else pb
+				if by != null:
+					var badge := (b if ran_into else a).mode == Car.POLICE
+					police.report(by, 5.0 if badge else 2.0, a.pos, 35.0, 2 if badge else 1)
 
 
 func _run_over() -> void:
@@ -578,7 +577,7 @@ func _mow(car: Car) -> void:
 				who.run_over = tick
 				crowd.scare(car.pos, 25.0)
 				if by != null and who.role != Person.PLAYER:
-					police.report(by, 10.0, car.pos, 45.0)
+					police.report(by, 3.0, car.pos, 45.0, 3)
 				who.st.vel += car.st.vel * 0.8 + Vector3(0, 3.0, 0)
 				hurt(who, speed * (6.5 if who.role != Person.PLAYER else 3.6), by, car.pos)
 
@@ -614,7 +613,7 @@ func _explode(car: Car) -> void:
 		car.mode = Car.LOOSE
 		_let_loose(car)
 		if by != null:
-			police.report(by, 30.0, car.pos, 120.0)
+			police.report(by, 22.0, car.pos, 120.0, 4)
 	var at := car.pos + Vector3(0, 0.8, 0)
 	var w := Protocol.writer(Protocol.S_BOOM)
 	Protocol.put_v3(w, at)
@@ -689,7 +688,7 @@ func _shoot(p: ServerPlayer, shot: PlayerSim.Shot, cmd: InputCmd) -> void:
 	fire(b, p, w, from, dirs, at, 1.0)
 	if w != WeaponDB.FISTS:
 		crowd.scare(b.pos, 45.0)
-		police.report(p, 5.0, b.pos, 60.0)
+		police.report(p, 1.0, b.pos, 60.0, 1)
 
 
 ## Bullets fly at once here. `at` is the tick at which others are looked for, -1
@@ -770,7 +769,7 @@ func _shatter(from: Vector3, dir: Vector3, far: float, weapon: int, by: ServerPl
 			which.append(q[0])
 	if _break_panes(which) and by != null and weapon == WeaponDB.FISTS:
 		crowd.scare(from, 14.0)
-		police.report(by, 6.0, from, 40.0)
+		police.report(by, 3.0, from, 40.0, 1)
 
 
 ## A car that has run into a building takes the windows there with it.
@@ -828,7 +827,7 @@ func _hit_car(car: Car, by: ServerPlayer, weapon: int, from: Vector3, dir: Vecto
 		if broke == 0:
 			return
 		if by != null and not car.touched:
-			police.report(by, 6.0, car.pos, 30.0)
+			police.report(by, 3.0, car.pos, 30.0, 1)
 	car.glass |= broke
 	if weapon == WeaponDB.FISTS:
 		return
@@ -844,7 +843,7 @@ func _hit_car(car: Car, by: ServerPlayer, weapon: int, from: Vector3, dir: Vecto
 			if (to - way * maxf(to.dot(way), 0.0)).length() < 0.5:
 				hurt(rider, harm * 0.8, by, from)
 	if by != null and car.mode == Car.POLICE:
-		police.report(by, 6.0, from, 80.0)
+		police.report(by, 2.0, from, 80.0, 3)
 
 
 static func _ray_person(from: Vector3, dir: Vector3, s: Vector4, r: float) -> float:
@@ -909,11 +908,11 @@ func hurt(who: Person, amount: float, by: ServerPlayer, from: Vector3) -> void:
 		w.put_u8(int(dead))
 		transport.send(by.peer, w.data_array, true)
 		if who.role == Person.OFFICER:
-			police.report(by, 32.0 if dead else 14.0, who.pos, 100.0)
+			police.report(by, 18.0 if dead else 6.0, who.pos, 100.0, 4)
 		elif who.role == Person.WALKER:
-			police.report(by, 20.0 if dead else 9.0, who.pos, 50.0)
+			police.report(by, 12.0 if dead else 2.0, who.pos, 50.0, 3)
 		elif dead:
-			police.report(by, 16.0, who.pos, 50.0)
+			police.report(by, 14.0, who.pos, 50.0, 2)
 	if who.role == Person.WALKER:
 		who.scared = 10.0
 		who.scare_from = from
@@ -965,8 +964,8 @@ func _every_second() -> void:
 		p.ping_ms = int(rtt.x)
 		p.rewind = minf((rtt.x + rtt.y) * 0.001 * RATE + NetConfig.INTERP_TICKS + NetConfig.REWIND_SLACK, NetConfig.MAX_REWIND_TICKS)
 		var st := p.body.st
-		if st.alive and st.health < 100 and tick - p.last_hurt > 8 * RATE:
-			st.health = mini(st.health + 4, 100)
+		if st.alive and st.health < HEALS_TO and tick - p.last_hurt > 8 * RATE:
+			st.health = mini(st.health + 4, HEALS_TO)
 	for peer: int in _greeting.keys():
 		if tick > _greeting[peer]:
 			_greeting.erase(peer)
@@ -1110,7 +1109,7 @@ func _snapshot_for(p: ServerPlayer, turn: int) -> PackedByteArray:
 	var w := Protocol.writer(Protocol.S_SNAPSHOT)
 	w.put_u32(tick)
 	w.put_32(p.last_seq)
-	w.put_u8(roundi(p.heat * 2.0))
+	w.put_u8(int(p.heat * 2.0))
 	w.put_u8(1 if p.level() > 0 and tick - p.seen_tick < RATE else 0)
 	w.put_u32(p.cash)
 	p.body.st.write(w)
@@ -1374,27 +1373,27 @@ func _commands(p: ServerPlayer, r: StreamPeerBuffer, size: int) -> void:
 
 
 func _buy(p: ServerPlayer, what: int) -> void:
-	if what >= GOODS.size() or not p.body.st.alive:
+	var it := Stores.decode(what)
+	if it[0] < 0 or not p.body.st.alive or plan.store_at(p.body.pos, 6.0) != it[0]:
 		return
-	var near := false
-	for s in plan.shops:
-		if s.distance_to(p.body.pos) < 6.0:
-			near = true
-	var g: Array = GOODS[what]
-	if not near:
-		return
+	var g: Array = Stores.GOODS[it[0]][it[1]]
+	var st := p.body.st
 	if p.cash < g[1]:
 		note(p, Protocol.NOTE_BAD, "That is %s more than you have." % Money.text(g[1] - p.cash))
 		return
-	var st := p.body.st
+	if g[4] > 0 and st.health >= ActorState.MAX_HEALTH:
+		note(p, Protocol.NOTE_BAD, "You are in perfect health.")
+		return
 	if g[2] >= 0:
 		st.owned |= 1 << g[2]
 		st.spare[g[2]] = mini(st.spare[g[2]] + g[3], 999)
-	elif g[3] == 1:
+	elif g[3] > 0:
+		if st.owned & ~(1 << WeaponDB.FISTS) == 0:
+			note(p, Protocol.NOTE_BAD, "You have no gun to load.")
+			return
 		for k in range(1, WeaponDB.COUNT):
 			if st.owned & (1 << k):
 				st.spare[k] = mini(st.spare[k] + WeaponDB.AMMO_PACK[k], 999)
-	else:
-		st.health = ActorState.MAX_HEALTH
+	st.health = mini(st.health + g[4], ActorState.MAX_HEALTH)
 	p.cash -= g[1]
 	note(p, Protocol.NOTE_GOOD, "%s: %s." % [g[0], Money.text(g[1])])

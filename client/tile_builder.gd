@@ -334,7 +334,8 @@ func _vertex(q: int, hard: bool) -> int:
 	return have
 
 
-## The level earth behind the walls that hold back a hillside, see HouseKit._bank.
+## The earth behind the walls that hold back a hillside, level at first and then curving up
+## into it, see Island.bank_top and HouseKit._bank. It lies on top of the ground there.
 func _banks() -> void:
 	for j in range(int((z0 + Island.HALF) / Island.CELL), int((z0 + size + Island.HALF) / Island.CELL)):
 		for i in range(int((x0 + Island.HALF) / Island.CELL), int((x0 + size + Island.HALF) / Island.CELL)):
@@ -343,25 +344,44 @@ func _banks() -> void:
 					continue
 				var line := isl.line_of(o)
 				var hx := isl.ob_hx[o]
-				var hz := isl.ob_hz[o] - 0.1
+				var hz := isl.ob_hz[o]
+				var ax := Vector2(isl.ob_c[o], isl.ob_s[o])
+				var out := Vector2(-ax.y, ax.x) # away from the road
 				var hard := LandColours.HARD[isl.use_at(isl.ob_x[o], isl.ob_z[o])] > 0.5
-				var n := maxi(ceili(hx * 0.4), 1)
+				var n := maxi(ceili(hx * (0.5 if level == NEAR else 0.25)), 1)
+				var deep := hz * 2.0 + Island.BEHIND - 0.15
+				var rows := maxi(ceili(deep / (1.1 if level == NEAR else 2.6)), 2)
 				var from := k.v.size()
+				var at := PackedVector3Array()
 				for a in n + 1:
-					for b: float in [-1.0, 0.0, 1.0]:
+					for b in rows + 1:
 						var lx := hx * (a * 2.0 / n - 1.0)
-						var x := isl.ob_x[o] + lx * isl.ob_c[o] - b * hz * isl.ob_s[o]
-						var z := isl.ob_z[o] + lx * isl.ob_s[o] + b * hz * isl.ob_c[o]
-						k.v.append(Vector3(x, line.x + line.y * lx / (hx * 2.0), z))
-						k.n.append(Vector3.UP)
-						k.c.append(_nature(x, z, 1.0, 3.0, -1, hard))
+						var p := Vector2(isl.ob_x[o], isl.ob_z[o]) + ax * lx + out * (0.1 - hz + deep * b / rows)
+						var y := line.x + line.y * lx / (hx * 2.0)
+						if b > 0:
+							var hill := isl.look(p.x, p.y, -1e9).x
+							y = maxf(isl.bank_top(p.x, p.y, hill), hill)
+						at.append(Vector3(p.x, y, p.y))
+				for a in n + 1:
+					for b in rows + 1:
+						var m := a * (rows + 1) + b
+						var p := at[m]
+						var across := at[mini(a + 1, n) * (rows + 1) + b] - at[maxi(a - 1, 0) * (rows + 1) + b]
+						var back := at[m + int(b < rows)] - at[m - int(b > 0)]
+						var up := back.cross(across).normalized()
+						up = up if up.y > 0.0 else -up
+						# Its far edge dips under the ground, so that nobody sees where it ends.
+						k.v.append(p + Vector3(0, 0.02 if b < rows else -0.12, 0))
+						k.n.append(up)
+						k.c.append(_nature(p.x, p.z, up.y, 3.0, -1, hard))
 						k.uv.append(Vector2(_cover, 0))
 						k.uv2.append(Vector2.ZERO)
-						k.glow.append(0.0)
+						k.glow.append(_lit[clampi(roundi((p.z - z0) / G) + 1, 0, _w - 1) * _w + clampi(roundi((p.x - x0) / G) + 1, 0, _w - 1)])
 				for a in n:
-					for b in 2:
-						var q := from + a * 3 + b
-						k.idx.append_array(PackedInt32Array([q, q + 3, q + 4, q, q + 4, q + 1]))
+					for b in rows:
+						var q := from + a * (rows + 1) + b
+						var s := q + rows + 1
+						k.idx.append_array(PackedInt32Array([q, s, s + 1, q, s + 1, q + 1]))
 
 
 ## The colour of open ground. How much of it is hidden by bushes is left in `_cover`.

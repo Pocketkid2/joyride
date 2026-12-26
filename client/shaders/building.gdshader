@@ -210,6 +210,6 @@ void fragment() {
 	SPECULAR = 0.35;
 	EMISSION = shine;
 	if (beam.x > 0.5) {
-		EMISSION += ALBEDO * beams((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, normalize(mat3(INV_VIEW_MATRIX) * NORMAL));
+		EMISSION += beams((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, normalize(mat3(INV_VIEW_MATRIX) * NORMAL), ALBEDO);
 	}
 }

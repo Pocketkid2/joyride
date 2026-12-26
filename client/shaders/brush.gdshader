@@ -5,7 +5,7 @@ render_mode cull_disabled;
 // colour is one of eight: the alpha of the instance says which. The green is that of the
 // instance. Where they end they shrink into the ground, so that none ever pops up.
 
-global uniform float night;
+#include "lamps.gdshaderinc"
 #include "beams.gdshaderinc"
 #include "leaves.gdshaderinc"
 
@@ -38,7 +38,12 @@ void fragment() {
 	}
 	ROUGHNESS = 0.95;
 	SPECULAR = 0.1;
+	vec3 at = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 looks = normalize(mat3(INV_VIEW_MATRIX) * NORMAL);
+	if (night > 0.01) {
+		EMISSION += ALBEDO * lamplight(at, looks, on.y);
+	}
 	if (beam.x > 0.5) {
-		EMISSION = ALBEDO * beams((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, normalize(mat3(INV_VIEW_MATRIX) * NORMAL));
+		EMISSION += beams(at, looks, ALBEDO);
 	}
 }

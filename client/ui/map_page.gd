@@ -209,9 +209,12 @@ func _draw_face() -> void:
 		far = "%s by road" % Hud.miles(client.guide.to_mark.length())
 		_face.draw_string(font, Vector2(size.x - 318.0, size.y - 12.0), far, HORIZONTAL_ALIGNMENT_RIGHT, 300, 14, MapView.MARK.lightened(0.35))
 	# And what the signs mean.
-	var y := size.y - 34.0 - 5 * 21.0 - 12.0
-	_face.draw_rect(Rect2(size.x - 128.0, y - 6.0, 128.0, 5 * 21.0 + 12.0), Color(0.03, 0.06, 0.07, 0.72))
-	for row: Array in [["$", Color("8fd0c8"), "Shop"], ["+", Color("e9857a"), "Hospital"], ["P", Color("7fb4d8"), "Police"], ["◆", Color("ffd36b"), "Cargo"], ["●", Color("c7e86b"), "Players"]]:
+	var y := size.y - 34.0 - 7 * 21.0 - 12.0
+	_face.draw_rect(Rect2(size.x - 128.0, y - 6.0, 128.0, 7 * 21.0 + 12.0), Color(0.03, 0.06, 0.07, 0.72))
+	for row: Array in [[MapView.GUNS, Color.WHITE, "Gun store"], [MapView.FOOD, Color.WHITE, "Food"], [MapView.GAS, Color.WHITE, "Gas station"], [MapView.HOSPITAL, Color.WHITE, "Hospital"], [MapView.POLICE, Color.WHITE, "Police"], ["◆", Color("ffd36b"), "Cargo"], ["●", Color("c7e86b"), "Players"]]:
 		y += 21.0
-		_face.draw_string(font, Vector2(size.x - 118.0, y - 6.0), row[0], HORIZONTAL_ALIGNMENT_CENTER, 18, 14, row[1])
+		if row[0] is int:
+			MapView.symbol(_face, row[0], Vector2(size.x - 109.0, y - 11.0))
+		else:
+			_face.draw_string(font, Vector2(size.x - 118.0, y - 6.0), row[0], HORIZONTAL_ALIGNMENT_CENTER, 18, 14, row[1])
 		_face.draw_string(font, Vector2(size.x - 92.0, y - 6.0), row[2], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UiKit.PAPER)
