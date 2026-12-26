@@ -18,10 +18,12 @@ var blob := PackedByteArray()
 var fixed := PackedByteArray() ## what never changes, sent once
 var cell := Vector2i(1 << 20, 0)
 var gone := false
+var same := 0 ## snapshots since its bytes last changed
 
 var _past_pos := PackedVector3Array()
 var _past_yaw := PackedFloat32Array()
 var _past_tick := PackedInt32Array()
+var _refreshed := -1
 
 
 func _init() -> void:
@@ -39,9 +41,24 @@ func pack(_w: StreamPeerBuffer) -> void:
 	pass
 
 
-## Once per snapshot. `scratch` saves making a buffer for each of hundreds.
+## Whether a snapshot can do without looking at it again.
+func rests(_turn: int) -> bool:
+	return false
+
+
+## Once per snapshot, unless it rests. `scratch` saves making a buffer for each of
+## hundreds.
 func refresh(tick: int, scratch: StreamPeerBuffer) -> void:
-	var i := (tick / NetConfig.SNAPSHOT_INTERVAL) % PAST
+	var step := NetConfig.SNAPSHOT_INTERVAL
+	var i := (tick / step) % PAST
+	if _refreshed >= 0:
+		# It was where it was last seen for as long as it rested.
+		var was := (_refreshed / step) % PAST
+		for t in range(maxi(_refreshed / step + 1, tick / step - PAST + 2), tick / step):
+			_past_pos[t % PAST] = _past_pos[was]
+			_past_yaw[t % PAST] = _past_yaw[was]
+			_past_tick[t % PAST] = t * step
+	_refreshed = tick
 	_past_pos[i] = pos
 	_past_yaw[i] = yaw
 	_past_tick[i] = tick
@@ -51,6 +68,9 @@ func refresh(tick: int, scratch: StreamPeerBuffer) -> void:
 	if now != blob:
 		blob = now
 		version += 1
+		same = 0
+	else:
+		same += 1
 
 
 ## Where a client that was drawing `tick` saw it. The yaw is in w.

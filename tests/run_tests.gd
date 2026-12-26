@@ -236,6 +236,33 @@ func test_squares_are_sound() -> void:
 
 ## No gaps one can see through to the sea: wherever the ground ends, more of it goes on
 ## at the same height. Only the ends of bridges, which are inside the land, do not count.
+## Buildings hide what is behind them, and that is then not drawn. One must not be able
+## to look through any that does so.
+func test_what_hides_others_is_solid() -> void:
+	WorldView.prepare()
+	var size: float = TileBuilder.SIZE[TileBuilder.NEAR]
+	var seen := {}
+	var boxes := 0
+	for r in range(0, _plan.room_ob.size(), 9):
+		var o := _plan.room_ob[r]
+		var at := Vector3(_plan.ob_x[o], _plan.room_y[r] + 1.5, _plan.ob_z[o])
+		var key := Vector3i(int((at.x + Island.HALF) / size), int((at.z + Island.HALF) / size), TileBuilder.NEAR)
+		if seen.has(key):
+			continue
+		seen[key] = true
+		var b := TileBuilder.build(key)
+		for k in range(0, b.solid.size(), 8):
+			boxes += 1
+			# Corners 0, 1 and 3 are the lower ones beside each other, 4 is above 0.
+			var from := at - b.solid[k]
+			var wide := b.solid[k + 1] - b.solid[k]
+			var long := b.solid[k + 3] - b.solid[k]
+			var inside := from.dot(wide) > 0.0 and from.dot(wide) < wide.length_squared() and from.dot(long) > 0.0 and from.dot(long) < long.length_squared()
+			if inside and at.y > b.solid[k].y and at.y < b.solid[k + 4].y:
+				check(false, "store %d with its windows hides what is behind it" % r)
+	check(seen.size() > 15 and boxes > 100, "%d buildings around %d stores" % [boxes, seen.size()])
+
+
 func test_the_ground_has_no_gaps() -> void:
 	WorldView.prepare()
 	var corners := 0
@@ -1151,6 +1178,70 @@ func test_windows_break() -> void:
 	_over(v)
 
 
+## Cars that stand still are left out of nearly everything. Nobody may notice.
+func test_resting_cars_still_tell() -> void:
+	var v := _visit()
+	v.put(_road())
+	var car := _give_car(v)
+	v.wait(1.0)
+	var rested := 0
+	for turn in 16:
+		rested += int(car.rests(turn))
+	check(rested == 15, "a parked car is packed once in 16 snapshots: rested %d" % rested)
+	check(not v.game._moving.has(car), "and does not drive")
+	var stood := car.pos
+	var seen := car.seen_at(v.game.tick - 9.5)
+	check(Vector3(seen.x, seen.y, seen.z).distance_to(stood) < 0.01, "shots still find it where it stood")
+	var before := car.version
+	car.glass = 4
+	v.wait(0.1)
+	check(car.version == before + 1 and car.blob[4] == 4, "a broken window is told at once")
+	v.wait(0.5)
+	before = car.version
+	v.game.damage_car(car, 30.0, null)
+	v.wait(0.1)
+	check(car.version == before + 1 and car.blob[3] < 100, "so is a dent")
+	v.wait(0.5)
+	# Another car runs into it.
+	var along := (_city_lane(400).pts[4] - _road()).normalized()
+	v.put(stood + along * 7.0 - Vector3(2.0, 0.0, 0.0))
+	var other := _give_car(v)
+	v.wait(0.5)
+	check(car.pos.distance_to(stood) < 0.01, "not disturbed so far")
+	other.st.vel = along * -14.0
+	v.game._stir(other)
+	v.wait(1.2)
+	check(car.pos.distance_to(stood) > 0.3, "a knock moves it: %.2f m" % car.pos.distance_to(stood))
+	v.wait(6.0)
+	check(not car.awake() and not v.game._moving.has(car), "until it stands again")
+	v.p.body.st.pos = car.pos + Vector3(2.0, 0.0, 0.0)
+	v.tap(InputCmd.USE)
+	check(v.p.body.car != null and v.game._moving.has(v.p.body.car), "and whoever gets in can drive off")
+	_over(v)
+
+
+func test_what_is_near_is_told_at_once() -> void:
+	var v := _visit()
+	v.put(_road())
+	var car := _give_car(v)
+	v.wait(0.5)
+	check(v.p.knows.has(car.eid) and v.p.near.has(car), "the car beside them")
+	var q := _greet(v.game, 12, "Friend")
+	v.wait(0.1)
+	check(not q.near.is_empty(), "a new one sees something in a tenth of a second: %d" % q.near.size())
+	# Far away in one go, as after a night in the hospital.
+	var far := _near_spot(car.pos, 2000.0)
+	v.p.body.st.pos = far
+	v.p.body.pos = far
+	v.wait(0.5)
+	check(not v.p.knows.has(car.eid) and not v.p.near.has(car), "what they left behind is forgotten")
+	for e in v.p.near:
+		if e.pos.distance_to(far) > NetConfig.SEE_CARS + NetConfig.HYSTERESIS + 40.0:
+			check(false, "still told of something %.0f m away" % e.pos.distance_to(far))
+			break
+	_over(v)
+
+
 func test_headlights() -> void:
 	var v := _visit()
 	v.put(_road())
@@ -1177,16 +1268,31 @@ func test_headlights() -> void:
 
 
 func test_sounds_are_there() -> void:
-	for file: String in Sfx.HORNS + Sfx.SIRENS + Sfx.TYRES + Sfx.CRASHES + Sfx.BUMPS + (["siren_yelp"] as Array[String]):
+	for file: String in Sfx.HORNS + Sfx.SIRENS + Sfx.TYRES + Sfx.CRASHES + (["siren_yelp"] as Array[String]):
 		check(ResourceLoader.exists("res://client/sounds/%s.wav" % file), "%s is there" % file)
 	# The menus have the mix first, then every recording by itself.
 	check(Sfx.HORN_NAMES.size() == Sfx.HORNS.size() + 1 and Sfx.HORN_NOTE.size() == Sfx.HORNS.size(), "a name and a note for each horn")
-	check(Sfx.CRASH_NAMES.size() == Sfx.CRASHES.size() + 1 and Sfx.STEP_NAMES.size() == Sfx.STEPS.size(), "for crashes and steps too")
-	for kind: String in Sfx.STEPS + ([Sfx.GRASS] as Array[String]):
+	for kind in Sfx.STEPS:
 		check(Sfx.steps_of(kind).size() >= 3, "%d recordings of %s" % [Sfx.steps_of(kind).size(), kind])
 	check(Sfx.SIREN_NAMES.size() == Sfx.SIRENS.size() + 1 and Sfx.TYRE_NAMES.size() == Sfx.TYRES.size() + 1, "and names for the others")
 	for k in Sfx.HORNS.size():
 		check(Sfx.horn_file(CarDB.HERON, k + 1) == Sfx.HORNS[k], "horn %d can be chosen" % k)
+
+
+func test_steps_and_crashes_by_ear() -> void:
+	var kinds := {Island.ROAD: "asphalt", Island.LOT: "asphalt", Island.PAVING: "concrete", Island.GRASS: "grass", Island.DIRT: "grass", Island.SAND: "grass"}
+	for ground: int in kinds:
+		check(Sfx.step_kind(ground) == "step_" + kinds[ground] and Sfx.STEPS.has(Sfx.step_kind(ground)), "%s is heard on ground %d" % [kinds[ground], ground])
+	# On the real island: the middle of a street, the sidewalk beside it, and a meadow.
+	var isl := Island.get_it()
+	for e in isl.edge_a.size():
+		if isl.edge_cls[e] == Island.STREET and isl.edge_first[e + 1] - isl.edge_first[e] > 4:
+			var p := isl.edge_first[e] + 2
+			check(Sfx.step_kind(int(isl.look(isl.pt_x[p], isl.pt_z[p], isl.pt_y[p] + 1.0).y)) == "step_asphalt", "a street is asphalt")
+			break
+	check(Sfx.crash_file(3.6) == "crash_1" and Sfx.crash_file(7.9) == "crash_1", "a light knock")
+	check(Sfx.crash_file(8.0) == "crash_2" and Sfx.crash_file(14.0) == "crash_2", "a crash in town")
+	check(Sfx.crash_file(15.0) == "crash_3" and Sfx.crash_file(31.0) == "crash_3", "and one at full speed")
 
 
 func test_cars_differ_by_ear() -> void:

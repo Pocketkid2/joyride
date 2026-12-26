@@ -171,7 +171,7 @@ func _serve() -> void:
 	var s := GameServer.new()
 	s.name = "Server"
 	s.port = CmdArgs.get_int("port", NetConfig.DEFAULT_PORT)
-	s.max_players = clampi(CmdArgs.get_int("max-players", 16), 1, NetConfig.MAX_PLAYERS)
+	s.max_players = clampi(CmdArgs.get_int("max-players", NetConfig.MAX_PLAYERS), 1, NetConfig.MAX_PLAYERS)
 	s.per_address = maxi(CmdArgs.get_int("per-address", s.per_address), 1)
 	s.keeps_ledger = not CmdArgs.has("no-ledger")
 	s.quit_when_empty = CmdArgs.has("quit-when-empty")
@@ -211,7 +211,7 @@ static func server_help() -> String:
 		row.call("Option", "Default", "Meaning"),
 		"",
 		row.call("--port=N", str(NetConfig.DEFAULT_PORT), "UDP port. Open or forward it for players outside your network"),
-		row.call("--max-players=N", "16", "Most people let in, 1 to %d" % NetConfig.MAX_PLAYERS),
+		row.call("--max-players=N", str(NetConfig.MAX_PLAYERS), "Most people let in, 1 to %d" % NetConfig.MAX_PLAYERS),
 		row.call("--per-address=N", "8", "Most people let in from one internet address"),
 		row.call("--no-police", "off", "Nobody minds what people do"),
 		row.call("--no-ledger", "off", "Forget what people own when they leave. Otherwise it is in"),

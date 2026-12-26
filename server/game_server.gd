@@ -4,8 +4,9 @@ extends Node
 ## happens to them, and tells each client the part of it that is near them.
 ##
 ## Two speeds: players and the cars they drive move 60 times a second, by the same
-## code the client predicts with. Everything else moves 20 times a second, right
-## before a snapshot.
+## code the client predicts with. Everything else moves 20 times a second, and not all
+## of it in the same tick: traffic first, people in the next one, the police in the
+## third, right before a snapshot. So no tick has to carry it all.
 
 const DT := NetConfig.TICK_DT
 const RATE := NetConfig.TICK_RATE
@@ -13,6 +14,7 @@ const RESPAWN_TICKS := 4 * RATE
 const PROTECT_TICKS := 3 * RATE
 const START_CASH := 150
 const CELL := 32.0
+const WIDE := 128.0 ## squares for finding what a player can see
 const PANE_TICKS := 240 * RATE ## until somebody puts new glass into a window
 
 ## What the shops sell: name, price, weapon it is or is for (-1 for none), ammunition.
@@ -26,7 +28,7 @@ const GOODS: Array[Array] = [
 
 # --- set before the node enters the tree
 var port := NetConfig.DEFAULT_PORT
-var max_players := 16
+var max_players := NetConfig.MAX_PLAYERS
 var per_address := 8
 var keeps_ledger := true
 var quit_when_empty := false
@@ -53,6 +55,7 @@ var ents := {} ## number -> Ent
 var players := {} ## ENet peer -> ServerPlayer
 var loose: Array[Car] = [] ## every car that is neither in traffic nor the police's
 var _moving: Array[Car] = [] ## those of them that do, this tick
+var _stirred: Array[Car] = [] ## and those that may in the next one
 var bodies: Array[Person] = [] ## officers who fell; walkers look after their own
 var runs_done := 0
 var panes := {} ## broken window of a building -> tick when it broke
@@ -61,6 +64,7 @@ var _greeting := {} ## peer -> tick by which it has to say hello
 var _next_eid := 1
 var _rng := RandomNumberGenerator.new()
 var _dice := RandomNumberGenerator.new() ## where bullets go, and nothing else
+var _wide_cells := {}
 var _car_cells := {}
 var _person_cells := {}
 var _blockers := {}
@@ -129,6 +133,8 @@ func _nobody_here() -> void:
 			remove(e)
 		runs.crates.clear()
 		loose.clear()
+		_moving.clear()
+		_stirred.clear()
 		bodies.clear()
 		traffic.step(0.0)
 		crowd.step(0.0)
@@ -146,10 +152,14 @@ func step() -> void:
 		_run_player(p)
 	var t1 := _spent("players", t0)
 	police.drive(DT)
-	_moving.clear() # hundreds stand parked, and few of them ever do anything
-	for car in loose:
-		if car.awake():
-			_moving.append(car)
+	# Hundreds stand parked, and few of them ever do anything: only every third tick all
+	# of them are asked, in between those that moved or that something happened to.
+	var up: Array[Car] = []
+	for car: Car in loose if tick % NetConfig.SNAPSHOT_INTERVAL == 1 else _stirred:
+		if car.awake() and not car.gone and car.mode == Car.LOOSE:
+			up.append(car)
+	_moving = up
+	_stirred = up.duplicate()
 	for car in _moving:
 		if car.riders[0] == null or car.riders[0].owner == null or car.riders[0].owner.starved > 20:
 			CarMotor.step(car.st, _idle, plan, DT)
@@ -158,31 +168,43 @@ func step() -> void:
 	_collide_cars()
 	_run_over()
 	t1 = _spent("cars", t1)
-	if tick % NetConfig.SNAPSHOT_INTERVAL == 0:
-		_index()
-		Car.dark = Day.dark_at(tick)
-		traffic.step(NetConfig.SLOW_DT)
-		t1 = _spent("traffic", t1)
-		crowd.step(NetConfig.SLOW_DT)
-		t1 = _spent("crowd", t1)
-		police.step(NetConfig.SLOW_DT)
-		_burn(NetConfig.SLOW_DT)
-		t1 = _spent("police", t1)
-		for e: Ent in ents.values():
-			e.refresh(tick, _scratch)
-		t1 = _spent("pack", t1)
-		_send_snapshots()
-		t1 = _spent("send", t1)
-	if tick % 3 == 1: # each player has a turn four times a second
-		var n := 0
-		for p: ServerPlayer in players.values():
-			if n % 5 == tick / 3 % 5:
-				traffic.populate(p)
-				crowd.populate(p)
-			n += 1
-	match tick % 15:
+	match tick % NetConfig.SNAPSHOT_INTERVAL:
 		1:
-			_clear_wrecks()
+			_index()
+			Car.dark = Day.dark_at(tick)
+			traffic.step(NetConfig.SLOW_DT)
+			t1 = _spent("traffic", t1)
+		2:
+			crowd.step(NetConfig.SLOW_DT)
+			t1 = _spent("crowd", t1)
+			# Each player has a turn four times a second, and at once who has only just come.
+			var turn := tick / NetConfig.SNAPSHOT_INTERVAL
+			var n := 0
+			for p: ServerPlayer in players.values():
+				if (turn + n) % 5 == 0 or p.near.is_empty():
+					traffic.populate(p)
+					crowd.populate(p)
+				n += 1
+			t1 = _spent("populate", t1)
+			n = 0
+			for p: ServerPlayer in players.values():
+				if (turn + n) % 4 == 0 or p.near.is_empty():
+					_look_around(p)
+				n += 1
+			t1 = _spent("look", t1)
+		0:
+			police.step(NetConfig.SLOW_DT)
+			_burn(NetConfig.SLOW_DT)
+			t1 = _spent("police", t1)
+			var turn := tick / NetConfig.SNAPSHOT_INTERVAL
+			for e: Ent in ents.values():
+				if not e.rests(turn):
+					e.refresh(tick, _scratch)
+			t1 = _spent("pack", t1)
+			_send_snapshots()
+			t1 = _spent("send", t1)
+	_clear_wrecks()
+	match tick % 15:
 		2:
 			traffic.tidy()
 		5:
@@ -192,7 +214,7 @@ func step() -> void:
 		10:
 			if tick % 30 == 10:
 				runs.step()
-	t1 = _spent("populate", t1)
+	t1 = _spent("tidy", t1)
 	if tick % RATE == 0:
 		_every_second()
 	var used := Time.get_ticks_usec() - t0
@@ -220,6 +242,7 @@ func add(e: Ent) -> void:
 	ents[e.eid] = e
 	e.describe()
 	e.refresh(tick, _scratch)
+	_put_wide(e)
 
 
 func remove(e: Ent) -> void:
@@ -242,6 +265,18 @@ func remove(e: Ent) -> void:
 			car.officer = null
 
 
+## A car that was traffic or the police's until now.
+func _let_loose(car: Car) -> void:
+	loose.append(car)
+	_stir(car)
+
+
+## Something happened to a car that may have stood still.
+func _stir(car: Car) -> void:
+	if not _stirred.has(car):
+		_stirred.append(car)
+
+
 func nearest_player(at: Vector3) -> float:
 	var best := 1e18
 	for p: ServerPlayer in players.values():
@@ -253,12 +288,21 @@ func _cell(p: Vector3) -> Vector2i:
 	return Vector2i(floori(p.x / CELL), floori(p.z / CELL))
 
 
+func _put_wide(e: Ent) -> void:
+	var c := Vector2i(floori(e.pos.x / WIDE), floori(e.pos.z / WIDE))
+	if not _wide_cells.has(c):
+		_wide_cells[c] = []
+	_wide_cells[c].append(e)
+
+
 ## Who is in which square, worked out afresh for every snapshot.
 func _index() -> void:
+	_wide_cells.clear()
 	_car_cells.clear()
 	_person_cells.clear()
 	_blockers.clear()
 	for e: Ent in ents.values():
+		_put_wide(e)
 		if e.kind == Protocol.CRATE:
 			continue
 		var c := _cell(e.pos)
@@ -417,11 +461,11 @@ func _use(p: ServerPlayer) -> void:
 		car.officer = null
 		car.mode = Car.LOOSE
 		car.target = null
-		loose.append(car)
+		_let_loose(car)
 		police.report(p, 25.0, b.st.pos, 60.0)
 	elif car.mode == Car.LANE:
 		traffic.let_go(car)
-		loose.append(car)
+		_let_loose(car)
 		crowd.bail_out(beside(car, -1.0), car.driver_look)
 		crowd.scare(car.pos, 14.0)
 		police.report(p, 14.0, b.st.pos, 45.0)
@@ -432,6 +476,7 @@ func _use(p: ServerPlayer) -> void:
 		return
 	car.touched = true
 	car.riders[seat] = b
+	_stir(car)
 	b.car = car
 	b.st.car = car.eid
 	b.st.seat = seat
@@ -487,10 +532,11 @@ func _collide_cars() -> void:
 				continue
 			if b.mode == Car.LANE and into > 4.0:
 				traffic.let_go(b)
-				loose.append(b)
+				_let_loose(b)
 				crowd.bail_out(beside(b, -1.0), b.driver_look)
 			a.pos = a.st.pos
 			b.pos = b.st.pos
+			_stir(b)
 			if into < 2.0:
 				continue
 			_tell_bump(a, into)
@@ -563,10 +609,10 @@ func _explode(car: Car) -> void:
 	var by := car.last_hit_by
 	if car.mode == Car.LANE:
 		traffic.let_go(car)
-		loose.append(car)
+		_let_loose(car)
 	elif car.mode == Car.POLICE:
 		car.mode = Car.LOOSE
-		loose.append(car)
+		_let_loose(car)
 		if by != null:
 			police.report(by, 30.0, car.pos, 120.0)
 	var at := car.pos + Vector3(0, 0.8, 0)
@@ -605,8 +651,12 @@ func _burn(dt: float) -> void:
 			damage_car(car, 3.5 * dt / CarDB.TOUGH[car.st.model], null)
 
 
+## Takes away what nobody needs any more. A fifteenth of the cars in each tick.
 func _clear_wrecks() -> void:
-	for car: Car in loose.duplicate():
+	for k in range(loose.size() - 1 - tick % 15, -1, -15):
+		if k >= loose.size():
+			continue # more than one of them went
+		var car := loose[k]
 		if car.riders != [null, null, null, null]:
 			continue
 		var far := nearest_player(car.pos)
@@ -964,13 +1014,20 @@ func _print_stats() -> void:
 ## Which entities a player is told about, looked over five times a second.
 func _look_around(p: ServerPlayer) -> void:
 	var at := p.body.pos
+	var about: Array = []
+	var most := NetConfig.SEE_CARS + NetConfig.HYSTERESIS
+	for cx in range(floori((at.x - most) / WIDE), floori((at.x + most) / WIDE) + 1):
+		for cz in range(floori((at.z - most) / WIDE), floori((at.z + most) / WIDE) + 1):
+			about.append_array(_wide_cells.get(Vector2i(cx, cz), []))
 	var close: Array[Ent] = []
 	var mid: Array[Ent] = []
 	var far: Array[Ent] = []
 	var fresh: Array[Ent] = []
-	for e: Ent in ents.values():
-		if e == p.body:
+	var met := {}
+	for e: Ent in about:
+		if e == p.body or e.gone:
 			continue
+		met[e.eid] = true
 		var d := e.pos.distance_squared_to(at)
 		var known := p.knows.has(e.eid)
 		var reach := NetConfig.SEE_CARS
@@ -991,6 +1048,11 @@ func _look_around(p: ServerPlayer) -> void:
 			mid.append(e)
 		else:
 			far.append(e)
+	# What is further away still was not even looked at, as after waking up in a hospital.
+	for eid: int in p.knows.keys():
+		if not met.has(eid):
+			p.knows.erase(eid)
+			p.going.append(eid)
 	p.stride.resize(close.size() + mid.size() + far.size())
 	p.stride.fill(4)
 	for k in close.size() + mid.size():
@@ -1002,7 +1064,8 @@ func _look_around(p: ServerPlayer) -> void:
 	var k := 0
 	while k < fresh.size():
 		var w := Protocol.writer(Protocol.S_ENTER)
-		w.put_u32(tick)
+		# They are told as they were in the last snapshot.
+		w.put_u32(tick / NetConfig.SNAPSHOT_INTERVAL * NetConfig.SNAPSHOT_INTERVAL)
 		w.put_u8(0)
 		var n := 0
 		while k < fresh.size() and n < 255 and w.get_size() < 1100:
@@ -1034,13 +1097,9 @@ func _tell_gone(p: ServerPlayer) -> void:
 
 func _send_snapshots() -> void:
 	var turn := tick / NetConfig.SNAPSHOT_INTERVAL
-	var n := 0
 	for p: ServerPlayer in players.values():
-		if (turn + n) % 4 == 0 or p.near.is_empty():
-			_look_around(p)
-		elif not p.going.is_empty():
+		if not p.going.is_empty():
 			_tell_gone(p)
-		n += 1
 		transport.send(p.peer, _snapshot_for(p, turn), false)
 
 

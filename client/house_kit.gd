@@ -38,6 +38,9 @@ static var _colours := {}
 var isl: Island
 var level := 0
 var k := MeshKit.new()
+## Plain boxes a little smaller than the buildings, for finding what stands behind them.
+var solid := PackedVector3Array()
+var solid_idx := PackedInt32Array()
 
 # The building at hand.
 var _t := Transform3D.IDENTITY
@@ -124,6 +127,10 @@ func add(o: int) -> void:
 		y0 -= 4.0
 	_begin(o)
 	var floors := (look >> 4) & 63
+	# Low houses in the distance hide next to nothing, but there are ten thousand of them.
+	if level < 2 and y1 - y0 > (4.0 if level == 0 else 12.0) and kind in [Island.OB_TOWER, Island.OB_BLOCK, Island.OB_HOUSE, Island.OB_SHOP, Island.OB_SHED]:
+		# One can look through under a house on stilts.
+		_solid(hx * 0.95, hz * 0.95, y0 if kind != Island.OB_HOUSE or _style != STILTS else y0 + 3.0, y1 - 0.1)
 	match kind:
 		Island.OB_HOUSE:
 			_house(o, hx, hz, y0, y1, floors, look)
@@ -160,6 +167,16 @@ func add(o: int) -> void:
 			_leg(hx, hz, y0, y1)
 		Island.OB_SIGN:
 			_sign(y0, y1)
+
+
+## A box that nothing can be seen through.
+func _solid(hx: float, hz: float, y0: float, y1: float) -> void:
+	var n := solid.size()
+	for y: float in [y0, y1]:
+		for q: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+			solid.append(_t * Vector3(q.x * hx, y, q.y * hz))
+	for f: int in [0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6, 0, 5, 1, 0, 4, 5, 1, 6, 2, 1, 5, 6, 2, 7, 3, 2, 6, 7, 3, 4, 0, 3, 7, 4]:
+		solid_idx.append(n + f)
 
 
 # ------------------------------------------------------------ parts

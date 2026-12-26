@@ -51,8 +51,8 @@ void fragment() {
 		float ax = abs(x);
 		float white = 0.0;
 		float yellow = 0.0;
-		float dash = smoothstep(0.0, 0.12, sin(UV.y * 0.52) - 0.1); // 12 m from one to the next
-		float dots = smoothstep(0.0, 0.12, sin(UV.y * 1.05) - 0.1);
+		float dash = smoothstep(0.0, 0.12, sin(UV.y * TAU / 12.0) - 0.1); // 12 m from one to the next
+		float dots = smoothstep(0.0, 0.12, sin(UV.y * TAU / 6.0) - 0.1);
 		if (cls >= 0 && UV2.y > 4.4) {
 			// Tyres wear the lanes darker.
 			float wear = 0.0;
@@ -90,7 +90,7 @@ void fragment() {
 			}
 		}
 		if (cls == 7) { // a pier has planks
-			vec2 b = vec2(UV.y / 0.22, UV.x / 4.0 + hash(vec2(floor(UV.y / 0.22), 2.0)));
+			vec2 b = vec2(UV.y / 0.24, UV.x / 4.0 + hash(vec2(floor(UV.y / 0.24), 2.0)));
 			col = vec3(0.24, 0.2, 0.155) * (0.8 + 0.35 * hash(floor(b))) * (1.0 - 0.5 * step(0.9, fract(b.x)) * exp(-far * 0.03));
 			white = 0.0;
 			yellow = 0.0;

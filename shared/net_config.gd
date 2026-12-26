@@ -15,7 +15,7 @@ const SNAPSHOT_INTERVAL := 3
 const SLOW_DT := SNAPSHOT_INTERVAL * TICK_DT
 
 const DEFAULT_PORT := 27665
-const MAX_PLAYERS := 32
+const MAX_PLAYERS := 16
 const GIVE_UP_SECONDS := 15.0
 
 ## Each input packet repeats this many commands, so a lost packet costs nothing.

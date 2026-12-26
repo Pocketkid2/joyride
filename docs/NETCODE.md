@@ -23,7 +23,8 @@ once; at 16 to 21 bytes each that would be some 750 KB a second for every player
 1. The client reads the keys, moves its own person or car at once, and sends the
    command with the two before it.
 2. The server runs one command per player and tick. Whoever sends more gains nothing.
-3. Every third tick traffic, crowds and officers move, everything is packed once, and
+3. Traffic, crowds and officers move 20 times a second, each in a tick of its own, so
+   that no tick has to do it all. In every third one, what has moved is packed once and
    every player gets a snapshot.
 4. The client compares what it had predicted with the server's answer. If they
    differ, it starts from the answer and runs all later commands again.
@@ -90,26 +91,30 @@ of it and gives nothing extra.
 
 ## Measured
 
-On an Apple M4, server and all bots on the same machine, version 0.3:
+On an Apple M4, server and all bots on the same machine, version 0.4.1:
 
 | Players | Cars and people | Server tick, average / worst | To each player |
 |---|---|---|---|
-| 1 | about 180 | 2.2 ms / 11 ms | 15 KB/s |
-| 8 | about 1,000 | 4.3 ms / 13 ms | 15 KB/s |
-| 16, with police | about 1,550 | 6.1 ms / 17 ms | 11 KB/s |
+| 1 | about 150 | 2.3 ms / 13 ms | 14 KB/s |
+| 8 | about 1,000 | 5.2 ms / 10 ms, once 18 ms | 15 KB/s |
+| 16, with police | about 1,650 | 5.5 ms / 8 ms | 13 KB/s |
 
-A tick may take 16.7 ms. With six bots driving for
-50 seconds, a client was corrected between 0 and 49 times, by 2 to 6 cm on average and
-0.40 m at worst; with 50 ms each way, jitter and 2 % loss up to 72 times, by 3 to 10 cm
-on average and 0.36 m at worst. Bots without a window build no houses
-and stay at 60 frames a second, or the table would say how fast the machine does that.
+A tick may take 16.7 ms. With 16 players the worst one took 17 ms before the work was
+spread over three ticks. The machine slows itself down when it has little to do, so a
+tick with few players takes longer than it would have to.
+
+With six bots driving for 50 seconds, a client of version 0.3 was corrected between 0
+and 49 times, by 2 to 6 cm on average and 0.40 m at worst; with 50 ms each way, jitter
+and 2 % loss up to 72 times, by 3 to 10 cm on average and 0.36 m at worst. Bots without
+a window build no houses and stay at 60 frames a second, or the table would say how fast
+the machine does that.
 
 | Aimed shots at people walking by, about 120 ms round trip | |
 |---|---|
 | with rewinding | 48 of 55 hit |
 | without (`--no-lagcomp`) | 11 of 79 |
 
-Not measured yet: more than 16 players, real internet lines, slower servers.
+Not measured yet: real internet lines, slower servers.
 
     MODE=shoot tools/test_netcode.sh 3 60 60
     MODE=shoot SERVER="--no-lagcomp" tools/test_netcode.sh 3 60 60

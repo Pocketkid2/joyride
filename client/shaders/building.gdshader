@@ -35,7 +35,9 @@ void vertex() {
 	int both = int(UV2.x + 0.5);
 	stuff = both % 16;
 	glazing = both / 16;
-	id = UV2.y;
+	// Exactly one of the numbers HouseKit gives out, however the mesh was packed: the
+	// windows that are lit depend on every bit of it.
+	id = round((UV2.y - 0.02) * 1050.0) / 1050.0 + 0.02;
 }
 
 // A line every `each` metres, `wide` metres thick, that fades instead of flickering.

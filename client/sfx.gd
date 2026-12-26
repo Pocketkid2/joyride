@@ -11,13 +11,10 @@ const HORNS: Array[String] = ["horn_big", "horn_wide", "horn_plain", "horn_small
 const HORN_NOTE: Array[float] = [398.0, 354.0, 396.0, 497.0, 483.0] ## what each was recorded at, in Hz; of two notes the lower
 ## From this weight on, in tonnes, a car has the horn and the squeal of a big one.
 const BIG := 1.6
+## Crashes from light to heavy, and from how many m/s on each is heard: 8, 18 and 34 mph.
 const CRASHES: Array[String] = ["crash_1", "crash_2", "crash_3"]
-const BUMPS: Array[String] = ["bump_1", "bump_2", "bump_3", "bump_4", "bump_5"]
-const HARD := 9.0 ## from this many m/s on it is a crash and no bump
-const STEPS: Array[String] = ["step_concrete", "step_asphalt", "step_rubber"] ## each has several, numbered
-const GRASS := "step_grass"
-const STEP_NAMES: Array[String] = ["Concrete", "Asphalt", "Rubber soles"]
-const CRASH_NAMES: Array[String] = ["All, by force", "Two cars", "Long smash", "With glass"]
+const CRASH_FROM: Array[float] = [3.5, 8.0, 15.0]
+const STEPS: Array[String] = ["step_asphalt", "step_concrete", "step_grass"] ## each has several, numbered
 ## What the menus call the choices. The first is a mix, and what the game comes with.
 const SIREN_NAMES: Array[String] = ["Both, by car", "Wail", "Lower wail"]
 const TYRE_NAMES: Array[String] = ["Both, by size", "Long squeal", "Hard squeal", "Burnout"]
@@ -57,9 +54,9 @@ func _ready() -> void:
 	_make("bad", 0.6, func(t: float) -> float: return (sin(TAU * 220.0 * t) * exp(-t * 6.0) + (sin(TAU * 174.6 * (t - 0.14)) * exp(-(t - 0.14) * 5.0) if t > 0.14 else 0.0)) * 0.32)
 	for n: int in [1, 2, 3]:
 		_sounds["glass_%d" % n] = recorded("glass_%d" % n)
-	for file in CRASHES + BUMPS:
+	for file in CRASHES:
 		_sounds[file] = recorded(file)
-	for kind: String in STEPS + ([GRASS] as Array[String]):
+	for kind in STEPS:
 		_steps[kind] = steps_of(kind)
 		for file: String in _steps[kind]:
 			_sounds[file] = recorded(file)
@@ -160,10 +157,24 @@ func _another(of: Array[String]) -> String:
 	return of[k]
 
 
-## A foot on the ground, which is one of Island's kinds.
+## What a foot sounds like on one of Island's kinds of ground.
+static func step_kind(ground: int) -> String:
+	match ground:
+		Island.ROAD, Island.LOT:
+			return "step_asphalt"
+		Island.PAVING:
+			return "step_concrete"
+	return "step_grass"
+
+
 func step(where: Vector3, ground: int, fast: bool) -> void:
-	var soft := ground in [Island.GRASS, Island.DIRT, Island.SAND]
-	at(_another(_steps[GRASS if soft else STEPS[Settings.steps]]), where, (-9.0 if soft else -7.0) + (3.0 if fast else 0.0))
+	var kind := step_kind(ground)
+	at(_another(_steps[kind]), where, (-9.0 if kind == "step_grass" else -7.0) + (3.0 if fast else 0.0))
+
+
+## The faster the impact, the heavier the crash.
+static func crash_file(how: float) -> String:
+	return CRASHES[2 if how >= CRASH_FROM[2] else 1 if how >= CRASH_FROM[1] else 0]
 
 
 ## A car hits something, or something hits it, at so many m/s.
@@ -175,10 +186,7 @@ func crash(where: Vector3, how: float) -> void:
 	_crash_when = now
 	_crash_where = where
 	_crash_how = how
-	if how < HARD:
-		at(_another(BUMPS), where, clampf(how - HARD, -9.0, -1.0))
-	else:
-		at(_another(CRASHES) if Settings.crash == 0 else CRASHES[Settings.crash - 1], where, clampf(how * 0.4 - 6.0, -2.0, 6.0))
+	at(crash_file(how), where, clampf(remap(how, CRASH_FROM[0], 22.0, -8.0, 5.0), -8.0, 5.0))
 
 
 func flat(called: String, db := 0.0) -> void:
@@ -254,8 +262,8 @@ static func try_out(tree: SceneTree, those: Array, db := -6.0) -> void:
 			p.pitch_scale = one[1]
 			p.volume_db = db
 			p.play())
-		turn.tween_interval(0.3 if file.begins_with("step") else 0.5 if file.begins_with("bump") else 0.8 if file.begins_with("horn") else 1.2 if file.begins_with("tyres") else 2.4 if file.begins_with("crash") else 4.0)
-		turn.tween_property(p, "volume_db", -50.0, 0.2 if not file.begins_with("step") else 0.1)
+		turn.tween_interval(0.8 if file.begins_with("horn") else 1.2 if file.begins_with("tyres") else 4.0)
+		turn.tween_property(p, "volume_db", -50.0, 0.2)
 	turn.tween_callback(p.queue_free)
 
 

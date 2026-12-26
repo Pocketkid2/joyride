@@ -11,6 +11,7 @@ var _nodes := PackedInt32Array() ## for each light its crossing
 var _phases := PackedByteArray() ## and which half of the lights it belongs to
 var _lit := PackedInt32Array() ## and what it showed last
 var _next := 0.0
+var _look := 0.0
 var _cells := {} ## square of 256 m -> the crossings with lights in it
 
 
@@ -55,6 +56,10 @@ func follow(at: Vector3, tick: float, delta: float) -> void:
 	if _next <= 0.0:
 		_next = 0.6
 		_gather(at)
+	_look -= delta
+	if _look > 0.0:
+		return
+	_look = 0.05
 	for k in _nodes.size():
 		var light := RoadGraph.light(_nodes[k], _phases[k], int(tick))
 		if light != _lit[k]:

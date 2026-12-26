@@ -23,14 +23,8 @@ be named for them, but they deserve it:
 | `crash_1.wav` | A Peugeot 406 driven into a Ford Ka | [PauliusI](https://freesound.org/people/PauliusI/sounds/346299/) |
 | `crash_2.wav` | Car crash | [squareal](https://freesound.org/people/squareal/sounds/237375/) |
 | `crash_3.wav` | Car crash with breaking glass | [magnuswaker](https://freesound.org/people/magnuswaker/sounds/592388/) |
-| `bump_1.wav` | A car door being hit | [mickyman5000](https://freesound.org/people/mickyman5000/sounds/340539/) |
-| `bump_2.wav` | Car collision | [qubodup](https://freesound.org/people/qubodup/sounds/151624/) |
-| `bump_3.wav` | Hit on metal | [dslrguide](https://freesound.org/people/dslrguide/sounds/321482/) |
-| `bump_4.wav` | Hit on plastic | [Pól](https://freesound.org/people/P%C3%B3l/sounds/385940/) |
-| `bump_5.wav` | A hood being hit | [LPA134](https://freesound.org/people/LPA134/sounds/329516/) |
 | `step_concrete_1.wav` to `_6` | Steps on concrete and asphalt | [audioninja001](https://freesound.org/people/audioninja001/sounds/455056/) |
 | `step_asphalt_1.wav` to `_6` | Shoes on a hard road | [kyles](https://freesound.org/people/kyles/sounds/637556/) |
-| `step_rubber_1.wav` to `_3` | Walking | [egomassive](https://freesound.org/people/egomassive/sounds/536739/) |
 | `step_grass_1.wav` to `_6` | Running on wet grass | [saangosu](https://freesound.org/people/saangosu/sounds/781080/) |
 
 Everything else one hears is worked out in code, see `client/sfx.gd`.

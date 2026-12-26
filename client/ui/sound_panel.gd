@@ -26,11 +26,6 @@ func _ready() -> void:
 		return SIZES.map(func(m: int) -> Array: return [Sfx.tyres_file(m), Sfx.tyres_pitch(m)]))
 	_choice(v, "Horns", Sfx.HORN_NAMES, Settings.horn, func(k: int) -> void: Settings.horn = k, func() -> Array:
 		return SIZES.map(func(m: int) -> Array: return [Sfx.horn_file(m), Sfx.horn_pitch(m)]))
-	_choice(v, "Crashes", Sfx.CRASH_NAMES, Settings.crash, func(k: int) -> void: Settings.crash = k, func() -> Array:
-		return (Sfx.BUMPS.slice(0, 3) + Sfx.CRASHES if Settings.crash == 0 else [Sfx.CRASHES[Settings.crash - 1]]).map(func(f: String) -> Array: return [f, 1.0]))
-	_choice(v, "Footsteps", Sfx.STEP_NAMES, Settings.steps, func(k: int) -> void: Settings.steps = k, func() -> Array:
-		var those := Sfx.steps_of(Sfx.STEPS[Settings.steps])
-		return (those + those).map(func(f: String) -> Array: return [f, 1.0]))
 	if alone:
 		v.add_child(UiKit.button("Back", close))
 

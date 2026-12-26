@@ -26,7 +26,7 @@ const NUMBER := 1
 ## and not in game.pck. People with an older one are then asked to download it again.
 const NEEDED := 1
 ## The project settings that go with NUMBER (a unit test says when they change).
-const SETTINGS := "aefd98ca"
+const SETTINGS := "fe9871f8"
 
 const HOME := "https://github.com/Pocketkid2/joyride/releases"
 const DIR := "user://builds"

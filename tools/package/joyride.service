@@ -8,7 +8,7 @@ After=network-online.target
 [Service]
 User=joyride
 # Put options behind it: --help lists them all.
-ExecStart=/opt/joyride/Joyride/host-a-server.sh --max-players=32
+ExecStart=/opt/joyride/Joyride/host-a-server.sh
 Restart=always
 RestartSec=5
 

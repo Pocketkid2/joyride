@@ -14,7 +14,7 @@ case "${MODE:-run}" in
 	*) how="--autopilot"; rules="" ;;
 esac
 logs=$(mktemp -d)
-"$GODOT" --headless --path . -- --server --port=$port --per-address=32 --max-players=32 --no-ledger --stats \
+"$GODOT" --headless --path . -- --server --port=$port --per-address=32 --max-players=16 --no-ledger --stats \
 	--duration=$((seconds + 8)) $line $rules ${SERVER:-} > "$logs/server" 2>&1 &
 sleep 2
 n=1

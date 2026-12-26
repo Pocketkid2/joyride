@@ -5,6 +5,8 @@ extends RefCounted
 
 const KEEP := 8
 const GUESS := 15.0 ## ticks one goes on by speed alone when nothing newer has come
+const FAR_OFF := 90.0 ## metres from which on nobody can see a wheel turn
+const RESTS_AFTER := 90 ## frames without anything new, and a parked car is left alone
 
 
 ## What a snapshot says about one entity.
@@ -113,6 +115,12 @@ var wears := Color.WHITE
 var skin := Color.WHITE
 var step_due := 0.0
 
+var still := 0 ## frames since anything about it has changed
+var _frame := 0
+var _far_sun := false
+var _want := Basis.IDENTITY
+var _told := {} ## what the shader was told last, by name
+
 
 func read_fixed(r: StreamPeerBuffer, p_kind: int) -> void:
 	kind = p_kind
@@ -132,6 +140,7 @@ func read_fixed(r: StreamPeerBuffer, p_kind: int) -> void:
 func push(s: Sample) -> void:
 	if last != null and s.tick <= last.tick:
 		return
+	still = 0
 	if last != null and (s.spawns != last.spawns or s.car != last.car or s.pos.distance_squared_to(last.pos) > 400.0):
 		_past.clear()
 	elif last != null and s.tick - last.tick > 12:
@@ -158,10 +167,20 @@ func in_car() -> bool:
 	return kind == Protocol.PERSON and last != null and last.car != 0
 
 
+## Whether this frame can do without it. Most cars stand parked: once one is drawn as it
+## stands, it is only looked at again now and then, for the camera may have moved.
+func rests(frame: int) -> bool:
+	return still > RESTS_AFTER and (frame + eid) % 16 != 0
+
+
 ## Work out where it is at a tick, between the snapshots either side of it.
 func sample(at: float) -> void:
 	if last == null or in_car():
 		return
+	if kind == Protocol.CAR and last.vel == Vector3.ZERO and at - last.tick > GUESS:
+		still += 1
+	else:
+		still = 0
 	var a: Sample = null
 	var b: Sample = null
 	for k in range(_past.size() - 1, -1, -1):
@@ -221,6 +240,13 @@ func make_node(parent: Node3D) -> void:
 	parent.add_child(node)
 
 
+## Tells the shader something about this one only if it is news.
+func _tell(what: StringName, value: Variant) -> void:
+	if _told.get(what) != value:
+		_told[what] = value
+		node.set_instance_shader_parameter(what, value)
+
+
 func free_node() -> void:
 	if node != null:
 		node.queue_free()
@@ -234,6 +260,11 @@ func punch() -> void:
 func draw(plan: Island, delta: float, from: Vector3) -> void:
 	if node == null or last == null:
 		return
+	_frame += 1
+	var far_sun := WorldView.layer_at(pos.distance_to(from) - 8.0) == WorldView.FAR_LAYER
+	if far_sun != _far_sun:
+		_far_sun = far_sun
+		node.layers = WorldView.FAR_LAYER if far_sun else WorldView.NEAR_LAYER
 	match kind:
 		Protocol.PERSON:
 			_draw_person(delta)
@@ -261,8 +292,8 @@ func _draw_person(delta: float) -> void:
 	_punch = move_toward(_punch, 0.0, delta * 4.0)
 	node.position = pos + Vector3(0, _swims * 0.45, 0)
 	node.rotation.y = yaw
-	node.set_instance_shader_parameter("gait", Vector4(_phase, _stride, _aims, last.slot))
-	node.set_instance_shader_parameter("pose", Vector4(_fallen * _fallen, _swims, pitch, _punch))
+	_tell(&"gait", Vector4(_phase, _stride, _aims, last.slot))
+	_tell(&"pose", Vector4(_fallen * _fallen, _swims, pitch, _punch))
 
 
 func _draw_car(plan: Island, delta: float, from: Vector3) -> void:
@@ -272,7 +303,11 @@ func _draw_car(plan: Island, delta: float, from: Vector3) -> void:
 	if _plain != (off > CarKit.FAR_FROM * (0.9 if _plain else 1.0)):
 		_plain = not _plain
 		node.mesh = CarKit.far(model) if _plain else CarKit.near(model)
-	var want := Basis(rot) if lies else CarMotor.stand(plan, pos, yaw, model)
+	if lies:
+		_want = Basis(rot)
+	elif not _stood or off < FAR_OFF or (_frame + eid) % 4 == 0:
+		_want = CarMotor.stand(plan, pos, yaw, model)
+	var want := _want
 	if not _stood or exact:
 		shown_basis = want
 		_high = pos.y
@@ -287,17 +322,25 @@ func _draw_car(plan: Island, delta: float, from: Vector3) -> void:
 		_settles = 0.3 if vel != Vector3.ZERO else _settles - delta
 		_sits = _sits.lerp(CarMotor.wheels(plan, at, shown_basis, model), 1.0 - exp(-40.0 * delta))
 		node.set_instance_shader_parameter("sits", _sits)
-	_rolled = fmod(_rolled + vel.dot(-want.z) * delta, TAU * 60.0 * CarKit.WHEEL_R[model])
-	node.set_instance_shader_parameter("drive", Vector4(_rolled, steer * CarMotor.LOCK, 1.0 if last.flags & Protocol.V_BRAKES else 0.0, 1.0 if last.flags & Protocol.V_SIREN else 0.0))
-	node.set_instance_shader_parameter("state", Vector4(1.0 if last.flags & Protocol.V_DEAD else 0.0, last.hp / 100.0, 1.0 if last.flags & Protocol.V_LIT else 0.0, glass))
+	if off < FAR_OFF:
+		_rolled = fmod(_rolled + vel.dot(-want.z) * delta, TAU * 60.0 * CarKit.WHEEL_R[model])
+	_tell(&"drive", Vector4(_rolled, steer * CarMotor.LOCK, 1.0 if last.flags & Protocol.V_BRAKES else 0.0, 1.0 if last.flags & Protocol.V_SIREN else 0.0))
+	_tell(&"state", Vector4(1.0 if last.flags & Protocol.V_DEAD else 0.0, last.hp / 100.0, 1.0 if last.flags & Protocol.V_LIT else 0.0, glass))
 	if off < 70.0:
-		node.set_instance_shader_parameter("folk", Vector4(wears.r, wears.g, wears.b, folk))
-		node.set_instance_shader_parameter("folk_skin", Vector4(skin.r, skin.g, skin.b, fmod(eid * 0.382, 1.0)))
+		_tell(&"folk", Vector4(wears.r, wears.g, wears.b, folk))
+		_tell(&"folk_skin", Vector4(skin.r, skin.g, skin.b, fmod(eid * 0.382, 1.0)))
 
 
 ## Who can be seen in it: `players` says who of them sits where. In all other cars that
 ## are driven there is somebody, and in some a passenger.
 func seat(players: Array) -> void:
+	var before := folk
+	_seat(players)
+	if folk != before:
+		still = 0
+
+
+func _seat(players: Array) -> void:
 	folk = 0
 	if last == null or last.flags & Protocol.V_DEAD:
 		return

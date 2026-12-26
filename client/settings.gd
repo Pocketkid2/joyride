@@ -40,8 +40,6 @@ static var volume := 0.8
 static var siren := 0 ## which recording, see Sfx; 0 is the mix
 static var tyres := 0
 static var horn := 0
-static var crash := 0
-static var steps := 0
 static var vsync := true
 static var fullscreen := false
 static var stats_bar := false ## frame rate, timings and network numbers along the top
@@ -106,8 +104,6 @@ static func load_settings() -> void:
 		siren = clampi(cfg.get_value("audio", "siren", siren), 0, Sfx.SIREN_NAMES.size() - 1)
 		tyres = clampi(cfg.get_value("audio", "tyres", tyres), 0, Sfx.TYRE_NAMES.size() - 1)
 		horn = clampi(cfg.get_value("audio", "horn", horn), 0, Sfx.HORN_NAMES.size() - 1)
-		crash = clampi(cfg.get_value("audio", "crash", crash), 0, Sfx.CRASH_NAMES.size() - 1)
-		steps = clampi(cfg.get_value("audio", "steps", steps), 0, Sfx.STEP_NAMES.size() - 1)
 	else:
 		save_settings()
 
@@ -164,14 +160,13 @@ static func save_settings() -> void:
 	cfg.set_value("audio", "siren", siren)
 	cfg.set_value("audio", "tyres", tyres)
 	cfg.set_value("audio", "horn", horn)
-	cfg.set_value("audio", "crash", crash)
-	cfg.set_value("audio", "steps", steps)
 	cfg.save(PATH)
 
 
 static func apply(tree: SceneTree) -> void:
 	tree.root.msaa_3d = SMOOTHING[smoothing] as Viewport.MSAA
 	tree.root.scaling_3d_scale = scale
+	tree.root.use_occlusion_culling = true # what stands behind a building is not drawn
 	if DisplayServer.get_name() != "headless":
 		Engine.max_fps = fps_limit
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync else DisplayServer.VSYNC_DISABLED)

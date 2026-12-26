@@ -27,6 +27,8 @@ class Built:
 	var trees: Array[PackedFloat32Array] = [] ## by kind, ready for a MultiMesh
 	var lamps := PackedFloat32Array()
 	var cars: Array ## those parked in the distance
+	var solid := PackedVector3Array() ## what hides whatever is behind it
+	var solid_idx := PackedInt32Array()
 	var ms := 0.0 ## how long it took
 
 
@@ -56,6 +58,7 @@ var _z := PackedFloat32Array()
 var _under := PackedByteArray() ## 2 below a bridge, 1 right beside one
 var _made := PackedInt32Array() ## the vertex of the open ground here, or -1
 var _made_hard := PackedInt32Array()
+var _from := {} ## road -> where along it the markings of this square begin to count
 
 # What _probe found.
 var p_d0 := 0.0
@@ -92,6 +95,8 @@ static func build(key: Vector3i) -> Built:
 	kit.tile(b.x0, b.z0, b.size)
 	if not kit.k.is_empty():
 		out.walls = kit.k.arrays()
+	out.solid = kit.solid
+	out.solid_idx = kit.solid_idx
 	b._trees(out)
 	if key.z != FAR:
 		b._cars(out)
@@ -509,7 +514,7 @@ func _face(ring: PackedInt32Array, what: int, hard: bool) -> void:
 		k.glow.append(_lit[q])
 		if what == 0 and one >= 0:
 			k.c.append(col)
-			k.uv.append(Vector2(_u[q], _s[q]))
+			k.uv.append(Vector2(_u[q], _along(one, _s[q])))
 			k.uv2.append(Vector2(cls + 1, _to_crossing(one, _s[q])))
 		else:
 			k.c.append(col if what < 2 else _nature(_x[q], _z[q], _nrm[q].y, _d0[q], _road[q], hard))
@@ -539,9 +544,17 @@ static func _asphalt(cls: int) -> Color:
 	return col
 
 
-## Metres to where the nearer crossing begins; large where there is none.
+## Metres to where the nearer crossing begins, 40 at most.
 func _to_crossing(e: int, s: float) -> float:
-	return minf(s - st.back_a[e], st.long[e] - s - st.back_b[e])
+	return minf(minf(s - st.back_a[e], st.long[e] - s - st.back_b[e]), 40.0)
+
+
+## Metres along a road for its markings, which repeat every 12 m. Counted from near by,
+## because the numbers of a square have to stay small, see MeshKit.to_mesh.
+func _along(e: int, s: float) -> float:
+	if not _from.has(e):
+		_from[e] = floorf(s / 12.0) * 12.0
+	return s - _from[e]
 
 
 # ------------------------------------------------------------ bridges
@@ -646,7 +659,7 @@ func _deck(s: int) -> void:
 			var from := k.v.size()
 			var l := 0 if walk == 0.0 else 1
 			var r := w - 1 - l
-			k.quad(row[l], before[l], before[r], row[r], top, Vector2(lines[l], s1), Vector2(lines[l], s0), Vector2(lines[r], s0), Vector2(lines[r], s1))
+			k.quad(row[l], before[l], before[r], row[r], top, Vector2(lines[l], _along(e, s1)), Vector2(lines[l], _along(e, s0)), Vector2(lines[r], _along(e, s0)), Vector2(lines[r], _along(e, s1)))
 			for m in 4:
 				k.uv2[from + m] = tag.call(s1 if m == 0 or m == 3 else s0)
 			k.glow.append_array(PackedFloat32Array([lit, lit, lit, lit]))

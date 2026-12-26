@@ -2,7 +2,7 @@
 
 ## What this is
 
-The part of the big open-world crime games that friends come back for: a living city,
+The part of the big open-world action games that friends come back for: a living city,
 any car for the taking, police that react, money to make, and other people in the
 way. Free, open, on every desktop system, and meant to run on a ten-year-old laptop.
 
@@ -40,6 +40,17 @@ on High. Near by, houses have porches, gutters and window frames; further off th
 simpler and drawn by the square; at the horizon the land is a picture with the larger
 buildings and the woods on it.
 
+**What nobody sees is not drawn, and what is far away only once.** Houses that are solid
+hide what stands behind them (`HouseKit` gives each a box a little smaller than itself).
+This renderer draws everything a second time that a sun with shadows shines on, so what
+is further off than the shadows reach has a sun of its own without them (`WorldView`).
+Downtown on High that more than halved the time for a picture, elsewhere it took off a
+third. Godot sorts what hides others anew whenever a square comes or goes, which has to
+wait until none is being built: both at once made the game stutter.
+
+**What stands still is left alone.** Parked cars are neither packed nor moved nor worked
+out again until something happens to them, on the server as on the client.
+
 **Headlights are not lamps of the engine.** The shaders work out the beams of the nearest
 cars themselves (`beams.gdshaderinc`), so they fall on roads, houses, cars and people
 alike and cost the same however much stands there: three beams on Low, eight on High.
@@ -47,11 +58,11 @@ alike and cost the same however much stands there: three beams on Low, eight on 
 **A flat, bright look without textures.** It is quick to draw, one person can keep it
 consistent, and it does not age.
 
-**GDScript until it hurts.** 16 players take under half a tick on a fast machine. If
-measurements on slow servers ask for it, `Island.push_out`, `Island.look` and
-`CarMotor.step` move to C++ first: they are small, and have tests.
+**GDScript until it hurts.** 16 players, the most a server takes, need about a third of a
+tick on a fast machine. If measurements on slow servers ask for it, `Island.push_out`,
+`Island.look` and `CarMotor.step` move to C++ first: they are small, and have tests.
 
-## What works (0.4)
+## What works (0.4.1)
 
 - The island: a city, seven towns, farms, forest and mountains; 500 km of roads
 - Day and night, rain, 16 models of car, traffic with headlights, crowds
@@ -99,7 +110,7 @@ Each step is a version that can be played, and is done when its last line is tru
 ## What it will not be
 
 - As big or as detailed as a game with a thousand people behind it
-- One world for thousands: a server is an island for up to 32. More needs a different
+- One world for thousands: a server is an island for up to 16. More needs a different
   design, and first of all more people who play
 - Pay to win, or pay at all
 

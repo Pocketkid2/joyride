@@ -9,14 +9,30 @@ extends Node3D
 ## never a hole.
 
 const MOST_AT_ONCE := 6 ## squares being worked on
+const WHILE_PLAYING := 2 ## the same while somebody looks, for the pictures need the other cores
 const BUDGET := 2500 ## microseconds a frame for handing finished ones to the graphics card
 const RUSH := 14000 ## the same while there is a curtain in front of it all
 const PICTURE := "res://world/island_picture.bin"
+const NEAR_LAYER := 1
+const FAR_LAYER := 2
+
+
+## From here on a tree in a finer square is as plain as one in the next coarser one.
+const PLAIN_TREES := 130.0
+const STRIDE := 16.0 ## metres one has to move before the squares are looked over again
+## Each time a building that hides others comes or goes, Godot sorts all of them anew on
+## every core. While squares are being built as well, that made a picture wait for up to
+## 20 ms. So it is done for many at once, when nothing is being built, but at least every
+## so many milliseconds. Until then the old ones do: they are the same houses.
+const HIDE_SOON := 400
+const HIDE_LATEST := 4000
 
 
 class Tile:
 	var node: Node3D
-	var busy := false
+	var far_sun := false ## lit by the sun that throws no shadows
+	var plain := false
+	var trees := {} ## MultiMesh -> kind and shape, of those close enough to change
 
 
 var isl: Island
@@ -32,12 +48,19 @@ var _lock := Mutex.new()
 var _order: Array[Vector3i] = []
 var _urgent := {}
 var _sun: DirectionalLight3D
+## The same sun for all that is further away than shadows reach. This renderer draws
+## whatever a light with shadows falls on a second time.
+var _far_sun: DirectionalLight3D
 var _env: Environment
 var _sky: ShaderMaterial
 var _sea: MeshInstance3D
 var _rain_mesh: MeshInstance3D
 var _wet := 0.0
 var _since := 99
+var _thought := Vector2.INF ## where the camera was when the squares were last looked over
+var _hides := {} ## square -> OccluderInstance3D, what cannot be seen through there
+var _hides_due := false
+var _hid_at := 0
 
 ## A bot without a window needs no houses to look at. Sixteen of them on one machine
 ## would otherwise measure how fast it builds those, and not the server.
@@ -160,6 +183,10 @@ func _ready() -> void:
 	_sun.shadow_normal_bias = 2.6
 	_sun.shadow_opacity = 0.88
 	add_child(_sun)
+	_far_sun = DirectionalLight3D.new()
+	_far_sun.light_cull_mask = FAR_LAYER
+	_far_sun.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+	add_child(_far_sun)
 	_env = Environment.new()
 	_env.background_mode = Environment.BG_SKY
 	_env.sky = Sky.new()
@@ -187,6 +214,7 @@ func _ready() -> void:
 	_sea.material_override = Looks.material("water")
 	_sea.position.y = Island.WATER_Y
 	_sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_sea.layers = FAR_LAYER
 	add_child(_sea)
 	_make_rain()
 	apply_settings()
@@ -201,6 +229,8 @@ func _exit_tree() -> void:
 func apply_settings() -> void:
 	_sun.shadow_enabled = Settings.SHADOW_MAP[Settings.shadows] > 0
 	_sun.directional_shadow_max_distance = Settings.SHADOW_REACH[Settings.shadows]
+	_sun.light_cull_mask = NEAR_LAYER if _sun.shadow_enabled else NEAR_LAYER | FAR_LAYER
+	_far_sun.visible = _sun.shadow_enabled
 	_sky.set_shader_parameter("clouds", Settings.effects > 0)
 	_env.fog_depth_begin = Settings.FOG_FROM[Settings.view]
 	_env.fog_depth_end = Settings.VIEW[Settings.view]
@@ -211,6 +241,11 @@ func apply_settings() -> void:
 	for key: Vector3i in tiles:
 		if tiles[key].node != null:
 			_thin(tiles[key].node, key.z)
+
+
+## Which sun something is lit by that is so far from the camera.
+static func layer_at(off: float) -> int:
+	return FAR_LAYER if off > Settings.SHADOW_REACH[Settings.shadows] else NEAR_LAYER
 
 
 ## How far a camera has to see.
@@ -238,10 +273,11 @@ func follow(at: Vector3) -> void:
 		return
 	var here := Vector2(at.x, at.z)
 	_since += 1
-	if _since > 9:
+	if _since > 9 and (_since > 90 or here.distance_to(_thought) > STRIDE):
 		_since = 0
+		_thought = here
 		_think(here, at.y)
-	while _tasks.size() < _at_once and not _order.is_empty():
+	while _tasks.size() < (_at_once if rush else mini(_at_once, WHILE_PLAYING)) and not _order.is_empty():
 		_start(_order.pop_front())
 	var began := Time.get_ticks_usec()
 	var any := false
@@ -255,6 +291,9 @@ func follow(at: Vector3) -> void:
 		any = true
 	if any:
 		_show(here)
+	var since := Time.get_ticks_msec() - _hid_at
+	if _hides_due and (since > HIDE_LATEST or since > HIDE_SOON and _tasks.is_empty() and _order.is_empty()):
+		_hide_behind()
 
 
 func _start(key: Vector3i) -> void:
@@ -306,6 +345,7 @@ func _want(key: Vector3i, d: float, here: Vector2, due: Dictionary) -> void:
 
 ## Shows every place once, as finely as what is ready allows.
 func _show(here: Vector2) -> void:
+	_dress(here)
 	for key: Vector3i in tiles:
 		if key.z == TileBuilder.FAR:
 			_reveal(key, here)
@@ -315,6 +355,41 @@ func _show(here: Vector2) -> void:
 			var up := Vector3i(key.x >> (TileBuilder.FAR - key.z), key.y >> (TileBuilder.FAR - key.z), TileBuilder.FAR)
 			if not tiles.has(up):
 				tiles[key].node.visible = key.z == TileBuilder.NEAR or not _covered(key)
+	_hides_due = true
+
+
+## What is far away gets the plainer light, and plainer trees.
+func _dress(here: Vector2) -> void:
+	for key: Vector3i in tiles:
+		if key.z != TileBuilder.NEAR:
+			continue
+		var tile: Tile = tiles[key]
+		var off := _off(key, here)
+		var far_sun := layer_at(off - STRIDE) == FAR_LAYER
+		if far_sun != tile.far_sun:
+			tile.far_sun = far_sun
+			for c in tile.node.get_children():
+				if c is GeometryInstance3D:
+					(c as GeometryInstance3D).layers = FAR_LAYER if far_sun else NEAR_LAYER
+		var plain := off > PLAIN_TREES - (STRIDE if tile.plain else 0.0) or Settings.detail == 0
+		if plain != tile.plain:
+			tile.plain = plain
+			for mm: MultiMesh in tile.trees:
+				var q: int = tile.trees[mm]
+				mm.mesh = TreeKit.mid(q >> 1) if plain else TreeKit.near(q >> 1, q & 1)
+
+
+## Lets the houses of all squares that are shown hide what is behind them, and no others.
+func _hide_behind() -> void:
+	_hides_due = false
+	_hid_at = Time.get_ticks_msec()
+	for key: Vector3i in _hides.keys():
+		var hides: OccluderInstance3D = _hides[key]
+		if not tiles.has(key):
+			hides.queue_free()
+			_hides.erase(key)
+		elif hides.visible != tiles[key].node.visible:
+			hides.visible = not hides.visible
 
 
 func _covered(key: Vector3i) -> bool:
@@ -404,38 +479,51 @@ func _place(b: TileBuilder.Built) -> void:
 			var m := MultiMeshInstance3D.new()
 			m.multimesh = p[0]
 			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if near else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			m.layers = NEAR_LAYER if near else FAR_LAYER
 			tile.node.add_child(m)
+			if near and p.size() > 2:
+				tile.trees[p[0]] = p[2]
 		else:
 			var m := MeshInstance3D.new()
 			m.mesh = p[0]
 			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if near and p[1] else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			m.layers = NEAR_LAYER if near else FAR_LAYER
 			tile.node.add_child(m)
+	if not b.solid.is_empty() and not _hides.has(key):
+		var hides := OccluderInstance3D.new()
+		var box := ArrayOccluder3D.new()
+		box.set_arrays(b.solid, b.solid_idx)
+		hides.occluder = box
+		hides.visible = false
+		add_child(hides)
+		_hides[key] = hides
 	tile.node.visible = false
 	add_child(tile.node)
 	tiles[key] = tile
 	_thin(tile.node, key.z)
 
 
-## The meshes of a square: [mesh, whether it throws a shadow] each.
+## The meshes of a square: [mesh, whether it throws a shadow] each, and which trees.
 func _meshes(b: TileBuilder.Built) -> Array:
 	if _kept.has(b.key):
 		return _kept[b.key]
 	var out := []
 	if not b.ground.is_empty():
-		out.append([MeshKit.to_mesh(b.ground, Looks.material("ground")), false])
+		out.append([MeshKit.to_mesh(b.ground, Looks.material("ground"), true), false])
 	if not b.far_ground.is_empty():
-		out.append([MeshKit.to_mesh(b.far_ground, Looks.material("land")), false])
+		out.append([MeshKit.to_mesh(b.far_ground, Looks.material("land"), true), false])
 	if not b.walls.is_empty():
-		out.append([MeshKit.to_mesh(b.walls, Looks.material("building")), true])
+		out.append([MeshKit.to_mesh(b.walls, Looks.material("building"), true), true])
 	if not b.cars.is_empty():
-		out.append([MeshKit.to_mesh(b.cars, Looks.material("car_many")), false])
+		out.append([MeshKit.to_mesh(b.cars, Looks.material("car_many"), true), false])
 	for q in b.trees.size():
 		if b.trees[q].is_empty():
 			continue
 		var mesh: Mesh
 		match b.key.z:
 			TileBuilder.NEAR:
-				mesh = TreeKit.near(q >> 1, q & 1) if Settings.detail > 0 else TreeKit.mid(q >> 1)
+				out.append([_many(TreeKit.near(q >> 1, q & 1), b.trees[q]), true, q])
+				continue
 			TileBuilder.MID:
 				mesh = TreeKit.mid(q)
 			_:
@@ -488,7 +576,13 @@ func set_time(tick: float, delta: float) -> void:
 	# in the colours of the screen, and that comes out brighter than the same light
 	# added up properly. So each case has numbers of its own, to look alike.
 	var twice := _sun.shadow_enabled
+	_far_sun.transform = _sun.transform
+	_far_sun.light_color = _sun.light_color
 	_sun.light_energy = lerpf(0.03 if twice else 0.1, lerpf(0.5, 0.05, grey) if twice else lerpf(0.92, 0.22, grey), day)
+	# The far sun is added up properly, but over the same sky light as the near one, and
+	# nobody must see where one ends and the other begins. These were found by comparing
+	# pictures.
+	_far_sun.light_energy = lerpf(0.048, lerpf(1.33 + 0.2 * dusk, 0.3, grey), day)
 	var top := Color("0c1424").lerp(Color("3f78b4").lerp(Color("7d8c93"), grey), day)
 	var low := Color("1b2533").lerp(Color("b9d2e0").lerp(Color("a3adaf"), grey), day).lerp(Color("e39a68"), dusk * (1.0 - grey) * 0.75)
 	_sky.set_shader_parameter("top", top)

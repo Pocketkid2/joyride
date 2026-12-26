@@ -1,8 +1,8 @@
 ![Joyride](assets/logo/start.png)
 
-A free, open-source crime sandbox on an island with one big city, alone or with up to
-32 players on one server. Take any car, run cargo against the clock, lose the police,
-and be on the shore when the tide leaves something worth fighting over.
+A free, open-source, open-world action game on an island with one big city, alone or
+with up to 16 players on one server. Take any car, run cargo against the clock, lose
+the police, and be on the shore when the tide leaves something worth fighting over.
 
 ![The city from the sea](docs/pictures/island.jpg)
 ![In the hills above it](docs/pictures/day.jpg)
@@ -21,8 +21,7 @@ It runs on Windows, Mac and Linux, with keyboard and mouse or a controller, and 
 made to run on old machines: three graphics presets, every setting of them by itself,
 and the whole game, island included, is a few megabytes beside the engine.
 
-**This is an original game.** It is of the same genre as Grand Theft Auto V but has
-nothing to do with it or its makers, and contains nothing from it: no names, places,
+**This is an original game.** It contains nothing from any other: no names, places,
 characters, maps, models, sounds or code. Contributions have to keep it that way.
 
 ## Play
@@ -94,8 +93,9 @@ officer sees you; stay out of sight, and they go out one by one.
 
 **Sounds.** Horns, sirens, tires, crashes, breaking glass and footsteps are recordings.
 The bigger a car, the lower its horn and its squeal, and police cars have one of two
-sirens. The **Sound** page in both menus plays them and lets you have only the ones you
-like.
+sirens. The harder a crash, the heavier it sounds, and steps differ on asphalt, concrete
+and grass. The **Sound** page in both menus plays the horns, sirens and tires and lets you
+have only the ones you like.
 
 The buttons are those of an Xbox controller; on others they are in the same places.
 Everything works without a keyboard, typing a name or an address included. The
@@ -111,11 +111,12 @@ A server is the same download. It gets new versions by itself when nobody is on 
 - **Linux**, also without a screen:
   ```sh
   curl -L https://github.com/Pocketkid2/joyride/releases/latest/download/Joyride-linux.tar.gz | tar xz
-  Joyride/host-a-server.sh --max-players=32
+  Joyride/host-a-server.sh
   ```
 
-Open or forward UDP port 27665. `--help` lists all options. What people own is kept in
-`ledger.json` in the game's data folder, a few seconds after it changes.
+Open or forward UDP port 27665. Up to 16 people can play on a server; `--max-players=8`
+lets in fewer, and `--help` lists all options. What people own is kept in `ledger.json`
+in the game's data folder, a few seconds after it changes.
 
 ### One that is always on
 
@@ -142,7 +143,7 @@ network, so that it sees where people come from:
 ```sh
 sudo docker run -d --init --name joyride --restart unless-stopped --network host \
   -v /opt/joyride:/opt/joyride -e HOME=/opt/joyride --user "$(id -u joyride)" \
-  ubuntu:24.04 /opt/joyride/Joyride/host-a-server.sh --max-players=32
+  ubuntu:24.04 /opt/joyride/Joyride/host-a-server.sh
 ```
 
 There is no way yet to kick or ban somebody, or to ask for a password. Until there is,

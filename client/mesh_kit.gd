@@ -108,11 +108,15 @@ func arrays() -> Array:
 	return a
 
 
-static func to_mesh(a: Array, mat: Material) -> ArrayMesh:
+## `packed` takes a third less memory on the graphics card: every number becomes one of
+## 65,536 steps between the least and the most there is of it in this mesh. So places are
+## exact to 2 mm in a square of 128 m, but numbers that are thousands in one corner and
+## matter to a centimetre in another do not survive it.
+static func to_mesh(a: Array, mat: Material, packed := false) -> ArrayMesh:
 	var m := ArrayMesh.new()
-	var flags := 0
+	var flags := Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES if packed else 0
 	if a[Mesh.ARRAY_CUSTOM0] != null:
-		flags = Mesh.ARRAY_CUSTOM_R_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+		flags |= Mesh.ARRAY_CUSTOM_R_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, flags)
 	m.surface_set_material(0, mat)
 	return m

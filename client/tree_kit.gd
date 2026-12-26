@@ -48,7 +48,17 @@ static func far(shape: int) -> ArrayMesh:
 	if _far.is_empty():
 		var k := MeshKit.new()
 		k.tag1 = Vector2(0, 1)
-		_puff(k, Vector3(0, 0.6, 0), Vector3(0.42, 0.4, 0.42), 5, 3, Color.WHITE, 3)
+		# Eight triangles, for there are tens of thousands of them: four sides that lean out
+		# up to the widest part of the crown, and four that lean in again.
+		var round_ones: Array[Vector3] = []
+		for m in 4:
+			round_ones.append(Vector3([0.44, 0.08, -0.42, -0.06][m], [0.5, 0.58, 0.46, 0.56][m], [0.06, -0.43, -0.08, 0.42][m]))
+		for m in 4:
+			var from := k.v.size()
+			k.tri(round_ones[m], round_ones[(m + 1) % 4], Vector3(0, 1.0, 0), Color(1.02, 1.02, 1.02))
+			k.tri(round_ones[(m + 1) % 4], round_ones[m], Vector3(0, 0.12, 0), Color(0.6, 0.6, 0.6))
+			for n in range(from, k.v.size()): # shaded like a ball
+				k.n[n] = k.n[n].lerp((k.v[n] - Vector3(0, 0.55, 0)).normalized(), 0.72).normalized()
 		_far.append(MeshKit.to_mesh(k.arrays(), Looks.material("prop")))
 		k = MeshKit.new()
 		k.tag1 = Vector2(0, 1)

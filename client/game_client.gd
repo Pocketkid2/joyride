@@ -46,6 +46,10 @@ var cease_fire := false
 
 # --- what the server said
 var remotes := {} ## number -> Remote
+var _cars: Array[Remote] = [] ## those of them that are cars
+var _seats_due := true ## somebody may have got in or out
+var _sat := Vector2i(-1, -1) ## in which car I sat when that was last worked out, and where
+var _glass_due: Array[Remote] = [] ## cars with a window broken
 var names := {}
 var board := {} ## number -> {cash, ping, at, level, cargo}
 var drops := {} ## number -> {pos, pay, tide}
@@ -97,6 +101,7 @@ var _aim_t := 0.0
 var _look_idle := 0.0
 var _waiting := 0.0
 var _sounds_due := 0.0
+var _since_light := 1.0
 var _lights: CarLights
 var _cam_dist := 4.0
 var _shake := 0.0
@@ -531,9 +536,13 @@ func _process(delta: float) -> void:
 	_offset *= exp(-10.0 * delta)
 	_turn_offset = _turn_offset.slerp(Quaternion.IDENTITY, 1.0 - exp(-10.0 * delta)).normalized()
 	var drives := car != null and state.seat == 0
-	var cars := _who_sits_where()
+	if _seats_due or _sat != Vector2i(state.car, state.seat):
+		_who_sits_where()
+	for r in _glass_due:
+		_watch_glass(r)
+	_glass_due.clear()
 	for r: Remote in remotes.values():
-		if r == my_car and drives:
+		if r == my_car and drives or r.rests(_seen_frames):
 			continue
 		r.exact = false
 		r.sample(_time_for(r, then))
@@ -559,8 +568,12 @@ func _process(delta: float) -> void:
 	world.follow(cam.global_position)
 	# Near here the server says which cars are parked; further off they are painted in.
 	Looks.material("car_many").set_shader_parameter("me_at", Vector2(state.pos.x, state.pos.z))
-	world.set_time(now, delta)
-	_lights.follow(cars, my_car, cam, Day.dark_at(now))
+	# The sun does not move that fast.
+	_since_light += delta
+	if _since_light > 0.06:
+		world.set_time(now, _since_light)
+		_since_light = 0.0
+	_lights.follow(_cars, my_car, cam, Day.dark_at(now))
 	signals.follow(cam.global_position, now, delta)
 	glazing.follow(cam.global_position, Day.dark_at(now), delta)
 	_smoke(delta)
@@ -569,21 +582,21 @@ func _process(delta: float) -> void:
 		sfx.flat("good", -8.0)
 
 
-## Puts the players into the cars they are in, and gives back all cars.
-func _who_sits_where() -> Array[Remote]:
+## Puts the players into the cars they are in.
+func _who_sits_where() -> void:
+	_seats_due = false
+	_sat = Vector2i(state.car, state.seat)
 	var seats := {}
-	var cars: Array[Remote] = []
+	_cars.clear()
 	for r: Remote in remotes.values():
 		if r.kind == Protocol.CAR:
-			cars.append(r)
+			_cars.append(r)
 		elif r.in_car():
 			seats.get_or_add(r.last.car, []).append([r.last.seat, r.look])
 	if state.car != 0:
 		seats.get_or_add(state.car, []).append([state.seat, me.look])
-	for r in cars:
+	for r in _cars:
 		r.seat(seats.get(r.eid, []))
-		_watch_glass(r)
-	return cars
 
 
 ## Windows that were whole a moment ago burst.
@@ -756,6 +769,7 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 				e.make_node(things)
 				e.sample(server_time)
 				remotes[s.eid] = e
+				_seats_due = true
 				if state.car == s.eid:
 					my_car = e
 		Protocol.S_GONE:
@@ -765,6 +779,7 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 				if remotes.has(eid):
 					remotes[eid].free_node()
 					remotes.erase(eid)
+					_seats_due = true
 				if my_car != null and my_car.eid == eid:
 					my_car = null
 		Protocol.S_ROSTER:
@@ -956,7 +971,13 @@ func _snapshot(r: StreamPeerBuffer, size: int) -> void:
 	while r.get_position() < size:
 		var s := Remote.Sample.read(r, tick)
 		if remotes.has(s.eid):
-			remotes[s.eid].push(s)
+			var e: Remote = remotes[s.eid]
+			var was := e.last
+			e.push(s)
+			if was == null or was.car != s.car or was.seat != s.seat or e.kind == Protocol.CAR and (was.flags ^ s.flags) & (Protocol.V_DRIVEN | Protocol.V_DEAD):
+				_seats_due = true
+			if e.kind == Protocol.CAR and s.glass != e.glass:
+				_glass_due.append(e)
 		elif not _early.has(s.eid) or _early[s.eid].tick < tick:
 			_early[s.eid] = s
 	if _early.size() > 200:

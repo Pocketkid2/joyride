@@ -11,6 +11,8 @@ var client: GameClient
 var turns := true
 var scale_px := 0.6 ## dots a metre
 var middle := Vector2.ZERO ## of the large one, in the world
+var _near: Array[Array] = [] ## the doors to draw: place, letter, colour
+var _near_at := Vector2.INF
 
 
 func _init() -> void:
@@ -104,12 +106,11 @@ func _draw() -> void:
 		return p
 	var inside := func(p: Vector2) -> bool: return p.x > 6.0 and p.y > 6.0 and p.x < size.x - 6.0 and p.y < size.y - 6.0
 	var font := get_theme_default_font()
-	for list: Array in [] if not turns and scale_px < 0.1 else [[client.plan.shops, "$", Color("8fd0c8")], [client.plan.clinics, "+", Color("e9857a")], [client.plan.stations, "P", Color("7fb4d8")]]:
-		for q: Vector3 in list[0]:
-			var p: Vector2 = spot.call(q)
-			if inside.call(p):
-				draw_circle(p, 7.5, Color(0.06, 0.1, 0.11, 0.85))
-				draw_string(font, p + Vector2(-8, 4.5), list[1], HORIZONTAL_ALIGNMENT_CENTER, 16, 12, list[2])
+	for q: Array in _doors(here):
+		var p: Vector2 = spot.call(q[0])
+		if inside.call(p):
+			draw_circle(p, 7.5, Color(0.06, 0.1, 0.11, 0.85))
+			draw_string(font, p + Vector2(-8, 4.5), q[1], HORIZONTAL_ALIGNMENT_CENTER, 16, 12, q[2])
 	if not turns:
 		for n: Array in client.plan.names:
 			var p: Vector2 = spot.call(Vector3(n[1], 0, n[2]))
@@ -155,6 +156,21 @@ func _draw() -> void:
 	if turns: # where north is
 		var n := mid + Vector2(0, -1).rotated(angle) * (mid.x - 12.0)
 		draw_string(font, n + Vector2(-8, 5), "N", HORIZONTAL_ALIGNMENT_CENTER, 16, 13, Color("f2ead8"))
+
+
+## Shops, hospitals and police stations, for the small map only those that can be on it.
+func _doors(here: Vector2) -> Array[Array]:
+	if not turns and scale_px < 0.1:
+		return []
+	if _near_at == Vector2.INF or turns and here.distance_to(_near_at) > 100.0:
+		_near_at = here
+		_near.clear()
+		var reach := size.length() * 0.5 / 0.26 + 100.0
+		for list: Array in [[client.plan.shops, "$", Color("8fd0c8")], [client.plan.clinics, "+", Color("e9857a")], [client.plan.stations, "P", Color("7fb4d8")]]:
+			for q: Vector3 in list[0]:
+				if not turns or Vector2(q.x, q.z).distance_to(here) < reach:
+					_near.append([q, list[1], list[2]])
+	return _near
 
 
 ## What one has marked. Its point is the place.

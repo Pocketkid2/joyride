@@ -22,6 +22,9 @@ var left_at := 0 ## when somebody last sat in it
 var last_hit_by: ServerPlayer = null
 var touched := false ## a player has driven it
 
+var _was_glass := 0
+var _was_health := 100.0
+
 # --- in traffic
 var lane: RoadGraph.Lane = null
 var turn: RoadGraph.Lane = null ## the way it will take across the next crossing
@@ -53,6 +56,18 @@ func describe() -> void:
 
 func awake() -> bool:
 	return mode != LANE and (riders[0] != null or mode == POLICE or not st.grounded or st.vel != Vector3.ZERO or st.turn != Vector3.ZERO)
+
+
+## Hundreds stand parked around the players, and packing them again and again to find
+## that nothing has changed was a third of the server's work. Now and then it is done
+## all the same, should anything ever be missing from this list.
+func rests(turn: int) -> bool:
+	if mode != LOOSE or horn or st.brakes or glass != _was_glass or health != _was_health or awake():
+		_was_glass = glass
+		_was_health = health
+		same = 0
+		return false
+	return same > 3 and (turn + eid) % 16 != 0
 
 
 ## In traffic a car only follows its lane. This sets it on its four wheels, to go on by itself.
