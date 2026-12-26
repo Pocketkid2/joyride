@@ -1,0 +1,1004 @@
+extends RefCounted
+## Puts everything on the island that stands on it. Each road is walked along on both
+## sides, and what is built there depends on the district: towers downtown, narrow old
+## houses on the steep streets, all kinds of homes in the suburbs, sheds by the harbour,
+## farms in the country.
+
+const Layout := preload("res://tools/world/layout.gd")
+const Grade := preload("res://tools/world/grade.gd")
+const I := preload("res://shared/world/island.gd")
+
+# Styles of a house. What they look like is in client/house_kit.gd.
+enum { RANCH, CRAFTSMAN, COLONIAL, SPANISH, MODERN, VICTORIAN, BUNGALOW, STILTS, FARMHOUSE, MANSION, CABIN }
+# Flags in `look`.
+const PART := 1 << 24 ## belongs to the box before it
+const TURNED := 1 << 25 ## its ridge runs away from the street
+const FLIP := 1 << 26
+
+const PARKS: Array[Array] = [ ## x, z, radius
+	[330, 1830, 185], [-1020, 1880, 0], [1130, 2700, 95], [-2350, 2130, 105], [2020, 2060, 150], [-150, 3060, 80], [3050, 2080, 130], [-3150, 2130, 120], [1900, 3150, 70], [2600, -350, 80], [560, -3480, 70]]
+
+var isl: I
+var lay: Layout
+var grade: Grade
+var count := {}
+var _rng := RandomNumberGenerator.new()
+var _wood := FastNoiseLite.new()
+var _open: Array[Array] = [] ## lots behind the houses, for sheds, trees and pools
+
+
+func _init(p_isl: I, p_grade: Grade, p_seed: int) -> void:
+	isl = p_isl
+	grade = p_grade
+	lay = grade.lay
+	_rng.seed = p_seed * 31 + 7
+	_wood.seed = p_seed + 77
+	_wood.frequency = 1.0 / 520.0
+	_wood.fractal_octaves = 3
+	_use_land()
+	_rails()
+	var order := range(isl.edge_a.size())
+	order.sort_custom(func(a: int, b: int) -> bool: return [isl.edge_cls[a], a] < [isl.edge_cls[b], b])
+	for e: int in order:
+		if isl.edge_cls[e] in [I.AVENUE, I.STREET, I.LANE]:
+			for side: float in [1.0, -1.0]:
+				_along(e, side)
+		elif isl.edge_cls[e] == I.RURAL:
+			for side: float in [1.0, -1.0]:
+				_country(e, side)
+	_harbour()
+	_plant()
+	_landmarks()
+	_places()
+	_clear_ways()
+	print("  ", count)
+
+
+func f(a: float, b: float) -> float:
+	return _rng.randf_range(a, b)
+
+
+func zone_at(x: float, z: float) -> int:
+	var d := lay.region[lay.cell(Vector2(x, z))]
+	if d < 0:
+		return Layout.WILD
+	return lay.districts[d][3 if d < Layout.DISTRICTS.size() else 4]
+
+
+# ------------------------------------------------------------ the land
+
+func _use_land() -> void:
+	var u := PackedByteArray()
+	u.resize(I.M * I.M)
+	var near := PackedByteArray() # squares within some 50 m of a street
+	near.resize(I.M * I.M)
+	for p in isl.pt_x.size():
+		var i := int((isl.pt_x[p] + I.HALF) / I.STEP)
+		var j := int((isl.pt_z[p] + I.HALF) / I.STEP)
+		for a in range(maxi(j - 3, 0), mini(j + 4, I.M)):
+			for b in range(maxi(i - 3, 0), mini(i + 4, I.M)):
+				near[a * I.M + b] = 1
+	for j in I.M:
+		for i in I.M:
+			var x := (i + 0.5) * I.STEP - I.HALF
+			var z := (j + 0.5) * I.STEP - I.HALF
+			var y := isl.land_y(x, z)
+			var by := lay.land.inland(x, z)
+			var steep := Vector2(isl.land_y(x + 14, z) - isl.land_y(x - 14, z), isl.land_y(x, z + 14) - isl.land_y(x, z - 14)).length() / 28.0
+			var zone := zone_at(x, z)
+			var wood := _wood.get_noise_2d(x, z)
+			var what: int = I.DRY
+			if y < I.WATER_Y - 0.1:
+				what = I.SEA
+			elif steep > 0.8 or y > 390.0 + wood * 90.0 and steep > 0.4:
+				what = I.ROCK
+			elif by < 46.0 + wood * 26.0 and y < 5.5 and zone != Layout.INDUSTRY and zone != Layout.MIDTOWN and zone != Layout.DOWNTOWN:
+				what = I.BEACH
+			elif zone in [Layout.DOWNTOWN, Layout.MIDTOWN, Layout.OLDTOWN, Layout.STEEP]:
+				what = I.CITY
+				if zone >= Layout.OLDTOWN and isl.road_room(x - 8, z - 8) >= 8.9 and isl.road_room(x + 8, z + 8) >= 8.9 and isl.road_room(x + 8, z - 8) >= 8.9 and isl.road_room(x - 8, z + 8) >= 8.9:
+					what = I.LAWN # gardens inside the blocks
+			elif zone == Layout.INDUSTRY:
+				what = I.YARD
+			elif zone == Layout.TRAILERS:
+				what = I.BARE
+			elif zone in [Layout.SUBURB, Layout.BEACH, Layout.TOWN] or zone == Layout.VILLAS and near[j * I.M + i] == 1 and steep < 0.45:
+				what = I.LAWN if near[j * I.M + i] == 1 else (I.PARK if wood > 0.0 else I.DRY)
+			elif steep < 0.085 and y > 7.0 and y < 95.0 and by > 130.0 and _fields(x, z):
+				# Farmland lies in strips and squares of its own direction.
+				var turn := Vector2(x, z).rotated(0.21 + 0.5 * roundf(z / 2600.0))
+				var plot := Vector2i(floori(turn.x / 210.0), floori(turn.y / 150.0))
+				what = [I.FIELD_A, I.FIELD_B, I.FIELD_C, I.DRY, I.FIELD_A, I.PARK][hash(plot) % 6]
+			elif wood > (0.02 if y > 25.0 else 0.2) - clampf(y / 1500.0, 0.0, 0.16) or zone == Layout.CABINS:
+				what = I.FOREST
+			elif y > 60.0 and wood > -0.24:
+				what = I.SCRUB
+			for p in PARKS:
+				if Vector2(x - p[0], z - p[1]).length() < p[2] and what != I.SEA:
+					what = I.PARK
+			u[j * I.M + i] = what
+	isl.use = u
+
+
+func _fields(x: float, z: float) -> bool:
+	return Vector2(x - 2950.0, z + 700.0).length() < 1500.0 or absf(z + 3000.0) < 620.0 and absf(x + 300.0) < 2300.0 or Vector2(x + 3200.0, z - 250.0).length() < 1250.0
+
+
+# ------------------------------------------------------------ putting up boxes
+
+## The four corners and the middles of the sides of a box, for trying whether it fits.
+static func _rim(x: float, z: float, hx: float, hz: float, ax: Vector2) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var nx := maxi(ceili(hx / 5.0), 1)
+	var nz := maxi(ceili(hz / 5.0), 1)
+	for k in range(-nx, nx + 1):
+		for s: float in [-hz, hz]:
+			var lx := hx * k / nx
+			out.append(Vector2(x + lx * ax.x - s * ax.y, z + lx * ax.y + s * ax.x))
+	for k in range(-nz + 1, nz):
+		for s: float in [-hx, hx]:
+			var lz := hz * k / nz
+			out.append(Vector2(x + s * ax.x - lz * ax.y, z + s * ax.y + lz * ax.x))
+	return out
+
+
+func fits(x: float, z: float, hx: float, hz: float, ax: Vector2, room: float, off_road := 0.8, but := -1) -> bool:
+	if absf(x) > 5000.0 or absf(z) > 5000.0:
+		return false
+	for p in _rim(x, z, hx + off_road, hz + off_road, ax):
+		if isl.road_room(p.x, p.y) < 0.05 or isl.land_y(p.x, p.y) < I.WATER_Y + 1.1:
+			return false
+	var r := Vector2(hx, hz).length() + room
+	for cz in range(maxi(int((z - r + I.HALF) / I.CELL), 0), mini(int((z + r + I.HALF) / I.CELL), I.CELLS - 1) + 1):
+		for cx in range(maxi(int((x - r + I.HALF) / I.CELL), 0), mini(int((x + r + I.HALF) / I.CELL), I.CELLS - 1) + 1):
+			for o in isl.cells[cz * I.CELLS + cx]:
+				if o < but or but < 0:
+					if _meets(o, x, z, hx + room, hz + room, ax):
+						return false
+	return true
+
+
+func _meets(o: int, x: float, z: float, hx: float, hz: float, ax: Vector2) -> bool:
+	var d := Vector2(isl.ob_x[o] - x, isl.ob_z[o] - z)
+	var bx := Vector2(isl.ob_c[o], isl.ob_s[o])
+	var c := absf(ax.dot(bx))
+	var s := absf(ax.cross(bx))
+	var ohx := isl.ob_hx[o]
+	var ohz := isl.ob_hz[o]
+	return absf(d.dot(ax)) < hx + ohx * c + ohz * s and absf(ax.cross(d)) < hz + ohx * s + ohz * c \
+		and absf(d.dot(bx)) < ohx + hx * c + hz * s and absf(bx.cross(d)) < ohz + hx * s + hz * c
+
+
+func add(kind: int, x: float, z: float, hx: float, hz: float, ax: Vector2, y0: float, y1: float, look := 0) -> int:
+	var o := isl.ob_x.size()
+	isl.ob_kind.append(kind)
+	isl.ob_x.append(roundf(x * 32.0) / 32.0)
+	isl.ob_z.append(roundf(z * 32.0) / 32.0)
+	isl.ob_hx.append(roundf(hx * 32.0) / 32.0)
+	isl.ob_hz.append(roundf(hz * 32.0) / 32.0)
+	isl.ob_c.append(roundf(ax.x * 16384.0) / 16384.0)
+	isl.ob_s.append(roundf(ax.y * 16384.0) / 16384.0)
+	isl.ob_y0.append(roundf(y0 * 16.0) / 16.0)
+	isl.ob_y1.append(roundf(y1 * 16.0) / 16.0)
+	isl.ob_look.append(look)
+	isl._index(o)
+	count[kind] = count.get(kind, 0) + 1
+	return o
+
+
+## The lowest and highest ground under a box.
+func lie(x: float, z: float, hx: float, hz: float, ax: Vector2) -> Vector2:
+	var lo := 1e9
+	var hi := -1e9
+	for p in _rim(x, z, hx, hz, ax):
+		var y := isl.ground(p.x, p.y, -1e9).x
+		lo = minf(lo, y)
+		hi = maxf(hi, y)
+	return Vector2(lo, hi)
+
+
+static func look_of(style: int, storeys: int, palette: int, chance: int) -> int:
+	return style | mini(storeys, 63) << 4 | (palette & 63) << 10 | (chance & 255) << 16
+
+
+## A building with its front to the street. -1 if there is no room.
+func put(kind: int, p: Vector2, n: Vector2, hx: float, hz: float, floors: int, tall: float, style: int, room := 2.0, steepest := 5.0, flags := 0, palette := -1) -> int:
+	var ax := Vector2(n.y, -n.x)
+	if not fits(p.x, p.y, hx, hz, ax, room, 0.8 if room > 0.0 else 0.25):
+		return -1
+	var l := lie(p.x, p.y, hx, hz, ax)
+	if l.y - l.x > steepest:
+		return -1
+	var front := p - n * hz
+	var y := maxf(isl.ground(front.x, front.y, -1e9).x, (l.x + l.y) * 0.5) + 0.12
+	return add(kind, p.x, p.y, hx, hz, ax, l.x - 0.6, y + tall, look_of(style, floors, palette if palette >= 0 else _rng.randi(), _rng.randi()) | flags)
+
+
+## Something that belongs to box `o`, given in that box's own directions.
+func beside(o: int, lx: float, lz: float, hx: float, hz: float, kind: int, top: float, flags := 0) -> int:
+	var ax := Vector2(isl.ob_c[o], isl.ob_s[o])
+	var p := Vector2(isl.ob_x[o] + lx * ax.x - lz * ax.y, isl.ob_z[o] + lx * ax.y + lz * ax.x)
+	if not fits(p.x, p.y, hx, hz, ax, 0.4, 0.5, o):
+		return -1
+	var l := lie(p.x, p.y, hx, hz, ax)
+	if l.y > top - 1.2:
+		return -1
+	return add(kind, p.x, p.y, hx, hz, ax, l.x - 0.6, top, isl.ob_look[o] & 0xFFFFFF | PART | flags)
+
+
+# ------------------------------------------------------------ along a street
+
+func _long(e: int) -> float:
+	var l := 0.0
+	for p in range(isl.edge_first[e], isl.edge_first[e + 1] - 1):
+		l += Vector2(isl.pt_x[p + 1] - isl.pt_x[p], isl.pt_z[p + 1] - isl.pt_z[p]).length()
+	return l
+
+
+## Where one is after so many metres of a road, and which way it goes there.
+func _place(e: int, s: float) -> Array:
+	var last := isl.edge_first[e + 1] - 2
+	for p in range(isl.edge_first[e], last + 1):
+		var d := Vector2(isl.pt_x[p + 1] - isl.pt_x[p], isl.pt_z[p + 1] - isl.pt_z[p])
+		if s <= d.length() or p == last:
+			return [Vector2(isl.pt_x[p], isl.pt_z[p]) + d.normalized() * minf(s, d.length()), d.normalized(), isl.pt_deck[p] == 1]
+		s -= d.length()
+	return []
+
+
+func _along(e: int, side: float) -> void:
+	var cls := isl.edge_cls[e]
+	var l := _long(e)
+	var kerb: float = I.ROAD_HALF[cls] + I.ROAD_WALK[cls]
+	var s := 9.0
+	while s < l - 6.0:
+		var at := _place(e, s)
+		var p: Vector2 = at[0]
+		var t: Vector2 = at[1]
+		var n := Vector2(-t.y, t.x) * side
+		var edge := p + n * kerb
+		if at[2]:
+			s += 14.0
+			continue
+		var inside := edge + n * 14.0
+		if isl.use_at(inside.x, inside.y) == I.PARK or isl.use_at(inside.x, inside.y) == I.SEA:
+			s += 16.0
+			continue
+		match zone_at(inside.x, inside.y):
+			Layout.DOWNTOWN:
+				s += _tower(edge, n, t)
+			Layout.MIDTOWN:
+				s += _block(edge, n, t, cls)
+			Layout.OLDTOWN, Layout.STEEP:
+				s += _row(edge, n, t, cls, zone_at(inside.x, inside.y) == Layout.STEEP)
+			Layout.INDUSTRY:
+				s += _industry(edge, n, t)
+			Layout.SUBURB:
+				s += _shops(edge, n, t) if cls == I.AVENUE else _home(edge, n, t, [RANCH, CRAFTSMAN, COLONIAL, SPANISH, BUNGALOW, RANCH, COLONIAL], 5.5)
+			Layout.VILLAS:
+				s += _shops(edge, n, t) if cls == I.AVENUE and _rng.randf() < 0.6 else _home(edge, n, t, [MODERN, SPANISH, MANSION, MODERN, COLONIAL], 9.5)
+			Layout.BEACH:
+				if cls == I.AVENUE and _rng.randf() < 0.75:
+					s += _shops(edge, n, t) if _rng.randf() < 0.4 else _block(edge, n, t, cls)
+				else:
+					s += _home(edge, n, t, [STILTS, BUNGALOW, MODERN, STILTS, SPANISH], 5.0)
+			Layout.TOWN:
+				var middle := _town_middle(p)
+				if middle < 190.0 and cls != I.LANE:
+					s += _row(edge, n, t, cls, false) if _rng.randf() < 0.65 else _shops(edge, n, t)
+				else:
+					s += _home(edge, n, t, [CRAFTSMAN, BUNGALOW, FARMHOUSE, RANCH, VICTORIAN], 5.5)
+			Layout.TRAILERS:
+				s += _trailer(edge, n)
+			Layout.CABINS:
+				s += _home(edge, n, t, [CABIN, CABIN, CABIN, MODERN, CRAFTSMAN], 8.0)
+			_:
+				s += 24.0
+
+
+func _town_middle(p: Vector2) -> float:
+	var best := 1e9
+	for t in Layout.TOWNS:
+		best = minf(best, p.distance_to(t[1]))
+	return best
+
+
+func _home(edge: Vector2, n: Vector2, t: Vector2, styles: Array, steepest: float) -> float:
+	var style: int = styles[_rng.randi() % styles.size()]
+	# Neighbours often come from the same builder.
+	if _rng.randf() < 0.35:
+		style = styles[hash(Vector2i(edge / 160.0)) % styles.size()]
+	var hx := 6.0
+	var hz := 5.0
+	var floors := 1
+	var back := f(4.5, 8.0)
+	match style:
+		RANCH:
+			hx = f(6.5, 8.8)
+			hz = f(4.0, 4.9)
+		CRAFTSMAN:
+			hx = f(4.4, 5.4)
+			hz = f(5.6, 7.0)
+			floors = 1 if _rng.randf() < 0.6 else 2
+		COLONIAL:
+			hx = f(5.4, 7.2)
+			hz = f(4.4, 5.4)
+			floors = 2
+		SPANISH:
+			hx = f(5.6, 7.6)
+			hz = f(4.6, 5.8)
+			floors = 1 if _rng.randf() < 0.45 else 2
+		MODERN:
+			hx = f(5.4, 8.4)
+			hz = f(4.6, 6.4)
+			floors = 2 if _rng.randf() < 0.75 else 1
+			back = f(3.0, 6.0)
+		VICTORIAN:
+			hx = f(3.6, 4.6)
+			hz = f(5.6, 7.0)
+			floors = 2
+		BUNGALOW:
+			hx = f(4.6, 6.2)
+			hz = f(4.4, 5.8)
+		STILTS:
+			hx = f(4.2, 5.4)
+			hz = f(4.6, 6.0)
+			floors = 2
+			back = f(2.5, 5.0)
+		FARMHOUSE:
+			hx = f(4.8, 6.4)
+			hz = f(4.0, 5.0)
+			floors = 2
+		MANSION:
+			hx = f(8.5, 11.5)
+			hz = f(5.4, 6.8)
+			floors = 2
+			back = f(8.0, 13.0)
+		CABIN:
+			hx = f(3.6, 5.0)
+			hz = f(3.4, 4.6)
+			back = f(5.0, 14.0)
+	var step := hx * 2.0 + f(4.5, 8.0)
+	if _rng.randf() < 0.05: # an empty lot
+		return step
+	var p := edge + t * hx + n * (back + hz)
+	var o := put(I.OB_HOUSE, p, n, hx, hz, floors, floors * 2.9 + 0.4, style, 1.6, steepest)
+	if o < 0:
+		return 7.0
+	var top := isl.ob_y1[o]
+	var one := top - (floors - 1) * 2.9 # the eaves of the ground floor
+	var side := 1.0 if _rng.randf() < 0.5 else -1.0
+	var odds := _rng.randf()
+	match style:
+		RANCH:
+			if odds < 0.8: # an L, with the garage towards the street
+				step += 1.0
+				beside(o, side * (hx - 3.1), -hz - 2.3, 3.1, 2.7, I.OB_GARAGE, top, TURNED)
+			elif odds < 0.95:
+				beside(o, side * (hx - 3.4), hz + 2.2, 3.4, 2.6, I.OB_HOUSE, top, TURNED)
+		CRAFTSMAN, BUNGALOW, VICTORIAN:
+			if odds < 0.6: # a garage of its own, further back
+				beside(o, side * (hx + 2.6), hz + 1.0, 2.0, 3.0, I.OB_GARAGE, one - 0.2, TURNED)
+			if odds > 0.35 and style != VICTORIAN:
+				beside(o, -side * (hx * 0.35), hz + 1.7, hx * 0.6, 2.0, I.OB_HOUSE, one)
+		COLONIAL, FARMHOUSE:
+			if odds < 0.75:
+				if beside(o, side * (hx + 3.0), 0.6, 3.1, hz - 1.0, I.OB_GARAGE, one) >= 0:
+					step += 6.0
+			else:
+				beside(o, 0.0, hz + 1.8, hx * 0.55, 2.1, I.OB_HOUSE, one, TURNED)
+		SPANISH:
+			if odds < 0.7:
+				beside(o, side * (hx - 2.6), -hz - 2.0, 2.6, 2.4, I.OB_HOUSE, one, TURNED)
+			if odds > 0.4 and beside(o, -side * (hx + 2.9), 0.0, 3.0, hz - 0.8, I.OB_GARAGE, one) >= 0:
+				step += 5.6
+		MODERN:
+			if odds < 0.85 and beside(o, side * (hx + 2.6), f(-1.5, 1.5), 3.2, hz * f(0.6, 0.9), I.OB_GARAGE if odds < 0.5 else I.OB_HOUSE, one) >= 0:
+				step += 5.8
+			if odds > 0.3:
+				beside(o, -side * hx * 0.3, hz + 2.0, hx * 0.6, 2.4, I.OB_HOUSE, one)
+		MANSION:
+			for s: float in [-1.0, 1.0]:
+				if beside(o, s * (hx + 2.8), -1.6, 3.4, hz + 0.6, I.OB_HOUSE if s == side else I.OB_GARAGE, top if odds < 0.4 else one, TURNED) >= 0:
+					step += 3.2
+		STILTS:
+			if odds < 0.5:
+				beside(o, 0.0, hz + 1.5, hx * 0.7, 1.7, I.OB_HOUSE, top - 2.9)
+		CABIN:
+			if odds < 0.4:
+				beside(o, side * (hx + 1.9), 0.4, 2.0, hz * 0.7, I.OB_HOUSE, one - 0.5)
+	_open.append([p + n * (hz + f(5.0, 9.0)), n, style])
+	return step
+
+
+func _row(edge: Vector2, n: Vector2, t: Vector2, cls: int, steep: bool) -> float:
+	var hx := f(3.4, 5.6)
+	if cls == I.AVENUE or _rng.randf() < 0.25:
+		hx = f(5.5, 9.0)
+	var hz := f(7.0, 9.5)
+	var odds := _rng.randf()
+	var step := hx * 2.0 + (0.25 if odds < 0.85 else f(1.0, 3.5))
+	if _rng.randf() < 0.03:
+		return step
+	var p := edge + t * hx + n * (hz + 0.5)
+	if hx < 5.0 and (steep or odds < 0.4):
+		var floors := 3 if _rng.randf() < 0.6 else 2
+		if put(I.OB_HOUSE, p + n * 1.1, n, hx, hz, floors, floors * 3.1 + 0.8, VICTORIAN, 0.0, 6.5) < 0:
+			return 5.0
+		return step
+	var floors := _rng.randi_range(2, 4) if cls != I.AVENUE else _rng.randi_range(2, 6)
+	var style: int = [0, 4, 6, 1, 2, 0][_rng.randi() % 6]
+	if put(I.OB_BLOCK, p, n, hx, hz, floors, floors * 3.4 + 0.9, style, 0.0, 6.5) < 0:
+		return 5.0
+	return step
+
+
+func _block(edge: Vector2, n: Vector2, t: Vector2, cls: int) -> float:
+	var hx := f(7.5, 14.0)
+	var hz := f(8.0, 12.0)
+	var step := hx * 2.0 + (0.3 if _rng.randf() < 0.6 else f(3.0, 7.0))
+	if _rng.randf() < 0.05:
+		return step
+	var tallest := 5
+	var by := edge.distance_to(Vector2(150, 2850))
+	if by < 1500.0:
+		tallest = 8
+	if by < 900.0 or cls == I.AVENUE:
+		tallest = 11
+	var floors := _rng.randi_range(3, tallest)
+	var style := _rng.randi_range(0, 7)
+	if style == 6: # shops with nothing above
+		floors = _rng.randi_range(1, 2)
+	if style == 7: # parked cars all the way up
+		floors = _rng.randi_range(3, 5)
+		hx = f(13.0, 18.0)
+		step = hx * 2.0 + 4.0
+	var o := put(I.OB_BLOCK, edge + t * hx + n * (hz + 0.6), n, hx, hz, floors, floors * 3.4 + 1.0, style, 0.0, 5.0)
+	if o < 0:
+		return 7.0
+	if floors > 6 and hx > 10.0 and _rng.randf() < 0.5: # its upper floors stand back
+		add(I.OB_BLOCK, isl.ob_x[o], isl.ob_z[o], hx * 0.7, hz * 0.7, Vector2(isl.ob_c[o], isl.ob_s[o]), isl.ob_y1[o] - 0.5, isl.ob_y1[o] + 3.4 * _rng.randi_range(2, 4), isl.ob_look[o] | PART)
+	return step
+
+
+func _tower(edge: Vector2, n: Vector2, t: Vector2) -> float:
+	var by := minf(edge.distance_to(Vector2(60, 2560)), edge.distance_to(Vector2(260, 3160)) * 1.05)
+	var core := clampf(1.15 - by / 780.0, 0.0, 1.0)
+	if _rng.randf() > 0.25 + core * 0.7:
+		return _block(edge, n, t, I.AVENUE)
+	var hx := f(12.0, 18.5)
+	var hz := f(12.0, 16.5)
+	var step := hx * 2.0 + f(2.0, 8.0)
+	if _rng.randf() < 0.05: # a square with benches
+		return step
+	var tall := f(38.0, 80.0) + 165.0 * core * core * _rng.randf()
+	var style := _rng.randi_range(0, 5)
+	var p := edge + t * hx + n * (hz + f(1.0, 4.0))
+	var chance := _rng.randi()
+	if _rng.randf() < 0.55: # it stands on something broader
+		var low := _rng.randi_range(2, 5)
+		var o := put(I.OB_BLOCK, p, n, hx, hz, low, low * 3.8 + 1.0, [3, 5, 2][style % 3], 0.4, 7.0)
+		if o < 0:
+			return 8.0
+		var ax := Vector2(isl.ob_c[o], isl.ob_s[o])
+		var k := f(0.62, 0.84)
+		_stack(isl.ob_x[o], isl.ob_z[o], hx * k, hz * k, ax, isl.ob_y1[o] - 0.5, tall, style, chance)
+		return step
+	var ax := Vector2(n.y, -n.x)
+	if not fits(p.x, p.y, hx, hz, ax, 0.4):
+		return 8.0
+	_stack(p.x, p.y, hx, hz, ax, lie(p.x, p.y, hx, hz, ax).x - 0.6, tall, style, chance)
+	return step
+
+
+func _stack(x: float, z: float, hx: float, hz: float, ax: Vector2, y: float, tall: float, style: int, chance: int) -> void:
+	var look := look_of(style, 0, chance >> 8, chance)
+	var parts := 1
+	if style in [1, 4]:
+		parts = 3 if tall > 90.0 else 2
+	elif tall > 110.0 and chance & 1:
+		parts = 2
+	var shares: Array = [[1.0], [0.72, 0.28], [0.55, 0.28, 0.17]][parts - 1]
+	for k in parts:
+		var high: float = tall * shares[k]
+		add(I.OB_TOWER, x, z, hx, hz, ax, y, y + high, look | (PART if k > 0 else 0) | (FLIP if k == parts - 1 else 0))
+		y += high - 0.3
+		hx *= 0.74
+		hz *= 0.74
+
+
+func _industry(edge: Vector2, n: Vector2, t: Vector2) -> float:
+	var odds := _rng.randf()
+	if odds < 0.62:
+		var hx := f(12.0, 24.0)
+		var hz := f(9.0, 17.0)
+		var o := put(I.OB_SHED, edge + t * hx + n * (hz + f(4.0, 12.0)), n, hx, hz, 1, f(6.0, 11.0), _rng.randi_range(0, 3), 4.0, 5.0)
+		if o < 0:
+			return 11.0
+		_open.append([edge + t * hx + n * (hz * 2.0 + 26.0), n, -1])
+		return hx * 2.0 + f(6.0, 16.0)
+	if odds < 0.78: # tanks
+		var r := f(5.0, 9.5)
+		var got := 0
+		for k in 3:
+			var p := edge + t * (r + k * (r * 2.0 + 3.0)) + n * (r + 7.0)
+			if put(I.OB_TANK, p, n, r, r, 1, f(7.0, 13.0), 0, 2.0, 4.0) >= 0:
+				got += 1
+		return 10.0 + got * (r * 2.0 + 3.0)
+	# A yard full of containers.
+	var any := 0
+	for i in 3:
+		for j in 7:
+			if _rng.randf() < 0.72:
+				var high := _rng.randi_range(1, 3)
+				any += int(put(I.OB_BOX, edge + t * (6.5 + i * 13.6) + n * (8.0 + j * 3.4 + (3.6 if j > 2 else 0.0)), n, 6.1, 1.22, high, 2.6 * high - 0.12, 0, 0.3, 2.5) >= 0)
+	return 44.0 if any > 0 else 12.0
+
+
+func _shops(edge: Vector2, n: Vector2, t: Vector2) -> float:
+	var odds := _rng.randf()
+	if odds < 0.34: # a row of shops behind its car park
+		var hx := f(16.0, 30.0)
+		if put(I.OB_SHOP, edge + t * hx + n * 27.0, n, hx, 7.0, 1, 5.2, 0, 3.0, 4.0) >= 0:
+			_sign(edge + t * 3.0 + n * 1.6, n, 6.5, 0)
+			return hx * 2.0 + 8.0
+	elif odds < 0.46: # one very large one
+		var hx := f(24.0, 34.0)
+		if put(I.OB_SHOP, edge + t * hx + n * 48.0, n, hx, 18.0, 1, 8.5, 2, 3.0, 5.0) >= 0:
+			_sign(edge + t * 3.0 + n * 1.6, n, 9.0, 2)
+			return hx * 2.0 + 10.0
+	elif odds < 0.6: # petrol
+		if _petrol(edge, n, t):
+			return 42.0
+	elif odds < 0.8: # something to eat
+		var hx := f(6.0, 9.0)
+		if put(I.OB_SHOP, edge + t * (hx + 5.0) + n * 15.0, n, hx, 5.0, 1, 4.4, 1 if odds < 0.7 else 3, 3.0, 4.0) >= 0:
+			_sign(edge + t * 2.0 + n * 1.6, n, 8.0, 1)
+			return hx * 2.0 + 14.0
+	elif odds < 0.88: # a motel round its yard
+		var o := put(I.OB_SHOP, edge + t * 19.0 + n * 30.0, n, 18.0, 4.0, 2, 6.4, 5, 3.0, 4.0)
+		if o >= 0:
+			beside(o, -16.0, -13.0, 3.6, 9.0, I.OB_SHOP, isl.ob_y1[o], TURNED)
+			_sign(edge + t * 36.0 + n * 1.6, n, 9.0, 5)
+			return 46.0
+	else:
+		return _block(edge, n, t, I.STREET)
+	return 12.0
+
+
+func _petrol(edge: Vector2, n: Vector2, t: Vector2) -> bool:
+	var o := put(I.OB_SHOP, edge + t * 19.0 + n * 27.0, n, 8.0, 4.5, 1, 4.2, 4, 3.0, 3.0)
+	if o < 0:
+		return false
+	var p := edge + t * 19.0 + n * 11.0
+	var ax := Vector2(n.y, -n.x)
+	if fits(p.x, p.y, 8.0, 4.6, ax, 1.0):
+		var y := lie(p.x, p.y, 8.0, 4.6, ax).y
+		add(I.OB_CANOPY, p.x, p.y, 8.5, 4.8, ax, y + 4.6, y + 5.5, isl.ob_look[o])
+		for s: float in [-5.0, 5.0]:
+			add(I.OB_LEG, p.x + ax.x * s, p.y + ax.y * s, 0.9, 0.35, ax, y - 0.5, y + 4.6, 1)
+	_sign(edge + t * 2.0 + n * 1.6, n, 8.0, 4)
+	return true
+
+
+func _sign(p: Vector2, n: Vector2, tall: float, what: int) -> void:
+	if fits(p.x, p.y, 0.3, 0.3, Vector2(1, 0), 0.6, 0.2):
+		var y := isl.ground(p.x, p.y, -1e9).x
+		add(I.OB_SIGN, p.x, p.y, 0.22, 0.22, Vector2(n.y, -n.x), y - 0.4, y + tall, look_of(what, 0, _rng.randi(), _rng.randi()))
+
+
+func _trailer(edge: Vector2, n: Vector2) -> float:
+	var hx := f(2.0, 2.3)
+	var hz := f(5.0, 7.5)
+	var t := Vector2(n.y, -n.x)
+	# They stand end on to the road, a little askew.
+	var m := n.rotated(f(-0.25, 0.25))
+	if _rng.randf() < 0.88 and put(I.OB_TRAILER, edge + n * (hz + f(3.0, 6.0)), m, hx, hz, 1, 2.9, _rng.randi_range(0, 3), 1.8, 3.0) < 0:
+		return 6.0
+	_open.append([edge + n * 24.0 + t * 5.0, n, -2])
+	return f(10.0, 15.0)
+
+
+# ------------------------------------------------------------ out in the country
+
+func _country(e: int, side: float) -> void:
+	var l := _long(e)
+	var s := f(30.0, 200.0)
+	while s < l - 25.0:
+		var at := _place(e, s)
+		var t: Vector2 = at[1]
+		var n := Vector2(-t.y, t.x) * side
+		var edge: Vector2 = at[0] + n * 4.3
+		var there := edge + n * 45.0
+		if at[2] or zone_at(there.x, there.y) != Layout.WILD:
+			if zone_at(edge.x + n.x * 14.0, edge.y + n.y * 14.0) == Layout.TOWN:
+				s += _row(edge + n * 3.0, n, t, I.STREET, false) if _rng.randf() < 0.6 else _shops(edge, n, t)
+			elif zone_at(edge.x + n.x * 14.0, edge.y + n.y * 14.0) in [Layout.BEACH, Layout.SUBURB, Layout.VILLAS]:
+				s += _home(edge, n, t, [BUNGALOW, RANCH, SPANISH, CRAFTSMAN], 7.0)
+			else:
+				s += 30.0
+			continue
+		var u := isl.use_at(there.x, there.y)
+		var odds := _rng.randf()
+		if u in [I.FIELD_A, I.FIELD_B, I.FIELD_C, I.PARK] and odds < 0.75:
+			_farm(edge, n, t)
+			s += f(130.0, 330.0)
+		elif odds < 0.1:
+			_petrol(edge, n, t)
+			s += f(300.0, 600.0)
+		elif odds < 0.22:
+			_shops(edge, n, t)
+			s += f(200.0, 400.0)
+		elif odds < 0.6:
+			_home(edge + n * f(4.0, 18.0), n, t, [CABIN, CABIN, FARMHOUSE, RANCH, MODERN] if u == I.FOREST else ([STILTS, BUNGALOW, MODERN] if u == I.BEACH else [RANCH, FARMHOUSE, CABIN, SPANISH]), 7.0)
+			s += f(90.0, 260.0)
+		elif odds < 0.75:
+			_billboard(edge + n * 5.0, t)
+			s += f(120.0, 300.0)
+		else:
+			s += f(80.0, 200.0)
+
+
+func _farm(edge: Vector2, n: Vector2, t: Vector2) -> void:
+	_home(edge + n * f(8.0, 16.0), n, t, [FARMHOUSE], 5.0)
+	var o := put(I.OB_BARN, edge + t * f(24.0, 32.0) + n * f(24.0, 34.0), n if _rng.randf() < 0.5 else t, f(6.0, 8.0), f(9.0, 13.0), 1, f(5.5, 7.5), _rng.randi_range(0, 2), 4.0, 4.0)
+	if o < 0:
+		return
+	for k in _rng.randi_range(0, 3):
+		var p := Vector2(isl.ob_x[o], isl.ob_z[o]) + n * (18.0 + k * 1.5) + t * (k * 7.6 - 6.0)
+		put(I.OB_SILO, p, n, 2.9, 2.9, 1, f(11.0, 17.0), 0, 0.6, 3.0)
+	if _rng.randf() < 0.6:
+		put(I.OB_SHED, edge + t * 60.0 + n * f(20.0, 30.0), n, f(8.0, 13.0), f(5.0, 7.0), 1, 5.0, 1, 4.0, 4.0)
+
+
+func _billboard(p: Vector2, t: Vector2) -> void:
+	if fits(p.x, p.y, 0.4, 0.4, t, 3.0):
+		var y := isl.ground(p.x, p.y, -1e9).x
+		add(I.OB_SIGN, p.x, p.y, 0.35, 0.35, t, y - 0.5, y + 10.5, look_of(8, 0, _rng.randi(), _rng.randi()))
+
+
+# ------------------------------------------------------------ bridges, harbour, landmarks
+
+func _rails() -> void:
+	for e in isl.edge_a.size():
+		var cls := isl.edge_cls[e]
+		var out: float = I.ROAD_HALF[cls] + I.ROAD_WALK[cls] + (0.15 if cls <= I.RAMP else -0.12)
+		var since := 0.0
+		for p in range(isl.edge_first[e], isl.edge_first[e + 1] - 1):
+			var a := Vector2(isl.pt_x[p], isl.pt_z[p])
+			var b := Vector2(isl.pt_x[p + 1], isl.pt_z[p + 1])
+			var ya := isl.pt_y[p]
+			var yb := isl.pt_y[p + 1]
+			var t := (b - a).normalized()
+			var n := Vector2(-t.y, t.x)
+			var mid := (a + b) * 0.5
+			var long := a.distance_to(b)
+			if isl.pt_deck[p] == 0:
+				continue
+			for side: float in [-1.0, 1.0]:
+				var free := true
+				for q: float in [-0.5, 0.0, 0.5]:
+					free = free and not _other_road(e, mid + t * long * q + n * side * out, (ya + yb) * 0.5)
+				if free:
+					var o := add(I.OB_RAIL, mid.x + n.x * side * out, mid.y + n.y * side * out, long * 0.5 + 0.15, 0.14, t, minf(ya, yb) - 1.0, maxf(ya, yb) + 0.95, cls)
+					assert(o >= 0)
+			since += long
+			var ground := isl.land_y(b.x, b.y)
+			if since > 31.0 and yb - ground > 3.6 and cls != I.RAMP:
+				var thick := 1.1 if cls == I.HIGHWAY else 0.8
+				if isl.road_room(b.x, b.y) < 9.0 and _under_free(b, thick + 0.8, yb):
+					add(I.OB_LEG, b.x, b.y, thick, thick, t, ground - 3.0, yb - 1.1, 0)
+					since = 0.0
+	# Between the two halves of the highway.
+	var s := 0.0
+	while s < lay.ring_long - 8.0:
+		var p := lay.ring_place(s)
+		if isl.ground(p.x, p.y).y != I.ROAD or true:
+			var y := grade.ring_height(p)
+			if lay.raised(s) < 0.02 and y - isl.land_y(p.x, p.y) < 2.4 and isl.land_y(p.x, p.y) > 0.0:
+				add(I.OB_WALL, p.x, p.y, 7.1, 0.25, lay.ring_way(s), y - 1.5, y + 0.85, 0)
+		s += 14.0
+
+
+## At last every lane is rolled along, and what stands in it goes: railings where a ramp
+## leaves a bridge, trees that would poke through one.
+func _clear_ways() -> void:
+	var graph := RoadGraph.new(isl)
+	var bad := {}
+	var trees := {}
+	var other := 0
+	var here := {}
+	for t in isl.tree_x.size():
+		var c := I._cell(isl.tree_x[t], isl.tree_z[t])
+		if not here.has(c):
+			here[c] = PackedInt32Array()
+		here[c].append(t)
+	for e in isl.edge_a.size():
+		if isl.edge_cls[e] == I.PIER:
+			continue
+		var all: Array = graph.lanes_of(e).duplicate()
+		all.append_array(graph.next_of(all[0]))
+		if all[0].dir != all[-1].dir:
+			all.append_array(graph.next_of(all[-1]))
+		for l: RoadGraph.Lane in all:
+			var y := l.pts[0].y
+			var s := 0.0
+			while s < l.length:
+				var p := l.place(s)
+				y = isl.look(p.x, p.z, y + 0.5).x
+				for c: Vector2 in [Vector2(p.x, p.z), Vector2(p.x + 1.2, p.z), Vector2(p.x - 1.2, p.z), Vector2(p.x, p.z + 1.2), Vector2(p.x, p.z - 1.2)]:
+					for o in isl.cells[I._cell(c.x, c.y)]:
+						if isl.ob_y1[o] < y + 0.3 or isl.ob_y0[o] > y + 4.4 or bad.has(o):
+							continue
+						var dx := p.x - isl.ob_x[o]
+						var dz := p.z - isl.ob_z[o]
+						if absf(dx * isl.ob_c[o] + dz * isl.ob_s[o]) < isl.ob_hx[o] + 1.15 and absf(dz * isl.ob_c[o] - dx * isl.ob_s[o]) < isl.ob_hz[o] + 1.15:
+							bad[o] = true
+							other += int(isl.ob_kind[o] != I.OB_RAIL and isl.ob_kind[o] != I.OB_WALL)
+					for t: int in here.get(I._cell(c.x, c.y), PackedInt32Array()):
+						if Vector2(isl.tree_x[t] - p.x, isl.tree_z[t] - p.z).length_squared() < 4.0:
+							trees[t] = true
+				s += 1.0
+	graph.forget()
+	for t: int in trees:
+		isl.tree_kind[t] = I.T_BUSH
+	print("  in the way: %d railings and walls, %d other things, %d trees" % [bad.size() - other, other, trees.size()])
+	for o: int in bad: # sunk out of the way, so that all the others keep their numbers
+		isl.ob_y1[o] = isl.ob_y0[o] - 40.0
+		isl.ob_y0[o] = isl.ob_y1[o] - 1.0
+
+
+## Whether a place at the edge of a bridge is on another road at the same height.
+func _other_road(e: int, p: Vector2, y: float) -> bool:
+	var c := clampi(int((p.y + I.HALF) / I.STEP), 0, I.M - 1) * I.M + clampi(int((p.x + I.HALF) / I.STEP), 0, I.M - 1)
+	for n in range(isl._first[c], isl._first[c + 1]):
+		var s := isl._segs[n]
+		if isl.seg_edge[s] == e:
+			continue
+		var a := Vector2(isl._sx[s], isl._sz[s])
+		var d := Vector2(isl._sdx[s], isl._sdz[s])
+		var t := clampf((p - a).dot(d) * isl._sinv[s], 0.0, 1.0)
+		if p.distance_to(a + d * t) < isl._sout[s] - 0.05 and absf(isl._sy[s] + isl._sdy[s] * t - y) < 2.5:
+			return true
+	return false
+
+
+## No road below, for a pillar.
+func _under_free(p: Vector2, r: float, y: float) -> bool:
+	for a in 8:
+		var q := p + Vector2.from_angle(a * TAU / 8.0) * r
+		var g := isl.ground(q.x, q.y, y - 3.5)
+		if g.y == I.ROAD or g.y == I.PAVING:
+			return false
+	return true
+
+
+func _harbour() -> void:
+	# What the yards behind the sheds are full of.
+	for l in _open:
+		if l[2] == -1:
+			for i in 3:
+				for j in 5:
+					if _rng.randf() < 0.6:
+						var high := _rng.randi_range(1, 3)
+						var n: Vector2 = l[1]
+						put(I.OB_BOX, l[0] + Vector2(n.y, -n.x) * (i * 13.4 - 13.4) + n * (j * 3.2 - 8.0), n, 6.1, 1.22, high, 2.6 * high - 0.12, 0, 0.3, 2.5)
+	for e in isl.edge_a.size():
+		if isl.edge_cls[e] != I.PIER:
+			continue
+		var a := Vector2(isl.pt_x[isl.edge_first[e]], isl.pt_z[isl.edge_first[e]])
+		var b := Vector2(isl.pt_x[isl.edge_first[e + 1] - 1], isl.pt_z[isl.edge_first[e + 1] - 1])
+		var t := (b - a).normalized()
+		var n := Vector2(-t.y, t.x)
+		var y := 2.4
+		var fun := absf(a.x - 780.0) < 200.0 and a.y > 0.0
+		var small := a.y < 0.0
+		var long := a.distance_to(b)
+		var s := 45.0
+		# The end of a pier has a railing, too.
+		add(I.OB_RAIL, b.x, b.y, 13.0, 0.14, n, y - 1.0, y + 0.95, I.PIER)
+		while s < long - 30.0:
+			var p := a + t * s
+			if fun: # booths and rides on both sides
+				for side: float in [-1.0, 1.0]:
+					if _rng.randf() < 0.85:
+						_on_pier(I.OB_SHOP, p + n * side * 8.6, n * side, f(4.0, 6.5), 2.8, y, f(3.4, 5.0), 6)
+				s += 16.0
+			elif small:
+				if _rng.randf() < 0.6:
+					_on_pier(I.OB_SHOP, p + n * 9.0, n, 3.5, 2.4, y, 3.6, 7)
+				s += 26.0
+			else:
+				for lane: float in [-9.6, -6.6, 6.6, 9.6]:
+					if _rng.randf() < 0.55:
+						var high := _rng.randi_range(1, 3)
+						_on_pier(I.OB_BOX, p + n * lane, n, 6.1, 1.22, y, 2.6 * high - 0.12, 0, high)
+				s += 13.6
+				if int(s / 13.6) % 6 == 3:
+					s += 4.0
+					p = a + t * s
+					isl.cranes.append(Vector3(p.x, y, p.y))
+					isl.crane_yaws.append(-atan2(n.y, n.x))
+					for c: Vector2 in [Vector2(-11.5, -4), Vector2(11.5, -4), Vector2(11.5, 4), Vector2(-11.5, 4)]:
+						var q := p + n * c.x + t * c.y
+						add(I.OB_CRANE, q.x, q.y, 0.5, 0.5, n, y - 0.5, y + 24.0, 0)
+					s += 12.0
+
+
+func _on_pier(kind: int, p: Vector2, n: Vector2, hx: float, hz: float, y: float, tall: float, style: int, floors := 1) -> void:
+	add(kind, p.x, p.y, hx, hz, Vector2(n.y, -n.x), y - 0.3, y + tall, look_of(style, floors, _rng.randi(), _rng.randi()))
+
+
+func _landmarks() -> void:
+	# Lighthouses on the capes, masts and a dome on the heights.
+	for want: Vector2 in [Vector2(-4600, 3000), Vector2(4950, -1700), Vector2(-3300, -4000), Vector2(700, 4700)]:
+		var best := Vector2.ZERO
+		var least := 1e9
+		for k in 6000:
+			var p := want + Vector2(f(-900, 900), f(-900, 900))
+			var by := lay.land.inland(p.x, p.y)
+			if by > 16.0 and by < 40.0 and p.distance_to(want) < least and fits(p.x, p.y, 3.0, 3.0, Vector2(1, 0), 6.0, 4.0):
+				least = p.distance_to(want)
+				best = p
+		if least < 1e8:
+			var y := isl.land_y(best.x, best.y)
+			isl.lighthouses.append(Vector3(best.x, y, best.y))
+			add(I.OB_LEG, best.x, best.y, 2.2, 2.2, Vector2(1, 0), y - 1.0, y + 24.0, 2)
+	var peaks: Array[Vector2] = []
+	for k in 40000:
+		var p := Vector2(f(-3200, 3200), f(-3000, 600))
+		var y := isl.land_y(p.x, p.y)
+		if y < 300.0:
+			continue
+		var near := false
+		for q in peaks:
+			near = near or q.distance_to(p) < 900.0
+		if near or isl.land_y(p.x + 60, p.y) > y or isl.land_y(p.x - 60, p.y) > y or isl.land_y(p.x, p.y + 60) > y or isl.land_y(p.x, p.y - 60) > y:
+			continue
+		if peaks.size() < 5 and fits(p.x, p.y, 1.0, 1.0, Vector2(1, 0), 3.0):
+			peaks.append(p)
+			add(I.OB_LEG, p.x, p.y, 0.8, 0.8, Vector2(1, 0), y - 1.0, y + 46.0, 3)
+	for t in Layout.TOWNS: # every town has its tower with water
+		for k in 300:
+			var p: Vector2 = t[1] + Vector2(f(-260, 260), f(-260, 260))
+			if fits(p.x, p.y, 4.0, 4.0, Vector2(1, 0), 2.0, 2.0):
+				var y := isl.land_y(p.x, p.y)
+				add(I.OB_LEG, p.x, p.y, 1.3, 1.3, Vector2(1, 0), y - 1.0, y + 27.0, 4)
+				break
+		for k in 300:
+			var p: Vector2 = t[1] + Vector2(f(-300, 300), f(-300, 300))
+			if put(I.OB_CHURCH, p, Vector2(0, 1), 4.6, 9.5, 1, 6.0, 0, 3.0, 4.0) >= 0:
+				break
+
+
+# ------------------------------------------------------------ trees
+
+func _tree(p: Vector2, kind: int, off := 0.4) -> void:
+	if isl.in_something(p.x, p.y, 0.9 if kind != I.T_BUSH else 0.3) or isl.land_y(p.x, p.y) < I.WATER_Y + 1.4:
+		return
+	if off > 0.0 and isl.road_room(p.x, p.y) < off:
+		return
+	isl.tree_x.append(roundf(p.x * 8.0) / 8.0)
+	isl.tree_z.append(roundf(p.y * 8.0) / 8.0)
+	isl.tree_kind.append(kind)
+
+
+func _plant() -> void:
+	for e in isl.edge_a.size():
+		var cls := isl.edge_cls[e]
+		if cls not in [I.AVENUE, I.STREET, I.LANE]:
+			continue
+		var l := _long(e)
+		var mid := _place(e, l * 0.5)
+		var zone := zone_at(mid[0].x, mid[0].y)
+		if zone == Layout.INDUSTRY or zone == Layout.TRAILERS or zone == Layout.WILD:
+			continue
+		# A street has one kind of tree, and many have none.
+		var r := hash([e, 7])
+		var kind: int = [I.T_BROAD, I.T_PALM, I.T_OAK, I.T_BLOSSOM, I.T_BROAD, I.T_CYPRESS][r % 6]
+		var each := 19.0
+		if cls == I.AVENUE:
+			kind = I.T_PALM if zone in [Layout.BEACH, Layout.VILLAS, Layout.SUBURB] or hash(Vector2i(mid[0] / 1400.0)) % 2 == 0 else I.T_BROAD
+		elif zone == Layout.BEACH:
+			kind = I.T_PALM
+		elif zone == Layout.CABINS:
+			kind = I.T_PINE
+		elif r % 100 < (45 if zone in [Layout.DOWNTOWN, Layout.MIDTOWN, Layout.OLDTOWN, Layout.STEEP] else 22):
+			continue
+		var s := 17.0
+		while s < l - 15.0:
+			var at := _place(e, s)
+			if not at[2]:
+				var n := Vector2(-at[1].y, at[1].x)
+				for side: float in [-1.0, 1.0]:
+					if _rng.randf() < 0.9:
+						var p: Vector2 = at[0] + n * side * (I.ROAD_HALF[cls] + (0.75 if cls != I.LANE else 2.6))
+						if _own_kerb(e, p):
+							_tree(p, kind, -1.0)
+			s += each
+	# Gardens.
+	for l in _open:
+		if l[2] == -1:
+			continue
+		var n: Vector2 = l[1]
+		for k in _rng.randi_range(1, 4):
+			var p: Vector2 = l[0] + n * f(-4.0, 7.0) + Vector2(n.y, -n.x) * f(-9.0, 9.0)
+			var luck := _rng.randf()
+			var kind := I.T_BROAD if luck < 0.2 else (I.T_OAK if luck < 0.32 else (I.T_PALM if luck < 0.45 else (I.T_BLOSSOM if luck < 0.55 else (I.T_CYPRESS if luck < 0.65 else I.T_BUSH))))
+			if l[2] == CABIN:
+				kind = I.T_PINE
+			elif l[2] == -2:
+				kind = I.T_DEAD if luck < 0.3 else I.T_BUSH
+			_tree(p, kind, 1.0)
+
+
+## Not in the way of another road that joins this one.
+func _own_kerb(e: int, p: Vector2) -> bool:
+	return not _other_road(e, p, isl.ground(p.x, p.y, -1e9).x)
+
+
+# ------------------------------------------------------------ places that matter
+
+func _places() -> void:
+	var pavements: Array[Array] = [] # place, zone, district
+	for e in isl.edge_a.size():
+		var cls := isl.edge_cls[e]
+		if cls not in [I.AVENUE, I.STREET, I.LANE, I.RURAL]:
+			continue
+		var l := _long(e)
+		var s := 20.0
+		while s < l - 20.0:
+			var at := _place(e, s)
+			if not at[2]:
+				var side := 1.0 if _rng.randf() < 0.5 else -1.0
+				var p: Vector2 = at[0] + Vector2(-at[1].y, at[1].x) * side * (I.ROAD_HALF[cls] + (maxf(I.ROAD_WALK[cls], 2.6) * 0.62))
+				var g := isl.ground(p.x, p.y, -1e9)
+				if g.y != I.ROAD and g.y != I.WATER and isl.push_out(p.x, p.y, 0.8, g.x + 0.3, g.x + 2.0).distance_to(p) < 0.05:
+					pavements.append([Vector3(p.x, g.x, p.y), zone_at(p.x, p.y), lay.region[lay.cell(p)], cls])
+			s += 45.0
+	var order := range(pavements.size())
+	order.sort_custom(func(a: int, b: int) -> bool: return hash([a, 3]) < hash([b, 3]))
+	# Every town gets one of each, and the city some at a distance from each other.
+	for want: Array in [["shops", 620.0], ["clinics", 950.0], ["stations", 1300.0]]:
+		var list := PackedVector3Array()
+		for t in Layout.TOWNS:
+			for k: int in order:
+				var p: Vector3 = pavements[k][0]
+				if Vector2(p.x, p.z).distance_to(t[1]) < 260.0 and pavements[k][3] != I.RURAL and _apart(p, [isl.shops, isl.clinics, isl.stations, list], 45.0):
+					list.append(p)
+					break
+		for k: int in order:
+			var p: Vector3 = pavements[k][0]
+			if pavements[k][2] >= 0 and pavements[k][2] < Layout.DISTRICTS.size() and pavements[k][3] != I.RURAL and _apart(p, [list], want[1]) and _apart(p, [isl.shops, isl.clinics, isl.stations], 60.0):
+				list.append(p)
+		isl.set(want[0], list)
+	var spots := PackedVector3Array()
+	for k: int in order:
+		if spots.size() < 400 and _apart(pavements[k][0], [spots], 170.0) and _apart(pavements[k][0], [isl.shops, isl.clinics, isl.stations], 25.0):
+			spots.append(pavements[k][0])
+	isl.spots = spots
+	var quay := PackedVector3Array()
+	for k: int in order:
+		var p: Vector3 = pavements[k][0]
+		if quay.size() < 16 and p.y < 6.0 and lay.land.inland(p.x, p.z) < 110.0 and _apart(p, [quay], 500.0):
+			quay.append(p)
+	isl.quay_spots = quay
+	var starts := PackedVector3Array()
+	for k: int in order:
+		var p: Vector3 = pavements[k][0]
+		if starts.size() < 24 and pavements[k][1] in [Layout.MIDTOWN, Layout.OLDTOWN, Layout.BEACH] and Vector2(p.x, p.z).distance_to(Vector2(200, 2900)) < 1500.0 and _apart(p, [starts], 120.0):
+			starts.append(p)
+	isl.starts = starts
+	for k in lay.districts.size():
+		var d: Array = lay.districts[k]
+		var town := k >= Layout.DISTRICTS.size()
+		isl.names.append([d[0], d[1].x, d[1].y, d[2] if town else 420.0, town])
+	print("  %d shops, %d clinics, %d stations, %d drops, %d at the water, %d starts" % [isl.shops.size(), isl.clinics.size(), isl.stations.size(), isl.spots.size(), isl.quay_spots.size(), isl.starts.size()])
+
+
+static func _apart(p: Vector3, lists: Array, least: float) -> bool:
+	for l: PackedVector3Array in lists:
+		for q in l:
+			if q.distance_to(p) < least:
+				return false
+	return true

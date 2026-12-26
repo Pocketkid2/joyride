@@ -1,0 +1,822 @@
+class_name TileBuilder
+extends RefCounted
+## Turns one square of the island into meshes, in one of three degrees of detail:
+## NEAR 128 m across with kerbs, porches and window frames, MID 256 m with every house
+## but plainer, FAR 512 m for what lies on the horizon. It only fills arrays, so it
+## runs on worker threads; WorldView makes the meshes of them.
+##
+## The ground is a grid of 4 m that is cut exactly along the edges of roads and
+## pavements, so kerbs are where the wheels feel them.
+
+enum { NEAR, MID, FAR }
+
+const SIZE: Array[float] = [128.0, 256.0, 512.0]
+const G := 4.0
+const LAMP_REACH := 17.0
+const FAR_STEP := 32.0
+
+
+## What a worker hands back.
+class Built:
+	var key := Vector3i.ZERO ## column, row, level
+	var ground: Array
+	var far_ground: Array ## coloured by the picture of the island
+	var walls: Array
+	var trees: Array[PackedFloat32Array] = [] ## by kind, ready for a MultiMesh
+	var lamps := PackedFloat32Array()
+	var cars: Array ## those parked in the distance
+	var ms := 0.0 ## how long it took
+
+
+var isl: Island
+var st: Streets
+var level := NEAR
+var x0 := 0.0
+var z0 := 0.0
+var size := 0.0
+var k := MeshKit.new()
+
+# The grid, with a border of one all round: heights, how much higher the kerb makes it,
+# the normal, how far it is to the edge of the road and of its pavement, which road,
+# metres across and along it, light of the lamps.
+var _w := 0
+var _y := PackedFloat32Array()
+var _up := PackedFloat32Array()
+var _nrm := PackedVector3Array()
+var _d0 := PackedFloat32Array()
+var _d1 := PackedFloat32Array()
+var _road := PackedInt32Array()
+var _u := PackedFloat32Array()
+var _s := PackedFloat32Array()
+var _lit := PackedFloat32Array()
+var _x := PackedFloat32Array()
+var _z := PackedFloat32Array()
+var _made := PackedInt32Array() ## the vertex of the open ground here, or -1
+var _made_hard := PackedInt32Array()
+
+# What _probe found.
+var p_d0 := 0.0
+var p_d1 := 0.0
+var p_road := -1
+var p_u := 0.0
+var p_s := 0.0
+var p_deck := -1e9
+
+
+static func build(key: Vector3i) -> Built:
+	var t := Time.get_ticks_usec()
+	var b := TileBuilder.new()
+	b.isl = Island.get_it()
+	b.st = Streets.get_it()
+	b.level = key.z
+	b.size = SIZE[key.z]
+	b.x0 = key.x * b.size - Island.HALF
+	b.z0 = key.y * b.size - Island.HALF
+	var out := Built.new()
+	out.key = key
+	if key.z == FAR:
+		out.far_ground = b._far_land()
+	else:
+		b._lattice()
+		var edges := b._edges()
+		b._lamps(edges, out)
+		b._ground()
+	b._bridges()
+	if not b.k.is_empty():
+		out.ground = b.k.arrays()
+	var kit := HouseKit.new(b.isl, key.z)
+	kit.tile(b.x0, b.z0, b.size)
+	if not kit.k.is_empty():
+		out.walls = kit.k.arrays()
+	b._trees(out)
+	if key.z != FAR:
+		b._cars(out)
+	out.ms = (Time.get_ticks_usec() - t) * 0.001
+	return out
+
+
+# ------------------------------------------------------------ the grid
+
+func _lattice() -> void:
+	var n := int(size / G)
+	_w = n + 3
+	var all := _w * _w
+	for a: PackedFloat32Array in [_y, _up, _d0, _d1, _u, _s, _lit, _x, _z]:
+		a.resize(all)
+	_nrm.resize(all)
+	_road.resize(all)
+	_made.resize(all)
+	_made.fill(-1)
+	_made_hard.resize(all)
+	_made_hard.fill(-1)
+	for j in _w:
+		var z := z0 + (j - 1) * G
+		for i in _w:
+			var x := x0 + (i - 1) * G
+			var q := j * _w + i
+			_x[q] = x
+			_z[q] = z
+			var l := isl.look(x, z, -1e9)
+			var c := clampi(int((z + Island.HALF) / Island.STEP), 0, Island.M - 1) * Island.M + clampi(int((x + Island.HALF) / Island.STEP), 0, Island.M - 1)
+			if isl._first[c] == isl._first[c + 1]:
+				_d0[q] = Island.VERGE
+				_d1[q] = Island.VERGE
+				_road[q] = -1
+				_y[q] = l.x
+			else:
+				_probe(x, z, c)
+				_d0[q] = p_d0
+				_d1[q] = p_d1
+				_road[q] = p_road
+				_u[q] = p_u
+				_s[q] = p_s
+				_up[q] = l.z if p_d0 >= 0.0 and level == NEAR else 0.0
+				# The land never sticks out of a bridge.
+				_y[q] = l.x if p_deck < -1e8 or p_deck < l.x - 2.5 else minf(l.x, p_deck - (0.08 if p_d0 < 0.5 else 0.6))
+	for j in range(1, _w - 1):
+		for i in range(1, _w - 1):
+			var q := j * _w + i
+			_nrm[q] = Vector3(_y[q - 1] - _y[q + 1], 2.0 * G, _y[q - _w] - _y[q + _w]).normalized()
+
+
+## How far a place is from the nearest road's edge, and where on that road it is.
+func _probe(x: float, z: float, c: int) -> void:
+	p_d0 = Island.VERGE
+	p_d1 = Island.VERGE
+	p_road = -1
+	p_u = 0.0
+	p_s = 0.0
+	p_deck = -1e9
+	var from := isl._first[c]
+	var to := isl._first[c + 1]
+	var road := -1
+	var best := 1e9
+	var seg := -1
+	var at := 0.0
+	var cross := 0.0
+	for n in range(from, to + 1):
+		var s := isl._segs[n] if n < to else -1
+		var r := isl._sroad[s] if s >= 0 else -2
+		if r != road:
+			if seg >= 0:
+				var d := sqrt(best)
+				if isl._sdeck[seg] == 1:
+					if d < isl._sout[seg] + 0.6:
+						p_deck = maxf(p_deck, isl._sy[seg] + isl._sdy[seg] * at)
+				else:
+					var d0 := d - isl._shalf[seg]
+					if d0 < p_d0:
+						p_d0 = d0
+						var e := isl.seg_edge[seg]
+						if road < isl.edge_a.size():
+							p_road = e
+							var p := seg + e
+							p_u = signf(cross) * d
+							p_s = lerpf(st.s_at[p], st.s_at[p + 1], at)
+						else: # a place to turn round
+							p_road = -2 - e
+					p_d1 = minf(p_d1, d - isl._sout[seg])
+			road = r
+			best = 1e9
+			seg = -1
+			if s < 0:
+				break
+		var px := x - isl._sx[s]
+		var pz := z - isl._sz[s]
+		var dx := isl._sdx[s]
+		var dz := isl._sdz[s]
+		var t := clampf((px * dx + pz * dz) * isl._sinv[s], 0.0, 1.0)
+		px -= dx * t
+		pz -= dz * t
+		var q := px * px + pz * pz
+		if q < best:
+			best = q
+			seg = s
+			at = t
+			cross = dx * pz - dz * px
+
+
+## The roads that pass through here.
+func _edges() -> PackedInt32Array:
+	var seen := {}
+	var n := int(size / Island.STEP)
+	var i0 := int((x0 + Island.HALF) / Island.STEP)
+	var j0 := int((z0 + Island.HALF) / Island.STEP)
+	for j in range(maxi(j0 - 1, 0), mini(j0 + n + 1, Island.M)):
+		for i in range(maxi(i0 - 1, 0), mini(i0 + n + 1, Island.M)):
+			var c := j * Island.M + i
+			for m in range(isl._first[c], isl._first[c + 1]):
+				seen[isl.seg_edge[isl._segs[m]]] = true
+	return PackedInt32Array(seen.keys())
+
+
+func _lamps(edges: PackedInt32Array, out: Built) -> void:
+	for e in edges:
+		for l: Array in st.lamps_of(e):
+			var p: Vector3 = l[0]
+			if p.x < x0 - LAMP_REACH or p.z < z0 - LAMP_REACH or p.x > x0 + size + LAMP_REACH or p.z > z0 + size + LAMP_REACH:
+				continue
+			var d: Vector2 = l[1]
+			if p.x >= x0 and p.z >= z0 and p.x < x0 + size and p.z < z0 + size:
+				# Its arm reaches over the road, that is where its own -Z points.
+				_instance(out.lamps, Basis(Vector3.UP, atan2(-d.x, -d.y)), p, Color.WHITE)
+			var x := p.x + d.x * 1.5
+			var z := p.z + d.y * 1.5
+			for j in range(maxi(ceili((z - LAMP_REACH - z0) / G) + 1, 0), mini(int((z + LAMP_REACH - z0) / G) + 2, _w)):
+				for i in range(maxi(ceili((x - LAMP_REACH - x0) / G) + 1, 0), mini(int((x + LAMP_REACH - x0) / G) + 2, _w)):
+					var q := j * _w + i
+					var dx := _x[q] - x
+					var dz := _z[q] - z
+					var d2 := dx * dx + dz * dz
+					if d2 < LAMP_REACH * LAMP_REACH and absf(_y[q] - p.y) < 6.0:
+						_lit[q] = minf(_lit[q] + 1.0 / (1.0 + d2 * 0.045) - 0.0714, 1.4)
+
+
+static func _instance(to: PackedFloat32Array, b: Basis, at: Vector3, col: Color) -> void:
+	to.append_array(PackedFloat32Array([b.x.x, b.y.x, b.z.x, at.x, b.x.y, b.y.y, b.z.y, at.y, b.x.z, b.y.z, b.z.z, at.z, col.r, col.g, col.b, col.a]))
+
+
+# ------------------------------------------------------------ the ground
+
+func _ground() -> void:
+	var per := int(Island.STEP / G)
+	var n := int(size / Island.STEP)
+	var i0 := int((x0 + Island.HALF) / Island.STEP)
+	var j0 := int((z0 + Island.HALF) / Island.STEP)
+	var wide := 2 if level == NEAR else 4 # cells taken together in the open
+	for j in n:
+		for i in n:
+			var c := (j0 + j) * Island.M + i0 + i
+			var use := isl.use[c]
+			var hard := LandColours.HARD[use] > 0.5
+			var a := (j * per + 1) * _w + i * per + 1
+			if isl._first[c] == isl._first[c + 1]:
+				if use == Island.SEA and isl._top[c] < Island.WATER_Y - 6.0:
+					continue
+				for v in range(0, per, wide):
+					for u in range(0, per, wide):
+						_open(a + v * _w + u, wide, hard)
+			else:
+				for v in per:
+					for u in per:
+						_cell(a + v * _w + u, hard)
+
+
+## A square of open ground. Its corners are shared with its neighbours.
+func _open(q: int, wide: int, hard: bool) -> void:
+	var a := _vertex(q, hard)
+	var b := _vertex(q + wide * _w, hard)
+	var c := _vertex(q + wide * _w + wide, hard)
+	var d := _vertex(q + wide, hard)
+	# Split along the diagonal that bends less.
+	if absf(_y[q] - _y[q + wide * _w + wide]) < absf(_y[q + wide * _w] - _y[q + wide]):
+		k.idx.append_array(PackedInt32Array([a, c, b, a, d, c]))
+	else:
+		k.idx.append_array(PackedInt32Array([a, d, b, b, d, c]))
+
+
+func _vertex(q: int, hard: bool) -> int:
+	var have := _made_hard[q] if hard else _made[q]
+	if have >= 0:
+		return have
+	have = k.v.size()
+	if hard:
+		_made_hard[q] = have
+	else:
+		_made[q] = have
+	k.v.append(Vector3(_x[q], _y[q] + _up[q], _z[q]))
+	k.n.append(_nrm[q])
+	k.c.append(_nature(_x[q], _z[q], _nrm[q].y, _d0[q], _road[q], hard))
+	k.uv.append(Vector2.ZERO)
+	k.uv2.append(Vector2.ZERO)
+	k.glow.append(_lit[q])
+	return have
+
+
+func _nature(x: float, z: float, up: float, d0: float, road: int, hard: bool) -> Color:
+	var col := LandColours.at(isl, x, z, up)
+	if d0 < 2.4 and road >= 0 and not hard: # the shoulder of a country road
+		var cls := isl.edge_cls[road]
+		if cls == Island.HIGHWAY or cls == Island.RURAL or cls == Island.RAMP or cls == Island.TRACK:
+			col = col.lerp(LandColours.of(Island.BARE), clampf(1.1 - d0 / 2.4, 0.0, 0.8))
+	col.a = 0.5 if hard else 0.0
+	if not hard:
+		var u := isl.use_at(x, z)
+		if u >= Island.FIELD_A and u <= Island.FIELD_C:
+			col.a = 0.2
+	return col
+
+
+## A square with a road or its pavement in it.
+func _cell(q: int, hard: bool) -> void:
+	var b := q + _w
+	var c := b + 1
+	var d := q + 1
+	var most0 := maxf(maxf(_d0[q], _d0[b]), maxf(_d0[c], _d0[d]))
+	var least0 := minf(minf(_d0[q], _d0[b]), minf(_d0[c], _d0[d]))
+	var least1 := minf(minf(_d1[q], _d1[b]), minf(_d1[c], _d1[d]))
+	if least1 >= 0.0 and least0 >= 0.0:
+		_open(q, 1, hard)
+		return
+	var ring := PackedInt32Array([q, b, c, d])
+	if most0 < 0.0:
+		_face(ring, 0, hard)
+		return
+	var out := ring
+	if least0 < 0.0:
+		var parts := _cut(ring, _d0, true)
+		_face(parts[0], 0, hard)
+		out = parts[1]
+	if out.size() < 3:
+		return
+	if least1 < 0.0 and _walks(out):
+		var parts := _cut(out, _d1, false)
+		_face(parts[0], 1, hard)
+		out = parts[1]
+	if out.size() > 2:
+		_face(out, 2, hard)
+
+
+## Whether any of it lies between the kerb and the end of a pavement.
+func _walks(ring: PackedInt32Array) -> bool:
+	for q in ring:
+		if _d1[q] < _d0[q] - 0.05 and _d1[q] < 0.0:
+			return true
+	return false
+
+
+## Cuts a polygon where a number is 0. Gives back what lies below and what above.
+func _cut(ring: PackedInt32Array, by: PackedFloat32Array, kerb: bool) -> Array[PackedInt32Array]:
+	var low := PackedInt32Array()
+	var high := PackedInt32Array()
+	var ends := PackedInt32Array()
+	var n := ring.size()
+	for m in n:
+		var a := ring[m]
+		var b := ring[(m + 1) % n]
+		var da := by[a]
+		var db := by[b]
+		if da < 0.0:
+			low.append(a)
+		else:
+			high.append(a)
+		if (da < 0.0) != (db < 0.0):
+			var p := _between(a, b, _part(da, db), kerb)
+			low.append(p)
+			high.append(p)
+			ends.append(p)
+	if kerb and level == NEAR and ends.size() == 2 and (_up[ends[0]] > 0.01 or _up[ends[1]] > 0.01):
+		# The kerb: `ends` run along it the way the low part goes round.
+		var first_out := by[ring[0]] < 0.0
+		var a := ends[0] if first_out else ends[1]
+		var b := ends[1] if first_out else ends[0]
+		if (_d1[a] < 0.0) != (_d1[b] < 0.0): # the pavement ends on the way
+			var stop := _between(a, b, _part(_d1[a], _d1[b]), false)
+			_kerb(a, stop)
+			_kerb(stop, b)
+		else:
+			_kerb(a, b)
+	return [low, high]
+
+
+## How far it is from one number to where 0 is on the way to another.
+static func _part(from: float, to: float) -> float:
+	return clampf(from / (from - to), 0.02, 0.98)
+
+
+func _kerb(a: int, b: int) -> void:
+	var pa := Vector3(_x[a], _y[a], _z[a])
+	var pb := Vector3(_x[b], _y[b], _z[b])
+	var col := MeshKit.hex("a9a79d")
+	col.a = 0.45
+	k.quad(pb, pa, pa + Vector3(0, _up[a], 0), pb + Vector3(0, _up[b], 0), col)
+	k.glow.append_array(PackedFloat32Array([_lit[b] * 0.7, _lit[a] * 0.7, _lit[a], _lit[b]]))
+
+
+## A new corner on the line between two others.
+func _between(a: int, b: int, t: float, kerb: bool) -> int:
+	var x := lerpf(_x[a], _x[b], t)
+	var z := lerpf(_z[a], _z[b], t)
+	_x.append(x)
+	_z.append(z)
+	var road := _road[a] if absf(_d0[a]) < absf(_d0[b]) else _road[b]
+	# Along the kerb, and along the far side of a pavement: whichever road that belongs to,
+	# it is as high there as the pavement is.
+	var out := lerpf(_d1[a], _d1[b], t) if kerb else 0.0
+	if absf(out) < 0.05:
+		out = 0.0
+	var up := Island.KERB if level == NEAR and (out < 0.0 or not kerb) else 0.0
+	# On the edge itself, seen from the road.
+	_y.append(isl.look(x, z, -1e9).x)
+	_up.append(up)
+	_nrm.append(_nrm[a].lerp(_nrm[b], t).normalized())
+	_d0.append(0.0 if kerb else lerpf(_d0[a], _d0[b], t))
+	_d1.append(out)
+	_road.append(road)
+	_u.append(lerpf(_u[a], _u[b], t))
+	_s.append(lerpf(_s[a], _s[b], t))
+	_lit.append(lerpf(_lit[a], _lit[b], t))
+	return _x.size() - 1
+
+
+## One piece of the ground: 0 road, 1 pavement, 2 whatever lies beyond.
+func _face(ring: PackedInt32Array, what: int, hard: bool) -> void:
+	var n := ring.size()
+	if n < 3:
+		return
+	var from := k.v.size()
+	var col := Color()
+	var one := _road[ring[0]]
+	var cls := -1
+	if what == 0:
+		var e := one if one >= 0 else -2 - one
+		cls = isl.edge_cls[e] if e >= 0 else Island.STREET
+		for q in ring:
+			if _road[q] != one:
+				one = -1
+				break
+		col = _asphalt(cls)
+	elif what == 1:
+		col = MeshKit.hex("9a988f")
+		col.a = 0.5
+	var nrm := Vector3.UP
+	if what < 2:
+		var p := Vector3(_x[ring[0]], _y[ring[0]], _z[ring[0]])
+		nrm = Vector3.ZERO
+		for m in range(1, n - 1):
+			var a := ring[m]
+			var b := ring[m + 1]
+			nrm += (Vector3(_x[a], _y[a], _z[a]) - p).cross(Vector3(_x[b], _y[b], _z[b]) - p)
+		nrm = nrm.normalized() if nrm.y > 0.0001 else Vector3.UP
+	for q in ring:
+		var up := _up[q] if what == 2 else (Island.KERB if what == 1 and level == NEAR else 0.0)
+		k.v.append(Vector3(_x[q], _y[q] + up, _z[q]))
+		k.n.append(nrm if what < 2 else _nrm[q])
+		k.glow.append(_lit[q])
+		if what == 0 and one >= 0:
+			k.c.append(col)
+			k.uv.append(Vector2(_u[q], _s[q]))
+			k.uv2.append(Vector2(cls + 1, _to_crossing(one, _s[q])))
+		else:
+			k.c.append(col if what < 2 else _nature(_x[q], _z[q], _nrm[q].y, _d0[q], _road[q], hard))
+			k.uv.append(Vector2.ZERO)
+			k.uv2.append(Vector2.ZERO)
+	for m in range(1, n - 1):
+		k.idx.append(from)
+		k.idx.append(from + m + 1)
+		k.idx.append(from + m)
+
+
+static func _asphalt(cls: int) -> Color:
+	var col: Color
+	match cls:
+		Island.HIGHWAY, Island.RAMP:
+			col = MeshKit.hex("73757a")
+		Island.TRACK:
+			col = MeshKit.hex("96805f")
+			col.a = 0.7
+			return col
+		Island.PIER:
+			col = MeshKit.hex("8f8a7e")
+		Island.RURAL, Island.LANE:
+			col = MeshKit.hex("676b6d")
+		_:
+			col = MeshKit.hex("5c6164")
+	return col
+
+
+## Metres to where the nearer crossing begins; large where there is none.
+func _to_crossing(e: int, s: float) -> float:
+	return minf(s - st.back_a[e], st.long[e] - s - st.back_b[e])
+
+
+# ------------------------------------------------------------ bridges
+
+func _bridges() -> void:
+	var seen := {}
+	var n := int(size / Island.STEP)
+	var i0 := int((x0 + Island.HALF) / Island.STEP)
+	var j0 := int((z0 + Island.HALF) / Island.STEP)
+	for j in range(maxi(j0, 0), mini(j0 + n, Island.M)):
+		for i in range(maxi(i0, 0), mini(i0 + n, Island.M)):
+			var c := j * Island.M + i
+			if isl._has_deck[c] == 0:
+				continue
+			for m in range(isl._first[c], isl._first[c + 1]):
+				var s := isl._segs[m]
+				if isl._sdeck[s] == 0 or seen.has(s):
+					continue
+				seen[s] = true
+				var x := isl._sx[s] + isl._sdx[s] * 0.5
+				var z := isl._sz[s] + isl._sdz[s] * 0.5
+				if x >= x0 and z >= z0 and x < x0 + size and z < z0 + size:
+					_deck(s)
+
+
+## One stretch of a bridge, from one point of its road to the next.
+func _deck(s: int) -> void:
+	var e := isl.seg_edge[s]
+	var p := s + e
+	var cls := isl.edge_cls[e]
+	var half: float = Island.ROAD_HALF[cls]
+	var walk: float = Island.ROAD_WALK[cls]
+	var out := half + walk + (0.35 if walk == 0.0 else 0.1)
+	var a := Vector2(isl.pt_x[p], isl.pt_z[p])
+	var b := Vector2(isl.pt_x[p + 1], isl.pt_z[p + 1])
+	var d := (b - a).normalized()
+	var na := _across(e, p, d)
+	var nb := _across(e, p + 1, d)
+	var long := a.distance_to(b)
+	var ya := isl.pt_y[p]
+	var yb := isl.pt_y[p + 1]
+	var sa := st.s_at[p]
+	# It reaches a little way onto the solid road, so that nothing gapes.
+	var over_a := 6.0 if p == isl.edge_first[e] or isl.pt_deck[p - 1] == 0 else 0.0
+	var over_b := 6.0 if p + 1 == isl.edge_first[e + 1] - 1 or isl.pt_deck[p + 1] == 0 else 0.0
+	if level == FAR:
+		over_a = 0.0
+		over_b = 0.0
+	var stops := PackedFloat32Array()
+	if over_a > 0.0:
+		stops.append(-over_a / long)
+	var parts := 1 if level == FAR else maxi(ceili(long / (8.0 if level == NEAR else 16.0)), 1)
+	for m in parts + 1:
+		stops.append(float(m) / parts)
+	if over_b > 0.0:
+		stops.append(1.0 + over_b / long)
+	var lines := PackedFloat32Array([-out, -half, half, out]) if walk > 0.0 else PackedFloat32Array([-out, out])
+	# Where other roads meet this one, its pavement gives way to their asphalt.
+	var ways: Array[Array] = []
+	for n: int in [isl.edge_a[e], isl.edge_b[e]]:
+		if (st.s_at[p] < 50.0 if n == isl.edge_a[e] else st.long[e] - st.s_at[p + 1] < 50.0):
+			for q: Array in st.decked.get(n, []):
+				if q[0] != e and absf(q[5] - ya) < 2.5:
+					ways.append(q)
+	var before := PackedVector3Array()
+	var last_t := 0.0
+	var top := _asphalt(cls)
+	var stone := MeshKit.hex("9a988f")
+	stone.a = 0.5
+	var side := MeshKit.hex("96948c")
+	side.a = 0.45
+	var up := Vector3(0, Island.KERB, 0)
+	var thick := Vector3(0, -1.15 if cls != Island.PIER else -0.7, 0)
+	var lit := 0.55 if Streets.LAMPS[cls] > 0.0 else 0.0
+	var lies := 0.012 + 0.004 * (e & 3) # two that cross do not fight over who is seen
+	for t in stops:
+		var mid := a.lerp(b, t)
+		var n := na.lerp(nb, clampf(t, 0.0, 1.0))
+		var y := lerpf(ya, yb, clampf(t, 0.0, 1.0))
+		if t < 0.0 and p > isl.edge_first[e]:
+			var q := a + (Vector2(isl.pt_x[p - 1], isl.pt_z[p - 1]) - a).normalized() * over_a
+			mid = q
+			y = isl.ground(q.x, q.y, ya + 1.0).x
+		elif t > 1.0 and p + 2 < isl.edge_first[e + 1]:
+			var q := b + (Vector2(isl.pt_x[p + 2], isl.pt_z[p + 2]) - b).normalized() * over_b
+			mid = q
+			y = isl.ground(q.x, q.y, yb + 1.0).x
+		var row := PackedVector3Array()
+		for off in lines:
+			var c := mid + n * off
+			var h := y
+			if level != FAR:
+				var g := isl.look(c.x - n.x * signf(off) * 0.4, c.y - n.y * signf(off) * 0.4, y + 1.0)
+				if absf(g.x - y) < 1.2:
+					h = g.x
+			row.append(Vector3(c.x, h + lies, c.y))
+		if not before.is_empty():
+			var s0 := sa + long * last_t
+			var s1 := sa + long * t
+			var w := lines.size()
+			var tag := func(s_now: float) -> Vector2: return Vector2(cls + 1, _to_crossing(e, s_now))
+			var from := k.v.size()
+			var l := 0 if walk == 0.0 else 1
+			var r := w - 1 - l
+			k.quad(row[l], before[l], before[r], row[r], top, Vector2(lines[l], s1), Vector2(lines[l], s0), Vector2(lines[r], s0), Vector2(lines[r], s1))
+			for m in 4:
+				k.uv2[from + m] = tag.call(s1 if m == 0 or m == 3 else s0)
+			k.glow.append_array(PackedFloat32Array([lit, lit, lit, lit]))
+			if walk > 0.0:
+				_pave([row[0] + up, before[0] + up, before[1] + up, row[1] + up], ways, stone, lit)
+				_pave([row[2] + up, before[2] + up, before[3] + up, row[3] + up], ways, stone, lit)
+				_wall(before[1], row[1], Vector3.ZERO, up, ways, stone, lit)
+				_wall(row[2], before[2], Vector3.ZERO, up, ways, stone, lit)
+			var lift := up if walk > 0.0 else Vector3.ZERO
+			_wall(row[0], before[0], thick, lift, ways, side, 0.0)
+			_wall(before[w - 1], row[w - 1], thick, lift, ways, side, 0.0)
+			if level != FAR:
+				_strip(before[0] + thick, row[0] + thick, row[w - 1] + thick, before[w - 1] + thick, side.darkened(0.25), 0.0)
+		before = row
+		last_t = t
+
+
+func _strip(a: Vector3, b: Vector3, c: Vector3, d: Vector3, col: Color, lit: float) -> void:
+	k.quad(a, b, c, d, col)
+	k.glow.append_array(PackedFloat32Array([lit, lit, lit, lit]))
+
+
+## A piece of pavement without what lies on the roadways of others.
+func _pave(face: Array[Vector3], ways: Array[Array], col: Color, lit: float) -> void:
+	var pieces: Array[Array] = [face]
+	for q in ways:
+		var d: Vector2 = q[2]
+		var a: Vector2 = q[1]
+		var side := Vector2(-d.y, d.x)
+		var rest: Array[Array] = []
+		for piece in pieces:
+			var inside: Array = piece
+			# What is outside one of the four edges of the roadway stays; the rest goes on to the next.
+			for cut: Array in [[-d, a.dot(-d)], [d, a.dot(d) + q[3]], [side, a.dot(side) + q[4]], [-side, a.dot(-side) + q[4]]]:
+				var stays := _half(inside, cut[0], cut[1], 1.0)
+				if stays.size() > 2:
+					rest.append(stays)
+				inside = _half(inside, cut[0], cut[1], -1.0)
+				if inside.size() < 3:
+					break
+		pieces = rest
+	for piece in pieces:
+		for i in range(1, piece.size() - 1):
+			k.tri(piece[0], piece[i], piece[i + 1], col)
+			k.glow.append_array(PackedFloat32Array([lit, lit, lit]))
+
+
+## The part of a flat face on one side of a line.
+static func _half(face: Array, way: Vector2, at: float, which: float) -> Array:
+	var out := []
+	for i in face.size():
+		var a: Vector3 = face[i]
+		var b: Vector3 = face[(i + 1) % face.size()]
+		var da := (a.x * way.x + a.z * way.y - at) * which
+		var db := (b.x * way.x + b.z * way.y - at) * which
+		if da >= 0.0:
+			out.append(a)
+		if da > 0.001 and db < -0.001 or da < -0.001 and db > 0.001:
+			out.append(a.lerp(b, da / (da - db)))
+	return out
+
+
+## An upright face along a line, open where the roadways of others cross it.
+func _wall(a: Vector3, b: Vector3, low: Vector3, high: Vector3, ways: Array[Array], col: Color, lit: float) -> void:
+	var open := PackedVector2Array([Vector2(0.0, 1.0)])
+	for q in ways:
+		var d: Vector2 = q[2]
+		var from := Vector2(a.x, a.z) - (q[1] as Vector2)
+		var on := Vector2(b.x - a.x, b.z - a.z)
+		var t0 := 0.0
+		var t1 := 1.0
+		for axis: Array in [[from.dot(d), on.dot(d), 0.0, q[3]], [from.dot(Vector2(-d.y, d.x)), on.dot(Vector2(-d.y, d.x)), -q[4], q[4]]]:
+			if absf(axis[1]) < 0.0001:
+				if axis[0] < axis[2] or axis[0] > axis[3]:
+					t1 = -1.0
+				continue
+			var u: float = (axis[2] - axis[0]) / axis[1]
+			var v: float = (axis[3] - axis[0]) / axis[1]
+			t0 = maxf(t0, minf(u, v))
+			t1 = minf(t1, maxf(u, v))
+		if t1 <= t0:
+			continue
+		var rest := PackedVector2Array()
+		for piece in open:
+			if t0 > piece.x:
+				rest.append(Vector2(piece.x, minf(piece.y, t0)))
+			if t1 < piece.y:
+				rest.append(Vector2(maxf(piece.x, t1), piece.y))
+		open = rest
+	for piece in open:
+		if piece.y - piece.x > 0.0005:
+			var p := a.lerp(b, piece.x)
+			var q := a.lerp(b, piece.y)
+			_strip(p + low, q + low, q + high, p + high, col, lit)
+
+
+## To the right of a road at one of its points, square to both pieces that meet there.
+func _across(e: int, p: int, d: Vector2) -> Vector2:
+	var sum := d
+	if p > isl.edge_first[e]:
+		sum = Vector2(isl.pt_x[p] - isl.pt_x[p - 1], isl.pt_z[p] - isl.pt_z[p - 1]).normalized()
+		if p < isl.edge_first[e + 1] - 1:
+			sum += Vector2(isl.pt_x[p + 1] - isl.pt_x[p], isl.pt_z[p + 1] - isl.pt_z[p]).normalized()
+	elif p < isl.edge_first[e + 1] - 1:
+		sum = Vector2(isl.pt_x[p + 1] - isl.pt_x[p], isl.pt_z[p + 1] - isl.pt_z[p]).normalized()
+	sum = sum.normalized()
+	return Vector2(-sum.y, sum.x) / maxf(sum.dot(d), 0.7)
+
+
+# ------------------------------------------------------------ what lies far off
+
+## The bare land in steps of 32 m. Its colours come from the picture of the island.
+func _far_land() -> Array:
+	var m := MeshKit.new()
+	var n := int(size / FAR_STEP)
+	var i0 := int((x0 + Island.HALF) / Island.STEP)
+	var j0 := int((z0 + Island.HALF) / Island.STEP)
+	var per := int(FAR_STEP / Island.STEP)
+	var any := false
+	for j in n + 1:
+		for i in n + 1:
+			var gi := i0 + i * per
+			var gj := j0 + j * per
+			var y := isl.h[gj * Island.N + gi]
+			any = any or y > Island.WATER_Y - 3.0
+			var x := x0 + i * FAR_STEP
+			var z := z0 + j * FAR_STEP
+			m.v.append(Vector3(x, y, z))
+			m.n.append(Vector3(isl.h[gj * Island.N + maxi(gi - 1, 0)] - isl.h[gj * Island.N + mini(gi + 1, Island.M)], 2.0 * Island.STEP,
+					isl.h[maxi(gj - 1, 0) * Island.N + gi] - isl.h[mini(gj + 1, Island.M) * Island.N + gi]).normalized())
+	if not any:
+		return []
+	var w := n + 1
+	for j in n:
+		for i in n:
+			var a := j * w + i
+			if absf(m.v[a].y - m.v[a + w + 1].y) < absf(m.v[a + w].y - m.v[a + 1].y):
+				m.idx.append_array(PackedInt32Array([a, a + w + 1, a + w, a, a + 1, a + w + 1]))
+			else:
+				m.idx.append_array(PackedInt32Array([a, a + 1, a + w, a + w, a + 1, a + w + 1]))
+	# Aprons, for where a finer tile next to it is a little lower.
+	for side in 4:
+		var from := m.v.size()
+		for i in n + 1:
+			var q: int = [i, n * w + n - i, (n - i) * w, i * w + n][side]
+			m.v.append(m.v[q])
+			m.n.append(m.n[q])
+			m.v.append(m.v[q] - Vector3(0, 14.0, 0))
+			m.n.append(m.n[q])
+		for i in n:
+			var a := from + i * 2
+			m.idx.append_array(PackedInt32Array([a, a + 1, a + 2, a + 2, a + 1, a + 3]))
+	var out := []
+	out.resize(Mesh.ARRAY_MAX)
+	out[Mesh.ARRAY_VERTEX] = m.v
+	out[Mesh.ARRAY_NORMAL] = m.n
+	out[Mesh.ARRAY_INDEX] = m.idx
+	return out
+
+
+# ------------------------------------------------------------ trees
+
+func _trees(out: Built) -> void:
+	var kinds: int = [Island.TREES * 2, Island.TREES, TreeKit.FAR_KINDS][level]
+	out.trees.resize(kinds)
+	var n := int(size / Island.CELL)
+	var i0 := int((x0 + Island.HALF) / Island.CELL)
+	var j0 := int((z0 + Island.HALF) / Island.CELL)
+	var found: Array[PackedFloat32Array] = []
+	var most := 0
+	for j in n:
+		for i in n:
+			var t := isl.trees_in((j0 + j) * Island.CELLS + i0 + i)
+			found.append(t)
+			most = maxi(most, t.size())
+	# One of every square in turn: whoever draws only a part of them thins the wood out
+	# evenly.
+	for q in range(0, most, 5):
+		for t in found:
+			if q >= t.size():
+				continue
+			var kind := int(t[q + 4])
+			var tall := t[q + 3]
+			var r := hash(Vector2(t[q], t[q + 1]))
+			var light := 0.84 + (r & 31) * 0.009
+			var warm := (((r >> 5) & 31) - 15) * 0.004
+			var tint := Color(light + warm, light, light - warm, ((r >> 15) & 255) / 255.0)
+			var to := kind if level == MID else kind * 2 + (r >> 26 & 1)
+			if level == FAR:
+				if kind == Island.T_BUSH or kind == Island.T_DEAD:
+					continue
+				to = TreeKit.FAR_AS[kind]
+				var c := TreeKit.LEAVES[kind]
+				tint = Color(tint.r * c.r, tint.g * c.g, tint.b * c.b, tint.a)
+			var wide := tall * (0.86 + ((r >> 20) & 31) * 0.009)
+			var b := Basis(Vector3.UP, ((r >> 12) & 255) * TAU / 256.0).scaled_local(Vector3(wide, tall, wide))
+			_instance(out.trees[to], b, Vector3(t[q], t[q + 2] - 0.05, t[q + 1]), tint)
+
+
+# ------------------------------------------------------------ parked cars
+
+## One mesh of all cars that stand about here, each in its plainest shape.
+func _cars(out: Built) -> void:
+	var n := int(size / RoadGraph.SQUARE)
+	var c0 := Vector2i(floori(x0 / RoadGraph.SQUARE), floori(z0 / RoadGraph.SQUARE))
+	var m := MeshKit.new()
+	for j in n:
+		for i in n:
+			for spot: Array in st.parking_in(c0 + Vector2i(i, j)):
+				var h: int = spot[2]
+				var toy := CarKit.toy(CarDB.parked(h >> 8))
+				var paint := st.paints[(h >> 16) % st.paints.size()]
+				var at: Vector3 = spot[0]
+				var xf := Transform3D(CarMotor.stand(isl, at, spot[1], CarDB.parked(h >> 8)), at)
+				var from := m.v.size()
+				m.v.append_array(xf * (toy[0] as PackedVector3Array))
+				m.n.append_array(Transform3D(xf.basis, Vector3.ZERO) * (toy[1] as PackedVector3Array))
+				m.uv.append_array(toy[3])
+				var parts: PackedVector2Array = toy[3]
+				var cols: PackedColorArray = toy[2]
+				for q in parts.size():
+					m.c.append(paint if parts[q].x == CarKit.PAINT else cols[q])
+					m.uv2.append(Vector2(at.x, at.z))
+				for q: int in toy[4]:
+					m.idx.append(from + q)
+	if not m.is_empty():
+		out.cars = m.arrays()

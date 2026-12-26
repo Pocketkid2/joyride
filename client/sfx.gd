@@ -12,6 +12,7 @@ var _next := 0
 var _next_flat := 0
 var _engines: Array[AudioStreamPlayer3D] = []
 var _sirens: Array[AudioStreamPlayer3D] = []
+var _skids: Array[AudioStreamPlayer3D] = []
 var _rain: AudioStreamPlayer
 var _rng := RandomNumberGenerator.new()
 
@@ -38,6 +39,10 @@ func _ready() -> void:
 	_make("horn", 0.5, func(t: float) -> float: return clampf((sin(TAU * 370.0 * t) + sin(TAU * 466.0 * t)) * 1.6, -1.0, 1.0) * 0.3, true)
 	# Two notes that swing into one another.
 	_make("siren", 2.0, func(t: float) -> float: return sin(TAU * 620.0 * t - 80.0 * cos(TAU * 0.5 * t) / 0.5) * 0.3 + sin(TAU * 930.0 * t - 120.0 * cos(TAU * 0.5 * t) / 0.5) * 0.1, true)
+	# Rubber that lets go: a few notes that tremble, on top of a hiss.
+	_make("skid", 1.0, func(t: float) -> float:
+		var shake := 2.2 * sin(TAU * 31.0 * t) + 1.3 * sin(TAU * 47.0 * t)
+		return (sin(TAU * 742.0 * t + shake) + 0.7 * sin(TAU * 988.0 * t + shake * 1.4) + 0.4 * sin(TAU * 1467.0 * t - shake)) * 0.14 + _low(0.6) * 0.16, true)
 	_make("rain", 1.5, func(_t: float) -> float: return _low(0.5) * 0.35, true)
 	for k in 20:
 		var p := AudioStreamPlayer3D.new()
@@ -53,6 +58,7 @@ func _ready() -> void:
 		_engines.append(_loop("engine", 5.0, 80.0))
 	for k in 2:
 		_sirens.append(_loop("siren", 16.0, 300.0))
+		_skids.append(_loop("skid", 6.0, 110.0))
 	_sirens.append(_loop("horn", 10.0, 120.0))
 	_rain = AudioStreamPlayer.new()
 	_rain.stream = _sounds["rain"]
@@ -124,8 +130,8 @@ func rain(how: float) -> void:
 	_rain.volume_db = linear_to_db(maxf(how * 0.35, 0.0001))
 
 
-## Engines, sirens and horns of the nearest cars. `cars` has the nearest first:
-## [place, speed, gas, siren, horn].
+## Engines, tyres, sirens and horns of the nearest cars. `cars` has the nearest first:
+## [place, speed, gas, siren, horn, how far off, whether it skids].
 func hear(cars: Array) -> void:
 	for k in _engines.size():
 		var p := _engines[k]
@@ -139,6 +145,22 @@ func hear(cars: Array) -> void:
 		p.volume_db = -13.0 + cars[k][2] * 5.0 + minf(speed, 30.0) * 0.12
 		if not p.playing:
 			p.play(randf() * 0.4)
+	var skid := 0
+	for c: Array in cars:
+		if c[6] and skid < _skids.size():
+			var p := _skids[skid]
+			p.position = c[0]
+			p.pitch_scale = 0.8 + minf(c[1], 30.0) * 0.012
+			p.volume_db = lerpf(p.volume_db, -14.0 + minf(c[1], 25.0) * 0.4, 0.5)
+			if not p.playing:
+				p.volume_db = -30.0
+				p.play(randf())
+			skid += 1
+	for k in range(skid, _skids.size()):
+		if _skids[k].playing:
+			_skids[k].volume_db -= 8.0
+			if _skids[k].volume_db < -45.0:
+				_skids[k].stop()
 	var many := 0
 	var horn: Variant = null
 	for c: Array in cars:

@@ -14,7 +14,7 @@ class Shot:
 
 
 ## `cars` are those near enough to walk into.
-static func step(st: ActorState, car: CarState, cmd: InputCmd, plan: CityPlan, dt: float, cars: Array[CarState] = []) -> Shot:
+static func step(st: ActorState, car: CarState, cmd: InputCmd, plan: Island, dt: float, cars: Array[CarState] = []) -> Shot:
 	var shot: Shot = null
 	if not st.alive:
 		st.held = cmd.buttons
@@ -30,6 +30,8 @@ static func step(st: ActorState, car: CarState, cmd: InputCmd, plan: CityPlan, d
 			st.yaw = cmd.yaw
 	else:
 		FootMotor.step(st, cmd, plan, dt)
+		# Between two cars it matters which pushes last, so both sides take them in one order.
+		cars.sort_custom(func(a: CarState, b: CarState) -> bool: return a.pos.x + a.pos.z * 0.37 < b.pos.x + b.pos.z * 0.37)
 		for c in cars:
 			CarMotor.keep_out(st, c)
 	if not st.swims and (st.car == 0 or st.seat != 0):
@@ -52,7 +54,7 @@ static func ride(st: ActorState, car: CarState) -> void:
 static func eye(st: ActorState, car: CarState) -> Vector3:
 	if st.car == 0 or car == null:
 		return st.pos + Vector3(0, FootMotor.EYE, 0)
-	return car.pos + seat_offset(car, st.seat) + Vector3(0, CarDB.HIGH[car.model] * 0.75, 0)
+	return CarMotor.foot(car) + seat_offset(car, st.seat) + Vector3(0, CarDB.HIGH[car.model] * 0.75, 0)
 
 
 static func seat_offset(car: CarState, seat: int) -> Vector3:

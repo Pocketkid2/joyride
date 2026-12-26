@@ -1,0 +1,1759 @@
+class_name HouseKit
+extends RefCounted
+## Everything that was built. The island knows a building only as a plain box with a
+## style, a colour and a number of its own; here it gets walls, windows, a roof, a
+## porch and whatever else belongs to its kind.
+##
+## `level` says for how far away it is meant, as in TileBuilder: 0 with every detail,
+## 1 walls and roofs, 2 the bare shape.
+##
+## In a building's own directions x runs along the street and -z is its front.
+
+enum { PLASTER, BRICK, BOARDS, BATTENS, SHINGLE, LOGS, RIBBED, CONTAINER, TILES, ROOFING, GLOW, GLASS, CONCRETE, STONE, PLANKS, GARAGE_DOOR }
+enum { NONE, SASH, WIDE, PUNCHED, CURTAIN, RIBBON, OVER_SHOPS, GLASS_OVER_SHOPS, CAR_PARK, BALCONY, SHOP, TALL, HIGH_UP, SLIT }
+## As in tools/world/build.gd.
+enum { RANCH, CRAFTSMAN, COLONIAL, SPANISH, MODERN, VICTORIAN, BUNGALOW, STILTS, FARMHOUSE, MANSION, CABIN }
+const PART := 1 << 24
+const TURNED := 1 << 25
+const FLIP := 1 << 26
+
+const CELL_WIDE: Array[float] = [3.0, 3.1, 3.6, 2.7, 1.6, 6.0, 5.4, 3.2, 6.0, 4.2, 4.0, 2.0, 4.0, 2.4]
+
+const STUCCO: Array[String] = ["e6dcc6", "efe7d6", "d9c3a0", "e3c9a4", "cdbb9b", "d8b48e", "f0ece2", "c9b79f", "d7cdbb", "bfae92", "e8d3b8", "c8a78a"]
+const WOOD: Array[String] = ["f1efe8", "d7dbd8", "8ea0a4", "6f8389", "b9c2b2", "8d9a80", "c9b48c", "5d6b72", "a34f3e", "7c6552", "dfd2b4", "4e5a56", "9fb0b8", "caa57a"]
+const LADIES: Array[String] = ["c9d6d2", "e3c4b0", "a9bfcb", "d9c987", "b7a3b8", "9fb59a", "d99c86", "e9e2cc", "7f97a8", "c47f73", "88a7a0", "efd7dc"]
+const PASTEL: Array[String] = ["f0d9c4", "bfe0dc", "f4e6a9", "f2bfae", "cfe1ee", "e9e6da", "a9cfc8", "f0c98c"]
+const DARK_ROOF: Array[String] = ["4a4644", "5b4c42", "3c4246", "6a5a4b", "555c5e", "6f5347", "44503f"]
+const CLAY: Array[String] = ["b4623f", "a8573a", "c07a50", "9a5540", "b86f4c"]
+const BRICKS: Array[String] = ["8f4f3c", "a5664a", "7a4336", "b98766", "6d4a40", "a57d63", "93584a"]
+const TOWER_COLOURS: Array[String] = ["a9a79c", "b7aa92", "8c9a9e", "c9c3b4", "7d868a", "9b8f80", "d8d4c8"]
+const GLASSES: Array[String] = ["4d6470", "5f7880", "3f5560", "6f8a86", "56606e", "7a8c94"]
+const TRIM: Array[String] = ["f4f1e8", "f4f1e8", "3a3f42", "5a4636", "f4f1e8", "2f4a44"]
+const DOORS: Array[String] = ["8b2f27", "2f5560", "3b3a36", "6b4a30", "c08a2e", "3f5d43", "e8e2d2", "244056"]
+const BOXES: Array[String] = ["b04a35", "2f6f88", "c8902f", "5d7a52", "8a8f91", "7a3f52", "d1c8b2", "3f5f8f"]
+const SIGNS: Array[String] = ["d23b2e", "1f6fb0", "e0a02a", "2f8a5a", "7b3fa0", "e8562a", "14857d", "c22e6a"]
+
+static var _colours := {}
+
+var isl: Island
+var level := 0
+var k := MeshKit.new()
+
+# The building at hand.
+var _t := Transform3D.IDENTITY
+var _id := 0.0
+var _pal := 0
+var _chance := 0
+var _style := 0
+
+
+func _init(p_isl: Island, p_level: int) -> void:
+	isl = p_isl
+	level = p_level
+
+
+## Called once before threads start, so that they only read.
+static func prepare() -> void:
+	if not _colours.is_empty():
+		return
+	var all := {}
+	for list: Array[String] in [STUCCO, WOOD, LADIES, PASTEL, DARK_ROOF, CLAY, BRICKS, TOWER_COLOURS, GLASSES, TRIM, DOORS, BOXES, SIGNS]:
+		for hex in list:
+			all[hex] = MeshKit.hex(hex)
+	for hex: String in ["7b4d3d", "8b9090", "3d4244", "9a9890", "b9b6ab", "6b5a48", "8d7358", "f4f1e8", "2a2d2f", "c9c4b6", "4a5558", "2f7f9a", "d7d0bf", "c9622f", "2f7f86", "ff5a36", "ffe2a0", "2c3436", "1f6d74", "b33a2c",
+			"40666a", "9da3a4", "7a5b41", "a9a79d", "5f6a6c", "8a3a2c", "e8e4d8", "9b9a94", "b0b4b4", "54616a", "c43a2e", "7f8b8f", "6d5a45", "cfc9b8", "4b4038", "1c2022", "ffffff"]:
+		all[hex] = MeshKit.hex(hex)
+	_colours = all
+
+
+static func _c(hex: String) -> Color:
+	return _colours[hex]
+
+
+static func _of(list: Array[String], n: int) -> Color:
+	return _colours[list[n % list.size()]]
+
+
+## Everything whose middle is in this square.
+func tile(x0: float, z0: float, size: float) -> void:
+	var n := int(size / Island.CELL)
+	var i0 := int((x0 + Island.HALF) / Island.CELL)
+	var j0 := int((z0 + Island.HALF) / Island.CELL)
+	for j in range(j0, j0 + n):
+		for i in range(i0, i0 + n):
+			for o in isl.cells[j * Island.CELLS + i]:
+				var x := isl.ob_x[o]
+				var z := isl.ob_z[o]
+				# Every one belongs to one square of 32 m only.
+				if x >= i * Island.CELL - Island.HALF and x < (i + 1) * Island.CELL - Island.HALF and z >= j * Island.CELL - Island.HALF and z < (j + 1) * Island.CELL - Island.HALF:
+					add(o)
+	for m in isl.cranes.size():
+		var p := isl.cranes[m]
+		if p.x >= x0 and p.z >= z0 and p.x < x0 + size and p.z < z0 + size:
+			_crane(p, isl.crane_yaws[m], m)
+
+
+func add(o: int) -> void:
+	var kind := isl.ob_kind[o]
+	var hx := isl.ob_hx[o]
+	var hz := isl.ob_hz[o]
+	var y0 := isl.ob_y0[o]
+	var y1 := isl.ob_y1[o]
+	var look := isl.ob_look[o]
+	if y1 < isl.land_y(isl.ob_x[o], isl.ob_z[o]) - 20.0: # taken out of the way
+		return
+	if level == 2:
+		if kind == Island.OB_RAIL or kind == Island.OB_WALL or kind == Island.OB_SIGN and look & 15 != 8 or kind == Island.OB_CRANE:
+			return
+		y0 -= 4.0
+	_t = Transform3D(Basis(Vector3(isl.ob_c[o], 0, isl.ob_s[o]), Vector3.UP, Vector3(-isl.ob_s[o], 0, isl.ob_c[o])), Vector3(isl.ob_x[o], 0, isl.ob_z[o]))
+	_id = 0.02 + (hash(o) & 1023) / 1050.0
+	_style = look & 15
+	_pal = (look >> 10) & 63
+	_chance = (look >> 16) & 255
+	k.tag1 = Vector2.ZERO
+	k.tag = Vector2(0, 0)
+	var floors := (look >> 4) & 63
+	match kind:
+		Island.OB_HOUSE:
+			_house(o, hx, hz, y0, y1, floors, look)
+		Island.OB_GARAGE:
+			_garage(hx, hz, y0, y1, look)
+		Island.OB_BLOCK:
+			_block(hx, hz, y0, y1, floors, look)
+		Island.OB_TOWER:
+			_tower(hx, hz, y0, y1, look)
+		Island.OB_SHOP:
+			_shop(hx, hz, y0, y1, floors)
+		Island.OB_SHED:
+			_shed(hx, hz, y0, y1)
+		Island.OB_BOX:
+			_containers(hx, hz, y0, y1, floors)
+		Island.OB_BARN:
+			_barn(hx, hz, y0, y1)
+		Island.OB_SILO:
+			_silo(hx, y0, y1)
+		Island.OB_TANK:
+			_tank(hx, y0, y1)
+		Island.OB_TRAILER:
+			_trailer(hx, hz, y0, y1)
+		Island.OB_CANOPY:
+			_canopy(hx, hz, y0, y1)
+		Island.OB_CHURCH:
+			_church(hx, hz, y0, y1)
+		Island.OB_RAIL:
+			_rail(hx, y0, y1, _style)
+		Island.OB_WALL:
+			_mat(CONCRETE)
+			_box(Vector3(0, (y0 + y1) * 0.5, 0), Vector3(hx, (y1 - y0) * 0.5, hz), _c("a9a79d"))
+		Island.OB_LEG:
+			_leg(hx, hz, y0, y1)
+		Island.OB_SIGN:
+			_sign(y0, y1)
+
+
+# ------------------------------------------------------------ parts
+
+func _mat(stuff: int, windows := NONE) -> void:
+	k.tag = Vector2(stuff + windows * 16, _id if windows > 0 or stuff <= BATTENS or stuff == CONCRETE or stuff == SHINGLE else 0.0)
+
+
+func _quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, col: Color, ta := Vector2.ZERO, tb := Vector2.ZERO, tc := Vector2.ZERO, td := Vector2.ZERO) -> void:
+	k.quad(_t * a, _t * b, _t * c, _t * d, col, ta, tb, tc, td)
+
+
+## A box without a floor, measured in metres on its faces.
+func _box(at: Vector3, half: Vector3, col: Color, top := true) -> void:
+	var x0 := at.x - half.x
+	var x1 := at.x + half.x
+	var y0 := at.y - half.y
+	var y1 := at.y + half.y
+	var z0 := at.z - half.z
+	var z1 := at.z + half.z
+	_ring(x0, z0, x1, z1, y0, y1, 0.0, col)
+	if top:
+		_quad(Vector3(x0, y1, z1), Vector3(x1, y1, z1), Vector3(x1, y1, z0), Vector3(x0, y1, z0), col, Vector2(x0, z1), Vector2(x1, z1), Vector2(x1, z0), Vector2(x0, z0))
+
+
+func _slab(at: Vector3, half: Vector3, col: Color) -> void:
+	_box(at, half, col)
+	_quad(at + Vector3(-half.x, -half.y, -half.z), at + Vector3(half.x, -half.y, -half.z), at + Vector3(half.x, -half.y, half.z), at + Vector3(-half.x, -half.y, half.z), col.darkened(0.3))
+
+
+## Four walls. `floor_y` is where up begins, `cell` how wide a window's square is: the
+## walls are measured so that whole ones fit.
+func _ring(x0: float, z0: float, x1: float, z1: float, y0: float, y1: float, floor_y: float, col: Color, cell := 0.0) -> void:
+	var c: Array[Vector2] = [Vector2(x0, z1), Vector2(x1, z1), Vector2(x1, z0), Vector2(x0, z0)]
+	for m in 4:
+		_wall(c[m], c[(m + 1) % 4], y0, y1, floor_y, col, cell)
+
+
+func _wall(a: Vector2, b: Vector2, y0: float, y1: float, floor_y: float, col: Color, cell := 0.0) -> void:
+	var w := a.distance_to(b)
+	if cell > 0.0:
+		w = maxf(roundf(w / cell), 1.0) * cell
+	_quad(Vector3(a.x, y0, a.y), Vector3(b.x, y0, b.y), Vector3(b.x, y1, b.y), Vector3(a.x, y1, a.y), col,
+			Vector2(0, y0 - floor_y), Vector2(w, y0 - floor_y), Vector2(w, y1 - floor_y), Vector2(0, y1 - floor_y))
+
+
+## Walls with windows from `floor_y` up as far as whole floors go, plain ones above
+## and a foundation below.
+func _storeys(hx: float, hz: float, y0: float, y1: float, floor_y: float, each: float, stuff: int, windows: int, col: Color, foot := true) -> void:
+	var top := floor_y + floorf((y1 - floor_y + 0.02) / each) * each
+	var cell := CELL_WIDE[windows]
+	if y0 < floor_y - 0.02:
+		_mat(CONCRETE if foot else stuff)
+		_ring(-hx, -hz, hx, hz, y0, floor_y, floor_y, _c("9a9890") if foot else col)
+	if top > floor_y + 0.1:
+		_mat(stuff, windows)
+		_ring(-hx, -hz, hx, hz, floor_y, top, floor_y, col, cell)
+	if y1 > top + 0.02:
+		_mat(stuff)
+		_ring(-hx, -hz, hx, hz, top, y1, floor_y, col)
+
+
+func _flat(hx: float, hz: float, y: float, col: Color) -> void:
+	_quad(Vector3(-hx, y, hz), Vector3(hx, y, hz), Vector3(hx, y, -hz), Vector3(-hx, y, -hz), col, Vector2(-hx, hz), Vector2(hx, hz), Vector2(hx, -hz), Vector2(-hx, -hz))
+
+
+## A flat roof with a rim round it.
+func _parapet(hx: float, hz: float, y: float, high: float, col: Color, roof: Color) -> void:
+	_mat(PLASTER)
+	k.tag.y = 0.0
+	_flat(hx, hz, y, roof)
+	if level == 2 or high <= 0.0:
+		return
+	var w := 0.16
+	var c: Array[Vector2] = [Vector2(-hx, hz), Vector2(hx, hz), Vector2(hx, -hz), Vector2(-hx, -hz)]
+	for m in 4:
+		var a := c[m]
+		var b := c[(m + 1) % 4]
+		var ia := a - a.sign() * w
+		var ib := b - b.sign() * w
+		_quad(Vector3(a.x, y, a.y), Vector3(b.x, y, b.y), Vector3(b.x, y + high, b.y), Vector3(a.x, y + high, a.y), col)
+		_quad(Vector3(a.x, y + high, a.y), Vector3(b.x, y + high, b.y), Vector3(ib.x, y + high, ib.y), Vector3(ia.x, y + high, ia.y), col.lightened(0.08))
+		if level == 0:
+			_quad(Vector3(ib.x, y, ib.y), Vector3(ia.x, y, ia.y), Vector3(ia.x, y + high, ia.y), Vector3(ib.x, y + high, ib.y), col.darkened(0.12))
+
+
+## A roof with a ridge along x, `rise` high, standing out by `over`. `gable` closes the
+## ends with that wall; otherwise they slope as well.
+func _roof(at: Vector3, hx: float, hz: float, rise: float, over: float, roof: Color, stuff: int, gable: Color, wall_stuff: int, hip := false, turned := false, trim := Color(0, 0, 0, 0)) -> void:
+	var keep := _t
+	_t = _t * Transform3D(Basis(Vector3.UP, PI * 0.5) if turned else Basis.IDENTITY, at)
+	if turned:
+		var s := hx
+		hx = hz
+		hz = s
+	var ex := hx + over
+	var ez := hz + over
+	var drop := -rise * over / hz
+	var up := sqrt(ez * ez + (rise - drop) * (rise - drop))
+	var rx := maxf(hx - hz, 0.0) if hip else ex
+	_mat(stuff)
+	k.tag.y = _id
+	var a := Vector3(-ex, drop, ez)
+	var b := Vector3(ex, drop, ez)
+	var c := Vector3(ex, drop, -ez)
+	var d := Vector3(-ex, drop, -ez)
+	var r0 := Vector3(-rx, rise, 0)
+	var r1 := Vector3(rx, rise, 0)
+	_quad(a, b, r1, r0, roof, Vector2(-ex, 0), Vector2(ex, 0), Vector2(rx, up), Vector2(-rx, up))
+	_quad(c, d, r0, r1, roof, Vector2(-ex, 0), Vector2(ex, 0), Vector2(rx, up), Vector2(-rx, up))
+	if hip:
+		_quad(b, c, r1, r1, roof, Vector2(-ez, 0), Vector2(ez, 0), Vector2(0, up), Vector2(0, up))
+		_quad(d, a, r0, r0, roof, Vector2(-ez, 0), Vector2(ez, 0), Vector2(0, up), Vector2(0, up))
+	else:
+		_mat(wall_stuff)
+		_quad(Vector3(hx, 0, hz), Vector3(hx, 0, -hz), Vector3(hx, rise, 0), Vector3(hx, rise, 0), gable, Vector2(0, 0), Vector2(hz * 2.0, 0), Vector2(hz, rise), Vector2(hz, rise))
+		_quad(Vector3(-hx, 0, -hz), Vector3(-hx, 0, hz), Vector3(-hx, rise, 0), Vector3(-hx, rise, 0), gable, Vector2(0, 0), Vector2(hz * 2.0, 0), Vector2(hz, rise), Vector2(hz, rise))
+	if level == 0 and over > 0.05:
+		# Its underside and the boards along its edges.
+		var t := Vector3(0, -0.16, 0)
+		if trim.a == 0.0:
+			trim = _c("f4f1e8")
+		_mat(PLASTER)
+		k.tag.y = 0.0
+		var under := trim.darkened(0.35)
+		if hip:
+			_quad(d + t, c + t, b + t, a + t, under)
+		else:
+			_quad(r0 + t, r1 + t, b + t, a + t, under)
+			_quad(r1 + t, r0 + t, d + t, c + t, under)
+			for s: float in [-1.0, 1.0]:
+				var e0 := b if s > 0.0 else d
+				var e1 := c if s > 0.0 else a
+				var r := r1 if s > 0.0 else r0
+				_quad(e0 + t, r + t, r, e0, trim)
+				_quad(r + t, e1 + t, e1, r, trim)
+		_quad(a + t, b + t, b, a, trim)
+		_quad(c + t, d + t, d, c, trim)
+		if hip:
+			_quad(b + t, c + t, c, b, trim)
+			_quad(d + t, a + t, a, d, trim)
+	_t = keep
+
+
+## A roof that falls one way, towards -z.
+func _lean_to(x0: float, x1: float, z_low: float, z_high: float, y_low: float, y_high: float, roof: Color, stuff: int) -> void:
+	_mat(stuff)
+	k.tag.y = _id
+	var l := absf(z_high - z_low)
+	var a := Vector3(x1, y_low, z_low)
+	var b := Vector3(x0, y_low, z_low)
+	var c := Vector3(x0, y_high, z_high)
+	var d := Vector3(x1, y_high, z_high)
+	if z_low > z_high:
+		_quad(b, a, d, c, roof, Vector2(x0, 0), Vector2(x1, 0), Vector2(x1, l), Vector2(x0, l))
+	else:
+		_quad(a, b, c, d, roof, Vector2(x1, 0), Vector2(x0, 0), Vector2(x0, l), Vector2(x1, l))
+	if level == 0:
+		_mat(PLASTER)
+		k.tag.y = 0.0
+		var t := Vector3(0, -0.14, 0)
+		var trim := _c("f4f1e8")
+		if z_low > z_high:
+			_quad(b + t, a + t, a, b, trim)
+			_quad(c + t, d + t, a + t, b + t, trim.darkened(0.35))
+		else:
+			_quad(a + t, b + t, b, a, trim)
+			_quad(d + t, c + t, b + t, a + t, trim.darkened(0.35))
+		_quad(d + t, a + t, a, d, trim)
+		_quad(a + t, d + t, d, a, trim)
+		_quad(b + t, c + t, c, b, trim)
+		_quad(c + t, b + t, b, c, trim)
+
+
+func _post(at: Vector3, r: float, high: float, col: Color, sides := 4) -> void:
+	if sides == 4:
+		_box(at + Vector3(0, high * 0.5, 0), Vector3(r, high * 0.5, r), col, false)
+	else:
+		k.column(_t * Transform3D(Basis.IDENTITY, at), r, r * 0.88, high, sides, col, false)
+
+
+## A door in the front wall, with its frame, a step and a lamp beside it.
+func _door(x: float, z: float, floor_y: float, col: Color, wide := 0.52, tall := 2.15, glass := false) -> void:
+	if level > 0:
+		if level == 1:
+			_mat(PLASTER)
+			k.tag.y = 0.0
+			_quad(Vector3(x + wide, floor_y, z - 0.03), Vector3(x - wide, floor_y, z - 0.03), Vector3(x - wide, floor_y + tall, z - 0.03), Vector3(x + wide, floor_y + tall, z - 0.03), col)
+		return
+	_mat(PLASTER)
+	k.tag.y = 0.0
+	var trim := _c("f4f1e8")
+	_box(Vector3(x, floor_y + tall * 0.5 + 0.08, z - 0.03), Vector3(wide + 0.24, tall * 0.5 + 0.1, 0.045), trim)
+	_box(Vector3(x, floor_y + tall * 0.5, z - 0.06), Vector3(wide, tall * 0.5, 0.045), col)
+	for s: float in [-0.5, 0.5]:
+		_box(Vector3(x + s * wide, floor_y + tall * 0.27, z - 0.09), Vector3(wide * 0.32, tall * 0.17, 0.025), col.darkened(0.14))
+		if glass:
+			_mat(GLASS)
+		_box(Vector3(x + s * wide, floor_y + tall * 0.7, z - 0.09), Vector3(wide * 0.32, tall * 0.2, 0.025), _c("2a2d2f") if glass else col.darkened(0.14))
+		_mat(PLASTER)
+		k.tag.y = 0.0
+	_box(Vector3(x + wide * 0.8, floor_y + 1.0, z - 0.13), Vector3(0.03, 0.03, 0.04), _c("c9c4b6"))
+	_mat(CONCRETE)
+	_box(Vector3(x, floor_y - 0.35, z - 0.5), Vector3(wide + 0.3, 0.33, 0.5), _c("b9b6ab"))
+	_box(Vector3(x, floor_y - 0.5, z - 1.1), Vector3(wide + 0.3, 0.33, 0.3), _c("b9b6ab"))
+	_mat(GLOW)
+	_box(Vector3(x + wide + 0.42, floor_y + 1.95, z - 0.1), Vector3(0.06, 0.1, 0.07), _c("ffe2a0"))
+
+
+func _chimney(x: float, z: float, y0: float, y1: float, col: Color, stuff := BRICK, half := 0.42) -> void:
+	if level == 2:
+		return
+	_mat(stuff)
+	_box(Vector3(x, (y0 + y1) * 0.5, z), Vector3(half, (y1 - y0) * 0.5, half * 0.75), col)
+	if level == 0:
+		_box(Vector3(x, y1 + 0.06, z), Vector3(half + 0.07, 0.07, half * 0.75 + 0.07), col.lightened(0.15))
+		_box(Vector3(x, y1 + 0.22, z), Vector3(half * 0.4, 0.12, half * 0.35), _c("3d4244"))
+
+
+## Shutters left and right of the windows in the front wall.
+func _shutters(hx: float, z: float, floor_y: float, each: float, floors: int, cell: float, col: Color, but := -1) -> void:
+	if level > 0:
+		return
+	_mat(BOARDS)
+	k.tag.y = 0.0
+	var n := maxi(roundi(hx * 2.0 / cell), 1)
+	var w := hx * 2.0 / n
+	for f in floors:
+		for m in n:
+			if f == 0 and m == but:
+				continue
+			var x := -hx + (m + 0.5) * w
+			for s: float in [-1.0, 1.0]:
+				_box(Vector3(x + s * w * 0.29, floor_y + each * (f + 0.55), z - 0.03), Vector3(w * 0.055, each * 0.26, 0.03), col)
+
+
+## A railing from one place to another.
+func _fence(a: Vector3, b: Vector3, high: float, col: Color, solid := false) -> void:
+	if level > 0:
+		return
+	_mat(PLASTER)
+	k.tag.y = 0.0
+	var d := b - a
+	var n := maxi(roundi(d.length() / 0.16), 2) if not solid else 1
+	var side := Vector3(d.z, 0, -d.x).normalized() * 0.03
+	var up := Vector3(0, high, 0)
+	for y: float in ([high, 0.12] if not solid else [high]):
+		var t := Vector3(0, y, 0)
+		_quad(a + t - side, a + t + side, b + t + side, b + t - side, col)
+		_quad(a + t - Vector3(0, 0.05, 0) + side, b + t - Vector3(0, 0.05, 0) + side, b + t + side, a + t + side, col)
+		_quad(b + t - Vector3(0, 0.05, 0) - side, a + t - Vector3(0, 0.05, 0) - side, a + t - side, b + t - side, col)
+	if solid:
+		_quad(a + side, b + side, b + side + up, a + side + up, col)
+		_quad(b - side, a - side, a - side + up, b - side + up, col)
+		return
+	var step := d / n
+	var along := d.normalized() * 0.018
+	for m in n + 1:
+		var p := a + step * m
+		_quad(p - along + side * 0.4, p + along + side * 0.4, p + along + side * 0.4 + up, p - along + side * 0.4 + up, col)
+		_quad(p + along - side * 0.4, p - along - side * 0.4, p - along - side * 0.4 + up, p + along - side * 0.4 + up, col)
+
+
+## How many whole windows the front has, and the middle of the one nearest to `x`.
+func _between_windows(hx: float, cell: float, x: float) -> float:
+	var n := maxi(roundi(hx * 2.0 / cell), 1)
+	var m := clampi(int((x + hx) / (hx * 2.0) * n), 0, n - 1)
+	return -hx + (m + 0.5) * hx * 2.0 / n
+
+
+# ------------------------------------------------------------ homes
+
+func _house(_o: int, hx: float, hz: float, y0: float, y1: float, floors: int, look: int) -> void:
+	var part := look & PART != 0
+	var turned := look & TURNED != 0
+	var each := 2.9
+	var eaves := 0.4
+	if _style == VICTORIAN and not part and hz > 6.9 or _style == VICTORIAN and floors == 3:
+		each = 3.1
+		eaves = 0.8
+	# What stands beside a house may be lower: as many floors as fit above the ground.
+	var ground := y0 + 0.6
+	floors = clampi(roundi((y1 - eaves - ground) / each), 1, maxi(floors, 1))
+	var floor_y := y1 - eaves - floors * each
+	var stuff := PLASTER
+	var windows := SASH
+	var col := _of(STUCCO, _pal)
+	var trim := _of(TRIM, _pal >> 2)
+	var roof := _of(DARK_ROOF, _chance >> 3)
+	var roof_stuff := ROOFING
+	var pitch := 0.42
+	var over := 0.55
+	var hip := false
+	var gable_stuff := -1
+	match _style:
+		RANCH:
+			stuff = [PLASTER, BOARDS, BATTENS, BRICK][_chance & 3]
+			col = _of(BRICKS, _pal) if stuff == BRICK else (_of(STUCCO, _pal) if stuff == PLASTER else _of(WOOD, _pal))
+			pitch = 0.3
+			over = 0.75
+			hip = _chance & 12 == 0
+		CRAFTSMAN:
+			stuff = SHINGLE if _chance & 1 == 0 else BOARDS
+			col = _of(WOOD, _pal)
+			pitch = 0.46
+			over = 0.8
+			turned = not turned if hz > hx else turned
+			gable_stuff = SHINGLE
+		COLONIAL:
+			stuff = BRICK if _chance & 3 == 0 else BOARDS
+			col = _of(BRICKS, _pal) if stuff == BRICK else (_c("f1efe8") if _chance & 4 else _of(WOOD, _pal))
+			trim = _c("f4f1e8")
+			pitch = 0.55
+			over = 0.35
+		SPANISH:
+			col = _of(STUCCO, _pal)
+			trim = _c("4b4038")
+			roof = _of(CLAY, _chance >> 3)
+			roof_stuff = TILES
+			pitch = 0.32
+			over = 0.45
+			hip = _chance & 2 == 0
+		MODERN:
+			col = [_c("f4f1e8"), _c("e8e4d8"), _c("9b9a94"), _c("cfc9b8"), _c("54616a")][_pal % 5]
+			windows = WIDE
+			trim = _c("1c2022")
+		VICTORIAN:
+			stuff = BOARDS
+			col = _of(LADIES, _pal)
+			trim = _c("f4f1e8")
+			windows = TALL
+			pitch = 0.9
+			over = 0.35
+			turned = hz > hx
+			gable_stuff = SHINGLE
+		BUNGALOW:
+			stuff = [PLASTER, BOARDS, SHINGLE][_chance % 3]
+			col = _of(PASTEL if _chance & 8 else WOOD, _pal)
+			pitch = 0.4
+			hip = _chance & 1 == 0
+			over = 0.7
+		STILTS:
+			stuff = BOARDS if _chance & 1 else BATTENS
+			col = _of(PASTEL, _pal)
+			trim = _c("f4f1e8")
+			windows = WIDE if _chance & 2 else SASH
+			roof = [_c("9da3a4"), _c("54616a"), _c("b33a2c"), _c("b0b4b4")][_chance >> 4 & 3]
+			roof_stuff = RIBBED
+			pitch = 0.36
+			over = 0.8
+		FARMHOUSE:
+			stuff = BOARDS
+			col = _c("f1efe8") if _chance & 3 else _of(WOOD, _pal)
+			trim = _c("f4f1e8") if _chance & 4 else _c("1c2022")
+			roof = _c("3d4244") if _chance & 8 else _c("9da3a4")
+			roof_stuff = RIBBED
+			pitch = 0.75
+			over = 0.45
+		MANSION:
+			stuff = PLASTER if _chance & 1 else STONE
+			col = _of(STUCCO, _pal)
+			windows = SASH
+			hip = true
+			pitch = 0.5
+			over = 0.6
+			if _chance & 2:
+				roof = _of(CLAY, _chance >> 3)
+				roof_stuff = TILES
+		_:
+			stuff = LOGS
+			col = [_c("8d7358"), _c("6d5a45"), _c("a57d63")][_pal % 3]
+			trim = _c("3a3f42") if _chance & 1 else _c("5a4636")
+			pitch = 0.85
+			over = 0.7
+			roof = [_c("3d4244"), _c("4b4038"), _c("8a3a2c"), _c("44503f")][_chance >> 4 & 3]
+			roof_stuff = RIBBED if _chance & 4 else ROOFING
+	col.a = trim.get_luminance()
+	if _style == MODERN:
+		_modern(hx, hz, y0, y1, floor_y, floors, each, stuff, windows, col, part)
+		return
+	if _style == STILTS and not part:
+		_on_stilts(hx, hz, y0, y1, floor_y, floors, each, stuff, windows, col, roof, pitch, over)
+		return
+	_storeys(hx, hz, y0, y1, floor_y, each, stuff, windows, col)
+	var width := hx if turned else hz
+	var rise := width * pitch
+	if gable_stuff < 0:
+		gable_stuff = stuff
+	_roof(Vector3(0, y1, 0), hx, hz, rise, over if not part or level < 2 else 0.3, roof, roof_stuff, col, gable_stuff, hip, turned, trim)
+	if level == 2 or part:
+		if level == 0 and part and _style == SPANISH and turned: # a round-headed window
+			_mat(PLASTER)
+			k.tag.y = 0.0
+			_box(Vector3(0, floor_y + 2.7, -hz - 0.04), Vector3(0.9, 0.08, 0.05), _c("6d5a45"))
+		return
+	var side := 1.0 if _chance & 16 else -1.0
+	var door := _of(DOORS, _pal >> 1)
+	var cell := CELL_WIDE[windows]
+	match _style:
+		RANCH:
+			var x := _between_windows(hx, cell, side * -hx * 0.2)
+			_door(x, -hz, floor_y, door, 0.52, 2.12, _chance & 32 == 0)
+			_porch_roof(x, hz, 1.9, 1.5, floor_y, roof, roof_stuff, trim, 2)
+			_chimney(side * -hx * 0.62, hz * 0.2, y1, y1 + rise + 0.7, _of(BRICKS, _pal))
+			if stuff == BATTENS or stuff == BOARDS: # a skirt of stone along the front
+				if level == 0:
+					_mat(STONE)
+					_box(Vector3(0, floor_y + 0.3, -hz - 0.04), Vector3(hx * 0.98, 0.42, 0.05), _c("a9a79d"))
+			_shutters(hx, -hz, floor_y, each, 1, cell, door, clampi(int((x + hx) / (hx * 2.0) * maxi(roundi(hx * 2.0 / cell), 1)), 0, 9))
+		CRAFTSMAN, BUNGALOW:
+			var x := _between_windows(hx, cell, side * hx * 0.3)
+			_door(x, -hz, floor_y, door, 0.52, 2.15, true)
+			var deep := 2.3
+			var wide := hx * (0.98 if _style == CRAFTSMAN or _chance & 64 else 0.55)
+			var mid := 0.0 if wide > hx * 0.9 else side * (hx - wide)
+			_porch(mid, wide, hz, deep, floor_y, y1 if floors == 1 else floor_y + each, roof, roof_stuff, _c("f4f1e8"), true)
+			_chimney(-side * (hx + 0.2), 0.0, y0, y1 + rise * 0.72 + 0.8, _of(BRICKS, _pal >> 1), STONE if _chance & 32 else BRICK, 0.5)
+			if _style == CRAFTSMAN and floors == 1 and _chance & 128: # a dormer
+				_dormer(0.0, hx, hz, y1, rise, turned, roof, roof_stuff, col)
+		COLONIAL:
+			var x := _between_windows(hx, cell, 0.0)
+			_door(x, -hz, floor_y, door, 0.56, 2.3)
+			_shutters(hx, -hz, floor_y, each, floors, cell, [_c("2f4a44"), _c("1c2022"), _c("8a3a2c"), _c("54616a")][_pal & 3], clampi(int((x + hx) / (hx * 2.0) * maxi(roundi(hx * 2.0 / cell), 1)), 0, 9))
+			_porch_roof(x, hz, 1.25, 1.2, floor_y, roof, roof_stuff, _c("f4f1e8"), 8)
+			_chimney(side * (hx - 0.6), 0.0, y1, y1 + rise + 0.9, _of(BRICKS, _pal))
+			if _chance & 64 and level == 0:
+				for s: float in [-0.5, 0.5]:
+					_dormer(s * hx * 1.1, hx, hz, y1, rise, turned, roof, roof_stuff, col)
+		SPANISH:
+			var x := _between_windows(hx, cell, -side * hx * 0.25)
+			_door(x, -hz, floor_y, _c("6d5a45"), 0.6, 2.3)
+			if level == 0: # an arch over the door, beams that stick out of the wall
+				_mat(PLASTER)
+				for m in 7:
+					var a := PI * m / 6.0
+					_box(Vector3(x - cos(a) * 0.95, floor_y + 2.2 + sin(a) * 0.62, -hz - 0.1), Vector3(0.2, 0.13, 0.12), col.lightened(0.1))
+				k.tag.y = 0.0
+				if floors == 2:
+					var bx := _between_windows(hx, cell, side * hx * 0.4)
+					_box(Vector3(bx, floor_y + each - 0.02, -hz - 0.5), Vector3(1.3, 0.07, 0.5), _c("6d5a45"))
+					_fence(Vector3(bx + 1.28, floor_y + each + 0.05, -hz - 0.97), Vector3(bx - 1.28, floor_y + each + 0.05, -hz - 0.97), 0.95, _c("1c2022"))
+					_fence(Vector3(bx + 1.28, floor_y + each + 0.05, -hz), Vector3(bx + 1.28, floor_y + each + 0.05, -hz - 0.97), 0.95, _c("1c2022"))
+					_fence(Vector3(bx - 1.28, floor_y + each + 0.05, -hz - 0.97), Vector3(bx - 1.28, floor_y + each + 0.05, -hz), 0.95, _c("1c2022"))
+				else:
+					for m in int(hx * 2.0 / 1.1):
+						_box(Vector3(-hx + 0.5 + m * 1.1, y1 - 0.42, -hz - 0.14), Vector3(0.07, 0.07, 0.16), _c("6d5a45"))
+			_chimney(side * hx * 0.55, 0.2, y1, y1 + rise + 0.7, col, PLASTER)
+		VICTORIAN:
+			_bay(side, hx, hz, floor_y, floors, each, col, y1)
+			var x := -side * hx * 0.55
+			_door(x, -hz, floor_y, door, 0.5, 2.4, true)
+			if level == 0:
+				_mat(PLASTER)
+				k.tag.y = 0.0
+				_box(Vector3(x, floor_y + 2.95, -hz - 0.45), Vector3(0.95, 0.09, 0.5), _c("f4f1e8"))
+				for s: float in [-1.0, 1.0]:
+					_post(Vector3(x + s * 0.8, floor_y - 0.1, -hz - 0.8), 0.07, 3.0, _c("f4f1e8"), 6)
+				# A cornice with little brackets.
+				_box(Vector3(0, y1 - 0.12, -hz - 0.12), Vector3(hx + 0.05, 0.12, 0.16), _c("f4f1e8"))
+				for m in int(hx * 2.0 / 0.7):
+					_box(Vector3(-hx + 0.35 + m * 0.7, y1 - 0.36, -hz - 0.08), Vector3(0.06, 0.13, 0.1), _c("f4f1e8"))
+				if turned: # a pattern in the gable
+					_box(Vector3(0, y1 + rise * 0.36, -hz - 0.05), Vector3(0.45, 0.5, 0.05), _c("f4f1e8"))
+					_mat(GLASS)
+					_box(Vector3(0, y1 + rise * 0.36, -hz - 0.08), Vector3(0.33, 0.38, 0.05), _c("2a2d2f"))
+			_chimney(-side * hx * 0.6, hz * 0.4, y1, y1 + rise * 0.6 + 1.0, _of(BRICKS, _pal), BRICK, 0.34)
+		FARMHOUSE:
+			var x := _between_windows(hx, cell, 0.0)
+			_door(x, -hz, floor_y, door, 0.52, 2.15)
+			_porch(0.0, hx * 1.0, hz, 2.2, floor_y, floor_y + each, roof, roof_stuff, _c("f4f1e8"), false)
+			# A gable across the front.
+			_roof(Vector3(0, y1, -hz * 0.5), hx * 0.4, hz * 0.52, hx * 0.4 * 0.95, 0.35, roof, roof_stuff, col, BOARDS, false, true, trim)
+			_chimney(side * hx * 0.7, 0.0, y1, y1 + rise + 0.6, _of(BRICKS, _pal))
+		MANSION:
+			var x := _between_windows(hx, cell, 0.0)
+			_door(x, -hz, floor_y, door, 0.95, 2.7, true)
+			if level < 2: # a portico as high as the house
+				var deep := 2.2
+				_mat(CONCRETE)
+				_box(Vector3(x, floor_y - 0.4, -hz - deep * 0.5), Vector3(3.0, 0.42, deep * 0.5), _c("b9b6ab"))
+				_mat(PLASTER)
+				k.tag.y = 0.0
+				for m in 4:
+					var px := x - 2.6 + m * 1.733
+					_post(Vector3(px, floor_y, -hz - deep + 0.3), 0.19, floors * each - 0.4, _c("f4f1e8"), 8 if level == 0 else 4)
+				_box(Vector3(x, y1 - 0.55, -hz - deep * 0.5), Vector3(3.05, 0.25, deep * 0.5), _c("f4f1e8"))
+				_roof(Vector3(x, y1 - 0.3, -hz - deep * 0.5 + 0.6), 3.05, deep * 0.5 + 0.6, 1.35, 0.15, roof, roof_stuff, _c("f4f1e8"), PLASTER, false, true)
+			for s: float in [-1.0, 1.0]:
+				_chimney(s * hx * 0.72, 0.3, y1, y1 + rise + 0.5, _of(BRICKS, _pal), STONE)
+			_pool(hx, hz, side)
+		CABIN:
+			var x := _between_windows(hx, cell, side * hx * 0.2)
+			_door(x, -hz, floor_y, door, 0.5, 2.05)
+			_porch(0.0, hx * 0.96, hz, 1.9, floor_y, floor_y + each, roof, roof_stuff, _c("8d7358"), false)
+			_chimney(-side * (hx + 0.3), 0.0, y0, y1 + rise * 0.8 + 1.0, _c("9b9a94"), STONE, 0.55)
+	if level == 0:
+		_bits(hx, hz, y1, floor_y, rise, side)
+
+
+## Small things that everybody has: a box for the air conditioning, a dish, a meter.
+func _bits(hx: float, hz: float, y1: float, floor_y: float, _rise: float, side: float) -> void:
+	_mat(PLASTER)
+	k.tag.y = 0.0
+	if _chance & 3 != 0:
+		_box(Vector3(side * hx * 0.5, floor_y + 0.2, hz + 0.55), Vector3(0.45, 0.42, 0.36), _c("b0b4b4"))
+		_box(Vector3(side * hx * 0.5, floor_y + 0.64, hz + 0.55), Vector3(0.36, 0.02, 0.28), _c("3d4244"))
+	_box(Vector3(side * (hx + 0.06), floor_y + 1.3, hz * 0.6), Vector3(0.07, 0.24, 0.16), _c("7f8b8f"))
+	if _chance & 24 == 8:
+		k.column(_t * Transform3D(Basis(Vector3.RIGHT, -1.1), Vector3(-side * hx * 0.8, y1 + 0.35, -hz - 0.2)), 0.05, 0.36, 0.1, 9, _c("b0b4b4"))
+	# A back door.
+	_box(Vector3(-side * hx * 0.35, floor_y + 1.05, hz + 0.03), Vector3(0.62, 1.12, 0.05), _c("f4f1e8"))
+	_mat(GLASS)
+	_box(Vector3(-side * hx * 0.35, floor_y + 1.05, hz + 0.06), Vector3(0.5, 1.0, 0.05), _c("2a2d2f"))
+
+
+## A small roof on posts over a door.
+func _porch_roof(x: float, hz: float, wide: float, deep: float, floor_y: float, roof: Color, stuff: int, trim: Color, sides: int) -> void:
+	if level == 2:
+		return
+	_roof(Vector3(x, floor_y + 2.75, -hz - deep * 0.5), wide, deep * 0.5, wide * 0.4, 0.12, roof, stuff, _c("f4f1e8"), PLASTER, false, true, trim)
+	if level > 0:
+		return
+	_mat(PLASTER)
+	k.tag.y = 0.0
+	for s: float in [-1.0, 1.0]:
+		_post(Vector3(x + s * (wide - 0.12), floor_y - 0.4, -hz - deep + 0.14), 0.08 if sides < 8 else 0.12, 3.15, _c("f4f1e8"), 4 if sides < 8 else 8)
+
+
+## A covered porch along the front.
+func _porch(mid: float, wide: float, hz: float, deep: float, floor_y: float, y_wall: float, roof: Color, stuff: int, trim: Color, stout: bool) -> void:
+	if level == 2:
+		return
+	var z := -hz - deep
+	_lean_to(mid - wide - 0.25, mid + wide + 0.25, z - 0.3, -hz, y_wall - 0.55, y_wall + 0.12, roof, stuff)
+	_mat(PLANKS)
+	_box(Vector3(mid, floor_y - 0.42, -hz - deep * 0.5), Vector3(wide, 0.41, deep * 0.5), _c("9b9a94"))
+	var n := clampi(roundi(wide * 2.0 / 2.7), 1, 5)
+	_mat(PLASTER)
+	k.tag.y = 0.0
+	for m in n + 1:
+		var x := mid - wide + 0.16 + m * (wide * 2.0 - 0.32) / n
+		if level == 1:
+			_post(Vector3(x, floor_y, z + 0.16), 0.09, y_wall - 0.5 - floor_y, trim)
+			continue
+		if stout:
+			_mat(STONE)
+			_box(Vector3(x, floor_y + 0.45, z + 0.18), Vector3(0.24, 0.5, 0.24), _c("a9a79d"))
+			_mat(PLASTER)
+			k.tag.y = 0.0
+			_box(Vector3(x, floor_y + 0.95 + (y_wall - floor_y - 1.45) * 0.5, z + 0.18), Vector3(0.12, (y_wall - floor_y - 1.45) * 0.5, 0.12), trim, false)
+		else:
+			_post(Vector3(x, floor_y, z + 0.16), 0.065, y_wall - 0.5 - floor_y, trim)
+	if level == 0:
+		_box(Vector3(mid, y_wall - 0.6, z + 0.16), Vector3(wide, 0.1, 0.07), trim)
+		var gap := 0.75
+		var x_door := clampf(0.3 * wide * (1.0 if _chance & 16 else -1.0), -wide + 1.0, wide - 1.0)
+		_fence(Vector3(mid + wide - 0.2, floor_y, z + 0.16), Vector3(mid + x_door + gap, floor_y, z + 0.16), 0.85, trim)
+		_fence(Vector3(mid + x_door - gap, floor_y, z + 0.16), Vector3(mid - wide + 0.2, floor_y, z + 0.16), 0.85, trim)
+		_mat(PLANKS)
+		_box(Vector3(mid + x_door, floor_y - 0.5, z - 0.18), Vector3(gap, 0.36, 0.2), _c("9b9a94"))
+
+
+func _dormer(x: float, _hx: float, hz: float, y1: float, rise: float, turned: bool, roof: Color, stuff: int, col: Color) -> void:
+	if turned or level > 0:
+		return
+	var y := y1 + rise * 0.22
+	var z := -hz * 0.62
+	_mat(BOARDS, SASH)
+	_ring(x - 0.8, z - 0.1, x + 0.8, z + hz * 0.55, y, y + 1.35, y - 0.62, col, 3.1)
+	_roof(Vector3(x, y + 1.3, z + hz * 0.22), 0.8, hz * 0.32, 0.55, 0.18, roof, stuff, col, BOARDS, false, true)
+
+
+## Windows that stand out from the front, all the way up.
+func _bay(side: float, hx: float, hz: float, floor_y: float, floors: int, each: float, col: Color, y1: float) -> void:
+	if level == 2:
+		return
+	var x := side * hx * 0.42
+	var w := hx * 0.44
+	var d := 0.75
+	var top := floor_y + floors * each - 0.05
+	var a := Vector2(x + w, -hz)
+	var b := Vector2(x + w * 0.55, -hz - d)
+	var c := Vector2(x - w * 0.55, -hz - d)
+	var e := Vector2(x - w, -hz)
+	_mat(BOARDS, TALL)
+	for p: Array in [[a, b], [b, c], [c, e]]:
+		_wall(p[0], p[1], floor_y, top, floor_y, col, 2.0)
+	_mat(BOARDS)
+	for p: Array in [[a, b], [b, c], [c, e]]:
+		_wall(p[0], p[1], floor_y - 1.3, floor_y, floor_y, col.darkened(0.15))
+	_mat(ROOFING)
+	var tip := Vector3(x, minf(top + 0.75, y1 + 0.5), -hz)
+	for p: Array in [[a, b], [b, c], [c, e]]:
+		k.tri(_t * Vector3(p[0].x, top, p[0].y), _t * Vector3(p[1].x, top, p[1].y), _t * tip, _c("4b4038"))
+	if level == 0:
+		_mat(PLASTER)
+		k.tag.y = 0.0
+		for f in floors + 1:
+			var y := floor_y + f * each - 0.06
+			for p: Array in [[a, b], [b, c], [c, e]]:
+				var n: Vector2 = ((p[1] as Vector2) - p[0]).orthogonal().normalized() * 0.05
+				_quad(Vector3(p[0].x + n.x, y - 0.1, p[0].y + n.y), Vector3(p[1].x + n.x, y - 0.1, p[1].y + n.y), Vector3(p[1].x + n.x, y + 0.1, p[1].y + n.y), Vector3(p[0].x + n.x, y + 0.1, p[0].y + n.y), _c("f4f1e8"))
+
+
+## White boxes, much glass, a roof that reaches out and a wall of wood.
+func _modern(hx: float, hz: float, y0: float, y1: float, floor_y: float, floors: int, each: float, stuff: int, windows: int, col: Color, part: bool) -> void:
+	var side := 1.0 if _chance & 16 else -1.0
+	if level == 2:
+		_storeys(hx, hz, y0, y1, floor_y, each, stuff, windows, col)
+		_parapet(hx, hz, y1, 0.0, col, _c("b9b6ab"))
+		return
+	_storeys(hx, hz, y0, y1, floor_y, each, stuff, windows, col)
+	_mat(PLASTER)
+	k.tag.y = 0.0
+	if _chance & 1 or part:
+		_parapet(hx, hz, y1, 0.35, col, _c("b9b6ab"))
+	else: # a thin roof that reaches far out
+		_slab(Vector3(0, y1 + 0.1, -0.35), Vector3(hx + 0.9, 0.13, hz + 0.9), _c("e8e4d8") if _chance & 2 else _c("2a2d2f"))
+	if part:
+		return
+	# One strip of the front is clad in wood, or stone.
+	var w := hx * 0.3
+	var x := side * (hx - w)
+	_mat(PLANKS if _chance & 4 else STONE)
+	_box(Vector3(x, (floor_y + y1) * 0.5, -hz - 0.06), Vector3(w, (y1 - floor_y) * 0.5 + 0.1, 0.1), _c("a57d63") if _chance & 4 else _c("9b9a94"))
+	_door(x, -hz - 0.12, floor_y, _of(DOORS, _pal >> 1), 0.6, 2.4, true)
+	if floors > 1: # a balcony with a wall of glass
+		var bx := -side * hx * 0.32
+		_mat(PLASTER)
+		k.tag.y = 0.0
+		_slab(Vector3(bx, floor_y + each - 0.05, -hz - 0.75), Vector3(hx * 0.62, 0.1, 0.75), _c("e8e4d8"))
+		if level == 0:
+			_mat(GLASS)
+			for p: Array in [[Vector3(bx + hx * 0.6, 0, -hz - 1.45), Vector3(bx - hx * 0.6, 0, -hz - 1.45)], [Vector3(bx + hx * 0.6, 0, -hz), Vector3(bx + hx * 0.6, 0, -hz - 1.45)], [Vector3(bx - hx * 0.6, 0, -hz - 1.45), Vector3(bx - hx * 0.6, 0, -hz)]]:
+				var up := Vector3(0, floor_y + each + 0.05, 0)
+				_fence((p[0] as Vector3) + up, (p[1] as Vector3) + up, 1.0, _c("54616a"), true)
+	if level == 0:
+		_mat(CONCRETE)
+		_box(Vector3(-side * hx * 0.3, floor_y - 0.34, hz + 1.3), Vector3(hx * 0.6, 0.33, 1.3), _c("b9b6ab"))
+		_mat(PLASTER)
+		k.tag.y = 0.0
+		for m in 1 + (_chance >> 6): # panels that catch the sun
+			_quad(Vector3(-hx * 0.6 + m * 1.5, y1 + 0.42, 0.9), Vector3(-hx * 0.6 + m * 1.5 + 1.35, y1 + 0.42, 0.9), Vector3(-hx * 0.6 + m * 1.5 + 1.35, y1 + 0.95, -0.7), Vector3(-hx * 0.6 + m * 1.5, y1 + 0.95, -0.7), _c("244056"))
+	_pool(hx, hz, side)
+
+
+## Up on posts by the beach, with a deck in front and stairs.
+func _on_stilts(hx: float, hz: float, y0: float, y1: float, floor_y: float, floors: int, each: float, stuff: int, windows: int, col: Color, roof: Color, pitch: float, over: float) -> void:
+	var up := floor_y + (each if floors > 1 else 0.0)
+	var white := _c("f4f1e8")
+	if floors > 1: # the space underneath, behind a lattice
+		_mat(BATTENS)
+		_ring(-hx, -hz, hx, hz, y0, up, floor_y, _c("8d7358"))
+	_storeys(hx, hz, up, y1, up, each, stuff, windows, col)
+	_roof(Vector3(0, y1, 0), hx, hz, (hx if hz > hx else hz) * pitch, over, roof, RIBBED, col, stuff, _chance & 8 != 0, hz > hx)
+	if level == 2:
+		return
+	var deep := 1.9
+	_mat(PLANKS)
+	_slab(Vector3(0, up - 0.1, -hz - deep * 0.5), Vector3(hx, 0.1, deep * 0.5), _c("a57d63"))
+	_mat(PLASTER)
+	k.tag.y = 0.0
+	for m in 4:
+		_post(Vector3(-hx + 0.12 + m * (hx * 2.0 - 0.24) / 3.0, y0, -hz - deep + 0.15), 0.11, up - y0 - 0.1, _c("8d7358"), 4)
+	_door(_between_windows(hx, CELL_WIDE[windows], 0.0), -hz, up, _of(DOORS, _pal), 0.8, 2.15, true)
+	if level > 0:
+		return
+	_fence(Vector3(hx - 0.05, up, -hz - deep + 0.05), Vector3(-hx + 1.1, up, -hz - deep + 0.05), 0.95, white)
+	_fence(Vector3(hx - 0.05, up, -hz), Vector3(hx - 0.05, up, -hz - deep + 0.05), 0.95, white)
+	if floors > 1: # stairs down the side
+		_mat(PLANKS)
+		for m in 10:
+			_box(Vector3(-hx - 0.55, up - 0.29 * (m + 0.5), -hz - deep + 0.5 + m * 0.3), Vector3(0.5, 0.05, 0.17), _c("a57d63"))
+		_mat(GARAGE_DOOR)
+		_garage_door(0.0, -hz, floor_y - 0.05, minf(hx * 0.7, 2.6), 2.3, white)
+
+
+func _garage_door(x: float, z: float, y: float, half: float, high: float, col: Color) -> void:
+	_mat(GARAGE_DOOR)
+	_quad(Vector3(x + half, y, z - 0.05), Vector3(x - half, y, z - 0.05), Vector3(x - half, y + high, z - 0.05), Vector3(x + half, y + high, z - 0.05), col, Vector2(0, 0), Vector2(half * 2.0, 0), Vector2(half * 2.0, high), Vector2(0, high))
+	if level > 0:
+		return
+	_mat(PLASTER)
+	k.tag.y = 0.0
+	var trim := _c("f4f1e8")
+	for s: float in [-1.0, 1.0]:
+		_box(Vector3(x + s * (half + 0.09), y + high * 0.5, z - 0.05), Vector3(0.09, high * 0.5 + 0.15, 0.06), trim)
+	_box(Vector3(x, y + high + 0.08, z - 0.05), Vector3(half + 0.18, 0.09, 0.06), trim)
+
+
+## The garage of a home, always with its door to the street.
+func _garage(hx: float, hz: float, y0: float, y1: float, look: int) -> void:
+	var col := _of(STUCCO, _pal)
+	var roof := _of(DARK_ROOF, _chance >> 3)
+	var roof_stuff := ROOFING
+	var stuff := PLASTER
+	var pitch := 0.4
+	match _style:
+		RANCH:
+			stuff = [PLASTER, BOARDS, BATTENS, BRICK][_chance & 3]
+			col = _of(BRICKS, _pal) if stuff == BRICK else (_of(STUCCO, _pal) if stuff == PLASTER else _of(WOOD, _pal))
+			pitch = 0.3
+		SPANISH:
+			roof = _of(CLAY, _chance >> 3)
+			roof_stuff = TILES
+			pitch = 0.32
+		MODERN:
+			col = [_c("f4f1e8"), _c("e8e4d8"), _c("9b9a94"), _c("cfc9b8"), _c("54616a")][_pal % 5]
+		COLONIAL:
+			stuff = BRICK if _chance & 3 == 0 else BOARDS
+			col = _of(BRICKS, _pal) if stuff == BRICK else (_c("f1efe8") if _chance & 4 else _of(WOOD, _pal))
+		VICTORIAN:
+			stuff = BOARDS
+			col = _of(LADIES, _pal)
+			pitch = 0.7
+		MANSION:
+			stuff = PLASTER if _chance & 1 else STONE
+			if _chance & 2:
+				roof = _of(CLAY, _chance >> 3)
+				roof_stuff = TILES
+		FARMHOUSE:
+			stuff = BOARDS
+			col = _c("f1efe8") if _chance & 3 else _of(WOOD, _pal)
+			roof = _c("3d4244") if _chance & 8 else _c("9da3a4")
+			roof_stuff = RIBBED
+			pitch = 0.7
+		BUNGALOW:
+			stuff = [PLASTER, BOARDS, SHINGLE][_chance % 3]
+			col = _of(PASTEL if _chance & 8 else WOOD, _pal)
+		_:
+			stuff = SHINGLE if _chance & 1 == 0 else BOARDS
+			col = _of(WOOD, _pal)
+	_mat(stuff)
+	_ring(-hx, -hz, hx, hz, y0, y1, y0, col)
+	if _style == MODERN:
+		_parapet(hx, hz, y1, 0.3, col, _c("b9b6ab"))
+	else:
+		var turned := look & TURNED != 0
+		_roof(Vector3(0, y1, 0), hx, hz, (hx if turned else hz) * pitch, 0.4, roof, roof_stuff, col, stuff, false, turned)
+	if level == 2:
+		return
+	var front := _t * Vector3(0, 0, -hz - 0.4)
+	var y := maxf(isl.ground(front.x, front.z, -1e9).x, y0 + 0.3) + 0.03
+	var high := minf(2.25, y1 - y - 0.15)
+	if high < 1.2:
+		return
+	var half := hx - 0.45
+	var door := [_c("f4f1e8"), _c("e8e4d8"), _c("6d5a45"), _c("54616a"), _c("f4f1e8"), _c("cfc9b8")][_chance >> 5 & 7 if _chance >> 5 < 6 else 0] as Color
+	if half > 2.3 and _chance & 64: # two doors side by side
+		for s: float in [-1.0, 1.0]:
+			_garage_door(s * (half * 0.5 + 0.06), -hz, y, half * 0.5 - 0.12, high, door)
+	else:
+		_garage_door(0.0, -hz, y, minf(half, 2.6), high, door)
+	_drive(hx, hz)
+
+
+## The way from a garage down to the street, laid on the ground.
+func _drive(hx: float, hz: float) -> void:
+	var half := minf(hx - 0.35, 2.7)
+	var last_l := Vector3.ZERO
+	var last_r := Vector3.ZERO
+	var n := 12 if level == 0 else 6
+	var step := 1.5 if level == 0 else 3.0
+	_mat(CONCRETE)
+	k.tag.y = 0.0
+	var col := _c("a9a79d") if _chance & 32 else _c("9b9a94")
+	for m in n + 1:
+		var z := -hz - m * step
+		var l := _t * Vector3(-half, 0, z)
+		var r := _t * Vector3(half, 0, z)
+		var gl := isl.ground(l.x, l.z, -1e9)
+		var gr := isl.ground(r.x, r.z, -1e9)
+		var ends := gl.y == Island.PAVING or gl.y == Island.ROAD or gr.y == Island.PAVING or gr.y == Island.ROAD
+		l.y = gl.x + 0.035
+		r.y = gr.x + 0.035
+		if m > 0:
+			if absf(l.y - last_l.y) > step * 0.45:
+				return
+			k.quad(last_l, last_r, r, l, col, Vector2(0, z + step), Vector2(half * 2.0, z + step), Vector2(half * 2.0, z), Vector2(0, z))
+		if ends:
+			return
+		last_l = l
+		last_r = r
+
+
+## Behind the better houses, where the ground is level enough.
+func _pool(hx: float, hz: float, side: float) -> void:
+	if level == 2 or _chance & 7 > 4:
+		return
+	var x := -side * hx * 0.25
+	var z := hz + 7.2
+	var lo := 1e9
+	var hi := -1e9
+	for c: Vector2 in [Vector2(-4.4, -2.7), Vector2(4.4, -2.7), Vector2(4.4, 2.7), Vector2(-4.4, 2.7), Vector2.ZERO]:
+		var p := _t * Vector3(x + c.x, 0, z + c.y)
+		var g := isl.ground(p.x, p.z, -1e9)
+		if g.y == Island.ROAD or g.y == Island.PAVING or isl.in_something(p.x, p.z, 1.6) or isl.road_room(p.x, p.z) < 1.0:
+			return
+		lo = minf(lo, g.x)
+		hi = maxf(hi, g.x)
+	if hi - lo > 0.9:
+		return
+	var y := hi + 0.08
+	_mat(CONCRETE)
+	_box(Vector3(x, (lo + y) * 0.5 - 0.2, z), Vector3(4.6, (y - lo) * 0.5 + 0.2, 2.9), _c("b9b6ab"))
+	_mat(GLASS)
+	_quad(Vector3(x - 3.6, y + 0.03, z + 1.9), Vector3(x + 3.6, y + 0.03, z + 1.9), Vector3(x + 3.6, y + 0.03, z - 1.9), Vector3(x - 3.6, y + 0.03, z - 1.9), _c("2f7f9a").lightened(0.1))
+	if level == 0:
+		_mat(PLASTER)
+		k.tag.y = 0.0
+		for m in 2: # places to lie in the sun
+			_box(Vector3(x - 2.4 + m * 1.6, y + 0.22, z + 2.45), Vector3(0.32, 0.06, 0.4), _c("f4f1e8"))
+			_box(Vector3(x - 2.4 + m * 1.6, y + 0.42, z + 2.8), Vector3(0.32, 0.22, 0.05), _c("f4f1e8"))
+
+
+# ------------------------------------------------------------ the city
+
+func _on_the_roof(hx: float, hz: float, y: float, n: int, tank: bool) -> void:
+	if level == 2:
+		return
+	_mat(PLASTER)
+	k.tag.y = 0.0
+	for m in n:
+		var h := hash(_chance * 31 + _pal + m * 7)
+		var at := Vector3((h % 100 / 50.0 - 1.0) * hx * 0.62, y, ((h >> 7) % 100 / 50.0 - 1.0) * hz * 0.62)
+		var s := Vector3(0.8 + (h >> 14 & 3) * 0.35, 0.5 + (h >> 16 & 3) * 0.2, 0.9 + (h >> 18 & 1) * 0.5)
+		_box(at + Vector3(0, s.y, 0), s, _c("8b9090") if m % 2 == 0 else _c("b0b4b4"))
+		if level == 0:
+			_box(at + Vector3(0, s.y * 2.0 + 0.04, 0), Vector3(s.x * 0.7, 0.05, s.z * 0.7), _c("3d4244"))
+	if level == 0: # the way up
+		_box(Vector3(-hx * 0.35, y + 1.2, hz * 0.45), Vector3(1.5, 1.2, 1.3), _c("b9b6ab"))
+		_box(Vector3(-hx * 0.35, y + 1.0, hz * 0.45 - 1.32), Vector3(0.45, 1.0, 0.03), _c("4a5558"))
+	if tank:
+		var at := _t * Transform3D(Basis.IDENTITY, Vector3(hx * 0.45, y, -hz * 0.35))
+		var sides := 10 if level == 0 else 6
+		k.column(at, 0.9, 0.9, 1.5, 4, _c("3d4244"), false)
+		_mat(PLANKS)
+		k.column(at.translated_local(Vector3(0, 1.5, 0)), 1.3, 1.25, 2.1, sides, _c("7a5b41"))
+		k.column(at.translated_local(Vector3(0, 3.6, 0)), 1.42, 0.0, 0.75, sides, _c("3d4244"))
+
+
+func _block(hx: float, hz: float, y0: float, y1: float, floors: int, look: int) -> void:
+	var part := look & PART != 0
+	var each := 3.4
+	var floor_y := y1 - 0.9 - floors * each if not part else y0 + 0.5
+	if part:
+		floors = int((y1 - floor_y) / each)
+	if not part and absf(floor_y - y0 - 0.6) > 4.0: # the foot of a tower has higher floors
+		each = 3.8
+		floor_y = y1 - 1.0 - floors * each
+	var stuff := PLASTER
+	var windows := PUNCHED
+	var ground_floor := NONE
+	var col := _of(STUCCO, _pal)
+	var trim := 0.9
+	match _style:
+		0, 4:
+			stuff = BRICK
+			col = _of(BRICKS, _pal)
+			windows = PUNCHED
+			ground_floor = OVER_SHOPS
+			trim = 0.9 if _chance & 1 else 0.1
+		1:
+			windows = BALCONY
+			col = _of(STUCCO if _chance & 1 else PASTEL, _pal)
+		2:
+			stuff = CONCRETE
+			windows = RIBBON
+			ground_floor = GLASS_OVER_SHOPS
+			col = _of(TOWER_COLOURS, _pal)
+		3:
+			stuff = CONCRETE
+			windows = GLASS_OVER_SHOPS
+			ground_floor = GLASS_OVER_SHOPS
+			col = _of(TOWER_COLOURS, _pal)
+		5:
+			stuff = CONCRETE
+			ground_floor = OVER_SHOPS
+			col = _of(TOWER_COLOURS, _pal + 1)
+			trim = 0.2
+		6:
+			stuff = PLASTER if _chance & 1 else BRICK
+			col = _of(PASTEL if _chance & 2 else STUCCO, _pal) if _chance & 1 else _of(BRICKS, _pal)
+			ground_floor = OVER_SHOPS
+		7:
+			stuff = CONCRETE
+			windows = CAR_PARK
+			col = _c("cfc9b8") if _chance & 1 else _c("b9b6ab")
+	col.a = trim
+	if part:
+		ground_floor = NONE
+	if ground_floor != NONE and floors > 0:
+		# The street's floor has shops, the back only a wall.
+		_mat(CONCRETE)
+		_ring(-hx, -hz, hx, hz, y0, floor_y, floor_y, _c("9a9890"))
+		_mat(stuff, ground_floor)
+		_ring(-hx, -hz, hx, hz, floor_y, floor_y + 3.4, floor_y, col, 5.4)
+		if each > 3.4:
+			_mat(stuff)
+			_ring(-hx, -hz, hx, hz, floor_y + 3.4, floor_y + each, floor_y, col)
+		if floors > 1:
+			_mat(stuff, windows)
+			_ring(-hx, -hz, hx, hz, floor_y + each, floor_y + floors * each, floor_y + each - (3.4 if windows != PUNCHED else 0.0), col, CELL_WIDE[windows])
+		_mat(stuff)
+		_ring(-hx, -hz, hx, hz, floor_y + floors * each, y1, floor_y, col)
+	else:
+		_storeys(hx, hz, y0, y1, floor_y, each, stuff, windows, col)
+	_parapet(hx, hz, y1 + 0.01, 0.55 if _style != 7 else 1.0, col, _c("3d4244") if _chance & 4 else _c("9b9a94"))
+	if level == 2:
+		return
+	if _style != 7:
+		_on_the_roof(hx, hz, y1, 1 + (_chance & 3), _style in [0, 4] and _chance & 12 == 0 and floors > 3)
+	if level > 0 or part:
+		return
+	_mat(PLASTER)
+	k.tag.y = 0.0
+	var light := col.lightened(0.22)
+	light.a = 1.0
+	match _style:
+		0, 4, 5, 6: # a cornice, a band above the shops, awnings, a ladder for fires
+			_box(Vector3(0, y1 + 0.3, -hz - 0.16), Vector3(hx + 0.12, 0.2, 0.2), light)
+			_box(Vector3(0, floor_y + 3.55, -hz - 0.08), Vector3(hx, 0.12, 0.1), light)
+			for m in maxi(roundi(hx * 2.0 / 5.4), 1):
+				var h := hash(_chance * 7 + m + _pal * 77)
+				if h % 5 < 3:
+					var w := hx * 2.0 / maxi(roundi(hx * 2.0 / 5.4), 1)
+					var x := -hx + (m + 0.5) * w
+					var c := _of(SIGNS, h >> 4).darkened(0.15)
+					var hw := w * 0.42
+					var a := Vector3(x + hw, floor_y + 2.45, -hz - 1.15)
+					var b := Vector3(x - hw, floor_y + 2.45, -hz - 1.15)
+					var up := Vector3(0, 0.55, 1.13)
+					_quad(a, b, b + up, a + up, c)
+					_quad(b, a, a + up, b + up, c.darkened(0.45))
+					_quad(a - Vector3(0, 0.22, 0), b - Vector3(0, 0.22, 0), b, a, c.lightened(0.25))
+					_quad(b - Vector3(0, 0.22, 0), a - Vector3(0, 0.22, 0), a, b, c.darkened(0.3))
+			if _style != 6 and floors > 2 and hx > 4.5 and _chance & 32:
+				_fire_ladder(hx * (0.45 if _chance & 64 else -0.45), hz, floor_y, floors, each)
+		1: # balconies
+			var n := maxi(roundi(hx * 2.0 / 4.2), 1)
+			for f in range(1, floors):
+				for m in n:
+					var x := -hx + (m + 0.5) * hx * 2.0 / n
+					var y := floor_y + f * each
+					for s: float in [-1.0, 1.0]:
+						var z := s * (hz + 0.55)
+						_box(Vector3(x, y - 0.06, z), Vector3(1.55, 0.09, 0.56), light)
+						if s < 0.0:
+							_fence(Vector3(x + 1.5, y, z - 0.52), Vector3(x - 1.5, y, z - 0.52), 0.95, _c("1c2022"), _chance & 8 != 0)
+						else:
+							_fence(Vector3(x - 1.5, y, z + 0.52), Vector3(x + 1.5, y, z + 0.52), 0.95, _c("1c2022"), _chance & 8 != 0)
+			_door(0.0, -hz, floor_y, _c("2a2d2f"), 0.95, 2.35, true)
+			_box(Vector3(0, floor_y + 2.75, -hz - 0.8), Vector3(1.6, 0.1, 0.8), light)
+		2, 3:
+			_box(Vector3(0, floor_y + 3.6, -hz - 0.7), Vector3(hx * 0.4, 0.12, 0.7), _c("2a2d2f"))
+			for m in maxi(int(hx / 2.0), 2) + 1: # piers from top to bottom
+				var x := -hx + m * hx * 2.0 / maxi(int(hx / 2.0), 2)
+				for s: float in [-1.0, 1.0]:
+					_box(Vector3(x, (floor_y + each + y1) * 0.5, s * (hz + 0.06)), Vector3(0.14, (y1 - floor_y - each) * 0.5, 0.1), light, false)
+		7:
+			for f in floors:
+				_box(Vector3(0, floor_y + f * each + 0.55, -hz - 0.05), Vector3(hx + 0.05, 0.55, 0.08), light)
+				_box(Vector3(0, floor_y + f * each + 0.55, hz + 0.05), Vector3(hx + 0.05, 0.55, 0.08), light)
+			_box(Vector3(0, floor_y + 3.0, -hz - 0.1), Vector3(3.2, 0.4, 0.1), _c("1f6d74"))
+
+
+func _fire_ladder(x: float, hz: float, floor_y: float, floors: int, each: float) -> void:
+	var iron := _c("2a2d2f")
+	for f in range(1, floors):
+		var y := floor_y + f * each + 0.1
+		_box(Vector3(x, y, -hz - 0.55), Vector3(1.6, 0.05, 0.55), iron)
+		_fence(Vector3(x + 1.58, y, -hz - 1.08), Vector3(x - 1.58, y, -hz - 1.08), 0.9, iron)
+		if f < floors - 1:
+			var s := 1.0 if f % 2 == 0 else -1.0
+			var a := Vector3(x + s * 1.1, y, -hz - 0.5)
+			var b := Vector3(x - s * 1.1, y + each, -hz - 0.5)
+			for z: float in [-0.28, 0.28]:
+				var p := a + Vector3(0, 0, z)
+				var q := b + Vector3(0, 0, z)
+				var t := Vector3(0, 0.12, 0)
+				_quad(p, q, q + t, p + t, iron)
+				_quad(q, p, p + t, q + t, iron)
+			for m in 9:
+				_box(a.lerp(b, (m + 0.5) / 9.0), Vector3(0.12, 0.02, 0.28), iron)
+
+
+func _tower(hx: float, hz: float, y0: float, y1: float, look: int) -> void:
+	var part := look & PART != 0
+	var top := look & FLIP != 0
+	var stuff := CONCRETE
+	var windows := PUNCHED
+	var each := 3.4
+	var col := _of(TOWER_COLOURS, _pal)
+	var fin := Color(0, 0, 0, 0)
+	match _style:
+		1:
+			stuff = STONE if _chance & 2 else BRICK
+			col = _of(TOWER_COLOURS, _pal + 3) if stuff == STONE else _of(BRICKS, _pal)
+			fin = col.lightened(0.18)
+		2:
+			windows = CURTAIN
+			each = 3.6
+			stuff = PLASTER
+			col = _of(GLASSES, _pal)
+		3:
+			windows = RIBBON
+			each = 3.6
+		4:
+			windows = CURTAIN
+			each = 3.6
+			stuff = PLASTER
+			col = _of(GLASSES, _pal + 2)
+			fin = _c("b0b4b4")
+		5:
+			windows = SLIT
+			each = 3.6
+			col = _of(TOWER_COLOURS, _pal + 1)
+			fin = col.lightened(0.1)
+	col.a = 0.15 if _style != 1 else 0.8
+	var floor_y := y0 + (0.9 if not part else 0.4)
+	var under := floor_y + floorf((y1 - floor_y - 0.6) / each) * each
+	if not part and _chance & 8 == 0 and y1 - floor_y > 12.0: # a hall behind glass
+		_mat(CONCRETE)
+		_ring(-hx, -hz, hx, hz, y0, floor_y, floor_y, _c("9a9890"))
+		_mat(stuff, SHOP)
+		_ring(-hx, -hz, hx, hz, floor_y, floor_y + 4.4, floor_y, col, 4.0)
+		var rest := floor_y + 4.4
+		under = rest + floorf((y1 - rest - 0.6) / each) * each
+		_mat(stuff, windows)
+		_ring(-hx, -hz, hx, hz, rest, under, rest, col, CELL_WIDE[windows])
+	else:
+		_mat(CONCRETE)
+		if not part:
+			_ring(-hx, -hz, hx, hz, y0, floor_y, floor_y, _c("9a9890"))
+		_mat(stuff, windows)
+		_ring(-hx, -hz, hx, hz, floor_y if not part else y0, under, floor_y, col, CELL_WIDE[windows])
+	_mat(stuff)
+	_ring(-hx, -hz, hx, hz, under, y1, floor_y, col.darkened(0.1))
+	_parapet(hx, hz, y1, 0.9, col.darkened(0.1), _c("8b9090") if _chance & 1 else _c("3d4244"))
+	if level < 2 and fin.a > 0.0: # piers all the way up
+		_mat(PLASTER)
+		k.tag.y = 0.0
+		var each_fin := 4.8 if _style == 4 else (CELL_WIDE[windows] * 2.0 if level == 0 else CELL_WIDE[windows] * 4.0)
+		var from := floor_y + (4.4 if not part else -0.5)
+		for d in 2:
+			var a := hx if d == 0 else hz
+			var b := hz if d == 0 else hx
+			var n := maxi(roundi(a * 2.0 / each_fin), 2)
+			for m in n + 1:
+				var p := -a + m * a * 2.0 / n
+				for s: float in [-1.0, 1.0]:
+					var at := Vector3(p, (from + y1) * 0.5 + 0.4, s * (b + 0.12))
+					var half := Vector3(0.2, (y1 - from) * 0.5 + 0.4, 0.2)
+					if d == 1:
+						at = Vector3(at.z, at.y, at.x)
+						half = Vector3(half.z, half.y, half.x)
+					_box(at, half, fin, level == 0)
+	if not top:
+		return
+	_on_the_roof(hx, hz, y1, 3, false)
+	var tall := y1 - isl.land_y(_t.origin.x, _t.origin.z)
+	_mat(PLASTER)
+	k.tag.y = 0.0
+	if _style == 1 and level < 2: # it ends in a small pyramid
+		_box(Vector3(0, y1 + 1.6, 0), Vector3(hx * 0.62, 1.6, hz * 0.62), col)
+		_mat(ROOFING)
+		k.column(_t * Transform3D(Basis(Vector3.UP, PI * 0.25), Vector3(0, y1 + 3.2, 0)), minf(hx, hz) * 0.8, 0.0, 6.0, 4, _c("5f6a6c") if _chance & 4 else _c("2f7f86"))
+	elif _style == 4 and level < 2:
+		_box(Vector3(0, y1 + 1.4, 0), Vector3(hx * 0.8, 1.4, hz * 0.8), _c("54616a"))
+	if tall > 75.0:
+		var high := 12.0 + (_chance & 31) * 0.5
+		var base := y1 + (9.0 if _style == 1 else 0.0)
+		_mat(PLASTER)
+		k.tag.y = 0.0
+		k.column(_t * Transform3D(Basis.IDENTITY, Vector3(0, base, 0)), 0.32, 0.07, high, 5 if level < 2 else 3, _c("8b9090"))
+		_mat(GLOW)
+		_box(Vector3(0, base + high + 0.2, 0), Vector3(0.3, 0.3, 0.3) * (1.0 if level < 2 else 2.0), _c("ff5a36"))
+
+
+# ------------------------------------------------------------ shops
+
+func _shop(hx: float, hz: float, y0: float, y1: float, floors: int) -> void:
+	var front := _t * Vector3(0, 0, -hz - 0.3)
+	var floor_y := maxf(isl.ground(front.x, front.z, y1).x, y0 + 0.3) + 0.06
+	var sign_col := _of(SIGNS, _pal)
+	var col := _of(STUCCO, _pal >> 1)
+	col.a = 0.2
+	var stuff := PLASTER
+	match _style:
+		0: # a row of shops under one long roof
+			_shop_front(hx, hz, y0, y1, floor_y, col, stuff)
+			_parapet(hx, hz, y1, 0.7, col, _c("9b9a94"))
+			if level < 2:
+				_mat(TILES if _chance & 1 else PLASTER)
+				var c := _of(CLAY, _chance) if _chance & 1 else sign_col.darkened(0.2)
+				_box(Vector3(0, y1 + 0.2, -hz - 1.0), Vector3(hx, 0.75, 0.1), c)
+				_mat(PLASTER)
+				k.tag.y = 0.0
+				_slab(Vector3(0, floor_y + 3.4, -hz - 1.0), Vector3(hx, 0.1, 1.05), _c("e8e4d8"))
+				if level == 0:
+					for m in int(hx / 2.6) + 1:
+						_post(Vector3(-hx + 0.2 + m * (hx * 2.0 - 0.4) / int(hx / 2.6), floor_y - 0.2, -hz - 1.9), 0.13, 3.6, _c("e8e4d8"))
+				_on_the_roof(hx, hz, y1, 4, false)
+		1: # a diner: chrome, a rounded top and a ribbon of colour
+			_mat(PLASTER, SHOP)
+			_ring(-hx, -hz, hx, hz, floor_y, y1, floor_y, _c("cfc9b8"), 4.0)
+			_mat(CONCRETE)
+			_ring(-hx, -hz, hx, hz, y0, floor_y, floor_y, _c("9a9890"))
+			_mat(PLASTER)
+			k.tag.y = 0.0
+			_slab(Vector3(0, y1 + 0.1, 0), Vector3(hx + 0.6, 0.18, hz + 0.6), sign_col)
+			if level < 2:
+				_slab(Vector3(0, y1 + 0.42, 0), Vector3(hx + 0.2, 0.16, hz + 0.2), _c("ffffff"))
+				_mat(GLOW)
+				_box(Vector3(0, y1 + 1.3, -hz * 0.6), Vector3(hx * 0.5, 0.55, 0.12), sign_col.lightened(0.2))
+				_mat(PLASTER)
+				_door(hx * 0.1, -hz, floor_y, _c("b0b4b4"), 0.75, 2.3, true)
+		2: # as large as a field, with one great door
+			_mat(CONCRETE)
+			_ring(-hx, -hz, hx, hz, y0, y1, floor_y, col)
+			_parapet(hx, hz, y1, 0.8, col, _c("cfc9b8"))
+			if level < 2:
+				_mat(PLASTER)
+				k.tag.y = 0.0
+				_box(Vector3(0, floor_y + 4.9, -hz - 0.5), Vector3(8.0, 5.0, 0.6), sign_col)
+				_mat(PLASTER, SHOP)
+				_wall(Vector2(6.0, -hz - 1.13), Vector2(-6.0, -hz - 1.13), floor_y, floor_y + 4.4, floor_y, _c("e8e4d8"), 4.0)
+				_mat(GLOW)
+				_box(Vector3(0, floor_y + 7.6, -hz - 1.15), Vector3(5.2, 0.85, 0.08), _c("ffffff"))
+				_mat(PLASTER)
+				k.tag.y = 0.0
+				for m in int(hx / 5.0): # a band of colour along the front
+					var x := 10.0 + m * 5.0
+					if x < hx - 1.0:
+						for s: float in [-1.0, 1.0]:
+							_box(Vector3(s * x, floor_y + 3.0, -hz - 0.03), Vector3(1.6, 3.0, 0.05), sign_col.darkened(0.25))
+				_on_the_roof(hx, hz, y1, 7, false)
+		3: # something quick to eat
+			_shop_front(hx, hz, y0, y1, floor_y, col, BRICK if _chance & 1 else PLASTER)
+			_roof(Vector3(0, y1, 0), hx, hz, hz * 0.55, 0.7, sign_col.darkened(0.15), ROOFING, col, PLASTER, true)
+			if level < 2:
+				_mat(GLOW)
+				_box(Vector3(0, y1 + 0.75, -hz - 0.35), Vector3(hx * 0.45, 0.5, 0.1), _c("ffe2a0"))
+		4: # what goes with the petrol
+			_shop_front(hx, hz, y0, y1, floor_y, _c("e8e4d8"), PLASTER)
+			_parapet(hx, hz, y1, 0.75, sign_col, _c("9b9a94"))
+			if level < 2:
+				_mat(PLASTER)
+				k.tag.y = 0.0
+				_box(Vector3(0, y1 + 0.35, -hz - 0.1), Vector3(hx + 0.05, 0.4, 0.12), sign_col)
+				_mat(GLOW)
+				_box(Vector3(0, y1 + 0.35, -hz - 0.24), Vector3(hx * 0.3, 0.24, 0.04), _c("ffffff"))
+		5: # a motel: a gallery with a row of doors on both floors
+			var each := 2.9
+			_storeys(hx, hz, y0, y1, floor_y, each, PLASTER, SASH, _of(PASTEL, _pal), true)
+			_slab(Vector3(0, y1 + 0.1, -0.7), Vector3(hx + 0.4, 0.14, hz + 1.1), _c("e8e4d8"))
+			if level < 2:
+				_mat(CONCRETE)
+				if floors > 1:
+					_slab(Vector3(0, floor_y + each - 0.08, -hz - 0.75), Vector3(hx, 0.09, 0.75), _c("b9b6ab"))
+				var n := maxi(roundi(hx * 2.0 / 3.1), 1)
+				_mat(PLASTER)
+				k.tag.y = 0.0
+				for m in n + 1:
+					var x := -hx + m * hx * 2.0 / n
+					_post(Vector3(clampf(x, -hx + 0.1, hx - 0.1), floor_y - 0.2, -hz - 1.4), 0.06, y1 - floor_y + 0.2, _c("f4f1e8"))
+					if m < n and level == 0:
+						for f in mini(floors, 2):
+							_box(Vector3(x + 0.55, floor_y + f * each + 1.03, -hz - 0.03), Vector3(0.45, 1.03, 0.05), sign_col)
+				if floors > 1:
+					_fence(Vector3(hx, floor_y + each, -hz - 1.45), Vector3(-hx, floor_y + each, -hz - 1.45), 0.95, _c("f4f1e8"))
+		_: # a booth on the pier
+			_mat(BOARDS)
+			var c := _of(PASTEL, _pal)
+			_ring(-hx, -hz, hx, hz, y0, y1, floor_y, c)
+			_roof(Vector3(0, y1, 0), hx, hz, hz * 0.5, 0.4, sign_col, RIBBED, c, BOARDS, true)
+			if level < 2:
+				_mat(PLASTER)
+				k.tag.y = 0.0
+				_box(Vector3(0, floor_y + 1.7, -hz - 0.03), Vector3(hx * 0.7, 0.7, 0.04), _c("2a2d2f"))
+				_box(Vector3(0, floor_y + 0.95, -hz - 0.2), Vector3(hx * 0.75, 0.06, 0.25), _c("e8e4d8"))
+				var n := int(hx * 1.4 / 0.4)
+				for m in n: # a striped awning
+					var x := -hx * 0.7 + (m + 0.5) * hx * 1.4 / n
+					var w := hx * 0.7 / n
+					_quad(Vector3(x + w, floor_y + 2.4, -hz - 0.9), Vector3(x - w, floor_y + 2.4, -hz - 0.9), Vector3(x - w, floor_y + 2.75, -hz), Vector3(x + w, floor_y + 2.75, -hz), sign_col if m % 2 == 0 else _c("ffffff"))
+				_mat(GLOW)
+				_box(Vector3(0, y1 + 0.35, -hz - 0.42), Vector3(hx * 0.6, 0.26, 0.05), _c("ffe2a0"))
+
+
+func _shop_front(hx: float, hz: float, y0: float, y1: float, floor_y: float, col: Color, stuff: int) -> void:
+	_mat(CONCRETE)
+	_ring(-hx, -hz, hx, hz, y0, floor_y, floor_y, _c("9a9890"))
+	_mat(stuff)
+	_wall(Vector2(-hx, hz), Vector2(hx, hz), floor_y, y1, floor_y, col)
+	_wall(Vector2(hx, hz), Vector2(hx, -hz), floor_y, y1, floor_y, col)
+	_wall(Vector2(-hx, -hz), Vector2(-hx, hz), floor_y, y1, floor_y, col)
+	_mat(stuff, SHOP)
+	_wall(Vector2(hx, -hz), Vector2(-hx, -hz), floor_y, minf(floor_y + 4.4, y1), floor_y, col, 4.0)
+	if y1 > floor_y + 4.41:
+		_mat(stuff)
+		_wall(Vector2(hx, -hz), Vector2(-hx, -hz), floor_y + 4.4, y1, floor_y, col)
+
+
+func _canopy(hx: float, hz: float, y0: float, y1: float) -> void:
+	_mat(PLASTER)
+	k.tag.y = 0.0
+	var col := _of(SIGNS, _pal)
+	_slab(Vector3(0, (y0 + y1) * 0.5, 0), Vector3(hx, (y1 - y0) * 0.5, hz), _c("e8e4d8"))
+	if level < 2:
+		for s: float in [-1.0, 1.0]:
+			_box(Vector3(0, (y0 + y1) * 0.5, s * (hz + 0.03)), Vector3(hx + 0.04, 0.22, 0.04), col)
+			_box(Vector3(s * (hx + 0.03), (y0 + y1) * 0.5, 0), Vector3(0.04, 0.22, hz + 0.04), col)
+			_post(Vector3(s * 5.0, y0 - 4.8, 0), 0.22, 4.9, _c("e8e4d8"))
+		_mat(GLOW)
+		for m in 3: # lamps underneath
+			_quad(Vector3(-hx * 0.6 + m * hx * 0.6 - 0.5, y0 - 0.02, -0.3), Vector3(-hx * 0.6 + m * hx * 0.6 + 0.5, y0 - 0.02, -0.3), Vector3(-hx * 0.6 + m * hx * 0.6 + 0.5, y0 - 0.02, 0.3), Vector3(-hx * 0.6 + m * hx * 0.6 - 0.5, y0 - 0.02, 0.3), _c("ffffff"))
+
+
+func _sign(y0: float, y1: float) -> void:
+	_mat(PLASTER)
+	k.tag.y = 0.0
+	var col := _of(SIGNS, _pal)
+	if _style == 8: # a hoarding beside the road; its x looks along the road
+		_post(Vector3(0, y0, 0), 0.32, y1 - y0 - 4.0, _c("5f6a6c"), 8 if level == 0 else 4)
+		if level < 2:
+			_box(Vector3(0, y1 - 4.3, 0), Vector3(0.5, 0.12, 6.4), _c("5f6a6c"))
+		_mat(PLASTER)
+		k.tag.y = 0.0
+		var flip := _t
+		_t = _t * Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3.ZERO)
+		for s: float in [-1.0, 1.0]:
+			var c := _of(SIGNS, _pal + (0 if s > 0.0 else 3))
+			_box(Vector3(0, y1 - 2.1, s * 0.28), Vector3(6.6, 2.1, 0.12), _c("e8e4d8") if _chance & 1 else c)
+			if level < 2: # shapes that might be an advertisement
+				var z := s * 0.42
+				var d := _of(SIGNS, _pal + 2 + _chance % 3)
+				_box(Vector3(-3.6, y1 - 2.1, z), Vector3(2.0, 1.4, 0.03), d)
+				_box(Vector3(2.2, y1 - 1.4, z), Vector3(3.2, 0.42, 0.03), _c("1c2022") if _chance & 1 else _c("ffffff"))
+				_box(Vector3(1.6, y1 - 2.5, z), Vector3(2.4, 0.2, 0.03), _c("1c2022") if _chance & 1 else _c("ffffff"))
+				_box(Vector3(1.2, y1 - 3.1, z), Vector3(1.9, 0.16, 0.03), c.darkened(0.3))
+		_t = flip
+		return
+	# A board on a pole.
+	var wide := 1.7 if _style != 2 else 2.4
+	_post(Vector3(0, y0, 0), 0.16, y1 - y0 - 1.0, _c("5f6a6c"), 6 if level == 0 else 4)
+	_mat(PLASTER)
+	k.tag.y = 0.0
+	_box(Vector3(0, y1 - 0.9, 0), Vector3(0.22, 1.0, wide), _c("e8e4d8"))
+	_mat(GLOW)
+	for s: float in [-1.0, 1.0]:
+		_box(Vector3(s * 0.2, y1 - 0.75, 0), Vector3(0.06, 0.75, wide - 0.12), col)
+		if level < 2:
+			_box(Vector3(s * 0.27, y1 - 0.7, 0), Vector3(0.02, 0.2, wide * 0.62), _c("ffffff"))
+			_box(Vector3(s * 0.27, y1 - 1.18, 0), Vector3(0.02, 0.09, wide * 0.42), _c("ffe2a0"))
+
+
+# ------------------------------------------------------------ work and country
+
+func _shed(hx: float, hz: float, y0: float, y1: float) -> void:
+	var front := _t * Vector3(0, 0, -hz - 0.3)
+	var floor_y := maxf(isl.ground(front.x, front.z, -1e9).x, y0 + 0.3) + 0.05
+	var col := [_c("9da3a4"), _c("a57d63"), _c("7f8b8f"), _c("cfc9b8"), _c("5f6a6c"), _c("8a3a2c")][_pal % 6] as Color
+	col.a = 0.4
+	_mat(CONCRETE)
+	_ring(-hx, -hz, hx, hz, y0, floor_y + 1.1, floor_y, _c("9b9a94"))
+	_mat(RIBBED if _style != 2 else BRICK, HIGH_UP if y1 - floor_y > 7.0 else NONE)
+	_ring(-hx, -hz, hx, hz, floor_y + 1.1, y1, y1 - 6.2 if y1 - floor_y > 7.0 else floor_y, col if _style != 2 else _of(BRICKS, _pal), 4.0)
+	var roof := col.darkened(0.3)
+	if _style == 1 and level < 2: # a roof like the teeth of a saw
+		var n := maxi(roundi(hx / 4.0), 2)
+		var w := hx * 2.0 / n
+		for m in n:
+			var x := -hx + m * w
+			_mat(RIBBED)
+			_quad(Vector3(x, y1, hz), Vector3(x + w, y1 + w * 0.42, hz), Vector3(x + w, y1 + w * 0.42, -hz), Vector3(x, y1, -hz), roof, Vector2(0, 0), Vector2(0, w), Vector2(hz * 2.0, w), Vector2(hz * 2.0, 0))
+			_quad(Vector3(x, y1, hz), Vector3(x + w, y1, hz), Vector3(x + w, y1 + w * 0.42, hz), Vector3(x + w, y1 + w * 0.42, hz), col)
+			_quad(Vector3(x + w, y1, -hz), Vector3(x, y1, -hz), Vector3(x + w, y1 + w * 0.42, -hz), Vector3(x + w, y1 + w * 0.42, -hz), col)
+			_mat(GLASS)
+			_quad(Vector3(x + w, y1, hz), Vector3(x + w, y1, -hz), Vector3(x + w, y1 + w * 0.42, -hz), Vector3(x + w, y1 + w * 0.42, hz), _c("54616a"))
+	else:
+		_roof(Vector3(0, y1, 0), hx, hz, minf(hx, hz) * 0.24, 0.25, roof, RIBBED, col, RIBBED, false, hz > hx)
+	if level == 2:
+		return
+	var x := -hx + 4.0
+	var m := 0
+	while x < hx - 3.0: # doors for lorries, a ramp in front
+		_garage_door(x, -hz - 0.02, floor_y, 1.9, 3.9, _c("4a5558") if m % 3 else _c("cfc9b8"))
+		if level == 0:
+			_mat(PLASTER)
+			k.tag.y = 0.0
+			for s: float in [-1.0, 1.0]:
+				_box(Vector3(x + s * 1.7, floor_y + 0.4, -hz - 0.2), Vector3(0.12, 0.4, 0.12), _c("c8902f"))
+		x += 7.0
+		m += 1
+	if level == 0:
+		_door(hx - 1.4, -hz, floor_y, _c("4a5558"), 0.48, 2.1)
+		_mat(GLOW)
+		for q in m:
+			_box(Vector3(-hx + 4.0 + q * 7.0, floor_y + 4.5, -hz - 0.25), Vector3(0.25, 0.1, 0.2), _c("ffe2a0"))
+
+
+func _containers(hx: float, hz: float, y0: float, y1: float, floors: int) -> void:
+	var y := y1 - floors * 2.6 + 0.12
+	for m in maxi(floors, 1):
+		var col := _of(BOXES, hash(_pal * 9 + _chance + m))
+		_mat(CONTAINER)
+		_ring(-hx, -hz, hx, hz, y if m > 0 else y0, y + 2.5, y, col)
+		if m == floors - 1 or level == 0:
+			_flat(hx, hz, y + 2.5, col.darkened(0.15))
+		if level == 0:
+			_mat(PLASTER)
+			k.tag.y = 0.0
+			for s: float in [-1.0, 1.0]: # corner posts, bars on the doors
+				for q: float in [-1.0, 1.0]:
+					_box(Vector3(s * (hx - 0.06), y + 1.25, q * (hz - 0.05)), Vector3(0.09, 1.27, 0.08), col.darkened(0.25))
+			for q: float in [-0.7, -0.25, 0.25, 0.7]:
+				_box(Vector3(hx + 0.03, y + 1.25, q * hz), Vector3(0.03, 1.1, 0.03), _c("b0b4b4"))
+			_box(Vector3(0, y + 1.7, -hz - 0.01), Vector3(1.3, 0.3, 0.02), col.lightened(0.5))
+		y += 2.6
+
+
+func _barn(hx: float, hz: float, y0: float, y1: float) -> void:
+	var front := _t * Vector3(0, 0, -hz - 0.3)
+	var floor_y := maxf(isl.ground(front.x, front.z, -1e9).x, y0 + 0.3) + 0.03
+	var col := [_c("8a3a2c"), _c("6d5a45"), _c("e8e4d8")][_style % 3] as Color
+	_mat(BATTENS)
+	_ring(-hx, -hz, hx, hz, y0, y1, floor_y, col)
+	# A roof that bends halfway, its ridge from front to back.
+	var x1 := hx * 0.62
+	var h1 := hx * 0.62
+	var h2 := hx * 0.95
+	var e := 0.5
+	var roof := _c("5f6a6c") if _chance & 1 else _c("4b4038")
+	var out: Array[Vector2] = [Vector2(hx + 0.35, -0.35), Vector2(x1, h1), Vector2(0, h2), Vector2(-x1, h1), Vector2(-hx - 0.35, -0.35)]
+	_mat(RIBBED)
+	for m in 4:
+		var a := out[m]
+		var b := out[m + 1]
+		var l := a.distance_to(b)
+		_quad(Vector3(a.x, y1 + a.y, hz + e), Vector3(a.x, y1 + a.y, -hz - e), Vector3(b.x, y1 + b.y, -hz - e), Vector3(b.x, y1 + b.y, hz + e), roof, Vector2(0, 0), Vector2(hz * 2.0, 0), Vector2(hz * 2.0, l), Vector2(0, l))
+		if level == 0:
+			_quad(Vector3(a.x, y1 + a.y - 0.1, -hz - e), Vector3(a.x, y1 + a.y - 0.1, hz + e), Vector3(b.x, y1 + b.y - 0.1, hz + e), Vector3(b.x, y1 + b.y - 0.1, -hz - e), roof.darkened(0.5))
+	_mat(BATTENS)
+	for s: float in [-1.0, 1.0]:
+		var p: Array[Vector3] = [Vector3(-hx, y1, s * hz), Vector3(hx, y1, s * hz), Vector3(x1, y1 + h1, s * hz), Vector3(0, y1 + h2, s * hz), Vector3(-x1, y1 + h1, s * hz)]
+		if s > 0.0:
+			_quad(p[0], p[1], p[2], p[4], col, Vector2(0, 0), Vector2(hx * 2, 0), Vector2(hx + x1, h1), Vector2(hx - x1, h1))
+			k.tri(_t * p[4], _t * p[2], _t * p[3], col)
+		else:
+			_quad(p[1], p[0], p[4], p[2], col, Vector2(0, 0), Vector2(hx * 2, 0), Vector2(hx + x1, h1), Vector2(hx - x1, h1))
+			k.tri(_t * p[2], _t * p[4], _t * p[3], col)
+	if level == 2:
+		return
+	var white := _c("f4f1e8")
+	_mat(PLASTER)
+	k.tag.y = 0.0
+	for s: float in [-1.0, 1.0]: # big doors with a cross on them
+		var z := s * (hz + 0.05)
+		_box(Vector3(0, floor_y + 1.9, z), Vector3(2.0, 1.9, 0.05), col.darkened(0.2))
+		if level == 0:
+			for q: float in [-2.0, 0.0, 2.0]:
+				_box(Vector3(q, floor_y + 1.9, z + s * 0.04), Vector3(0.09, 1.95, 0.05), white)
+			for q: float in [0.05, 3.8]:
+				_box(Vector3(0, floor_y + q, z + s * 0.04), Vector3(2.05, 0.09, 0.05), white)
+			_box(Vector3(0, y1 + h1 * 0.6, z), Vector3(0.75, 0.75, 0.06), white)
+			_box(Vector3(0, y1 + h1 * 0.6, z + s * 0.03), Vector3(0.6, 0.6, 0.06), _c("2a2d2f"))
+
+
+func _silo(r: float, y0: float, y1: float) -> void:
+	var at := _t * Transform3D(Basis.IDENTITY, Vector3(0, y0, 0))
+	var sides: int = [14, 9, 6][level]
+	_mat(RIBBED if _chance & 1 else CONCRETE)
+	var col := _c("b0b4b4") if _chance & 1 else _c("cfc9b8")
+	var high := y1 - y0 - r * 0.5
+	_round(at, r, r, high, sides, col)
+	_mat(PLASTER)
+	k.tag.y = 0.0
+	k.column(at.translated_local(Vector3(0, high, 0)), r, r * 0.55, r * 0.42, sides, _c("9da3a4"), false)
+	k.column(at.translated_local(Vector3(0, high + r * 0.42, 0)), r * 0.55, 0.0, r * 0.18, sides, _c("9da3a4"), false)
+	if level == 0:
+		for m in int(high / 0.5):
+			_box(Vector3(0, y0 + 1.0 + m * 0.5, -r - 0.18), Vector3(0.24, 0.02, 0.02), _c("5f6a6c"))
+
+
+func _tank(r: float, y0: float, y1: float) -> void:
+	var at := _t * Transform3D(Basis.IDENTITY, Vector3(0, y0, 0))
+	var sides: int = [20, 12, 7][level]
+	_mat(PLASTER)
+	var col := [_c("f1efe8"), _c("cfc9b8"), _c("9da3a4"), _c("bfe0dc")][_pal & 3] as Color
+	_round(at, r, r, y1 - y0, sides, col)
+	_mat(PLASTER)
+	k.tag.y = 0.0
+	k.column(at.translated_local(Vector3(0, y1 - y0, 0)), r, 0.0, r * 0.12, sides, col.darkened(0.08), false)
+	if level < 2:
+		k.column(at.translated_local(Vector3(0, (y1 - y0) * 0.72, 0)), r + 0.05, r + 0.05, 0.7, sides, _of(SIGNS, _pal >> 2).darkened(0.1), false)
+	if level == 0: # stairs that wind up its side
+		var n := int((y1 - y0 - 0.6) / 0.28)
+		for m in n:
+			var a := m * 0.28 * 1.15 / r
+			var keep := _t
+			_t = _t * Transform3D(Basis(Vector3.UP, a), Vector3.ZERO)
+			_box(Vector3(0, y0 + 0.75 + m * 0.28, -r - 0.45), Vector3(0.18, 0.03, 0.45), _c("5f6a6c"))
+			_t = keep
+
+
+## A round wall, measured in metres.
+func _round(at: Transform3D, r0: float, r1: float, high: float, sides: int, col: Color) -> void:
+	for m in sides:
+		var a := TAU * m / sides
+		var b := TAU * (m + 1) / sides
+		var da := Vector3(cos(a), 0, -sin(a))
+		var db := Vector3(cos(b), 0, -sin(b))
+		var up := Vector3(0, high, 0)
+		k.quad(at * (da * r0), at * (db * r0), at * (db * r1 + up), at * (da * r1 + up), col, Vector2(a * r0, 0), Vector2(b * r0, 0), Vector2(b * r0, high), Vector2(a * r0, high))
+
+
+func _trailer(hx: float, hz: float, y0: float, y1: float) -> void:
+	var front := _t * Vector3(0, 0, 0)
+	var floor_y := maxf(isl.ground(front.x, front.z, -1e9).x + 0.55, y0 + 0.6)
+	var col := _of(PASTEL if _chance & 1 else WOOD, _pal)
+	col.a = 0.95
+	_mat(BATTENS)
+	_ring(-hx + 0.1, -hz + 0.1, hx - 0.1, hz - 0.1, y0, floor_y, y0, _c("9b9a94"))
+	_mat(BOARDS, SASH)
+	_ring(-hx, -hz, hx, hz, floor_y, y1, floor_y - 0.35, col, 3.1)
+	if _style & 1:
+		_roof(Vector3(0, y1, 0), hx, hz, 0.45, 0.12, _c("9da3a4"), RIBBED, col, BOARDS, false, true)
+	else:
+		_mat(RIBBED)
+		_flat(hx + 0.08, hz + 0.08, y1 + 0.05, _c("cfc9b8"))
+	if level == 2:
+		return
+	_mat(PLASTER)
+	k.tag.y = 0.0
+	_box(Vector3(hx + 0.02, floor_y + 1.35, 0), Vector3(0.03, 0.12, hz), _of(SIGNS, _pal))
+	_box(Vector3(-hx - 0.02, floor_y + 1.35, 0), Vector3(0.03, 0.12, hz), _of(SIGNS, _pal))
+	if level > 0:
+		return
+	# A door in the side, steps, an awning on two poles.
+	var s := 1.0 if _chance & 2 else -1.0
+	_box(Vector3(s * (hx + 0.03), floor_y + 1.0, -hz * 0.3), Vector3(0.04, 1.0, 0.42), _of(DOORS, _pal))
+	_mat(PLANKS)
+	for m in 3:
+		_box(Vector3(s * (hx + 0.25 + m * 0.26), floor_y - 0.1 - m * 0.2, -hz * 0.3), Vector3(0.14, 0.04, 0.5), _c("8d7358"))
+	_mat(PLASTER)
+	k.tag.y = 0.0
+	if _style > 1:
+		var x := s * (hx + 1.9)
+		var c := _of(SIGNS, _pal >> 1).lightened(0.3)
+		var a := Vector3(x, y1 - 0.65, hz * 0.45)
+		var b := Vector3(x, y1 - 0.65, -hz * 0.65)
+		var up := Vector3(-s * 1.9, 0.5, 0)
+		_quad(a, b, b + up, a + up, c)
+		_quad(b, a, a + up, b + up, c.darkened(0.2))
+		for z: float in [hz * 0.45, -hz * 0.65]:
+			_post(Vector3(x, y0, z), 0.03, y1 - 0.65 - y0, _c("b0b4b4"))
+	k.column(_t * Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0, floor_y + 0.35, -hz - 1.15)), 0.3, 0.3, 1.0, 9, _c("e8e4d8"))
+
+
+func _church(hx: float, hz: float, y0: float, y1: float) -> void:
+	var white := _c("f4f1e8")
+	white.a = 0.3
+	var front := _t * Vector3(0, 0, -hz - 0.3)
+	var floor_y := maxf(isl.ground(front.x, front.z, -1e9).x, y0 + 0.3) + 0.1
+	_mat(BOARDS, TALL)
+	_ring(-hx, -hz, hx, hz, floor_y, floor_y + 3.1, floor_y, white, 2.0)
+	_mat(BOARDS)
+	_ring(-hx, -hz, hx, hz, floor_y + 3.1, y1, floor_y, white)
+	_mat(CONCRETE)
+	_ring(-hx, -hz, hx, hz, y0, floor_y, floor_y, _c("9a9890"))
+	_roof(Vector3(0, y1, 0), hx, hz, hx * 1.05, 0.4, _c("3d4244"), ROOFING, white, BOARDS, false, true)
+	# The tower over the door.
+	_mat(BOARDS)
+	_ring(-1.6, -hz - 1.4, 1.6, -hz + 1.8, y0, y1 + 6.0, floor_y, white)
+	_mat(ROOFING)
+	k.column(_t * Transform3D(Basis(Vector3.UP, PI * 0.25), Vector3(0, y1 + 6.0, -hz + 0.2)), 2.6, 0.0, 6.5, 4, _c("3d4244"))
+	if level == 2:
+		return
+	_mat(PLASTER)
+	k.tag.y = 0.0
+	_box(Vector3(0, y1 + 13.0, -hz + 0.2), Vector3(0.06, 0.8, 0.06), _c("c9c4b6"))
+	_box(Vector3(0, y1 + 13.2, -hz + 0.2), Vector3(0.38, 0.06, 0.06), _c("c9c4b6"))
+	for s: Vector3 in [Vector3(0, 0, -1), Vector3(1, 0, 0), Vector3(-1, 0, 0)]:
+		_box(Vector3(0, y1 + 4.4, -hz + 0.2) + s * 1.62, Vector3(0.6 if s.z != 0.0 else 0.04, 0.9, 0.6 if s.x != 0.0 else 0.04), _c("2a2d2f"))
+	_door(0.0, -hz - 1.4, floor_y, _c("8a3a2c"), 0.9, 2.6)
+
+
+func _rail(hx: float, y0: float, y1: float, cls: int) -> void:
+	_mat(PLASTER)
+	k.tag.y = 0.0
+	if cls <= Island.RAMP: # a low wall of concrete
+		_mat(CONCRETE)
+		_box(Vector3(0, (y0 + y1) * 0.5, 0), Vector3(hx, (y1 - y0) * 0.5, 0.14), _c("b9b6ab"))
+		return
+	var col := _c("40666a") if cls != Island.PIER else _c("e8e4d8")
+	if cls == Island.RURAL or cls == Island.TRACK:
+		col = _c("9da3a4")
+	if level > 0:
+		_box(Vector3(0, y1 - 0.35, 0), Vector3(hx, 0.3, 0.05), col.darkened(0.2))
+		return
+	_box(Vector3(0, y1 - 0.06, 0), Vector3(hx, 0.06, 0.08), col)
+	_box(Vector3(0, y1 - 0.42, 0), Vector3(hx, 0.035, 0.04), col)
+	_box(Vector3(0, y1 - 0.75, 0), Vector3(hx, 0.035, 0.04), col)
+	var n := maxi(roundi(hx / 1.1), 1)
+	for m in n:
+		_box(Vector3(-hx + (m + 0.5) * hx * 2.0 / n, y1 - 0.55, 0), Vector3(0.05, 0.55, 0.05), col, false)
+
+
+func _leg(hx: float, hz: float, y0: float, y1: float) -> void:
+	_mat(PLASTER)
+	k.tag.y = 0.0
+	var at := _t * Transform3D(Basis.IDENTITY, Vector3(0, y0, 0))
+	match _style:
+		1: # petrol pumps on their island
+			if level == 2:
+				return
+			var y := y0 + 0.5
+			_mat(CONCRETE)
+			_box(Vector3(0, y + 0.05, 0), Vector3(1.6, 0.12, 0.6), _c("b9b6ab"))
+			_mat(PLASTER)
+			k.tag.y = 0.0
+			for s: float in [-0.5, 0.5]:
+				_box(Vector3(s * 1.1, y + 1.0, 0), Vector3(0.32, 0.9, 0.24), _c("e8e4d8"))
+				if level == 0:
+					_box(Vector3(s * 1.1, y + 1.45, 0), Vector3(0.26, 0.2, 0.26), _c("1c2022"))
+					_box(Vector3(s * 1.1, y + 0.55, 0), Vector3(0.33, 0.3, 0.25), _c("c43a2e"))
+					_box(Vector3(s * 1.1 + 0.36, y + 0.95, 0), Vector3(0.04, 0.35, 0.05), _c("1c2022"))
+		2: # a lighthouse
+			var high := y1 - y0
+			var sides: int = [16, 10, 7][level]
+			for n in 5:
+				k.column(at.translated_local(Vector3(0, high * 0.17 * n, 0)), 2.6 - n * 0.24, 2.36 - n * 0.24, high * 0.17, sides, _c("f4f1e8") if n % 2 == 0 else _c("c43a2e"), false)
+			var top := at.translated_local(Vector3(0, high * 0.85, 0))
+			k.column(top, 2.1, 2.1, 0.4, sides, _c("2c3436"))
+			_mat(GLOW)
+			k.column(top.translated_local(Vector3(0, 0.4, 0)), 0.95, 0.95, 2.0, 10, _c("ffe2a0"))
+			_mat(PLASTER)
+			k.tag.y = 0.0
+			k.column(top.translated_local(Vector3(0, 2.4, 0)), 1.6, 0.0, 1.5, sides, _c("2c3436"))
+			if level == 0:
+				_door(0.0, -2.55, y0 + 1.0, _c("2f5560"), 0.5, 2.0)
+		3: # a mast on a summit
+			var high := y1 - y0
+			for m in 3:
+				var a := TAU * m / 3.0
+				var p := Vector3(cos(a), 0, sin(a))
+				k.box(_t * Transform3D(Basis.IDENTITY, Vector3(p.x * 0.7, y0 + high * 0.5, p.z * 0.7)), Vector3(0.09, high * 0.5, 0.09), _c("c43a2e"))
+			if level < 2:
+				for m in int(high / 3.0):
+					_box(Vector3(0, y0 + 1.5 + m * 3.0, 0), Vector3(0.8, 0.07, 0.8), _c("f4f1e8") if m % 2 == 0 else _c("c43a2e"))
+				for m in 4:
+					k.column(_t * Transform3D(Basis(Vector3.UP, m * 1.7) * Basis(Vector3.RIGHT, -PI * 0.5), Vector3(0, y0 + high * (0.6 + m * 0.1), 0)).translated_local(Vector3(0, 0.8, 0)), 0.2, 0.9, 0.35, 10, _c("e8e4d8"))
+			_mat(GLOW)
+			_box(Vector3(0, y1 + 0.3, 0), Vector3(0.35, 0.35, 0.35) * (1.0 if level < 2 else 2.0), _c("ff5a36"))
+		4: # the town's water
+			var high := y1 - y0
+			var sides: int = [14, 9, 6][level]
+			var white := [_c("e8e4d8"), _c("bfe0dc"), _c("cfe1ee")][_pal % 3] as Color
+			for m in 6:
+				var a := TAU * m / 6.0
+				_post(Vector3(cos(a) * 2.9, y0, sin(a) * 2.9), 0.16, high * 0.72, white)
+			k.column(at, 0.5, 0.5, high * 0.72, 6, white, false)
+			var r := 4.3
+			k.column(at.translated_local(Vector3(0, high * 0.64, 0)), 1.2, r, high * 0.1, sides, white.darkened(0.1), false)
+			_round(at.translated_local(Vector3(0, high * 0.74, 0)), r, r, high * 0.2, sides, white)
+			k.column(at.translated_local(Vector3(0, high * 0.94, 0)), r + 0.1, 0.0, high * 0.1, sides, _c("c43a2e") if _chance & 1 else _c("1f6d74"), false)
+			_mat(GLOW)
+			_box(Vector3(0, y0 + high * 1.05, 0), Vector3(0.2, 0.2, 0.2), _c("ff5a36"))
+		_: # a pillar of a bridge, with a head that carries it
+			_mat(CONCRETE)
+			if level == 2:
+				_box(Vector3(0, (y0 + y1) * 0.5, 0), Vector3(hx, (y1 - y0) * 0.5, hz), _c("b9b6ab"), false)
+				return
+			k.tag.y = _id
+			_round(at, hx * 1.12, hx * 1.12, y1 - y0 - 1.3, 10 if level == 0 else 6, _c("b9b6ab"))
+			_mat(PLASTER)
+			k.tag.y = 0.0
+			var wide := 4.2 if hx > 1.0 else 3.0
+			k.box(_t * Transform3D(Basis.IDENTITY, Vector3(0, y1 - 0.7, 0)), Vector3(hx * 0.95, 0.7, wide), _c("a9a79d"), Vector2.ONE)
+
+
+## Harbour cranes that reach out over the water.
+func _crane(p: Vector3, yaw: float, n: int) -> void:
+	var xf := Transform3D(Basis(Vector3.UP, yaw), p)
+	var col := _c("c9622f") if n % 2 == 0 else _c("2f7f86")
+	k.tag = Vector2(PLASTER, 0)
+	k.tag1 = Vector2.ZERO
+	var bar := func(at: Vector3, half: Vector3, c := col) -> void:
+		k.box(xf * Transform3D(Basis.IDENTITY, at), half, c)
+	for c: Vector2 in [Vector2(-11.5, -4), Vector2(11.5, -4), Vector2(11.5, 4), Vector2(-11.5, 4)]:
+		bar.call(Vector3(c.x, 13.0, c.y), Vector3(0.5, 13.2, 0.5))
+	for z: float in [-4.0, 4.0]:
+		bar.call(Vector3(0, 10.0, z), Vector3(11.5, 0.4, 0.4))
+		bar.call(Vector3(0, 26.0, z), Vector3(12.0, 0.6, 0.5))
+	for z: float in [-2.6, 2.6]:
+		bar.call(Vector3(12.0, 27.6, z), Vector3(30.0, 0.8, 0.4))
+	if level < 2:
+		for m in 13:
+			bar.call(Vector3(-16.0 + m * 4.7, 27.6, 0), Vector3(0.2, 0.3, 2.6))
+		bar.call(Vector3(-7.0, 30.0, 0), Vector3(5.0, 1.8, 3.0), _c("d7d0bf"))
+		bar.call(Vector3(24.0, 25.4, 0), Vector3(1.6, 1.3, 1.4), _c("e8e4d8"))
+	bar.call(Vector3(0, 38.0, 0), Vector3(0.5, 10.5, 0.5))
+	k.box(xf * Transform3D(Basis(Vector3.BACK, -0.33), Vector3(20.0, 41.0, 0)), Vector3(21.0, 0.16, 0.16), col)
+	k.box(xf * Transform3D(Basis(Vector3.BACK, 0.75), Vector3(-7.6, 38.5, 0)), Vector3(11.0, 0.16, 0.16), col)
+	k.tag = Vector2(GLOW, 0)
+	k.box(xf * Transform3D(Basis.IDENTITY, Vector3(0, 48.8, 0)), Vector3(0.35, 0.35, 0.35), _c("ff5a36"))

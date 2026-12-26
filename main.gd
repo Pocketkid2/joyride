@@ -33,14 +33,17 @@ extends Node
 ##   --start-at=120,-340     server: newcomers begin there
 
 const LOCAL_PORT := 27700
+const MENU_TICK := 30000.0 ## a dry early evening
 
 var _client: GameClient
 var _menu: MainMenu
 var _world: WorldView
 var _cam: Camera3D
 var _flight := 0.0
+var _high := 0.0
 var _server_pid := -1
 var _pad: Pad
+var _stats: StatsBar
 
 
 func _ready() -> void:
@@ -62,6 +65,8 @@ func _ready() -> void:
 	if CmdArgs.has("preset"):
 		Settings.preset = clampi(CmdArgs.get_int("preset", 1), 0, 2)
 	Settings.apply(get_tree())
+	if WorldView.blind:
+		Engine.max_fps = 60
 	get_tree().set_auto_accept_quit(false)
 	if Settings.fullscreen and not CmdArgs.has("duration"):
 		Settings.show_fullscreen(true)
@@ -69,6 +74,8 @@ func _ready() -> void:
 		add_child(MacMouse.new())
 	if Updates.packaged():
 		add_child(Updates.new())
+	_stats = StatsBar.new()
+	add_child(_stats)
 	_pad = Pad.new()
 	_pad.lost.connect(func() -> void:
 		if _client and _client.in_game:
@@ -82,7 +89,7 @@ func _ready() -> void:
 				_client.cease_fire = true)
 		get_tree().create_timer(duration).timeout.connect(func() -> void:
 			if _client and not _client.in_game:
-				print("CLIENT_ERROR never got into the city")
+				print("CLIENT_ERROR never got onto the island")
 			elif _client:
 				print("CLIENT_STATS ", _client.stats_line(), "  fps ", Engine.get_frames_per_second(),
 						"  draws ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME))
@@ -164,7 +171,6 @@ func _serve() -> void:
 	var s := GameServer.new()
 	s.name = "Server"
 	s.port = CmdArgs.get_int("port", NetConfig.DEFAULT_PORT)
-	s.city_seed = CmdArgs.get_int("city", 1)
 	s.max_players = clampi(CmdArgs.get_int("max-players", 16), 1, NetConfig.MAX_PLAYERS)
 	s.per_address = maxi(CmdArgs.get_int("per-address", s.per_address), 1)
 	s.keeps_ledger = not CmdArgs.has("no-ledger")
@@ -205,7 +211,6 @@ static func server_help() -> String:
 		row.call("Option", "Default", "Meaning"),
 		"",
 		row.call("--port=N", str(NetConfig.DEFAULT_PORT), "UDP port. Open or forward it for players outside your network"),
-		row.call("--city=N", "1", "Which city: every number is another one"),
 		row.call("--max-players=N", "16", "Most people let in, 1 to %d" % NetConfig.MAX_PLAYERS),
 		row.call("--per-address=N", "8", "Most people let in from one internet address"),
 		row.call("--no-police", "off", "Nobody minds what people do"),
@@ -217,7 +222,7 @@ static func server_help() -> String:
 		row.call("--stats", "off", "Print a line about load and traffic every 5 seconds"),
 		row.call("--duration=SECONDS", "off", "Stop after this long"),
 		row.call("--start-tick=N", "0", "Begin at another time of day; an hour is 3600"),
-		row.call("--start-at=X,Z", "", "Where newcomers begin, instead of the clinic"),
+		row.call("--start-at=X,Z", "", "Where newcomers begin, instead of the hospital"),
 		row.call("--build-id", "", "Print this copy's build and quit. Players need the same one"),
 		"",
 		"For tests:",
@@ -239,7 +244,7 @@ func _play(host: bool) -> void:
 	args.append_array(["--", "--server", "--quit-when-empty", "--port=%d" % port])
 	if Updates.packaged(): # the same version as this one, whatever is out by now
 		args.append("--build=" + BuildInfo.id())
-	for name: String in ["city", "start-tick", "start-at", "no-ledger", "no-police", "net-lag", "net-jitter", "net-loss"]:
+	for name: String in ["start-tick", "start-at", "no-ledger", "no-police", "net-lag", "net-jitter", "net-loss"]:
 		if CmdArgs.has(name):
 			args.append("--%s=%s" % [name, CmdArgs.get_string(name)])
 	_server_pid = OS.create_process(OS.get_executable_path(), args)
@@ -282,6 +287,7 @@ func _join(to: String) -> void:
 		_show_menu.call_deferred(why)
 		_let_server_save())
 	add_child(_client)
+	_stats.client = _client
 
 
 ## Start again with the version that the server we were joining has.
@@ -312,24 +318,37 @@ func _show_menu(why: String) -> void:
 	_menu.play.connect(_play)
 	_menu.join.connect(_join)
 	add_child(_menu)
-	_world = WorldView.new(CityPlan.new(1))
+	_world = WorldView.new()
+	_world.rush = true
+	get_tree().create_timer(2.0).timeout.connect(func() -> void:
+		if is_instance_valid(_world):
+			_world.rush = false)
 	add_child(_world)
+	# There is no server here to park real cars near by.
+	Looks.material("car_many").set_shader_parameter("me_at", Vector2(99999, 99999))
 	_cam = Camera3D.new()
-	_cam.far = 2400.0
+	_cam.near = 0.5
+	_cam.far = WorldView.far()
 	_cam.fov = 62.0
 	add_child(_cam)
 	_cam.make_current()
-	_world.start_wet(30000.0)
+	_world.start_wet(MENU_TICK)
+	_high = 170.0
 
 
 func _process(delta: float) -> void:
 	if _world:
-		_flight += delta * 0.02
-		var a := _flight + 2.3
-		_cam.position = Vector3(cos(a) * 420.0 + 40.0, 74.0, sin(a) * 420.0 + 120.0)
-		_cam.look_at(Vector3(40.0, 26.0, 120.0) + Vector3(-sin(a), 0, cos(a)) * 130.0)
+		# Round the city: over the harbour, along the hills and out across the bay.
+		_flight += delta * 0.011
+		var a := _flight + 2.35
+		var x := cos(a) * 2100.0 + 100.0
+		var z := sin(a) * 1500.0 + 2700.0
+		_high = lerpf(_high, maxf(_world.isl.land_y(x, z), 0.0) + 150.0, 1.0 - exp(-0.5 * delta))
+		_cam.position = Vector3(x, _high, z)
+		_cam.look_at(Vector3(200.0, 60.0, 2800.0) + Vector3(-sin(a), 0, cos(a)) * 500.0)
+		_cam.far = WorldView.far()
 		_world.follow(_cam.position)
-		_world.set_time(30000.0 + _flight * 1500.0, delta)
+		_world.set_time(MENU_TICK + _flight * 1500.0, delta)
 
 
 ## It saves what people own when the last of them leaves; give it a moment.

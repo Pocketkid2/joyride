@@ -18,6 +18,8 @@ class Sample:
 	var yaw := 0.0
 	var pitch := 0.0
 	var steer := 0.0
+	var rot := Quaternion.IDENTITY
+	var lies := false ## `rot` says how it lies; otherwise it stands as the road does
 	var slot := 0
 	var spawns := 0
 	var hp := 100
@@ -51,10 +53,17 @@ class Sample:
 				s.hp = b & 127
 				s.slides = b & 128 != 0
 				s.pos = Protocol.get_pos(r)
-				s.yaw = r.get_u16() / 65536.0 * TAU
+				var b2 := r.get_u8()
+				s.steer = ((b2 & 127) - 64) / 63.0
+				s.lies = b2 & 128 != 0
+				if s.lies:
+					s.rot = Protocol.get_rot(r)
+					var back := s.rot * Vector3.BACK
+					s.yaw = atan2(back.x, back.z)
+				else:
+					s.yaw = r.get_u16() / 65536.0 * TAU
 				var vx := r.get_16() / 200.0
 				s.vel = Vector3(vx, 0, r.get_16() / 200.0)
-				s.steer = r.get_8() / 127.0
 			_:
 				s.pos = Protocol.get_pos(r)
 		return s
@@ -75,6 +84,8 @@ var vel := Vector3.ZERO
 var yaw := 0.0
 var pitch := 0.0
 var steer := 0.0
+var rot := Quaternion.IDENTITY
+var lies := false
 var cs := CarState.new() ## the same as a car the simulation can run into
 var node: MeshInstance3D
 var shown_basis := Basis.IDENTITY
@@ -88,6 +99,11 @@ var _swims := 0.0
 var _rolled := 0.0
 var _punch := 0.0
 var _stood := false
+var exact := false ## it is the one that is driven here
+var _high := 0.0
+var _sits := Vector4.ZERO
+var _settles := 0.3
+var _plain := false
 var smoke_due := 0.0
 var step_due := 0.0
 
@@ -117,6 +133,8 @@ func push(s: Sample) -> void:
 		still.tick = s.tick - NetConfig.SNAPSHOT_INTERVAL
 		still.pos = last.pos
 		still.yaw = last.yaw
+		still.rot = last.rot
+		still.lies = last.lies
 		_past.clear()
 		_past.append(still)
 	_past.append(s)
@@ -154,6 +172,8 @@ func sample(at: float) -> void:
 		yaw = a.yaw
 		pitch = a.pitch
 		steer = a.steer
+		rot = a.rot
+		lies = a.lies
 	else:
 		var f := (at - a.tick) / (b.tick - a.tick)
 		pos = a.pos.lerp(b.pos, f)
@@ -161,10 +181,16 @@ func sample(at: float) -> void:
 		yaw = lerp_angle(a.yaw, b.yaw, f)
 		pitch = lerpf(a.pitch, b.pitch, f)
 		steer = lerpf(a.steer, b.steer, f)
+		lies = b.lies
+		if lies:
+			rot = a.rot.slerp(b.rot, f) if a.lies else b.rot
 	if kind == Protocol.CAR:
 		cs.pos = pos
 		cs.vel = vel
-		cs.yaw = yaw
+		if lies:
+			cs.lie(rot)
+		else:
+			cs.face(yaw)
 		cs.steer = steer
 		cs.dead = last.flags & Protocol.V_DEAD != 0
 
@@ -178,7 +204,7 @@ func make_node(parent: Node3D) -> void:
 			node.mesh = Looks.person()
 			Looks.dress(node, role, look)
 		Protocol.CAR:
-			node.mesh = Looks.car(model)
+			node.mesh = CarKit.near(model)
 			node.set_instance_shader_parameter("paint", CarDB.PAINTS[paint % CarDB.PAINTS.size()])
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		_:
@@ -198,14 +224,14 @@ func punch() -> void:
 	_punch = 1.0
 
 
-func draw(plan: CityPlan, delta: float) -> void:
+func draw(plan: Island, delta: float, from: Vector3) -> void:
 	if node == null or last == null:
 		return
 	match kind:
 		Protocol.PERSON:
 			_draw_person(delta)
 		Protocol.CAR:
-			_draw_car(plan, delta)
+			_draw_car(plan, delta, from)
 		_:
 			node.position = last.pos
 
@@ -232,12 +258,28 @@ func _draw_person(delta: float) -> void:
 	node.set_instance_shader_parameter("pose", Vector4(_fallen * _fallen, _swims, pitch, _punch))
 
 
-func _draw_car(plan: CityPlan, delta: float) -> void:
-	var want := CarMotor.stand(plan, pos, yaw, model)
-	# Springs: the body follows the ground a little later than the wheels.
-	shown_basis = want if not _stood else shown_basis.slerp(want, 1.0 - exp(-14.0 * delta)).orthonormalized()
+func _draw_car(plan: Island, delta: float, from: Vector3) -> void:
+	# The shape with doors and mirrors for near by; a car on the edge does not flicker
+	# from one to the other.
+	var off := pos.distance_to(from)
+	if _plain != (off > CarKit.FAR_FROM * (0.9 if _plain else 1.0)):
+		_plain = not _plain
+		node.mesh = CarKit.far(model) if _plain else CarKit.near(model)
+	var want := Basis(rot) if lies else CarMotor.stand(plan, pos, yaw, model)
+	if not _stood or exact:
+		shown_basis = want
+		_high = pos.y
+	else: # what comes over the wire is a little coarse, and the road a little rough
+		shown_basis = shown_basis.slerp(want, 1.0 - exp(-(22.0 if lies else 14.0) * delta)).orthonormalized()
+		_high = lerpf(_high, pos.y, 1.0 - exp(-22.0 * delta)) if absf(_high - pos.y) < 0.4 else pos.y
 	_stood = true
-	node.transform = Transform3D(shown_basis, pos)
-	_rolled = fmod(_rolled + vel.dot(-want.z) * delta, 207.0)
-	node.set_instance_shader_parameter("drive", Vector4(_rolled, steer, 1.0 if last.flags & Protocol.V_BRAKES else 0.0, 1.0 if last.flags & Protocol.V_SIREN else 0.0))
+	var at := Vector3(pos.x, _high, pos.z)
+	node.transform = Transform3D(shown_basis, at)
+	# The wheels stay on the road when the body leans over them.
+	if off < 60.0 and (vel != Vector3.ZERO or _settles > 0.0):
+		_settles = 0.3 if vel != Vector3.ZERO else _settles - delta
+		_sits = _sits.lerp(CarMotor.wheels(plan, at, shown_basis, model), 1.0 - exp(-40.0 * delta))
+		node.set_instance_shader_parameter("sits", _sits)
+	_rolled = fmod(_rolled + vel.dot(-want.z) * delta, TAU * 60.0 * CarKit.WHEEL_R[model])
+	node.set_instance_shader_parameter("drive", Vector4(_rolled, steer * CarMotor.LOCK, 1.0 if last.flags & Protocol.V_BRAKES else 0.0, 1.0 if last.flags & Protocol.V_SIREN else 0.0))
 	node.set_instance_shader_parameter("state", Vector2(1.0 if last.flags & Protocol.V_DEAD else 0.0, last.hp / 100.0))

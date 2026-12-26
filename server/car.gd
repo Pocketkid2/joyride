@@ -11,7 +11,8 @@ var health := 100.0
 var riders: Array[Person] = [null, null, null, null]
 var horn := false
 var burns_since := 0
-var spot := -1 ## the parking space it stood in
+var parked := false ## it began in a parking space, and in which
+var spot := Vector3i.ZERO
 var left_at := 0 ## when somebody last sat in it
 var last_hit_by: ServerPlayer = null
 var touched := false ## a player has driven it
@@ -22,6 +23,8 @@ var turn: RoadGraph.Lane = null ## the way it will take across the next crossing
 var s := 0.0
 var speed := 0.0
 var waits := 0.0
+var held := 0.0 ## how long it has been waiting at a crossing
+var temper := 1.0 ## times the speed that is allowed
 var driver_look := 0
 
 # --- with police in it
@@ -44,7 +47,12 @@ func describe() -> void:
 
 
 func awake() -> bool:
-	return mode != LANE and (riders[0] != null or mode == POLICE or not st.grounded or st.vel.length_squared() > 0.01)
+	return mode != LANE and (riders[0] != null or mode == POLICE or not st.grounded or st.vel != Vector3.ZERO or st.turn != Vector3.ZERO)
+
+
+## In traffic a car only follows its lane. This sets it on its four wheels, to go on by itself.
+func stand_on(plan: Island) -> void:
+	st.lie(Quaternion(CarMotor.stand(plan, st.pos, st.yaw, st.model)))
 
 
 func free_seat() -> int:
@@ -72,7 +80,13 @@ func pack(w: StreamPeerBuffer) -> void:
 	w.put_u8(flags)
 	w.put_u8(clampi(ceili(health), 0, 100) | (128 if st.slides else 0))
 	Protocol.put_pos(w, st.pos)
-	w.put_u16(int(wrapf(st.yaw, 0.0, TAU) / TAU * 65536.0) & 0xFFFF)
+	# One in traffic stands as the road does, which a client can see for itself.
+	var steer := roundi(clampf(st.steer, -1.0, 1.0) * 63.0) + 64
+	if mode == LANE:
+		w.put_u8(steer)
+		w.put_u16(int(wrapf(st.yaw, 0.0, TAU) / TAU * 65536.0) & 0xFFFF)
+	else:
+		w.put_u8(steer | 128)
+		Protocol.put_rot(w, st.rot)
 	w.put_16(clampi(roundi(st.vel.x * 200.0), -32767, 32767))
 	w.put_16(clampi(roundi(st.vel.z * 200.0), -32767, 32767))
-	w.put_8(roundi(st.steer * 127.0))

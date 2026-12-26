@@ -1,14 +1,23 @@
 class_name RoadGraph
 extends RefCounted
-## Lanes, the turns between them, traffic lights and pavements. Traffic, police and
-## the self-playing test client all find their way with it.
+## Lanes, the turns between them, traffic lights, pavements and parking spaces.
+## Traffic, police and the self-playing test client all find their way with it.
+##
+## There are too many roads to work all of that out at the start, so everything about
+## a road or a crossing is made when somebody first comes near it.
 
 const PITCH := 4.0 ## points along a lane are this far apart
-const N := CityPlan.LINES
 const GREEN := 9 * 60
 const YELLOW := 2 * 60
 const CYCLE := 2 * (GREEN + YELLOW)
-const PATH_IN := 2.0 ## how far from the kerb people walk
+const SQUARE := 64.0
+
+## By class of road, see Island: how far from the middle its lanes are, how fast one
+## goes there in m/s, and who gives way to whom.
+const LANES: Array[Array] = [[-1.85, 1.85], [0.0], [1.9, 5.3], [1.9], [1.55], [2.1], [1.3], []]
+const LIMIT: Array[float] = [27.0, 14.0, 15.0, 11.0, 9.0, 17.0, 8.0, 5.0]
+const RANK: Array[int] = [5, 1, 4, 3, 2, 3, 0, 0]
+const ONE_WAY: Array[bool] = [true, true, false, false, false, false, false, false]
 
 
 class Lane:
@@ -16,13 +25,19 @@ class Lane:
 	var pts := PackedVector3Array()
 	var length := 0.0
 	var step := 1.0
-	var axis := 0 ## 0 runs north to south, 1 west to east
-	var dir := 1
+	var edge := -1
+	var dir := 1 ## 1 from the first to the last point of its road, -1 the other way
+	var rank := 0 ## 0 the one nearest to the middle
 	var from_node := -1
 	var to_node := -1
 	var limit := 10.0
+	var phase := 0 ## which of the two halves of a crossing's lights it goes by
 	var turn := -1 ## for a way across a crossing: 0 straight on, 1 right, 2 left, 3 back
+	var gives_way := false ## a way across, for somebody on a lesser road
+	var foes: Array[Lane] = [] ## ways across that would touch this one
+	var source: Lane = null ## the lane a way across comes from
 	var next: Array[Lane] = []
+	var joined := false
 	var cars: Array = [] ## on the server: who is in it, the first in front
 
 	func place(s: float) -> Vector3:
@@ -40,277 +55,626 @@ class Lane:
 			d = d.lerp((pts[i] - pts[i - 1]).normalized(), 0.5 - f)
 		return atan2(-d.x, -d.z)
 
+	## The place on it nearest to another, looked for from `s` on: how far along.
+	func follow(p: Vector3, s: float) -> float:
+		var best := 1e9
+		var out := s
+		for i in range(maxi(int(s / step) - 1, 0), mini(int(s / step) + 5, pts.size() - 1)):
+			var a := pts[i]
+			var d := pts[i + 1] - a
+			var t := clampf(((p.x - a.x) * d.x + (p.z - a.z) * d.z) / maxf(d.x * d.x + d.z * d.z, 0.001), 0.0, 1.0)
+			var q := Vector2(p.x - a.x - d.x * t, p.z - a.z - d.z * t).length_squared()
+			if q < best:
+				best = q
+				out = (i + t) * step
+		return out
 
-var plan: CityPlan
-var lanes: Array[Lane] = [] ## along the streets
-var ways: Array[Lane] = [] ## across the crossings
-var at_node: Array = [] ## node -> the ways across it
-var out_of: Array = [] ## node -> the lanes that leave it
-var _near := {} ## square of 64 m -> lanes
+	## How sharp the bend is here: one over its radius.
+	func bend(s: float) -> float:
+		var i := clampi(int(s / step), 0, pts.size() - 1)
+		if i < 1 or i > pts.size() - 2:
+			return 0.0
+		var a := pts[i] - pts[i - 1]
+		var b := pts[i + 1] - pts[i]
+		return absf(Vector2(a.x, a.z).angle_to(Vector2(b.x, b.z))) / step
 
 
-func _init(p_plan: CityPlan) -> void:
+## Finds the quickest way over the crossings.
+class Finder:
+	extends AStar2D
+	var cost := {}
+
+	func _compute_cost(a: int, b: int) -> float:
+		return cost.get(a << 16 | b, 1e9)
+
+
+var plan: Island
+var _lanes := {} ## edge -> its lanes
+var _made: Array[Lane] = [] ## everything there is, for forget()
+var _ways := {} ## node -> the ways across it
+var _at_node: Array[PackedInt32Array] = [] ## node -> the edges that meet there
+var _near := {} ## square of 64 m -> edges
+var _long := PackedFloat32Array() ## how long the edges are
+var _finder := Finder.new()
+var _steps := {} ## from one crossing to the next: by which road, see way()
+var _back := {} ## [node, edge] -> how far before a crossing its road ends
+var _spots := {}
+
+
+func _init(p_plan: Island) -> void:
 	plan = p_plan
-	for k in N * N:
-		at_node.append([] as Array[Lane])
-		out_of.append([] as Array[Lane])
-	for i in N:
-		for j in N - 1:
-			if plan.has_u(i, j):
-				_street(0, i, j)
-			if plan.has_v(j, i):
-				_street(1, i, j)
-	for a in lanes:
-		_join(a)
+	_at_node.resize(plan.node_x.size())
+	for n in plan.node_x.size():
+		_finder.add_point(n, Vector2(plan.node_x[n], plan.node_z[n]))
+	for e in plan.edge_a.size():
+		_at_node[plan.edge_a[e]].append(e)
+		_at_node[plan.edge_b[e]].append(e)
+		var l := 0.0
+		var last := Vector2i(1 << 20, 0)
+		for p in range(plan.edge_first[e], plan.edge_first[e + 1]):
+			if p > plan.edge_first[e]:
+				l += Vector2(plan.pt_x[p] - plan.pt_x[p - 1], plan.pt_z[p] - plan.pt_z[p - 1]).length()
+			var c := Vector2i(floori(plan.pt_x[p] / SQUARE), floori(plan.pt_z[p] / SQUARE))
+			if c != last:
+				if not _near.has(c):
+					_near[c] = PackedInt32Array()
+				if not _near[c].has(e):
+					_near[c].append(e)
+				last = c
+		_long.append(l)
+		var cls := plan.edge_cls[e]
+		if cls == Island.PIER:
+			continue
+		# As if it were a highway: so a straight line is never dearer than a road.
+		var cost := l * dearness(e)
+		for way: Array in ([[plan.edge_a[e], plan.edge_b[e]]] if ONE_WAY[cls] else [[plan.edge_a[e], plan.edge_b[e]], [plan.edge_b[e], plan.edge_a[e]]]):
+			if way[0] != way[1]:
+				_finder.connect_points(way[0], way[1], false)
+				var key: int = way[0] << 16 | way[1]
+				if cost < _finder.cost.get(key, 1e9):
+					_finder.cost[key] = cost
+					_steps[key] = e * 2 + int(way[0] != plan.edge_a[e] or way[1] != plan.edge_b[e])
 
 
 ## Lanes point at each other in circles, which nothing would ever clear up.
 func forget() -> void:
-	for l in lanes + ways:
+	for l in _made:
 		l.next.clear()
 		l.cars.clear()
+		l.foes.clear()
+		l.source = null
+	_made.clear()
+	_lanes.clear()
+	_ways.clear()
 
 
 func node_pos(n: int) -> Vector3:
-	return plan.at(plan.lu[n / N], plan.lv[n % N])
+	return Vector3(plan.node_x[n], plan.node_y[n], plan.node_z[n])
+
+
+## The roads that pass near a place.
+func edges_near(p: Vector3) -> PackedInt32Array:
+	return _near.get(Vector2i(floori(p.x / SQUARE), floori(p.z / SQUARE)), PackedInt32Array())
+
+
+func edges_in(square: Vector2i) -> PackedInt32Array:
+	return _near.get(square, PackedInt32Array())
 
 
 ## Lanes that pass near a place.
-func near(p: Vector3) -> Array:
-	return _near.get(Vector2i(floori(p.x / 64.0), floori(p.z / 64.0)), [])
+func near(p: Vector3) -> Array[Lane]:
+	var out: Array[Lane] = []
+	for e in edges_near(p):
+		out.append_array(lanes_of(e))
+	return out
 
 
-## 0 green, 1 yellow, 2 red, for whoever comes along `axis`. Worked out from the
-## tick, so it never has to be sent.
-static func light(node: int, axis: int, tick: int) -> int:
-	var t := posmod(tick + node * 397 + axis * (GREEN + YELLOW), CYCLE)
+## 0 green, 1 yellow, 2 red, for whoever comes in that half of the lights. Worked out
+## from the tick, so it never has to be sent.
+static func light(node: int, phase: int, tick: int) -> int:
+	var t := posmod(tick + node * 397 + phase * (GREEN + YELLOW), CYCLE)
 	return 0 if t < GREEN else (1 if t < GREEN + YELLOW else 2)
 
 
 func has_light(n: int) -> bool:
-	return plan._ways(n / N, n % N) > 2
+	return plan.node_flags[n] & 1 != 0
 
 
-func closest_lane(p: Vector3) -> Lane:
+func ways_at(n: int) -> int:
+	return _at_node[n].size()
+
+
+func edges_at(n: int) -> PackedInt32Array:
+	return _at_node[n]
+
+
+# ------------------------------------------------------------ where one is
+
+## The road nearest to a place, and how far along it that is: [edge, metres, distance].
+## Bridges count by their height.
+func road_near(p: Vector3) -> Array:
+	var best := 1e9
+	var edge := -1
+	var where := 0.0
+	var mid := Vector2i(floori(p.x / SQUARE), floori(p.z / SQUARE))
+	for r in 14:
+		if edge >= 0 and best < (r - 1) * SQUARE * (r - 1) * SQUARE:
+			break
+		for dx in range(-r, r + 1):
+			for dz in range(-r, r + 1):
+				if maxi(absi(dx), absi(dz)) != r:
+					continue
+				for e: int in _near.get(mid + Vector2i(dx, dz), PackedInt32Array()):
+					var s := 0.0
+					if plan.edge_cls[e] == Island.PIER:
+						continue
+					for k in range(plan.edge_first[e], plan.edge_first[e + 1] - 1):
+						var ax := plan.pt_x[k]
+						var az := plan.pt_z[k]
+						var vx := plan.pt_x[k + 1] - ax
+						var vz := plan.pt_z[k + 1] - az
+						var ll := vx * vx + vz * vz
+						var t := clampf(((p.x - ax) * vx + (p.z - az) * vz) / maxf(ll, 0.01), 0.0, 1.0)
+						var ox := p.x - ax - vx * t
+						var oz := p.z - az - vz * t
+						var oy := maxf(absf(p.y - lerpf(plan.pt_y[k], plan.pt_y[k + 1], t)) - 1.5, 0.0) * 3.0
+						var d := ox * ox + oz * oz + oy * oy
+						if d < best:
+							best = d
+							edge = e
+							where = s + sqrt(ll) * t
+						s += sqrt(ll)
+	return [edge, where, sqrt(best)]
+
+
+## About how long it takes to drive from one place to another, in seconds.
+func time_between(a: Vector3, b: Vector3) -> float:
+	var sum := 0.0
+	for step in way(a, INF, b):
+		sum += _long[step >> 1] / LIMIT[plan.edge_cls[step >> 1]] + 3.0
+	return sum
+
+
+## The lane one is in, or should be in, going a certain way.
+func closest_lane(p: Vector3, yaw := INF) -> Lane:
+	var at := road_near(p)
+	if at[0] < 0:
+		return null
 	var best: Lane = null
 	var least := 1e9
-	for dx in [0, -1, 1]:
-		for dz in [0, -1, 1]:
-			for l: Lane in near(p + Vector3(dx * 64.0, 0, dz * 64.0)):
-				for q in l.pts:
-					var d := q.distance_squared_to(p)
-					if d < least:
-						least = d
-						best = l
+	for l in lanes_of(at[0]):
+		var s := lane_s(l, at[1])
+		var d := l.place(s).distance_to(p)
+		if yaw != INF:
+			d += 3.0 * absf(angle_difference(l.heading(s), yaw))
+		if d < least:
+			least = d
+			best = l
 	return best
 
 
-func closest_node(p: Vector3) -> int:
-	var l := closest_lane(p)
-	if l == null:
-		var c := plan.to_city(p.x, p.z)
-		return clampi(plan.column(c.x), 0, N - 1) * N + clampi(plan.row(c.y), 0, N - 1)
-	return l.from_node if l.pts[0].distance_squared_to(p) < l.pts[l.pts.size() - 1].distance_squared_to(p) else l.to_node
+## How far along a lane one is after so many metres of its road.
+func lane_s(l: Lane, s: float) -> float:
+	var from := _start(l.edge, l.from_node) if l.dir == 1 else _long[l.edge] - _start(l.edge, l.from_node)
+	return clampf((s - from) * l.dir, 0.0, l.length)
 
+
+# ------------------------------------------------------------ finding a way
 
 ## The crossings on the way from one to another, both included.
 func route(from: int, to: int) -> PackedInt32Array:
-	var came := PackedInt32Array()
-	came.resize(N * N)
-	came.fill(-1)
-	came[to] = to
-	var open := PackedInt32Array([to])
-	var k := 0
-	while k < open.size() and came[from] < 0:
-		var n := open[k]
-		k += 1
-		var i := n / N
-		var j := n % N
-		if plan.has_u(i, j) and came[n + 1] < 0:
-			came[n + 1] = n
-			open.append(n + 1)
-		if plan.has_u(i, j - 1) and came[n - 1] < 0:
-			came[n - 1] = n
-			open.append(n - 1)
-		if plan.has_v(i, j) and came[n + N] < 0:
-			came[n + N] = n
-			open.append(n + N)
-		if plan.has_v(i - 1, j) and came[n - N] < 0:
-			came[n - N] = n
-			open.append(n - N)
-	var path := PackedInt32Array()
-	var at := from
-	while came[at] >= 0:
-		path.append(at)
-		if at == to:
+	return PackedInt32Array(Array(_finder.get_id_path(from, to)))
+
+
+## The way from where a car is to a place, as steps: a road * 2, plus 1 if it is driven
+## from its last point to its first. The last one leads past the place.
+func way(p: Vector3, yaw: float, goal: Vector3) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	var to := road_near(goal)
+	var here := closest_lane(p, yaw)
+	if to[0] < 0 or here == null:
+		return out
+	var both := not ONE_WAY[plan.edge_cls[here.edge]]
+	var on := here.edge * 2 + int(here.dir < 0)
+	if here.edge == to[0]:
+		var past: float = (to[1] - road_near(p)[1]) * here.dir
+		if past > -4.0:
+			return PackedInt32Array([on])
+		if both and past > -200.0: # turn round in the road
+			return PackedInt32Array([on ^ 1])
+	var least := 1e9
+	var best := PackedInt32Array()
+	var first := on
+	var last := 0
+	for turned in 2:
+		if turned == 1 and not both:
 			break
-		at = came[at]
-	return path
+		var from := here.to_node if turned == 0 else here.from_node
+		for back in 2:
+			if back == 1 and ONE_WAY[plan.edge_cls[to[0]]]:
+				break
+			var path := route(from, plan.edge_b[to[0]] if back == 1 else plan.edge_a[to[0]])
+			if path.is_empty():
+				continue
+			var cost: float = (_long[to[0]] - to[1] if back == 1 else to[1]) * dearness(to[0]) + turned * 70.0
+			for k in path.size() - 1:
+				cost += _finder.cost[path[k] << 16 | path[k + 1]]
+			if path.size() > 1 and _steps[path[0] << 16 | path[1]] >> 1 == here.edge and ways_at(path[0]) > 1:
+				cost += 300.0
+			if cost < least:
+				least = cost
+				best = path
+				first = on ^ turned
+				last = to[0] * 2 + back
+	if least > 1e8:
+		return out
+	out.append(first)
+	for k in best.size() - 1:
+		out.append(_steps[best[k] << 16 | best[k + 1]])
+	if out[out.size() - 1] != last:
+		out.append(last)
+	return out
 
 
-## The lane from one crossing to the one beside it.
-func between(a: int, b: int) -> Lane:
-	for l: Lane in out_of[a]:
-		if l.to_node == b:
-			return l
-	return null
+## How much dearer a metre of this road is than one of the highway.
+func dearness(e: int) -> float:
+	return LIMIT[Island.HIGHWAY] / LIMIT[plan.edge_cls[e]]
+
+
+func lane_of(step: int) -> Lane:
+	var all := lanes_of(step >> 1)
+	return all[all.size() / 2 if step & 1 else 0]
+
+
+func node_to(step: int) -> int:
+	return plan.edge_a[step >> 1] if step & 1 else plan.edge_b[step >> 1]
 
 
 # ------------------------------------------------------------ pavements
-# Every crossing has four corners: bit 0 is the east side, bit 1 the south side.
+# A pavement is one side of a road. Its two ends are known by one number: road * 4,
+# plus 2 for the end at its last point, plus 1 for the side to the right of the way
+# from its first point to its last.
 
-func corner_uv(c: int) -> Vector2:
-	var i := (c >> 2) / N
-	var j := (c >> 2) % N
-	return Vector2(plan.lu[i] + (plan.hu[i] + PATH_IN) * (1 if c & 1 else -1), plan.lv[j] + (plan.hv[j] + PATH_IN) * (1 if c & 2 else -1))
+func has_pavement(e: int) -> bool:
+	return Island.ROAD_WALK[plan.edge_cls[e]] > 0.0
 
 
-## Corners one can walk to from here. Those across a road come with its axis in
-## `axes`, the others with -1.
-func walks(c: int, axes: PackedInt32Array) -> PackedInt32Array:
-	var n := c >> 2
-	var i := n / N
-	var j := n % N
-	var east := c & 1
-	var south := (c >> 1) & 1
-	var out := PackedInt32Array()
-	axes.clear()
-	if east and plan.has_v(i, j):
-		out.append(((n + N) << 2) | (south << 1))
-		axes.append(-1)
-	if not east and plan.has_v(i - 1, j):
-		out.append(((n - N) << 2) | (south << 1) | 1)
-		axes.append(-1)
-	if south and plan.has_u(i, j):
-		out.append(((n + 1) << 2) | east)
-		axes.append(-1)
-	if not south and plan.has_u(i, j - 1):
-		out.append(((n - 1) << 2) | 2 | east)
-		axes.append(-1)
-	out.append(c ^ 1)
-	axes.append(0)
-	out.append(c ^ 2)
-	axes.append(1)
+func _off(e: int, side: int) -> float:
+	var cls := plan.edge_cls[e]
+	return (Island.ROAD_HALF[cls] + Island.ROAD_WALK[cls] * 0.56) * (1.0 if side == 1 else -1.0)
+
+
+## The way along a road's middle at some metres: the place and the direction.
+func middle(e: int, s: float) -> Array:
+	var last := plan.edge_first[e + 1] - 2
+	for k in range(plan.edge_first[e], last + 1):
+		var a := Vector2(plan.pt_x[k], plan.pt_z[k])
+		var d := Vector2(plan.pt_x[k + 1], plan.pt_z[k + 1]) - a
+		var l := d.length()
+		if s <= l or k == last:
+			var t := clampf(s / maxf(l, 0.001), 0.0, 1.0)
+			return [a + d * t, d / maxf(l, 0.001), lerpf(plan.pt_y[k], plan.pt_y[k + 1], t)]
+		s -= l
+	return []
+
+
+## Where on the pavement one is.
+func pavement(e: int, side: int, s: float) -> Vector3:
+	var m := middle(e, s)
+	var p: Vector2 = m[0] + Vector2(-m[1].y, m[1].x) * _off(e, side)
+	return Vector3(p.x, plan.ground(p.x, p.y, m[2] + 1.0).x, p.y)
+
+
+## Where a pavement ends, in metres along its road.
+func end_s(c: int) -> float:
+	var e := c >> 2
+	var n := plan.edge_b[e] if c & 2 else plan.edge_a[e]
+	var back := minf(_setback(n, e) + 1.6, _long[e] * 0.45)
+	return _long[e] - back if c & 2 else back
+
+
+func corner_pos(c: int) -> Vector3:
+	return pavement(c >> 2, c & 1, end_s(c))
+
+
+## The ends of pavements one can walk to from this one. `phases` gets the half of the
+## lights to wait for where a road has to be crossed, and -1 elsewhere.
+func walks(c: int, phases: PackedInt32Array) -> PackedInt32Array:
+	var out := PackedInt32Array([c ^ 2])
+	phases.clear()
+	phases.append(-1)
+	var e := c >> 2
+	var n := plan.edge_b[e] if c & 2 else plan.edge_a[e]
+	out.append(c ^ 1) # over to the other side
+	phases.append(phase_of(n, e))
+	# Round the corner: the next road that way.
+	var mine := _leaves(n, e)
+	# Looking away from the crossing, is this pavement to the right?
+	var right := (c & 1 == 1) == (c & 2 == 0)
+	var best := -1
+	var least := 1e9
+	for f in _at_node[n]:
+		if f == e:
+			continue
+		var turn := fposmod(mine.angle_to(_leaves(n, f)) * (1.0 if right else -1.0), TAU)
+		if turn < least:
+			least = turn
+			best = f
+	if best >= 0 and has_pavement(best):
+		var at_last := plan.edge_b[best] == n
+		# On that road it is the other hand's side.
+		out.append(best << 2 | (2 if at_last else 0) | int((not right) == (not at_last)))
+		phases.append(-1)
 	return out
 
 
 # ------------------------------------------------------------ building it
 
-func _street(axis: int, i: int, j: int) -> void:
-	var half := plan.hu[i] if axis == 0 else plan.hv[i]
-	var mid := plan.lu[i] if axis == 0 else plan.lv[i]
-	var cross := plan.lv if axis == 0 else plan.lu
-	var cross_half := plan.hv if axis == 0 else plan.hu
-	var a := i * N + j if axis == 0 else j * N + i
-	var b := a + (1 if axis == 0 else N)
-	for dir: int in [1, -1]:
-		var first := j if dir == 1 else j + 1
-		var last := j + 1 if dir == 1 else j
-		var from := cross[first] + dir * (cross_half[first] + 1.5)
-		var to := cross[last] - dir * (cross_half[last] + 4.2)
-		for off: float in ([1.9, 5.3] if half == CityPlan.AVENUE else [1.9]):
-			# Traffic keeps right: going south that is west, going east it is south.
-			var side := mid + off * (-dir if axis == 0 else dir)
-			var raw := PackedVector3Array()
-			var parts := maxi(int(absf(to - from) / 3.0), 2)
-			for k in parts + 1:
-				var t := lerpf(from, to, float(k) / parts)
-				raw.append(plan.at(side, t) if axis == 0 else plan.at(t, side))
-			var l := _lane(raw)
-			l.axis = axis
+## Which way a road leaves a crossing.
+func _leaves(n: int, e: int) -> Vector2:
+	var a := plan.edge_first[e]
+	var b := plan.edge_first[e + 1] - 1
+	var from := a if plan.edge_a[e] == n else b
+	var step := 1 if from == a else -1
+	var p := Vector2(plan.pt_x[from], plan.pt_z[from])
+	var k := from + step
+	while (k + step - a) * (b - k - step) >= 0 and k + step >= a and k + step <= b and Vector2(plan.pt_x[k], plan.pt_z[k]).distance_to(p) < 12.0:
+		k += step
+	return (Vector2(plan.pt_x[k], plan.pt_z[k]) - p).normalized()
+
+
+## How far from the middle of a crossing the others' roadways reach into this one.
+func _setback(n: int, e: int) -> float:
+	var key := n << 14 | e
+	if _back.has(key):
+		return _back[key]
+	var mine := _leaves(n, e)
+	var half: float = Island.ROAD_HALF[plan.edge_cls[e]]
+	var out := 0.0
+	if _at_node[n].size() == 1:
+		out = 2.0
+	elif _at_node[n].size() > 2:
+		for f in _at_node[n]:
+			if f == e:
+				continue
+			var d := _leaves(n, f)
+			var c := mine.dot(d)
+			var s := absf(mine.cross(d))
+			if c < -0.92:
+				continue
+			out = maxf(out, clampf((Island.ROAD_HALF[plan.edge_cls[f]] + half * c) / maxf(s, 0.3), 2.0, 26.0))
+	_back[key] = out
+	return out
+
+
+func _start(e: int, n: int) -> float:
+	return minf(_setback(n, e) + (1.5 if _at_node[n].size() > 2 else 0.0), _long[e] * 0.4)
+
+
+func _stop(e: int, n: int) -> float:
+	return minf(_setback(n, e) + (4.2 if _at_node[n].size() > 2 else 0.0), _long[e] * 0.4)
+
+
+## Crossings have two halves of their lights: the main road, and whatever crosses it.
+func phase_of(n: int, e: int) -> int:
+	var main := _at_node[n][0]
+	for f in _at_node[n]:
+		if RANK[plan.edge_cls[f]] > RANK[plan.edge_cls[main]]:
+			main = f
+	return 0 if absf(_leaves(n, main).cross(_leaves(n, e))) < 0.7 else 1
+
+
+func lanes_of(e: int) -> Array[Lane]:
+	if _lanes.has(e):
+		return _lanes[e]
+	var out: Array[Lane] = []
+	var cls := plan.edge_cls[e]
+	var a := plan.edge_a[e]
+	var b := plan.edge_b[e]
+	for dir: int in ([1] if ONE_WAY[cls] else [1, -1]):
+		var from := a if dir == 1 else b
+		var to := b if dir == 1 else a
+		var s0 := _start(e, from)
+		var s1 := _long[e] - _stop(e, to)
+		var offs: Array = LANES[cls]
+		for rank in offs.size():
+			var l := Lane.new()
+			var n := maxi(roundi((s1 - s0) / PITCH), 2)
+			for k in n + 1:
+				var s := lerpf(s0, s1, float(k) / n)
+				var m := middle(e, s if dir == 1 else _long[e] - s)
+				var right := Vector2(-m[1].y, m[1].x) * float(dir)
+				var p: Vector2 = m[0] + right * float(offs[rank])
+				l.pts.append(Vector3(p.x, plan.ground(p.x, p.y, m[2] + 0.8).x, p.y))
+			for k in n:
+				l.length += l.pts[k].distance_to(l.pts[k + 1])
+			l.step = l.length / n
+			l.edge = e
 			l.dir = dir
-			l.from_node = a if dir == 1 else b
-			l.to_node = b if dir == 1 else a
-			l.limit = 15.0 if half == CityPlan.AVENUE else 10.5
-			l.id = lanes.size()
-			lanes.append(l)
-			out_of[l.from_node].append(l)
-			var known := {}
-			for p in l.pts:
-				var sq := Vector2i(floori(p.x / 64.0), floori(p.z / 64.0))
-				if not known.has(sq):
-					known[sq] = true
-					if not _near.has(sq):
-						_near[sq] = []
-					_near[sq].append(l)
+			l.rank = rank
+			l.from_node = from
+			l.to_node = to
+			l.limit = LIMIT[cls]
+			l.phase = phase_of(to, e)
+			l.id = _made.size()
+			_made.append(l)
+			out.append(l)
+	_lanes[e] = out
+	return out
 
 
-func _lane(raw: PackedVector3Array) -> Lane:
-	var l := Lane.new()
-	var total := 0.0
-	for k in raw.size() - 1:
-		total += raw[k].distance_to(raw[k + 1])
-	var n := maxi(roundi(total / PITCH), 2)
-	l.length = total
-	l.step = total / n
-	var k := 0
-	var done := 0.0
-	for m in n + 1:
-		var want := minf(m * l.step, total)
-		while k < raw.size() - 2 and done + raw[k].distance_to(raw[k + 1]) < want:
-			done += raw[k].distance_to(raw[k + 1])
-			k += 1
-		var part := raw[k].distance_to(raw[k + 1])
-		l.pts.append(raw[k].lerp(raw[k + 1], clampf((want - done) / maxf(part, 0.001), 0.0, 1.0)))
-	return l
+## The lanes and ways that follow after one, made when they are first asked for.
+func next_of(l: Lane) -> Array[Lane]:
+	if not l.joined and l.turn < 0:
+		across(l.to_node)
+	return l.next
 
 
-func _join(a: Lane) -> void:
-	var inner := true
-	var outer := true
-	for o: Lane in out_of[a.from_node]: # which of its street's lanes this one is
-		if o != a and o.to_node == a.to_node:
-			if o.id < a.id:
-				inner = false
-			else:
-				outer = false
-	var found: Array = []
-	var any: Array = [] # for a lane whose street ends where its turn does not exist
-	for b: Lane in out_of[a.to_node]:
-		var b_inner := true
-		var b_outer := true
-		for o: Lane in out_of[b.from_node]:
-			if o != b and o.to_node == b.to_node:
-				if o.id < b.id:
-					b_inner = false
-				else:
-					b_outer = false
-		var turn := 0
-		if b.axis == a.axis:
-			turn = 0 if b.dir == a.dir else 3
-		else:
-			# South to west, west to north, north to east and east to south are right turns.
-			turn = 1 if (b.dir == -a.dir if a.axis == 0 else b.dir == a.dir) else 2
-		if turn == 0 and (inner and b_inner or outer and b_outer) or turn == 1 and outer and b_outer or turn == 2 and inner and b_inner or turn == 3 and inner and b_inner:
-			found.append([turn, b])
-		elif turn != 3 and any.is_empty():
-			any.append([turn, b])
-	if found.is_empty() or found.size() == 1 and found[0][0] == 3 and not any.is_empty():
-		found = any
-	var only_back := found.size() == 1
-	for f: Array in found:
-		if f[0] == 3 and not only_back:
+## Every way across a crossing.
+func across(n: int) -> Array[Lane]:
+	if _ways.has(n):
+		return _ways[n]
+	var out: Array[Lane] = []
+	_ways[n] = out
+	var arrive: Array[Lane] = []
+	var leave: Array[Lane] = []
+	for e in _at_node[n]:
+		for l in lanes_of(e):
+			if l.to_node == n:
+				arrive.append(l)
+			if l.from_node == n:
+				leave.append(l)
+	for a in arrive:
+		a.joined = true
+		for w in _turns(a, leave):
+			out.append(w)
+	for w in out:
+		for v in out:
+			if w.source != v.source and _touch(w, v):
+				w.foes.append(v)
+				if RANK[plan.edge_cls[v.source.edge]] > RANK[plan.edge_cls[w.source.edge]] or w.turn == 2 and v.turn == 0 and v.source.edge != w.source.edge:
+					w.gives_way = true
+	return out
+
+
+static func _touch(w: Lane, v: Lane) -> bool:
+	for p in w.pts:
+		for q in v.pts:
+			if absf(p.x - q.x) < 2.3 and absf(p.z - q.z) < 2.3 and p.distance_squared_to(q) < 5.3:
+				return true
+	return false
+
+
+func _turns(a: Lane, leave: Array[Lane]) -> Array[Lane]:
+	var ca := plan.edge_cls[a.edge]
+	var outer := a.rank == LANES[ca].size() - 1
+	var inner := a.rank == 0
+	var d0 := a.pts[a.pts.size() - 1] - a.pts[a.pts.size() - 2]
+	var found: Array[Array] = []
+	var any: Array[Array] = []
+	for b in leave:
+		if b.edge == a.edge:
+			any.append([3, b])
 			continue
+		var cb := plan.edge_cls[b.edge]
+		var b_outer := b.rank == LANES[cb].size() - 1
+		var b_inner := b.rank == 0
+		var d1 := b.pts[1] - b.pts[0]
+		var bend := Vector2(d0.x, d0.z).angle_to(Vector2(d1.x, d1.z)) # more than 0 to the right
+		var turn := 0 if absf(bend) < 0.7 else (1 if bend > 0.0 else 2)
+		if ca == Island.RAMP and cb == Island.RAMP:
+			continue
+		var ok := false
+		if ca == Island.HIGHWAY and cb == Island.RAMP:
+			ok = outer
+		elif ca == Island.RAMP and cb == Island.HIGHWAY:
+			ok = b_outer
+		else:
+			ok = turn == 0 and (inner and b_inner or outer and b_outer) or turn == 1 and outer and b_outer or turn == 2 and inner and b_inner
+		if ok:
+			found.append([turn, b])
+		elif cb != Island.RAMP or ca != Island.HIGHWAY:
+			any.append([turn, b])
+	if found.is_empty():
+		any.sort_custom(func(x: Array, y: Array) -> bool: return x[0] < y[0])
+		found = any.slice(0, 1)
+	var out: Array[Lane] = []
+	for f in found:
 		var b: Lane = f[1]
 		var p0 := a.pts[a.pts.size() - 1]
 		var p3 := b.pts[0]
-		var d0 := (p0 - a.pts[a.pts.size() - 2]).normalized()
-		var d3 := (b.pts[1] - p3).normalized()
-		var pull := p0.distance_to(p3) * 0.4
-		var raw := PackedVector3Array()
-		for k in 13:
-			var p := p0.bezier_interpolate(p0 + d0 * pull, p3 - d3 * pull, p3, k / 12.0)
-			p.y = plan.base_y(p.x, p.z)
-			raw.append(p)
-		var w := _lane(raw)
-		w.axis = a.axis
+		var t0 := d0.normalized()
+		var t3 := (b.pts[1] - p3).normalized()
+		var far := p0.distance_to(p3)
+		var pull := far * 0.4
+		if f[0] == 3: # round in a loop
+			pull = maxf(far, 4.0) * 1.5
+		var w := Lane.new()
+		var n := maxi(roundi((far * 1.15 + (8.0 if f[0] == 3 else 0.0)) / 2.5), 2)
+		for k in n + 1:
+			var p := p0.bezier_interpolate(p0 + t0 * pull, p3 - t3 * pull, p3, float(k) / n)
+			p.y = plan.ground(p.x, p.z, maxf(p0.y, p3.y) + 1.0).x
+			w.pts.append(p)
+		for k in n:
+			w.length += w.pts[k].distance_to(w.pts[k + 1])
+		w.length = maxf(w.length, 0.2)
+		w.step = w.length / n
+		w.edge = a.edge
 		w.dir = a.dir
+		w.phase = a.phase
 		w.from_node = a.to_node
 		w.to_node = a.to_node
 		w.turn = f[0]
-		w.limit = [12.0, 5.5, 7.0, 4.0][w.turn]
+		w.limit = minf([minf(a.limit, b.limit), 6.0, 7.5, 4.0][w.turn], maxf(b.limit, a.limit))
+		if ways_at(a.to_node) == 2:
+			w.limit = minf(a.limit, b.limit)
+		w.source = a
+		w.joined = true
 		w.next.append(b)
-		w.id = lanes.size() + ways.size()
-		ways.append(w)
-		at_node[a.to_node].append(w)
+		w.id = _made.size()
+		_made.append(w)
 		a.next.append(w)
+		out.append(w)
+	return out
+
+
+# ------------------------------------------------------------ parking spaces
+
+## Parked cars in a square of 64 m: [place, heading, a number of its own] each.
+func parking_in(c: Vector2i) -> Array:
+	if _spots.has(c):
+		return _spots[c]
+	var out := []
+	_spots[c] = out
+	var lo := Vector2(c) * SQUARE
+	for e: int in _near.get(c, PackedInt32Array()):
+		var cls := plan.edge_cls[e]
+		if cls != Island.STREET and cls != Island.LANE:
+			continue
+		var off := 4.4 if cls == Island.STREET else 3.72
+		var s := _start(e, plan.edge_a[e]) + 9.0
+		var to := _long[e] - _start(e, plan.edge_b[e]) - 9.0
+		var k := 0
+		while s < to:
+			for side in 2:
+				var h := hash([e, k, side])
+				if h % 100 < (24 if cls == Island.STREET else 13):
+					var m := middle(e, s)
+					var way := (m[1] as Vector2) * (1.0 if side == 1 else -1.0) # they stand on the right
+					var p: Vector2 = m[0] + Vector2(-way.y, way.x) * off
+					if p.x >= lo.x and p.y >= lo.y and p.x < lo.x + SQUARE and p.y < lo.y + SQUARE:
+						out.append([Vector3(p.x, plan.ground(p.x, p.y, m[2] + 1.0).x, p.y), atan2(-way.x, -way.y), h])
+			s += 7.0
+			k += 1
+	# In front of shops and garages.
+	var seen := {}
+	for q in 4:
+		for o: int in plan.cells[Island._cell(lo.x + 16.0 + (q & 1) * 32.0, lo.y + 16.0 + (q >> 1) * 32.0)]:
+			if seen.has(o):
+				continue
+			seen[o] = true
+			var ax := Vector2(plan.ob_c[o], plan.ob_s[o])
+			var front := Vector2(ax.y, -ax.x) # towards the street
+			var mid := Vector2(plan.ob_x[o], plan.ob_z[o])
+			var places: Array[Vector2] = []
+			var chance := 30
+			if plan.ob_kind[o] == Island.OB_GARAGE:
+				places.append(mid + front * (plan.ob_hz[o] + 3.1))
+				chance = 45
+			elif plan.ob_kind[o] == Island.OB_SHOP and plan.ob_look[o] & 15 in [0, 1, 2, 3, 5]:
+				for row in (2 if plan.ob_look[o] & 15 != 2 else 3):
+					var x := -plan.ob_hx[o] + 2.0
+					while x < plan.ob_hx[o] - 1.0:
+						places.append(mid + ax * x + front * (plan.ob_hz[o] + 4.4 + row * 8.2))
+						x += 2.9
+			for k in places.size():
+				var p := places[k]
+				var h := hash([o, k, 5])
+				if h % 100 >= chance or p.x < lo.x or p.y < lo.y or p.x >= lo.x + SQUARE or p.y >= lo.y + SQUARE:
+					continue
+				var g := plan.ground(p.x, p.y, -1e9)
+				if g.y == Island.ROAD or g.y == Island.WATER or plan.road_room(p.x, p.y) < 2.4 or plan.in_something(p.x, p.y, 2.2):
+					continue
+				var way := front if h >> 8 & 1 == 0 else -front
+				out.append([Vector3(p.x, g.x, p.y), atan2(-way.x, -way.y), h])
+	return out

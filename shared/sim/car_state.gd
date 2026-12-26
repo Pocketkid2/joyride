@@ -3,15 +3,18 @@ extends RefCounted
 ## Everything about a car that the simulation reads or changes.
 
 var model := 0
-var pos := Vector3.ZERO ## the middle, on the ground
-var vel := Vector3.ZERO
-var yaw := 0.0
-var spin := 0.0 ## how fast that turns
-var steer := 0.0 ## -1 left .. 1 right
+var pos := Vector3.ZERO ## the middle between the wheels, level with the road under them
+var vel := Vector3.ZERO ## of its middle of weight
+var rot := Quaternion.IDENTITY
+var turn := Vector3.ZERO ## how fast that turns, about which way
+var steer := 0.0 ## where the front wheels point: -1 all the way left .. 1 right
 var grounded := true
-var slides := false
+var slides := false ## some tyre has let go
 var brakes := false
 var dead := false ## burnt out or drowned: it rolls, but nothing drives it
+
+## Where it heads, seen from above. Follows from `rot`; change both with `face`.
+var yaw := 0.0
 ## Set by a step that ran into something: how hard, in m/s. Not sent.
 var bump := 0.0
 
@@ -26,8 +29,9 @@ func copy_from(o: CarState) -> void:
 	model = o.model
 	pos = o.pos
 	vel = o.vel
+	rot = o.rot
+	turn = o.turn
 	yaw = o.yaw
-	spin = o.spin
 	steer = o.steer
 	grounded = o.grounded
 	slides = o.slides
@@ -35,23 +39,47 @@ func copy_from(o: CarState) -> void:
 	dead = o.dead
 
 
+## Places and turns are kept in 32 bits as it is, which is what goes over the wire.
 func snap() -> void:
-	var f := PackedFloat32Array([wrapf(yaw, -PI, PI), spin, steer])
-	yaw = f[0]
-	spin = f[1]
-	steer = f[2]
+	steer = PackedFloat32Array([steer])[0]
+
+
+## Level, and heading that way.
+func face(p_yaw: float) -> void:
+	yaw = p_yaw
+	rot = Quaternion(Vector3.UP, p_yaw)
+
+
+func lie(p_rot: Quaternion) -> void:
+	rot = p_rot
+	var back := rot * Vector3.BACK
+	yaw = atan2(back.x, back.z)
 
 
 func forward() -> Vector3:
 	return Vector3(-sin(yaw), 0.0, -cos(yaw))
 
 
+## On its side or its roof, or nearly and not on the way back.
+func tipped() -> bool:
+	# How far the car's own up points up, and its right.
+	return 1.0 - 2.0 * (rot.x * rot.x + rot.z * rot.z) < 0.45 or absf(right_up()) > 0.5 and vel.length_squared() < 12.0
+
+
+## How far its right side is higher than its left: 1 when it lies on that.
+func right_up() -> float:
+	return 2.0 * (rot.x * rot.y + rot.w * rot.z)
+
+
 func write(w: StreamPeerBuffer) -> void:
 	w.put_u8(model | int(grounded) << 4 | int(slides) << 5 | int(brakes) << 6 | int(dead) << 7)
 	Protocol.put_v3(w, pos)
 	Protocol.put_v3(w, vel)
-	w.put_float(yaw)
-	w.put_float(spin)
+	w.put_float(rot.x)
+	w.put_float(rot.y)
+	w.put_float(rot.z)
+	w.put_float(rot.w)
+	Protocol.put_v3(w, turn)
 	w.put_float(steer)
 
 
@@ -65,11 +93,15 @@ static func read(r: StreamPeerBuffer) -> CarState:
 	s.dead = b & 128 != 0
 	s.pos = Protocol.get_v3(r)
 	s.vel = Protocol.get_v3(r)
-	s.yaw = r.get_float()
-	s.spin = r.get_float()
+	var x := r.get_float()
+	var y := r.get_float()
+	var z := r.get_float()
+	s.lie(Quaternion(x, y, z, r.get_float()))
+	s.turn = Protocol.get_v3(r)
 	s.steer = r.get_float()
 	return s
 
 
 func differs(o: CarState) -> bool:
-	return pos.distance_squared_to(o.pos) > 0.0004 or absf(angle_difference(yaw, o.yaw)) > 0.002 or vel.distance_squared_to(o.vel) > 0.01 or dead != o.dead
+	return pos.distance_squared_to(o.pos) > 0.0004 or absf(rot.dot(o.rot)) < 0.999998 \
+			or vel.distance_squared_to(o.vel) > 0.01 or turn.distance_squared_to(o.turn) > 0.004 or dead != o.dead

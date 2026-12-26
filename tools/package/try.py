@@ -158,7 +158,7 @@ try:
     said = version()
     check(said == OWN["id"], "without an answer it runs the version it came with (%s, %.1f s)" % (said, time.time() - began))
     said = run("--play", "--autopilot", "--duration=14")
-    check("CLIENT_STATS" in said and "snapshots 0 " not in said, "and plays alone in the city", said)
+    check("CLIENT_STATS" in said and "snapshots 0 " not in said, "and plays alone", said)
 
     # A server, with nothing new yet.
     server = subprocess.Popen([*HOST, "--port=%d" % PORT],

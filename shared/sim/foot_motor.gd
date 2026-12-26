@@ -2,7 +2,7 @@ class_name FootMotor
 extends RefCounted
 ## People on foot: walk, run, jump, climb onto things and swim.
 ##
-## step() depends on nothing but the state, the command and the plan of the city.
+## step() depends on nothing but the state, the command and the island.
 ## The client runs it to predict and to replay, the server for the truth.
 
 const RADIUS := 0.34
@@ -21,7 +21,7 @@ const CLIMB := 2.35 ## the highest edge one gets up to
 const FLOAT := 1.15 ## how deep the feet are when swimming
 
 
-static func step(st: ActorState, cmd: InputCmd, plan: CityPlan, dt: float) -> void:
+static func step(st: ActorState, cmd: InputCmd, plan: Island, dt: float) -> void:
 	var wish := Vector3(cmd.move_x, 0.0, -cmd.move_y) / 127.0
 	if wish.length_squared() > 1.0:
 		wish = wish.normalized()
@@ -59,18 +59,26 @@ static func step(st: ActorState, cmd: InputCmd, plan: CityPlan, dt: float) -> vo
 	var x := st.pos.x + flat.x * dt
 	var z := st.pos.z + flat.z * dt
 	var out := plan.push_out(x, z, RADIUS, st.pos.y + STEP, st.pos.y + HEIGHT)
-	var before := plan.ground(st.pos.x, st.pos.z).x
-	var under := plan.ground(out.x, out.y)
+	var eye := st.pos.y + STEP
+	var before := plan.ground(st.pos.x, st.pos.z, eye).x
+	var under := plan.ground(out.x, out.y, eye)
 	if under.x > st.pos.y + STEP + 0.2 and under.x > before + STEP: # the wall of a quay
-		var along_x := plan.ground(out.x, st.pos.z).x
-		var along_z := plan.ground(st.pos.x, out.y).x
+		var along_x := plan.ground(out.x, st.pos.z, eye).x
+		var along_z := plan.ground(st.pos.x, out.y, eye).x
 		if along_x <= st.pos.y + STEP + 0.2:
 			out.y = st.pos.z
 		elif along_z <= st.pos.y + STEP + 0.2:
 			out.x = st.pos.x
 		else:
 			out = Vector2(st.pos.x, st.pos.z)
-		under = plan.ground(out.x, out.y)
+		under = plan.ground(out.x, out.y, eye)
+	elif st.grounded:
+		# The steeper it goes up, the slower.
+		var far := Vector2(out.x - st.pos.x, out.y - st.pos.z).length()
+		var steep := (under.x - before) / maxf(far, 0.001)
+		if steep > 0.45 and under.x - before > 0.012 and under.y != Island.PAVING:
+			out = Vector2(st.pos.x, st.pos.z).lerp(out, maxf(0.45 / steep, 0.12))
+			under = plan.ground(out.x, out.y, eye)
 	if absf(out.x - x) + absf(out.y - z) > 0.001:
 		flat = Vector3(out.x - st.pos.x, 0.0, out.y - st.pos.z) / dt
 		if flat.length() > speed:
@@ -78,9 +86,9 @@ static func step(st: ActorState, cmd: InputCmd, plan: CityPlan, dt: float) -> vo
 
 	var floor_y := maxf(under.x, plan.top_under(out.x, out.y, RADIUS * 0.8, st.pos.y + STEP))
 	var y := st.pos.y + vy * dt
-	st.swims = under.y == CityPlan.WATER and floor_y < CityPlan.WATER_Y - FLOAT and y < CityPlan.WATER_Y - FLOAT + 0.05
+	st.swims = under.y == Island.WATER and floor_y < Island.WATER_Y - FLOAT and y < Island.WATER_Y - FLOAT + 0.05
 	if st.swims:
-		y = move_toward(maxf(y, st.pos.y - 3.0 * dt), CityPlan.WATER_Y - FLOAT, 3.0 * dt)
+		y = move_toward(maxf(y, st.pos.y - 3.0 * dt), Island.WATER_Y - FLOAT, 3.0 * dt)
 		vy = 0.0
 		st.grounded = false
 	elif y <= floor_y or st.grounded and vy <= 0.0 and y < floor_y + 0.35:
@@ -94,9 +102,9 @@ static func step(st: ActorState, cmd: InputCmd, plan: CityPlan, dt: float) -> vo
 
 
 ## How far up the edge is that somebody pushing this way could climb, or 0.
-static func _edge_ahead(st: ActorState, dir: Vector3, plan: CityPlan) -> float:
+static func _edge_ahead(st: ActorState, dir: Vector3, plan: Island) -> float:
 	var p := st.pos + dir * (RADIUS + 0.35)
-	var top := maxf(plan.top_under(p.x, p.z, 0.1, st.pos.y + CLIMB), plan.ground(p.x, p.z).x)
+	var top := maxf(plan.top_under(p.x, p.z, 0.1, st.pos.y + CLIMB), plan.ground(p.x, p.z, st.pos.y + CLIMB).x)
 	var up := top - st.pos.y
 	if up < STEP or up > CLIMB:
 		return 0.0

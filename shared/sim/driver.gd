@@ -1,7 +1,9 @@
 class_name Driver
 extends RefCounted
-## Drives a car along the streets to a place, by pressing the same pedals a player
+## Drives a car along the roads to a place, by pressing the same pedals a player
 ## has. Used by the police and by the self-playing test client.
+
+const SLOW := 6.0 ## m/s² it counts on when it brakes for a bend
 
 var graph: RoadGraph
 var goal := Vector3.ZERO
@@ -9,10 +11,12 @@ var hurry := 1.0 ## times the speed that is sensible
 ## How far ahead something is in the way, for the caller to say. It is gone round.
 var blocked := 1e9
 var _dodge := 0.0
-var _path := PackedInt32Array()
-var _path_goal := -1
-var _last_leg := false ## past the last crossing: straight there
-var _leg_goal := Vector3.ZERO
+var _way := PackedInt32Array() ## see RoadGraph.way
+var _at := 0 ## which step of it one is on
+var _s := 0.0 ## and how far along that
+var _end := 0.0 ## where on the last one the goal is
+var _planned_for := Vector3.INF
+var _wait := 0.0 ## until it may look for another way
 var _stuck := 0.0
 var _back := 0.0
 var _back_turn := 0
@@ -38,13 +42,18 @@ static func in_the_way(car: CarState, others: Array[CarState]) -> float:
 
 ## Go again from where the car is now.
 func forget() -> void:
-	_path = PackedInt32Array()
-	_path_goal = -1
+	_way.clear()
+	_wait = 0.0
 
 
 func drive(car: CarState, dt: float) -> InputCmd:
 	var cmd := InputCmd.new()
 	var speed := car.vel.length()
+	_wait -= dt
+	if car.tipped(): # rock it back over
+		cmd.move_x = 127 if car.right_up() > 0.0 else -127
+		forget()
+		return cmd
 	if _back > 0.0:
 		_back -= dt
 		cmd.move_y = -120
@@ -61,25 +70,17 @@ func drive(car: CarState, dt: float) -> InputCmd:
 		_tries = (_tries + 1) % 4
 		forget()
 	var aim := goal
-	var corner := 1e9 ## how far off the next bend is
-	if _last_leg and (to_goal > 140.0 or goal.distance_to(_leg_goal) > 25.0):
-		_last_leg = false
-	if not _last_leg and (to_goal > 45.0 or not graph.plan.clear(car.pos + Vector3(0, 0.9, 0), goal + Vector3(0, 0.9, 0))):
-		var target := graph.closest_node(goal)
-		if target != _path_goal or _path.is_empty():
-			_path_goal = target
-			_path = graph.route(_first_node(car), target)
-		aim = _follow(car, speed)
-		if not _path.is_empty():
-			corner = car.pos.distance_to(graph.node_pos(_path[0]))
-			if _path.size() == 1 and corner < 17.0:
-				_last_leg = true
-				_leg_goal = goal
-			if _path.size() > 1:
-				var a := graph.node_pos(_path[0])
-				var bend := (a - car.pos).normalized().dot((graph.node_pos(_path[1]) - a).normalized())
-				if bend > 0.8:
-					corner = 1e9
+	var want := 40.0 * hurry
+	if to_goal > 45.0 or to_goal > 12.0 and not graph.plan.clear(car.pos + Vector3(0, 1.2, 0), goal + Vector3(0, 1.2, 0)):
+		if _wait <= 0.0 and (_way.is_empty() or goal.distance_to(_planned_for) > minf(25.0, to_goal * 0.2)):
+			_plan(car)
+		if not _way.is_empty():
+			_keep_track(car)
+			if _way.is_empty():
+				_plan(car)
+			if not _way.is_empty() and (_at < _way.size() - 1 or _s < _end - 6.0):
+				aim = _ahead(car, 4.5 + speed * 0.42)
+				want = _sensible(car, speed)
 	_dodge = move_toward(_dodge, 3.4 if blocked < 8.0 + speed * 0.9 else 0.0, dt * 5.0)
 	if _dodge > 0.0:
 		var ahead := (aim - car.pos).normalized()
@@ -89,10 +90,14 @@ func drive(car: CarState, dt: float) -> InputCmd:
 		_tries = 0
 	var d := aim - car.pos
 	var off := angle_difference(car.yaw, atan2(-d.x, -d.z))
-	cmd.move_x = clampi(int(-off * 190.0), -127, 127)
-	var want := 24.0 * hurry
-	want = minf(want, sqrt(maxf(corner - 9.0, 0.0) * 2.0 * 7.0) + 8.5 * hurry)
+	# The wheels have to point along the arc that leads there, and a little further the
+	# harder the tyres work; the stick asks for a share of what they may turn at that speed.
+	var far := maxf(Vector2(d.x, d.z).length(), 4.0)
+	var arc := 2.0 * sin(clampf(off, -1.4, 1.4)) / far
+	var wheels := atan(arc * CarDB.BASE[car.model]) + arc * speed * speed * 0.004
+	cmd.move_x = clampi(int(-wheels / CarMotor.steer_limit(car.model, speed) * 127.0), -127, 127)
 	want *= clampf(1.25 - absf(off) * 1.1, 0.3, 1.0)
+	want = minf(want, sqrt(_hold(car.model) * minf(0.7 * hurry * hurry, 0.92) / maxf(absf(arc), 0.0001)))
 	want = minf(want, 3.0 + maxf(blocked - 5.0, 0.0) * 1.1)
 	if to_goal < 30.0:
 		want = minf(want, 3.0 + to_goal * 0.55)
@@ -105,45 +110,105 @@ func drive(car: CarState, dt: float) -> InputCmd:
 	return cmd
 
 
-func _first_node(car: CarState) -> int:
-	var l := graph.closest_lane(car.pos)
-	if l == null:
-		return graph.closest_node(car.pos)
-	var ahead := l.pts[l.pts.size() - 1] - car.pos
-	return l.to_node if ahead.dot(car.forward()) >= 0.0 else l.from_node
+func _plan(car: CarState) -> void:
+	_way = graph.way(car.pos, car.yaw, goal)
+	_planned_for = goal
+	_wait = 0.8
+	_at = 0
+	if _way.is_empty():
+		return
+	var at := graph.road_near(car.pos)
+	var l := graph.lane_of(_way[0])
+	_s = graph.lane_s(l, at[1]) if at[0] == l.edge else 0.0
+	l = graph.lane_of(_way[_way.size() - 1])
+	_end = graph.lane_s(l, graph.road_near(goal)[1])
 
 
-## A point ahead on the right-hand side of the street that leads on.
-func _follow(car: CarState, speed: float) -> Vector3:
-	while _path.size() > 1:
-		var to := graph.node_pos(_path[0]) - car.pos
-		# Reached, or just missed, in which case one would circle it for ever.
-		if to.length() > 9.0 + speed * 0.35 and (to.length() > 19.0 or to.dot(car.forward()) > 0.0):
+func _keep_track(car: CarState) -> void:
+	for k in 3:
+		var l := graph.lane_of(_way[_at])
+		_s = l.follow(car.pos, _s)
+		var last := l.pts.size() - 1
+		var out := car.pos - l.pts[last]
+		if _at >= _way.size() - 1 or _s < l.length - 0.5 and out.dot(l.pts[last] - l.pts[last - 1]) < 0.0:
 			break
-		_path.remove_at(0)
-	if _path.is_empty():
+		_at += 1
+		_s = 0.0
+	if car.pos.distance_to(graph.lane_of(_way[_at]).place(_s)) > 45.0:
+		forget()
+
+
+## The place so many metres on along the way.
+func _ahead(car: CarState, far: float) -> Vector3:
+	if _way.is_empty():
 		return goal
-	var node := graph.node_pos(_path[0])
-	var l := graph.closest_lane(car.pos)
-	if l != null:
-		var lane := l
-		if l.from_node == _path[0]: # on the wrong side of the right street
-			lane = graph.between(l.to_node, l.from_node)
-		elif l.to_node != _path[0]:
-			lane = null
-		if lane != null:
-			var best := 0
-			var least := 1e9
-			for k in lane.pts.size():
-				var q := lane.pts[k].distance_squared_to(car.pos)
-				if q < least:
-					least = q
-					best = k
-			var k := best + int((7.0 + speed * 0.5) / lane.step)
-			if k < lane.pts.size():
-				return lane.pts[k]
-			if _path.size() > 1:
-				var on := graph.between(_path[0], _path[1])
-				if on != null:
-					return on.pts[mini(1, on.pts.size() - 1)]
-	return node
+	var at := _at
+	var l := graph.lane_of(_way[at])
+	var s := _s
+	var here := l.place(s)
+	far -= maxf(Vector2(here.x - car.pos.x, here.z - car.pos.z).length() - 3.0, 0.0)
+	if far <= 0.0:
+		return here
+	while true:
+		if s + far < l.length:
+			return l.place(s + far)
+		if at == _way.size() - 1:
+			return l.pts[l.pts.size() - 1]
+		far -= l.length - s
+		var from := l.pts[l.pts.size() - 1]
+		at += 1
+		s = 0.0
+		l = graph.lane_of(_way[at])
+		var gap := from.distance_to(l.pts[0])
+		if far < gap: # across the crossing
+			return from.lerp(l.pts[0], far / gap)
+		far -= gap
+	return goal
+
+
+## The most a car can turn with, in m/s²: what its tyres hold, or what tips it over if
+## that is less.
+static func _hold(m: int) -> float:
+	return CarMotor.GRAVITY * minf(CarDB.GRIP[m], 0.88 * (CarDB.HALF_WIDE[m] - CarDB.RIM) / CarDB.CENTRE[m])
+
+
+## How fast one can go here, with what is coming in mind.
+func _sensible(car: CarState, speed: float) -> float:
+	if _way.is_empty():
+		return 10.0
+	var grip := _hold(car.model) * minf(0.52 * hurry * hurry, 0.86)
+	var see := speed * speed / (2.0 * SLOW) + 12.0
+	var at := _at
+	var l := graph.lane_of(_way[at])
+	var want := l.limit * 1.45 * hurry
+	# Along the points of the lane, not from the car: it may be past the next one already.
+	var k := int(_s / l.step)
+	var before := l.pts[mini(k, l.pts.size() - 1)]
+	k += 1
+	var here := before
+	var far := 0.0
+	if k < l.pts.size():
+		here = l.pts[k]
+		far = k * l.step - _s
+		k += 1
+	while far < see:
+		if k >= l.pts.size():
+			if at == _way.size() - 1:
+				break
+			at += 1
+			l = graph.lane_of(_way[at])
+			k = 0
+		var next := l.pts[k]
+		var a := here - before
+		var b := next - here
+		var step := (a.length() + b.length()) * 0.5
+		if b.length_squared() > 1.0 and a.length_squared() > 1.0:
+			var bend := absf(Vector2(a.x, a.z).angle_to(Vector2(b.x, b.z))) / step
+			if bend > 0.004:
+				var v := sqrt(grip / bend)
+				want = minf(want, sqrt(v * v + 2.0 * SLOW * maxf(far - 4.0, 0.0)))
+			far += b.length()
+			before = here
+			here = next
+		k += 1
+	return want

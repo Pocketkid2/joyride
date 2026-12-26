@@ -2,12 +2,14 @@ class_name Runs
 extends RefCounted
 ## Cargo runs, which is what one does for a living here.
 ##
-## Crates lie about the city, and everybody sees them. Whoever takes one is told
-## where it is wanted and has so long to get it there. Meanwhile everybody sees who
-## has it: they can help, or take it. Every few minutes the tide washes something
-## far more valuable up on one of the quays.
+## Crates lie about, some within reach of wherever one is, and everybody sees them.
+## Whoever takes one is told where it is wanted and has so long to get it there.
+## Meanwhile everybody sees who has it: they can help, or take it. Every few minutes the
+## tide washes something far more valuable up on the coast.
 
-const LYING := 7
+const LYING := 5 ## for each player
+const NEAR := 1500.0
+const MOST := 60
 const TIDE_EVERY := 5 * 60 * 60 ## ticks
 const TIDE_STAYS := 4 * 60 * 60
 const DROPPED_STAYS := 90 * 60
@@ -30,18 +32,31 @@ func step() -> void: # twice a second
 			game.remove(crates[k])
 			crates.remove_at(k)
 			changed = true
-	var lying := 0
-	for c in crates:
-		lying += int(c.until == 0)
-	while lying < LYING:
-		_leave(game.plan.spots[_free_spot()], false)
-		lying += 1
-		changed = true
+	for p: ServerPlayer in game.players.values():
+		var lying := 0
+		for c in crates:
+			lying += int(c.until == 0 and c.pos.distance_squared_to(p.body.pos) < NEAR * NEAR)
+		for tries in 12:
+			if lying >= LYING or crates.size() >= MOST:
+				break
+			var at := game.plan.spots[_rng.randi() % game.plan.spots.size()]
+			var off := at.distance_to(p.body.pos)
+			if off < 120.0 or off > NEAR or not _is_free(at):
+				continue
+			_leave(at, false)
+			lying += 1
+			changed = true
+	for k in range(crates.size() - 1, -1, -1): # nobody is left out there
+		if crates[k].until == 0 and game.nearest_player(crates[k].pos) > NEAR * 2.2:
+			game.remove(crates[k])
+			crates.remove_at(k)
+			changed = true
 	if game.tick > next_tide:
 		next_tide = game.tick + TIDE_EVERY
 		var c := _leave(game.plan.quay_spots[_rng.randi() % game.plan.quay_spots.size()], true)
 		c.until = game.tick + TIDE_STAYS
-		game.note_all(Protocol.NOTE_GOOD, "The tide went out and left something on the south quay: %s." % Money.text(c.pay))
+		var where := game.plan.place_name(c.pos.x, c.pos.z)
+		game.note_all(Protocol.NOTE_GOOD, "The tide went out and left something on the shore%s: %s." % [" at " + where if where != "" else "", Money.text(c.pay)])
 		changed = true
 	if changed:
 		game.send_drops()
@@ -50,27 +65,27 @@ func step() -> void: # twice a second
 			_carry(p)
 
 
-func _free_spot() -> int:
-	for tries in 40:
-		var k := _rng.randi() % game.plan.spots.size()
-		var free := true
-		for c in crates:
-			if c.pos.distance_to(game.plan.spots[k]) < 60.0:
-				free = false
-		if free:
-			return k
-	return 0
+func _is_free(at: Vector3) -> bool:
+	for c in crates:
+		if c.pos.distance_to(at) < 90.0:
+			return false
+	return true
 
 
 func _leave(at: Vector3, tide: bool) -> Crate:
 	var c := Crate.new()
 	c.tide = tide
 	c.pos = at
-	for tries in 30: # somewhere worth driving to
+	for tries in 60: # somewhere worth driving to, but not on the other side of the island
 		c.goal = game.plan.spots[_rng.randi() % game.plan.spots.size()]
-		if c.goal.distance_to(at) > (750.0 if tide else 350.0):
+		var off := c.goal.distance_to(at)
+		if off > (1500.0 if tide else 600.0) and off < (6000.0 if tide else 2600.0):
 			break
-	c.pay = roundi((60.0 + c.goal.distance_to(at) * 0.32) * (4.0 if tide else 1.0) / 5.0) * 5
+	# By the rules of the road. Somebody in a hurry takes half of that, so this leaves
+	# time for a wrong turn, and not for much more.
+	var seconds := game.graph.time_between(at, c.goal)
+	c.time = clampf(seconds * 0.72 + 35.0, 60.0, 600.0)
+	c.pay = roundi((60.0 + minf(seconds, 700.0) * 2.4) * (4.0 if tide else 1.0) / 5.0) * 5
 	crates.append(c)
 	game.add(c)
 	return c
@@ -86,7 +101,7 @@ func _carry(p: ServerPlayer) -> void:
 		return
 	if p.body.pos.distance_to(p.cargo.goal) < 7.0:
 		var left := float(p.cargo_until - game.tick) / NetConfig.TICK_RATE
-		var extra := roundi(p.cargo.pay * clampf(left / 200.0, 0.0, 0.4) / 5.0) * 5
+		var extra := roundi(p.cargo.pay * clampf(left / p.cargo.time, 0.0, 0.4) / 5.0) * 5
 		var pay := p.cargo.pay
 		p.cash += pay + extra
 		p.cargo = null
@@ -105,7 +120,7 @@ func take(p: ServerPlayer) -> void:
 			crates.erase(c)
 			game.remove(c)
 			p.cargo = c
-			p.cargo_until = game.tick + int(45.0 + c.goal.distance_to(p.body.pos) / 7.0) * NetConfig.TICK_RATE
+			p.cargo_until = game.tick + int(c.time) * NetConfig.TICK_RATE
 			game.note(p, Protocol.NOTE_GOOD, "%s if it gets there in time. Everybody can see that you have it." % Money.text(c.pay))
 			game.send_job(p)
 			game.send_drops()
@@ -119,9 +134,10 @@ func drop(p: ServerPlayer) -> void:
 	c.tide = p.cargo.tide
 	c.goal = p.cargo.goal
 	c.pay = p.cargo.pay
+	c.time = p.cargo.time
 	c.pos = p.body.pos
-	if game.plan.ground(c.pos.x, c.pos.z).y == CityPlan.WATER:
-		c.pos.y = CityPlan.WATER_Y
+	if game.plan.ground(c.pos.x, c.pos.z, c.pos.y + 0.5).y == Island.WATER:
+		c.pos.y = Island.WATER_Y
 	c.until = game.tick + DROPPED_STAYS
 	p.cargo = null
 	crates.append(c)

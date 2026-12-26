@@ -118,6 +118,7 @@ static func to_mesh(a: Array, mat: Material) -> ArrayMesh:
 	return m
 
 
-## Colours are written the way one picks them; shaders want them linear.
-static func lin(hex: String) -> Color:
-	return Color(hex).srgb_to_linear()
+## A colour as one picks it. The Compatibility renderer wants it just so from a shader
+## and turns it into light by itself.
+static func hex(code: String) -> Color:
+	return Color(code)

@@ -4,6 +4,7 @@ extends Ent
 
 var goal := Vector3.ZERO
 var pay := 0
+var time := 120.0 ## seconds there are to get it there
 var tide := false
 var until := 0 ## when it is cleared away; 0 for never
 

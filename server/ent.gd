@@ -1,6 +1,6 @@
 class_name Ent
 extends RefCounted
-## Anything in the city that a client may be told about.
+## Anything on the island that a client may be told about.
 ##
 ## What an entity looks like to others is packed once per snapshot, for everybody.
 ## Its version goes up only when those bytes change, so a parked car costs nothing

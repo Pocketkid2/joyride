@@ -20,6 +20,7 @@ const TABLE: Array[Array] = [
 	["Cargo, shop", "E", "B"],
 	["Map; who is here", "M; Tab", "View; D-pad up"],
 	["Camera; chat", "C; T", "D-pad down; D-pad left"],
+	["Stats bar", "F3", "in the menu"],
 	["Menu", "Esc", "Menu"],
 ]
 

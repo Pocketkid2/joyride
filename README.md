@@ -1,15 +1,22 @@
 ![Joyride](assets/logo/start.png)
 
-A free, open-source crime sandbox in a rainy harbour city, alone or with up to 32
-players on one server. Take any car, run cargo against the clock, lose the police,
-and be on the quay when the tide leaves something worth fighting over.
+A free, open-source crime sandbox on an island with one big city, alone or with up to
+32 players on one server. Take any car, run cargo against the clock, lose the police,
+and be on the shore when the tide leaves something worth fighting over.
 
-![By the canal](docs/pictures/day.jpg)
+![The city from the sea](docs/pictures/island.jpg)
+![In the hills above it](docs/pictures/day.jpg)
 ![Night drive](docs/pictures/night.jpg)
 
+The map is 10 by 10 km, two thirds of it land: a city with towers, a harbour, old
+quarters and suburbs in the hills, seven towns, farms, and mountains of 520 m in the
+middle. A highway goes all the way round, and 500 km of roads lead everywhere else.
+
+![The map, with the way to where the cargo goes](docs/pictures/map.jpg)
+
 It runs on Windows, Mac and Linux, with keyboard and mouse or a controller, and is
-made to run on old machines: the city is worked out from one number, and the whole
-game is half a megabyte beside the engine.
+made to run on old machines: there are three graphics settings, and the whole game,
+island included, is about four megabytes beside the engine.
 
 **This is an original game.** It is of the same genre as Grand Theft Auto V but has
 nothing to do with it or its makers, and contains nothing from it: no names, places,
@@ -33,12 +40,14 @@ The first start needs a click more, because the game is not signed:
   Settings > Privacy & Security**, scroll down and click **Open Anyway**.
 
 *Play alone* starts a private server behind the scenes, so playing alone and
-together are the same game. *Host a city for friends* does the same on UDP port
+together are the same game. *Host a game for friends* does the same on UDP port
 27665, which has to be open in your router for people from outside. They type your
 address and click *Join*. If their version is another one, the game gets yours and
 joins again.
 
-On an old machine, start with **Graphics: Low**.
+On an old machine, start with **Graphics: Low**. It shows less detail and less of the
+distance, but fog never begins closer than a kilometre. **Stats bar**, or F3, shows
+frame rate, processor, graphics, memory and network along the top.
 
 ### Controls
 
@@ -57,9 +66,17 @@ On an old machine, start with **Graphics: Low**.
 | Next weapon | Wheel, or 1 to 4 | LB, RB |
 | Cargo, shop | E | B |
 | Map; who is here | M; Tab | View; D-pad up |
+| Map closer, further | Wheel | RB, LB |
 | Camera; chat | C; T | D-pad down; D-pad left |
 | Menu | Esc | Menu |
-| Numbers; full screen | F3; F11 | |
+| Stats bar; full screen | F3; F11 | in the menu |
+
+**Driving.** The stick, or A and D, turns the front wheels, and only the tyres move the
+car. They hold well, but what they hold they share out: who brakes hard steers less. The
+handbrake locks the back wheels and brings the tail round; steer into the slide to catch
+it. Sixteen models differ in weight and in how high it sits. A sports car stays flat, an
+SUV leans, and a van, an off-roader, an ambulance or a box truck can be thrown on its
+side. If that happens, steer left or right to roll it back over.
 
 The buttons are those of an Xbox controller; on others they are in the same places.
 Everything works without a keyboard, typing a name or an address included. The
@@ -78,9 +95,8 @@ A server is the same download. It gets new versions by itself when nobody is on 
   Joyride/host-a-server.sh --max-players=32
   ```
 
-Open or forward UDP port 27665. `--help` lists all options; `--city=7` is another
-city, as is every other number. What people own is kept in `ledger.json` in the
-game's data folder, a few seconds after it changes.
+Open or forward UDP port 27665. `--help` lists all options. What people own is kept in
+`ledger.json` in the game's data folder, a few seconds after it changes.
 
 ### One that is always on
 
@@ -120,8 +136,9 @@ Open this folder in it and press F5, or:
 
     tools/play.sh                         # the game
     tools/server.sh --stats               # a server
-    tools/test.sh                         # the rules, the city, the wire format
+    tools/test.sh                         # the rules, the island, the wire format
     tools/test_netcode.sh 8 60 50 15 0.02 # 8 bots, 60 s, 50 ms each way, jitter, 2% loss
+    tools/world.sh                        # make the island anew, after changing its plan
     tools/package.sh                      # the downloads (needs Godot's export templates)
 
 Everybody on a server needs the very same files: the version in the corner of the menu
@@ -131,8 +148,9 @@ has a fingerprint of them behind it.
 - [docs/NETCODE.md](docs/NETCODE.md): how the network works, with measurements
 
 `shared/` is the simulation, which client and server both run. `server/` decides.
-`client/` predicts, draws and makes all sounds. `boot/` is what people download: it
-gets the newest version and starts it.
+`client/` predicts, draws and makes all sounds. `tools/world/` plans the island and
+writes it to `world/`, from where both sides load it. `boot/` is what people download:
+it gets the newest version and starts it.
 
 Every version pushed to `main` that passes the tests is built, tried on Windows and
 Linux and released by [release.yml](.github/workflows/release.yml), and tried on a Mac

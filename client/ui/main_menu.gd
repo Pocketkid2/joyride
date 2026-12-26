@@ -1,6 +1,6 @@
 class_name MainMenu
 extends CanvasLayer
-## The first thing one sees, in front of a slow flight over the city.
+## The first thing one sees, in front of a slow flight over the island.
 
 signal play(host: bool)
 signal join(address: String)
@@ -42,7 +42,7 @@ func _ready() -> void:
 	v.add_child(UiKit.button("Play alone", func() -> void:
 		_keep()
 		play.emit(false)))
-	v.add_child(UiKit.button("Host a city for friends", func() -> void:
+	v.add_child(UiKit.button("Host a game for friends", func() -> void:
 		_keep()
 		play.emit(true)))
 	var h := HBoxContainer.new()

@@ -1,7 +1,8 @@
 shader_type spatial;
-// Streets, pavements and grass. All markings are worked out here, so the city
-// needs no textures: UV is metres across and along the street, UV2 half its width
-// and the distance to the nearest crossing.
+// Streets, pavements and open land. All markings are worked out here, so the island
+// needs no textures: UV is metres across and along the road, UV2 its class plus one
+// and the distance to the nearest crossing. COLOR.a says what lies here: 1 road, 0.7
+// a track, 0.5 pavement, 0.45 a bare edge of stone, 0.2 a field, 0 whatever grows.
 
 global uniform float night;
 global uniform float wet;
@@ -9,6 +10,8 @@ global uniform vec4 beam; // the headlights of one's own car: where, and which w
 
 varying vec3 where;
 varying float lamp;
+
+const float HALF_WIDE[9] = float[](0.0, 5.4, 3.3, 8.5, 5.6, 4.7, 4.3, 3.0, 13.0);
 
 void vertex() {
 	where = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -33,46 +36,116 @@ float band(float x, float at, float half_width, float soft) {
 void fragment() {
 	vec3 col = COLOR.rgb;
 	float road = step(0.9, COLOR.a);
-	float paved = step(0.4, COLOR.a) * (1.0 - road);
+	float track = step(0.6, COLOR.a) * (1.0 - road);
+	float paved = step(0.4, COLOR.a) * step(COLOR.a, 0.6);
 	float far = length(where - CAMERA_POSITION_WORLD);
 	float grain = noise(where.xz * 0.9) * 0.6 + noise(where.xz * 0.13) * 0.8;
-	col *= 0.78 + 0.3 * grain;
 	float puddle = 0.0;
+	vec2 blur = fwidth(UV);
 	if (road > 0.5) {
-		float soft = 0.02 + fwidth(UV.x) * 0.8;
-		float half_road = UV2.x;
-		float x = abs(UV.x);
-		float mark = 0.0;
-		if (half_road > 0.1 && UV2.y > 4.4) {
-			float dash = smoothstep(0.0, 0.1, sin(UV.y * 1.05) - 0.1);
-			if (half_road > 7.0) {
-				mark = max(band(x, 0.14, 0.06, soft), band(x, 3.6, 0.07, soft) * dash);
-				mark = max(mark, band(x, half_road - 0.35, 0.06, soft));
-			} else {
-				mark = max(band(x, 0.0, 0.07, soft) * dash, band(x, 3.35, 0.05, soft) * 0.6);
+		col *= 0.9 + 0.13 * grain;
+		float soft = 0.02 + blur.x * 0.8;
+		int cls = int(UV2.x + 0.5) - 1;
+		float half_road = HALF_WIDE[cls + 1];
+		float x = UV.x;
+		float ax = abs(x);
+		float white = 0.0;
+		float yellow = 0.0;
+		float dash = smoothstep(0.0, 0.12, sin(UV.y * 0.52) - 0.1); // 12 m from one to the next
+		float dots = smoothstep(0.0, 0.12, sin(UV.y * 1.05) - 0.1);
+		if (cls >= 0 && UV2.y > 4.4) {
+			// Tyres wear the lanes darker.
+			float wear = 0.0;
+			if (cls == 0) { // half of the highway
+				white = max(band(x, 0.0, 0.07, soft) * dash, band(x, 4.35, 0.08, soft));
+				yellow = band(x, -4.35, 0.08, soft);
+				wear = band(ax, 1.05, 0.35, 0.5) + band(ax, 2.7, 0.35, 0.5);
+			} else if (cls == 1) {
+				white = band(x, 2.6, 0.07, soft);
+				yellow = band(x, -2.6, 0.07, soft);
+				wear = band(ax, 0.85, 0.35, 0.5);
+			} else if (cls == 2) {
+				yellow = band(ax, 0.16, 0.055, soft);
+				white = max(band(ax, 3.6, 0.06, soft) * dash, band(ax, 7.2, 0.05, soft));
+				wear = band(ax, 1.05, 0.3, 0.45) + band(ax, 2.75, 0.3, 0.45) + band(ax, 4.5, 0.3, 0.45) + band(ax, 6.1, 0.3, 0.45);
+			} else if (cls == 3) {
+				yellow = band(x, 0.0, 0.06, soft) * dots;
+				white = band(ax, 3.35, 0.045, soft) * 0.7;
+				wear = band(ax, 1.05, 0.3, 0.45) + band(ax, 2.6, 0.3, 0.45);
+			} else if (cls == 5) {
+				yellow = max(band(x, -0.13, 0.05, soft), band(x, 0.13, 0.05, soft) * dots);
+				white = band(ax, 3.55, 0.06, soft);
+				wear = band(ax, 1.1, 0.3, 0.45) + band(ax, 2.8, 0.3, 0.45);
 			}
-		} else if (half_road > 0.1 && UV2.y > 0.7 && UV2.y < 3.4 && x < half_road - 0.3) {
-			mark = smoothstep(0.35 - soft, 0.35 + soft, abs(fract(UV.x / 1.1) - 0.5) * 2.0) * 0.9;
+			col *= 1.0 - 0.07 * clamp(wear, 0.0, 1.0);
+		} else if (cls >= 2 && cls <= 4 && UV2.y > 0.6 && UV2.y < 4.4 && ax < half_road - 0.3) {
+			if (UV2.y < 3.3) { // where people cross
+				float s2 = blur.x * 1.5 + 0.02;
+				white = smoothstep(0.5 - s2, 0.5 + s2, abs(fract(UV.x / 1.1) - 0.5) * 2.0) * 0.9 * smoothstep(0.6, 0.7, UV2.y) * (1.0 - smoothstep(3.2, 3.3, UV2.y));
+			} else if (UV2.y > 3.85 && UV2.y < 4.25) { // and where cars wait for them
+				white = 0.9;
+			}
+			if (cls == 4) {
+				white *= 0.0;
+			}
 		}
-		mark *= 0.55 + 0.45 * noise(where.xz * 3.0);
-		col = mix(col, vec3(0.62, 0.61, 0.55), mark * 0.8 * exp(-far * 0.004));
+		if (cls == 7) { // a pier has planks
+			vec2 b = vec2(UV.y / 0.22, UV.x / 4.0 + hash(vec2(floor(UV.y / 0.22), 2.0)));
+			col = vec3(0.24, 0.2, 0.155) * (0.8 + 0.35 * hash(floor(b))) * (1.0 - 0.5 * step(0.9, fract(b.x)) * exp(-far * 0.03));
+			white = 0.0;
+			yellow = 0.0;
+		} else {
+			// Where it was mended.
+			float patches = smoothstep(0.62, 0.66, noise(floor(where.xz * vec2(0.22, 0.31)) * 3.7)) * step(0.6, noise(where.xz * 0.05 + 3.0));
+			col *= 1.0 - 0.045 * patches;
+		}
+		float worn = (0.6 + 0.4 * noise(where.xz * 3.0)) * exp(-far * 0.0022);
+		col = mix(col, vec3(0.64, 0.63, 0.58), white * 0.85 * worn);
+		col = mix(col, vec3(0.62, 0.4, 0.06), yellow * 0.9 * worn);
 		puddle = smoothstep(0.52, 0.72, noise(where.xz * 0.21 + 7.0)) * wet;
+	} else if (track > 0.5) {
+		float ax = abs(UV.x);
+		col *= 0.86 + 0.18 * grain;
+		if (UV2.x > 0.5) {
+			col = mix(col, col * vec3(0.72, 0.86, 0.6), (1.0 - smoothstep(0.2, 0.6, ax)) * 0.7 * noise(where.xz * 1.7));
+			col *= 1.0 - 0.16 * band(ax, 1.15, 0.4, 0.3);
+		}
+		puddle = smoothstep(0.6, 0.75, noise(where.xz * 0.4)) * wet;
 	} else if (paved > 0.5) {
-		vec2 slab = abs(fract(where.xz / 1.6) - 0.5);
-		float line = smoothstep(0.47, 0.5, max(slab.x, slab.y)) * exp(-far * 0.03);
-		col *= 1.0 - 0.28 * line;
+		col *= 0.9 + 0.13 * grain;
+		if (COLOR.a > 0.48) {
+			vec2 slab = abs(fract(where.xz / 1.6) - 0.5);
+			float line = smoothstep(0.47, 0.5, max(slab.x, slab.y)) * exp(-far * 0.03);
+			col *= 1.0 - 0.16 * line;
+			col *= 0.97 + 0.05 * hash(floor(where.xz / 1.6 + 0.5)) * exp(-far * 0.02);
+		}
+	} else {
+		// Grass, stones and earth: rougher the nearer one looks.
+		float tufts = noise(where.xz * 6.3) * exp(-far * 0.035);
+		float broad = noise(where.xz * 0.045);
+		col *= 0.85 + 0.12 * grain + 0.13 * (tufts - 0.35) + 0.12 * broad;
+		col = mix(col, col * vec3(1.08, 1.0, 0.86), smoothstep(0.35, 0.8, noise(where.xz * 0.021 + 4.0)) * 0.5);
+		if (COLOR.a > 0.1) { // rows in a field
+			vec2 dir = noise(floor(where.xz * 0.004)) > 0.5 ? vec2(0.98, 0.2) : vec2(-0.2, 0.98);
+			float row = dot(where.xz, dir);
+			float melt = clamp(1.0 - fwidth(row) * 1.1, 0.0, 1.0);
+			col *= 1.0 + 0.13 * sin(row * 3.5) * melt;
+		}
+		if (where.y < 1.2) { // the wet edge of a beach
+			col *= mix(0.62, 1.0, smoothstep(-1.5, 0.4, where.y));
+		}
 	}
-	col *= 1.0 - 0.38 * wet * (road + paved);
+	col *= 1.0 - 0.17 * wet * (road + paved) - 0.08 * wet;
 	ALBEDO = col;
-	ROUGHNESS = mix(0.95, mix(0.42, 0.08, puddle), wet * (road + paved));
+	ROUGHNESS = mix(0.95, mix(0.42, 0.08, puddle), wet * (road + paved + track * puddle));
 	SPECULAR = 0.3 + 0.3 * wet;
-	EMISSION = col * vec3(1.0, 0.68, 0.36) * lamp * night * (2.1 + 1.4 * wet * road);
+	EMISSION = col * vec3(1.0, 0.68, 0.36) * lamp * night * (2.8 + 1.4 * wet * road);
 	float bright = length(beam.zw);
 	if (bright > 0.01) {
 		vec2 dir = beam.zw / bright;
 		vec2 to = where.xz - beam.xy;
 		float ahead = dot(to, dir);
 		float side = abs(to.x * dir.y - to.y * dir.x) / (1.3 + max(ahead, 0.0) * 0.3);
-		EMISSION += col * vec3(1.0, 0.93, 0.78) * bright * smoothstep(0.0, 5.0, ahead) * exp(-max(ahead, 0.0) * 0.05) * (1.0 - smoothstep(0.35, 1.0, side));
+		EMISSION += col * vec3(1.0, 0.93, 0.78) * bright * smoothstep(0.0, 5.0, ahead) * exp(-max(ahead, 0.0) * 0.032) * (1.0 - smoothstep(0.35, 1.0, side));
 	}
 }

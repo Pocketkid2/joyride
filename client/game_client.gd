@@ -19,9 +19,9 @@ var autopilot_kind := ""
 var hosted := false ## this computer is also the server for friends
 var server_build := "" ## the version of a server that turned us away because of ours
 
-# --- the city
+# --- the island
 var transport: NetTransport
-var plan: CityPlan
+var plan: Island
 var graph: RoadGraph
 var world: WorldView
 var signals: Signals
@@ -68,6 +68,11 @@ var stat_hits := 0
 var stat_shots := 0
 var stat_snapshots := 0
 var stat_delivered := 0
+var server_ms := 0.0 ## how long the server works on a tick
+var jitter_ms := 0.0
+var _heard := PackedInt32Array() ## the ticks of the snapshots of the last seconds
+var _heard_at := 0 ## when the last one came, in microseconds
+var _traffic := [0, 0, 0] ## [when, bytes in, bytes out] when somebody last asked
 
 var paused := false
 var typing := false
@@ -85,7 +90,7 @@ var _yaw := 0.0
 var _pitch := -0.12
 var _zoom := 1
 var _offset := Vector3.ZERO ## what is left of the last correction, to blend it away
-var _yaw_offset := 0.0
+var _turn_offset := Quaternion.IDENTITY
 var _aim_t := 0.0
 var _look_idle := 0.0
 var _waiting := 0.0
@@ -239,7 +244,7 @@ func _reconcile() -> void:
 		state.health = srv.health
 		return
 	var old := car.pos if car != null and state.seat == 0 else state.pos
-	var old_yaw := car.yaw if car != null and state.seat == 0 else 0.0
+	var old_rot := car.rot if car != null and state.seat == 0 else Quaternion.IDENTITY
 	var died := state.alive and not srv.alive
 	var entered := srv.car != state.car
 	state = srv
@@ -256,7 +261,7 @@ func _reconcile() -> void:
 		prev.copy_from(state)
 		prev_car = car.clone() if car != null else null
 		_offset = Vector3.ZERO
-		_yaw_offset = 0.0
+		_turn_offset = Quaternion.IDENTITY
 		if entered:
 			_look_idle = 9.0
 			sfx.at("door", state.pos)
@@ -283,8 +288,9 @@ func _reconcile() -> void:
 		prev.pos += now - old
 		if prev_car != null and car != null:
 			prev_car.pos += now - old
-			_yaw_offset += angle_difference(car.yaw, old_yaw)
-			prev_car.yaw += angle_difference(old_yaw, car.yaw)
+			var off := (old_rot * car.rot.inverse()).normalized()
+			_turn_offset = (_turn_offset * off).normalized()
+			prev_car.lie((off.inverse() * prev_car.rot).normalized())
 	else:
 		prev.copy_from(state)
 		prev_car = car.clone() if car != null else null
@@ -491,7 +497,8 @@ func _aim_point() -> Vector3:
 	from += dir * skip
 	var best := plan.ray(from, dir, 150.0)
 	for r: Remote in remotes.values():
-		var s := Vector4(r.pos.x, r.pos.y, r.pos.z, r.yaw)
+		var foot := r.pos if r.kind != Protocol.CAR else CarMotor.foot(r.cs)
+		var s := Vector4(foot.x, foot.y, foot.z, r.yaw)
 		if r.kind == Protocol.PERSON and r.alive() and not r.in_car():
 			best = minf(best, GameServer._ray_person(from, dir, s, 0.32))
 		elif r.kind == Protocol.CAR and r != my_car:
@@ -509,27 +516,35 @@ func _process(delta: float) -> void:
 	var now := server_time + f
 	var then := now - NetConfig.INTERP_TICKS
 	_offset *= exp(-10.0 * delta)
-	_yaw_offset *= exp(-10.0 * delta)
+	_turn_offset = _turn_offset.slerp(Quaternion.IDENTITY, 1.0 - exp(-10.0 * delta)).normalized()
 	var drives := car != null and state.seat == 0
 	for r: Remote in remotes.values():
 		if r == my_car and drives:
 			continue
+		r.exact = false
 		r.sample(_time_for(r, then))
-		r.draw(plan, delta)
+		r.draw(plan, delta, cam.global_position)
 	if drives and my_car != null and prev_car != null:
 		my_car.pos = prev_car.pos.lerp(car.pos, f) + _offset
-		my_car.yaw = lerp_angle(prev_car.yaw, car.yaw, f) + _yaw_offset
+		my_car.rot = _turn_offset * prev_car.rot.slerp(car.rot, f)
+		my_car.lies = true
 		my_car.vel = car.vel
 		my_car.steer = car.steer
 		my_car.cs.copy_from(car)
+		my_car.cs.pos = my_car.pos
+		my_car.cs.lie(my_car.rot)
+		my_car.exact = true
+		my_car.yaw = my_car.cs.yaw
 		if my_car.last != null:
 			my_car.last.flags = my_car.last.flags & ~Protocol.V_BRAKES | (Protocol.V_BRAKES if car.brakes else 0)
 			my_car.last.slides = car.slides
-		my_car.draw(plan, delta)
+		my_car.draw(plan, delta, cam.global_position)
 	_draw_me(delta, f)
 	_pad_look(delta)
 	_place_camera(delta, f)
 	world.follow(cam.global_position)
+	# Near here the server says which cars are parked; further off they are painted in.
+	Looks.material("car_many").set_shader_parameter("me_at", Vector2(state.pos.x, state.pos.z))
 	world.set_time(now, delta)
 	signals.follow(cam.global_position, now, delta)
 	_smoke(delta)
@@ -546,7 +561,7 @@ func _draw_me(delta: float, f: float) -> void:
 	me.vel = state.vel
 	me.yaw = lerp_angle(prev.yaw, state.yaw, f)
 	me.pitch = state.pitch
-	me.draw(plan, delta)
+	me.draw(plan, delta, cam.global_position)
 
 
 func _place_camera(delta: float, _f: float) -> void:
@@ -557,7 +572,7 @@ func _place_camera(delta: float, _f: float) -> void:
 	var dist: float
 	var side := 0.0
 	if state.car != 0 and my_car != null:
-		pivot = my_car.pos + Vector3(0, CarDB.HIGH[my_car.model] + 0.35, 0)
+		pivot = CarMotor.foot(my_car.cs) + Vector3(0, CarDB.HIGH[my_car.model] + 0.35, 0)
 		var speed := my_car.vel.length()
 		dist = [5.2, 6.8, 10.0][_zoom] + speed * 0.045
 		if _look_idle > 1.1 and speed > 1.5 or autopilot != null:
@@ -578,7 +593,7 @@ func _place_camera(delta: float, _f: float) -> void:
 	var room := maxf(plan.ray(pivot, b.z, dist + 0.35) - 0.35, 0.25)
 	_cam_dist = minf(room, lerpf(_cam_dist, dist, 1.0 - exp(-8.0 * delta)))
 	var at := pivot + b.z * _cam_dist
-	at.y = maxf(at.y, maxf(plan.ground(at.x, at.z).x, CityPlan.WATER_Y) + 0.3)
+	at.y = maxf(at.y, maxf(plan.ground(at.x, at.z, at.y + 0.5).x, Island.WATER_Y) + 0.3)
 	_shake = maxf(_shake - delta * 1.6, 0.0)
 	at += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * _shake * _shake * 0.35
 	cam.global_transform = Transform3D(b, at)
@@ -590,7 +605,7 @@ func _place_camera(delta: float, _f: float) -> void:
 	if lit:
 		var fwd := -my_car.shown_basis.z
 		var nose := my_car.pos + fwd * CarDB.HALF_LONG[my_car.model]
-		beam = Vector4(nose.x, nose.z, fwd.x * 5.0, fwd.z * 5.0)
+		beam = Vector4(nose.x, nose.z, fwd.x * 2.3, fwd.z * 2.3)
 		_lamps.global_transform = Transform3D(my_car.shown_basis, nose + Vector3(0, 0.8, 0))
 	RenderingServer.global_shader_parameter_set("beam", beam)
 	_lamps.visible = lit and Settings.preset > 0
@@ -608,13 +623,20 @@ func _smoke(delta: float) -> void:
 			var hood := r.pos + r.cs.forward() * CarDB.HALF_LONG[r.model] * 0.7 + Vector3(0, 0.95, 0)
 			fx.puff(hood, 0.22, Color(1.0, 0.5, 0.15, 0.8), 0.3, 0.6, Vector3(0, 1.6, 0))
 			fx.puff(hood, 0.25, Color(0.15, 0.15, 0.15, 0.55), 1.3, 0.7, Vector3(0.2, 2.0, 0.1))
-		elif r.last.hp < 45 or r.last.flags & Protocol.V_DEAD and r.pos.y > CityPlan.WATER_Y:
+		elif r.last.hp < 45 or r.last.flags & Protocol.V_DEAD and r.pos.y > Island.WATER_Y:
 			r.smoke_due = 0.22
 			fx.puff(r.pos + r.cs.forward() * CarDB.HALF_LONG[r.model] * 0.7 + Vector3(0, 1.0, 0), 0.18, Color(0.4, 0.42, 0.43, 0.4), 1.2, 0.6, Vector3(0.1, 1.5, 0.1))
 		elif r.last.slides and r.vel.length() > 5.0:
 			r.smoke_due = 0.05
+			# Smoke of the tyres on a road, and off it whatever lies there.
+			var col := Color(0.78, 0.8, 0.8, 0.3)
+			match int(plan.look(r.pos.x, r.pos.z, r.pos.y + 1.0).y):
+				Island.GRASS, Island.DIRT:
+					col = Color(0.5, 0.42, 0.29, 0.35)
+				Island.SAND:
+					col = Color(0.76, 0.68, 0.5, 0.4)
 			for s: float in [-1.0, 1.0]:
-				fx.puff(r.pos - r.cs.forward() * CarDB.BASE[r.model] * 0.5 + r.shown_basis.x * s * 0.7 + Vector3(0, 0.2, 0), 0.16, Color(0.78, 0.8, 0.8, 0.3), 0.7, 1.1, Vector3(0, 0.5, 0))
+				fx.puff(r.pos + r.shown_basis.z * CarDB.BASE[r.model] * 0.5 + r.shown_basis.x * s * 0.7 + Vector3(0, 0.2, 0), 0.16, col, 0.7, 1.1, Vector3(0, 0.5, 0))
 
 
 func _sounds(delta: float) -> void:
@@ -639,7 +661,8 @@ func _sounds(delta: float) -> void:
 			var gas := 0.0
 			if r == my_car:
 				gas = _gas
-			cars.append([r.pos, r.vel.length(), gas, r.last.flags & Protocol.V_SIREN != 0, r.last.flags & Protocol.V_HORN != 0, d])
+			cars.append([r.pos, r.vel.length(), gas, r.last.flags & Protocol.V_SIREN != 0, r.last.flags & Protocol.V_HORN != 0, d,
+					r.last.slides and r.vel.length() > 2.5 and plan.look(r.pos.x, r.pos.z, r.pos.y + 1.0).y <= Island.LOT])
 	cars.sort_custom(func(a: Array, b: Array) -> bool: return a[5] < b[5])
 	sfx.hear(cars)
 
@@ -699,6 +722,7 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 				names[eid] = Protocol.get_text(r)
 		Protocol.S_BOARD:
 			board.clear()
+			server_ms = r.get_u8() * 0.1
 			for k in r.get_u8():
 				var row := {}
 				var eid := r.get_u16()
@@ -771,15 +795,14 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 
 func _welcome(r: StreamPeerBuffer) -> void:
 	my_eid = r.get_u16()
-	var city := r.get_u32()
 	var print_of_it := r.get_u32()
 	server_time = r.get_u32()
-	plan = CityPlan.new(city)
+	plan = Island.get_it()
 	if plan.fingerprint() != print_of_it:
-		_close("This server has another version of the city. Whoever is behind has to update.")
+		_close("This server has another version of the island. Whoever is behind has to update.")
 		return
 	graph = RoadGraph.new(plan)
-	world = WorldView.new(plan)
+	world = WorldView.new()
 	add_child(world)
 	signals = Signals.new(graph)
 	add_child(signals)
@@ -790,8 +813,8 @@ func _welcome(r: StreamPeerBuffer) -> void:
 	sfx = Sfx.new()
 	add_child(sfx)
 	cam = Camera3D.new()
-	cam.near = 0.12
-	cam.far = 2400.0
+	cam.near = 0.2
+	cam.far = WorldView.far()
 	add_child(cam)
 	cam.make_current()
 	_lamps = SpotLight3D.new()
@@ -811,9 +834,14 @@ func _welcome(r: StreamPeerBuffer) -> void:
 	prev.copy_from(state)
 	world.start_wet(server_time)
 	if DisplayServer.get_name() != "headless":
-		world.hurry(state.pos, 170.0)
+		world.rush = true
 		var warm := WarmUp.new()
 		warm.cam = cam
+		warm.until = func() -> bool: return _srv_ack >= 0 and world.ready_near(cam.global_position, 170.0)
+		warm.gone.connect(func() -> void:
+			world.rush = false
+			hud.note("Take any car with %s. The orange marks are cargo that pays." % Pad.key("use"), Protocol.NOTE_PLAIN)
+			hud.note("%s, then Controls, shows what everything does." % Pad.key("menu"), Protocol.NOTE_PLAIN))
 		add_child(warm)
 	if autopilot_kind != "":
 		autopilot = Autopilot.new(self, autopilot_kind)
@@ -821,8 +849,6 @@ func _welcome(r: StreamPeerBuffer) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	in_game = true
 	hud.start()
-	hud.note("Take any car with %s. The orange marks are cargo that pays." % Pad.key("use"), Protocol.NOTE_PLAIN)
-	hud.note("%s, then Controls, shows what everything does." % Pad.key("menu"), Protocol.NOTE_PLAIN)
 
 
 func _snapshot(r: StreamPeerBuffer, size: int) -> void:
@@ -837,6 +863,7 @@ func _snapshot(r: StreamPeerBuffer, size: int) -> void:
 		if back >= 1 and back <= 32:
 			_before |= 1 << (back - 1)
 	stat_snapshots += 1
+	_time_snapshot(tick)
 	# Follow the server's clock gently; jump only if it is far off.
 	var off := tick - server_time
 	server_time = float(tick) if absf(off) > 20.0 else server_time + off * 0.08
@@ -934,8 +961,53 @@ func _time_frame() -> void:
 	if _seen_frames > 120: # after the first pictures, for which everything is built
 		_frame_ms.append((us - _frame_at) * 0.001)
 		if CmdArgs.has("hitch-log") and us - _frame_at > 25000:
-			print("HITCH %.1f ms  chunks %d  frame %d" % [(us - _frame_at) * 0.001, world.chunks.size(), _seen_frames])
+			print("HITCH %.1f ms  squares %d  frame %d" % [(us - _frame_at) * 0.001, world.tiles.size(), _seen_frames])
 	_frame_at = us
+
+
+## How evenly snapshots come, and how many do not.
+func _time_snapshot(tick: int) -> void:
+	var now := Time.get_ticks_usec()
+	if not _heard.is_empty() and tick > _heard[-1]:
+		var due := (tick - _heard[-1]) * 1000.0 / RATE
+		jitter_ms += (absf((now - _heard_at) * 0.001 - due) - jitter_ms) / 16.0
+	if _heard.is_empty() or tick > _heard[-1]:
+		_heard_at = now
+	_heard.append(tick)
+	if _heard.size() > 5 * RATE / NetConfig.SNAPSHOT_INTERVAL:
+		_heard.remove_at(0)
+
+
+## The share of the server's snapshots that never came, out of those there must have
+## been between the first and the last of `ticks`.
+static func missing_share(ticks: PackedInt32Array) -> float:
+	if ticks.size() < 2:
+		return 0.0
+	var from := ticks[0]
+	var to := ticks[0]
+	for t in ticks:
+		from = mini(from, t)
+		to = maxi(to, t)
+	return clampf(1.0 - ticks.size() / ((to - from) / float(NetConfig.SNAPSHOT_INTERVAL) + 1.0), 0.0, 1.0)
+
+
+## For the bar along the top.
+func connection_stats() -> Dictionary:
+	var now := Time.get_ticks_usec()
+	var secs := maxf((now - int(_traffic[0])) / 1000000.0, 0.001)
+	var span := (_heard[-1] - _heard[0]) / float(RATE) if _heard.size() > 1 else 0.0
+	var out := {
+		"ping": float(board.get(my_eid, {}).get("ping", 0)),
+		"jitter": jitter_ms,
+		"loss": missing_share(_heard) * 100.0,
+		"down": (transport.bytes_in - int(_traffic[1])) / 1024.0 / secs,
+		"up": (transport.bytes_out - int(_traffic[2])) / 1024.0 / secs,
+		"updates": (_heard.size() - 1) / span if span > 0.0 else 0.0,
+		"fixes": float(stat_corrections),
+		"server": server_ms,
+	}
+	_traffic = [now, transport.bytes_in, transport.bytes_out]
+	return out
 
 
 ## Typical, one in a hundred, and the worst.

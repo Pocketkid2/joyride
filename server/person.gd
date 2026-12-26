@@ -13,10 +13,16 @@ var dead_since := 0
 var owner: ServerPlayer = null ## for a player's body
 var run_over := -100 ## when a car last hit them
 
-# --- a walker's way along the pavements
+# --- a walker's way along the pavements, see RoadGraph.walks
+enum { ALONG, OVER, AWAY }
+var way := ALONG
 var from_corner := 0
 var to_corner := 0
-var uv := Vector2.ZERO
+var s := 0.0 ## how far they have got: along the road, or on the straight line from a to b
+var until := 0.0
+var a := Vector3.ZERO ## for AWAY: the direction
+var b := Vector3.ZERO
+var idle := 0.0
 var pace := 1.4
 var scared := 0.0 ## seconds left of running
 var scare_from := Vector3.ZERO

@@ -7,14 +7,14 @@ const DT := NetConfig.TICK_DT
 
 var _failed := 0
 var _checks := 0
-var _plan: CityPlan
+var _plan: Island
 var _graph: RoadGraph
 var _port := 28000 + randi() % 1500
 
 
 func _initialize() -> void:
 	Engine.physics_ticks_per_second = NetConfig.TICK_RATE
-	_plan = CityPlan.new(1)
+	_plan = Island.get_it()
 	_graph = RoadGraph.new(_plan)
 	Ledger.path = "user://test_ledger.json"
 	DirAccess.remove_absolute(Ledger.path) # from a run that was cut short
@@ -42,28 +42,263 @@ func check(ok: bool, what: String) -> void:
 		print("        not so: ", what)
 
 
-# ------------------------------------------------------------ the city
+# ------------------------------------------------------------ the island
 
-func test_a_seed_makes_one_city() -> void:
-	check(CityPlan.new(1).fingerprint() == _plan.fingerprint(), "the same seed gives the same city")
-	check(CityPlan.new(2).fingerprint() != _plan.fingerprint(), "another seed gives another")
+func test_the_island_is_as_big_as_wanted() -> void:
+	check(Island.HALF * 2.0 >= 10000.0, "10 km from one side to the other")
+	var land := 0
+	var high := 0.0
+	for u in _plan.use:
+		land += int(u != Island.SEA)
+	for y in _plan.h:
+		high = maxf(high, y)
+	var share := land / float(_plan.use.size())
+	check(share > 0.45 and share < 0.8, "%.0f %% of it is land" % (share * 100.0))
+	check(high > 350.0, "with mountains: %.0f m" % high)
+	for k in 400: # sea all round
+		var p := Vector2.from_angle(k * TAU / 400.0) * Island.HALF * 2.0
+		p = p.clamp(-Vector2.ONE * (Island.HALF - 9.0), Vector2.ONE * (Island.HALF - 9.0))
+		if _plan.use_at(p.x, p.y) != Island.SEA:
+			check(false, "land at the rim: %s" % p.round())
+	check(_plan.spots.size() >= 100 and _plan.shops.size() >= 20 and _plan.clinics.size() >= 5 and _plan.stations.size() >= 5 and _plan.starts.size() >= 1, "all that the rules need")
+	var out := StreamPeerBuffer.new()
+	Protocol.put_pos(out, Vector3(-5050.3, 412.4, 5049.8))
+	out.seek(0)
+	check(Protocol.get_pos(out).distance_to(Vector3(-5050.3, 412.4, 5049.8)) < 0.05, "its furthest corner fits into a snapshot")
 
 
-func test_every_street_leads_everywhere() -> void:
-	for sd in [1, 2, 7, 1234]:
-		var plan := _plan if sd == 1 else CityPlan.new(sd)
-		var graph := _graph if sd == 1 else RoadGraph.new(plan)
-		var stuck := 0
-		for l in graph.lanes:
-			stuck += int(l.next.is_empty())
-		check(stuck == 0, "city %d: %d lanes lead nowhere" % [sd, stuck])
-		var lost := 0
-		for n in CityPlan.LINES * CityPlan.LINES:
-			lost += int(graph.route(0, n).is_empty())
-		check(lost == 0, "city %d: %d crossings cannot be reached" % [sd, lost])
-		check(plan.spots.size() >= 30 and plan.shops.size() >= 3 and plan.clinics.size() >= 2 and plan.stations.size() >= 1, "city %d has all it needs" % sd)
-		if plan != _plan:
-			graph.forget()
+func test_the_highway_goes_all_the_way_round() -> void:
+	# Along it from one place, and back to it from the other side.
+	var next := {}
+	for e in _plan.edge_a.size():
+		if _plan.edge_cls[e] == Island.HIGHWAY:
+			next[_plan.edge_a[e]] = e
+	var longest := 0.0
+	for start: int in next:
+		var n := start
+		var long := 0.0
+		var turned := 0.0
+		var last := Vector2(_plan.node_x[n], _plan.node_z[n])
+		for k in next.size():
+			if not next.has(n):
+				break
+			var e: int = next[n]
+			for p in range(_plan.edge_first[e], _plan.edge_first[e + 1]):
+				var q := Vector2(_plan.pt_x[p], _plan.pt_z[p])
+				turned += last.angle_to(q)
+				last = q
+			long += _graph._long[e]
+			n = _plan.edge_b[e]
+			if n == start:
+				break
+		if n == start and absf(turned) > TAU * 0.95:
+			longest = maxf(longest, long)
+	check(longest > 20000.0, "a ring of %.0f km" % (longest / 1000.0))
+
+
+func test_every_road_leads_everywhere() -> void:
+	var from := _graph.closest_lane(_plan.clinics[0]).to_node
+	var lost := 0
+	var many := 0
+	for n in range(0, _plan.node_x.size(), 3):
+		var cars := false
+		for e in _graph.edges_at(n):
+			cars = cars or _plan.edge_cls[e] != Island.PIER
+		if cars:
+			many += 1
+			lost += int(_graph.route(from, n).is_empty() or _graph.route(n, from).is_empty())
+	check(lost == 0, "%d of %d crossings cannot be reached, or not left" % [lost, many])
+
+
+func _bank(e: int, s: float) -> float:
+	for k in range(_plan.edge_first[e], _plan.edge_first[e + 1] - 1):
+		var l := Vector2(_plan.pt_x[k + 1] - _plan.pt_x[k], _plan.pt_z[k + 1] - _plan.pt_z[k]).length()
+		if s <= l:
+			return lerpf(_plan.pt_bank[k], _plan.pt_bank[k + 1], s / l)
+		s -= l
+	return 0.0
+
+
+## Up and down as they like, but to a side only where a bend is banked.
+func test_roads_do_not_lean() -> void:
+	var over := 0
+	var all := 0
+	for e in _plan.edge_a.size():
+		var cls := _plan.edge_cls[e]
+		if cls == Island.PIER:
+			continue
+		var half: float = Island.ROAD_HALF[cls] - 0.6
+		var s := 2.0 + e % 9
+		while s < _graph._long[e]:
+			var m := _graph.middle(e, s)
+			var right := Vector2(-m[1].y, m[1].x) * half
+			var a: Vector2 = m[0] + right
+			var b: Vector2 = m[0] - right
+			var lean := (_plan.look(a.x, a.y, m[2] + 1.0).x - _plan.look(b.x, b.y, m[2] + 1.0).x) / half * 0.5 + _bank(e, s)
+			all += 1
+			over += int(absf(lean) > 0.02)
+			s += 12.0
+	check(over < all * 0.002, "%d of %d places lean more than 2 %%" % [over, all])
+
+
+## On a bridge every road that comes to a crossing has its own pavement. None of them
+## goes on across the roadway of another.
+func test_crossings_on_bridges_are_clear() -> void:
+	var streets := Streets.get_it()
+	var kerbs := 0
+	var looked := 0
+	for n: int in streets.decked:
+		for q: Array in streets.decked[n]:
+			for along: float in [3.0, 6.0, 9.0, 12.0]:
+				if along > q[3]:
+					break
+				for share: float in [-0.85, -0.4, 0.0, 0.4, 0.85]:
+					var at: Vector2 = q[1] + q[2] * along + Vector2(-q[2].y, q[2].x) * q[4] * share
+					looked += 1
+					kerbs += int(_plan.look(at.x, at.y, lerpf(q[5], q[6], along / q[3]) + 0.8).z > 0.01)
+	check(looked > 1000 and kerbs == 0, "%d of %d places on the roadway have a kerb" % [kerbs, looked])
+
+
+func test_crossings_are_flat() -> void:
+	var over := 0
+	var all := 0
+	for n in _plan.node_x.size():
+		var edges := _graph.edges_at(n)
+		if edges.size() < 3:
+			continue
+		var fast := false
+		for e in edges: # where a ramp leaves the highway the highway goes on as it was
+			fast = fast or _plan.edge_cls[e] == Island.HIGHWAY
+		if fast:
+			continue
+		all += 1
+		var p := _graph.node_pos(n)
+		var worst := 0.0
+		for k in 32:
+			var r := 3.0 if k < 16 else 6.0
+			var l := _plan.look(p.x + cos(k * TAU / 16.0) * r, p.z + sin(k * TAU / 16.0) * r, p.y + 1.0)
+			if l.y == Island.ROAD:
+				worst = maxf(worst, absf(l.x - p.y) / r)
+		over += int(worst > 0.025)
+	check(all > 1500 and over <= 4, "%d of %d crossings are steeper than they should be" % [over, all])
+
+
+func test_traffic_lights_stand_beside_the_road() -> void:
+	var many := 0
+	var wrong := 0
+	for n in _plan.node_x.size():
+		if not _graph.has_light(n):
+			continue
+		for e in _graph.edges_at(n):
+			if RoadGraph.ONE_WAY[_plan.edge_cls[e]] and _plan.edge_b[e] != n or _plan.edge_cls[e] == Island.TRACK:
+				continue
+			var xf := Signals.stand(_graph, n, e)
+			many += 1
+			wrong += int(_plan.ground(xf.origin.x, xf.origin.z, xf.origin.y).y == Island.ROAD)
+	check(many > 100 and wrong < many * 0.04, "%d of %d stand in somebody's way" % [wrong, many])
+
+
+## What the worker threads make: whole, the same every time, and facing the right way.
+func test_squares_are_sound() -> void:
+	WorldView.prepare()
+	var places := [Vector2(60, 2900), Vector2(-3500, 1980), Vector2(100, 1050), Vector2(-2550, 3480), Vector2(-620, -1720), Vector2(0, 0), Vector2(3748, 2325)]
+	for level in 3:
+		var corners := 0
+		var upside_down := 0
+		var bad := 0
+		for p: Vector2 in places:
+			var s := TileBuilder.SIZE[level]
+			var key := Vector3i(int((p.x + Island.HALF) / s), int((p.y + Island.HALF) / s), level)
+			var b := TileBuilder.build(key)
+			for a: Array in [b.ground, b.far_ground, b.walls, b.cars]:
+				if a.is_empty():
+					continue
+				var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+				var n: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+				var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+				corners += v.size()
+				if n.size() != v.size() or idx.size() % 3 != 0:
+					bad += 1
+					continue
+				for k in v.size():
+					bad += int(not v[k].is_finite() or not n[k].is_finite() or absf(v[k].y) > 1200.0)
+				for k in range(0, idx.size(), 3):
+					if maxi(idx[k], maxi(idx[k + 1], idx[k + 2])) >= v.size():
+						bad += 1
+						continue
+					var face := (v[idx[k + 2]] - v[idx[k]]).cross(v[idx[k + 1]] - v[idx[k]])
+					if a == b.ground and face.length() > 0.01 and face.normalized().y < -0.5 and n[idx[k]].y > 0.5:
+						upside_down += 1
+			var again := TileBuilder.build(key)
+			check(hash(again.ground) == hash(b.ground) and hash(again.walls) == hash(b.walls) and hash(again.trees) == hash(b.trees), "level %d at %s comes out the same twice" % [level, p])
+		check(corners > 5000 and bad == 0 and upside_down == 0, "level %d: %d corners, %d broken, %d upside down" % [level, corners, bad, upside_down])
+
+
+## No gaps one can see through to the sea: wherever the ground ends, more of it goes on
+## at the same height. Only the ends of bridges, which are inside the land, do not count.
+func test_the_ground_has_no_gaps() -> void:
+	WorldView.prepare()
+	var corners := 0
+	var gaps := 0
+	for k in 16:
+		var at := _plan.spots[k * 23]
+		var size := TileBuilder.SIZE[TileBuilder.NEAR]
+		var key := Vector3i(int((at.x + Island.HALF) / size), int((at.z + Island.HALF) / size), TileBuilder.NEAR)
+		var inside := Rect2(key.x * size - Island.HALF, key.y * size - Island.HALF, size, size).grow(-0.3)
+		var b := TileBuilder.build(key)
+		var v: PackedVector3Array = b.ground[Mesh.ARRAY_VERTEX]
+		var idx: PackedInt32Array = b.ground[Mesh.ARRAY_INDEX]
+		corners += idx.size()
+		var ends := {} # edges of only one triangle
+		for t in range(0, idx.size(), 3):
+			for m in 3:
+				var p := Vector3i((v[idx[t + m]] * 50.0).round())
+				var q := Vector3i((v[idx[t + (m + 1) % 3]] * 50.0).round())
+				if p != q and not ends.erase([q, p]):
+					ends[[p, q]] = true
+		var near := {}
+		for e: Array in ends:
+			var p := Vector3(e[0]) / 50.0
+			var q := Vector3(e[1]) / 50.0
+			for cx in range(floori(minf(p.x, q.x) / 4.0), floori(maxf(p.x, q.x) / 4.0) + 1):
+				for cz in range(floori(minf(p.z, q.z) / 4.0), floori(maxf(p.z, q.z) / 4.0) + 1):
+					near.get_or_add(Vector2i(cx, cz), []).append([p, q])
+		for e: Array in ends:
+			var p := Vector3(e[0]) / 50.0
+			var q := Vector3(e[1]) / 50.0
+			if not inside.has_point(Vector2(p.x, p.z)) or not inside.has_point(Vector2(q.x, q.z)) or minf(p.y, q.y) < -3.0 or Vector2(p.x - q.x, p.z - q.z).length() < 0.1:
+				continue
+			var mid := p.lerp(q, 0.37)
+			var gap := INF
+			for o: Array in near.get(Vector2i(floori(mid.x / 4.0), floori(mid.z / 4.0)), []):
+				var d := Vector2(o[1].x - o[0].x, o[1].z - o[0].z)
+				var w := Vector2(mid.x - o[0].x, mid.z - o[0].z)
+				if o[0] == p and o[1] == q or d.length_squared() < 0.001:
+					continue
+				var t := w.dot(d) / d.length_squared()
+				if t > -0.01 and t < 1.01 and absf(w.cross(d.normalized())) < 0.04:
+					gap = minf(gap, absf(lerpf(o[0].y, o[1].y, t) - mid.y))
+			gaps += int(gap > 0.05 and gap < 1.0)
+	check(corners > 100000 and gaps < 25, "%d gaps in %d corners" % [gaps, corners])
+
+
+## What the player asked for: no fog within a kilometre, on any setting.
+func test_one_can_see_far() -> void:
+	for p in 3:
+		check(Settings.FOG_FROM[p] >= 1000.0 and Settings.VIEW[p] >= Settings.FOG_FROM[p] * 2.0 and Settings.MID[p] > Settings.NEAR[p], "%s: fog from %.0f m, sight %.0f m" % [Settings.PRESETS[p], Settings.FOG_FROM[p], Settings.VIEW[p]])
+
+
+func test_the_map_shows_the_way() -> void:
+	var from := _plan.clinics[0]
+	var to := _plan.spots[7]
+	var line := MapView.way_line(_graph, from, INF, to)
+	check(line.size() > 3, "there is one")
+	if line.size() > 3:
+		check(line[0].distance_to(Vector2(from.x, from.z)) < 60.0 and line[-1].distance_to(Vector2(to.x, to.z)) < 60.0, "from here to there")
+		var gap := 0.0
+		for k in line.size() - 1:
+			gap = maxf(gap, line[k].distance_to(line[k + 1]))
+		check(gap < 260.0, "without a jump: %.0f m" % gap)
 
 
 func test_all_places_can_be_walked_to() -> void:
@@ -79,15 +314,15 @@ func _walk_to_road(p: Vector3) -> bool:
 	while k < edge.size() and k < 20000:
 		var c := edge[k]
 		k += 1
-		var here := _plan.ground(p.x + c.x * 0.5, p.z + c.y * 0.5)
-		if here.y == CityPlan.ROAD:
+		var here := _plan.ground(p.x + c.x * 0.5, p.z + c.y * 0.5, p.y + 3.0)
+		if here.y == Island.ROAD or here.y == Island.DIRT and _plan.road_at(p.x + c.x * 0.5, p.z + c.y * 0.5) >= 0:
 			return true
 		for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
 			var n := c + d
 			var x := p.x + n.x * 0.5
 			var z := p.z + n.y * 0.5
-			var g := _plan.ground(x, z)
-			if not seen.has(n) and g.y != CityPlan.WATER and absf(g.x - here.x) < 0.6 and _plan.push_out(x, z, 0.34, g.x + 0.5, g.x + 1.78).distance_to(Vector2(x, z)) < 0.05:
+			var g := _plan.ground(x, z, here.x + 1.0)
+			if not seen.has(n) and g.y != Island.WATER and absf(g.x - here.x) < 0.6 and _plan.push_out(x, z, 0.34, g.x + 0.5, g.x + 1.78).distance_to(Vector2(x, z)) < 0.05:
 				seen[n] = true
 				edge.append(n)
 	return false
@@ -149,7 +384,28 @@ func test_replay_is_exact() -> void:
 			PlayerSim.step(mid, mid_car, cmds[k], _plan, DT)
 		check(mid.pos == st.pos and mid.vel == st.vel and mid.mag == st.mag and mid.cooldown == st.cooldown, "run %d on foot: %s and %s" % [run, st.pos, mid.pos])
 		if car != null:
-			check(mid_car.pos == car.pos and mid_car.vel == car.vel and mid_car.yaw == car.yaw, "run %d driving: %s and %s" % [run, car.pos, mid_car.pos])
+			check(mid_car.pos == car.pos and mid_car.vel == car.vel and mid_car.rot == car.rot and mid_car.turn == car.turn and mid_car.steer == car.steer, "run %d driving: %s and %s" % [run, car.pos, mid_car.pos])
+
+
+## A server and a client do not know of cars in the same order.
+func test_between_two_cars() -> void:
+	var at := _road()
+	var ends: Array[Vector3] = []
+	for order in 2:
+		var cars: Array[CarState] = []
+		for k in 2:
+			var c := CarState.new()
+			c.model = CarDB.DRAY
+			c.pos = at + Vector3(2.3 if k == order else 0.0, 0, 0)
+			cars.append(c)
+		var st := ActorState.new()
+		st.pos = at + Vector3(1.1, 0, 2.2)
+		var cmd := InputCmd.new()
+		cmd.move_y = 127
+		for k in 90:
+			PlayerSim.step(st, null, cmd, _plan, DT, cars)
+		ends.append(st.pos)
+	check(ends[0] == ends[1], "wedged in the same place, whichever car comes first: %s and %s" % ends)
 
 
 func test_nobody_walks_through_walls() -> void:
@@ -167,28 +423,247 @@ func test_nobody_walks_through_walls() -> void:
 			c.buttons &= ~(InputCmd.AIM | InputCmd.FIRE)
 			FootMotor.step(st, c, _plan, DT)
 			inside += int(_plan.push_out(st.pos.x, st.pos.z, 0.1, st.pos.y + 0.6, st.pos.y + 1.7).distance_to(Vector2(st.pos.x, st.pos.z)) > 0.05)
-			under += int(st.pos.y < _plan.ground(st.pos.x, st.pos.z).x - 0.8)
+			under += int(st.pos.y < _plan.ground(st.pos.x, st.pos.z, st.pos.y + 1.0).x - 0.8)
 	check(inside == 0, "%d ticks inside something" % inside)
 	check(under == 0, "%d ticks below the ground" % under)
+
+
+## A level place without end, to measure cars on.
+class Plain extends Island:
+	func _init() -> void:
+		super({})
+	func _index_roads() -> void:
+		pass
+	func look(_x: float, _z: float, _y := 1e9) -> Vector3:
+		return Vector3(5.0, ROAD, 0.0)
+	func push_out(x: float, z: float, _r: float, _lo: float, _hi: float) -> Vector2:
+		return Vector2(x, z)
+
+
+var _plain: Plain = null
+
+
+func _on_plain(model: int, speed := 0.0) -> CarState:
+	if _plain == null:
+		_plain = Plain.new()
+	var c := CarState.new()
+	c.model = model
+	CarMotor.put(c, _plain, Vector3(0, 5.0, 0), 0.0)
+	c.vel = Vector3(0, 0, -speed)
+	return c
+
+
+func _drive(c: CarState, seconds: float, stick := 0.0, gas := 0.0, hand := false) -> void:
+	var cmd := InputCmd.new()
+	cmd.move_x = roundi(stick * 127.0)
+	cmd.move_y = roundi(gas * 127.0)
+	cmd.buttons = InputCmd.JUMP if hand else 0
+	for k in roundi(seconds * 60.0):
+		CarMotor.step(c, cmd, _plain, DT)
+		c.snap()
+
+
+## The angle between where a car points and where it goes, in degrees.
+func _slip(c: CarState) -> float:
+	var fwd := c.forward()
+	return absf(rad_to_deg(atan2(c.vel.x * -fwd.z + c.vel.z * fwd.x, c.vel.dot(fwd))))
+
+
+func _lean_of(c: CarState) -> float:
+	return rad_to_deg(asin(clampf(absf(c.right_up()), 0.0, 1.0)))
+
+
+func test_the_front_wheels_steer() -> void:
+	for m in CarDB.COUNT:
+		var c := _on_plain(m)
+		_drive(c, 1.0, 1.0)
+		check(c.steer > 0.99 and absf(c.yaw) < 0.01 and c.pos.length() < 5.05, "%s: standing, the stick turns the wheels and not the car: %.2f, %.3f" % [CarDB.NAMES[m], c.steer, c.yaw])
+		# Rolling slowly it follows where they point, on the circle that follows from
+		# their angle and how far apart the axles are.
+		c = _on_plain(m, 3.5)
+		_drive(c, 1.0, 1.0, 0.15)
+		var circle := Vector2(c.vel.x, c.vel.z).length() / maxf(absf(c.turn.y), 0.001)
+		var meant := Vector2(CarDB.BASE[m] / tan(CarMotor.LOCK), CarDB.BASE[m] * 0.5).length()
+		check(c.turn.y < 0.0 and circle > meant * 0.8 and circle < meant * 1.35, "%s turns on a circle of %.1f m, by its wheels %.1f" % [CarDB.NAMES[m], circle, meant])
+
+
+func test_tyres_hold_well() -> void:
+	for m in CarDB.COUNT:
+		var called := CarDB.NAMES[m]
+		var tall := CarDB.CENTRE[m] > 0.9
+		var c := _on_plain(m, 20.0)
+		_drive(c, 1.6, 1.0 if not tall else 0.6, 0.5)
+		var g := absf(c.turn.y) * c.vel.length() / 9.81
+		check(g > CarDB.GRIP[m] * (0.65 if not tall else 0.45), "%s turns with %.2f g at 45 mph" % [called, g])
+		check(_slip(c) < 9.0 and not c.tipped(), "%s goes where it points: %.0f degrees off" % [called, _slip(c)])
+		_drive(c, 1.2, 0.0, 0.3)
+		check(absf(c.turn.y) < 0.05 and _slip(c) < 1.0, "%s goes straight when the stick is let go" % called)
+		c = _on_plain(m, 26.8)
+		var from := c.pos
+		_drive(c, 4.0, 0.0, -1.0)
+		c.vel = Vector3.ZERO if c.vel.length() < 9.1 else c.vel # by then it goes back
+		_drive(c, 0.1)
+		check(c.pos.distance_to(from) < 45.0, "%s stops from 60 mph in %.0f m" % [called, c.pos.distance_to(from)])
+
+
+## The higher the weight, the more it leans, and the highest of all fall over.
+func test_weight_leans_and_tips() -> void:
+	var leans := {}
+	for m in CarDB.COUNT:
+		var c := _on_plain(m, 20.0)
+		_drive(c, 0.8, 1.0, 0.3)
+		leans[m] = _lean_of(c)
+	check(leans[CarDB.SKIFF] < leans[CarDB.HERON] and leans[CarDB.HERON] < leans[CarDB.MORAINE], "a sports car leans less than a sedan, that less than an SUV: %.1f, %.1f, %.1f degrees" % [leans[CarDB.SKIFF], leans[CarDB.HERON], leans[CarDB.MORAINE]])
+	for m: int in [CarDB.PLOVER, CarDB.HERON, CarDB.SKIFF, CarDB.POLICE, CarDB.KESTREL, CarDB.MORAINE]:
+		var c := _on_plain(m, 28.0)
+		_drive(c, 0.7, -1.0, 0.5)
+		_drive(c, 3.0, 1.0, 0.5)
+		check(not c.tipped(), "%s does not fall over on a level road" % CarDB.NAMES[m])
+	var c := _on_plain(CarDB.BARROW, 24.0)
+	_drive(c, 0.8, -1.0, 0.5)
+	_drive(c, 2.5, 1.0, 0.5)
+	check(c.tipped(), "a truck that is thrown about does")
+	c = _on_plain(CarDB.BARROW, 24.0)
+	_drive(c, 4.0, 0.4, 0.5)
+	check(not c.tipped() and absf(c.yaw) > 0.5, "and one that is driven with care does not")
+
+
+func test_the_handbrake_brings_the_tail_round() -> void:
+	for m: int in [CarDB.PLOVER, CarDB.HERON, CarDB.SKIFF, CarDB.POLICE, CarDB.KESTREL]:
+		var c := _on_plain(m, 20.0)
+		_drive(c, 0.7, 1.0)
+		var without := _slip(c)
+		c = _on_plain(m, 20.0)
+		_drive(c, 0.7, 1.0, 0.0, true)
+		check(_slip(c) > 12.0 and _slip(c) > without * 3.0 and c.slides, "%s slides: %.0f degrees, %.0f without" % [CarDB.NAMES[m], _slip(c), without])
+	# Let go of soon enough, it catches itself.
+	var c := _on_plain(CarDB.HERON, 20.0)
+	_drive(c, 0.4, 1.0, 0.0, true)
+	_drive(c, 1.5)
+	check(_slip(c) < 2.0 and c.vel.length() > 8.0, "and catches itself: %.0f degrees" % _slip(c))
+
+
+func test_a_car_on_its_roof_can_be_rolled_back() -> void:
+	for m in CarDB.COUNT:
+		for lies: float in [100.0, 178.0, -95.0]:
+			var c := _on_plain(m)
+			c.lie(Quaternion(Vector3.FORWARD, deg_to_rad(lies)))
+			c.pos.y += 2.6
+			_drive(c, 5.0)
+			check(c.tipped() and c.vel == Vector3.ZERO and c.turn == Vector3.ZERO, "%s lies still on its side or roof" % CarDB.NAMES[m])
+			check(absf(CarMotor.foot(c).y - 5.0) < 0.35, "on the ground, not in it: %.2f" % (CarMotor.foot(c).y - 5.0))
+			var k := 0
+			while c.tipped() and k < 600:
+				_drive(c, DT, 1.0)
+				k += 1
+			_drive(c, 3.0)
+			check((c.rot * Vector3.UP).y > 0.99, "%s from %.0f degrees: the stick gets it back on its wheels, after %.1f s" % [CarDB.NAMES[m], lies, k * DT])
+	var c := _on_plain(CarDB.POLICE)
+	c.lie(Quaternion(Vector3.FORWARD, 1.7))
+	c.pos.y += 1.0
+	_drive(c, 3.0)
+	var driver := Driver.new(_graph)
+	for k in 600:
+		if not c.tipped():
+			break
+		CarMotor.step(c, driver.drive(c, DT), _plain, DT)
+		c.snap()
+	check(not c.tipped(), "the police know that too")
+
+
+func test_the_heavy_one_wins() -> void:
+	for pair: Array in [[CarDB.BARROW, CarDB.WREN], [CarDB.WREN, CarDB.BARROW]]:
+		var a := _on_plain(pair[0], 15.0)
+		var b := _on_plain(pair[1])
+		b.pos.z = -(CarDB.HALF_LONG[pair[0]] + CarDB.HALF_LONG[pair[1]] - 0.1)
+		var before := a.vel.z * CarDB.MASS[a.model]
+		var into := CarMotor.collide(a, b)
+		var after := a.vel.z * CarDB.MASS[a.model] + b.vel.z * CarDB.MASS[b.model]
+		check(into > 14.0 and absf(after - before) < 0.01 * absf(before), "nothing is lost when %s runs into %s: %.1f and %.1f" % [CarDB.NAMES[a.model], CarDB.NAMES[b.model], before, after])
+		if pair[0] == CarDB.BARROW:
+			check(b.vel.length() > 14.0 and a.vel.length() > 10.0, "a truck pushes a small car away: %.1f, and goes on: %.1f" % [b.vel.length(), a.vel.length()])
+		else:
+			check(b.vel.length() < 4.0 and a.vel.z > -1.0, "a small car does little to a truck: %.1f" % b.vel.length())
+
+
+## A car nobody sits in stays where it was left, on every hill there is a road on.
+func test_parked_cars_do_not_creep() -> void:
+	var steep := 0
+	var idle := InputCmd.new()
+	for e in range(0, _plan.edge_a.size(), 3):
+		if _graph._long[e] < 40.0:
+			continue
+		var l: RoadGraph.Lane = _graph.lanes_of(e)[0]
+		var s := l.length * 0.5
+		if absf(l.place(s + 5.0).y - l.place(s - 5.0).y) < 1.1:
+			continue
+		steep += 1
+		if steep > 12:
+			break
+		var c := CarState.new()
+		c.model = steep % CarDB.COUNT
+		CarMotor.put(c, _plan, l.place(s), l.heading(s))
+		c.vel = Vector3(0.0, 0.0, 0.3)
+		for k in 240:
+			CarMotor.step(c, idle, _plan, DT)
+			c.snap()
+		check(c.vel == Vector3.ZERO and c.pos.distance_to(l.place(s)) < 0.6, "%s rests on a hill: %.2f m, %s" % [CarDB.NAMES[c.model], c.pos.distance_to(l.place(s)), c.vel])
+	check(steep > 6, "there are hills to try it on: %d" % steep)
+
+
+func test_how_a_car_lies_goes_over_the_wire() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 12
+	var worst := 0.0
+	for k in 400:
+		var car := Car.new()
+		car.st.model = k % CarDB.COUNT
+		car.st.lie(Quaternion(Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized(), rng.randf_range(-PI, PI)))
+		car.st.steer = rng.randf_range(-1.0, 1.0)
+		var w := StreamPeerBuffer.new()
+		car.pack(w)
+		w.seek(0)
+		var s := Remote.Sample.read(w, 1)
+		check(s.lies and absf(s.steer - car.st.steer) < 0.01 and w.get_available_bytes() == 0, "all of it arrives")
+		worst = maxf(worst, rad_to_deg(s.rot.angle_to(car.st.rot)))
+	check(worst < 0.25, "the worst is %.2f degrees off" % worst)
 
 
 func test_cars_find_their_way() -> void:
 	var late := 0
 	for n in 12:
-		var from := _graph.lanes[(n * 331 + 17) % _graph.lanes.size()]
+		var from := _city_lane(n * 331 + 17)
 		var car := CarState.new()
 		car.model = n % CarDB.COUNT
-		car.pos = from.pts[2]
-		car.yaw = from.heading(8.0)
+		CarMotor.put(car, _plan, from.pts[2], from.heading(8.0))
 		var driver := Driver.new(_graph)
-		driver.goal = _plan.spots[n * 5]
+		driver.goal = _near_spot(car.pos, 700.0 + n * 150.0)
 		var ticks := 0
-		while car.pos.distance_to(driver.goal) > 10.0 and ticks < 12000 and not car.dead:
+		while car.pos.distance_to(driver.goal) > 14.0 and ticks < 24000 and not car.dead:
 			CarMotor.step(car, driver.drive(car, DT), _plan, DT)
 			car.snap()
 			ticks += 1
-		late += int(ticks >= 12000 or car.dead)
+		late += int(ticks >= 24000 or car.dead)
 	check(late == 0, "%d of 12 drives did not arrive" % late)
+
+
+## Some lane in the city that is long enough to do something on.
+func _city_lane(n: int) -> RoadGraph.Lane:
+	while true:
+		var e := n % _plan.edge_a.size()
+		n += 7
+		if _plan.edge_cls[e] == Island.STREET and _graph._long[e] > 60.0 and _plan.edge_b[e] != _plan.edge_a[e]:
+			return _graph.lanes_of(e)[0]
+	return null
+
+
+## The place for cargo that is about this far away.
+func _near_spot(from: Vector3, off: float) -> Vector3:
+	var best := _plan.spots[0]
+	for p in _plan.spots:
+		if absf(p.distance_to(from) - off) < absf(best.distance_to(from) - off):
+			best = p
+	return best
 
 
 # ------------------------------------------------------------ a server without a network
@@ -298,7 +773,7 @@ func test_cars_can_be_taken_and_left() -> void:
 
 
 func _road() -> Vector3:
-	return _graph.lanes[400].pts[3]
+	return _city_lane(400).pts[3]
 
 
 func test_two_share_a_car() -> void:
@@ -322,7 +797,7 @@ func test_two_share_a_car() -> void:
 
 func test_cargo_pays() -> void:
 	var v := _visit()
-	check(v.game.runs.crates.size() >= 7, "there is cargo about")
+	check(v.game.runs.crates.size() >= Runs.LYING, "there is cargo about")
 	var crate: Crate = v.game.runs.crates[0]
 	v.put(crate.pos)
 	var had := v.p.cash
@@ -352,9 +827,9 @@ func test_shops() -> void:
 	check(v.p.cash == 1000, "nothing is sold out in the street")
 	v.put(_plan.shops[0])
 	v.game._buy(v.p, 1)
-	check(v.p.cash == 100 and v.p.body.st.owned & (1 << WeaponDB.ROOK) != 0, "a gun for its price")
+	check(v.p.cash == 100 and v.p.body.st.owned & (1 << WeaponDB.SMG) != 0, "a gun for its price")
 	v.game._buy(v.p, 2)
-	check(v.p.cash == 100 and v.p.body.st.owned & (1 << WeaponDB.BREAKER) == 0, "no money, no gun")
+	check(v.p.cash == 100 and v.p.body.st.owned & (1 << WeaponDB.SHOTGUN) == 0, "no money, no gun")
 	v.p.body.st.health = 20
 	v.game._buy(v.p, 4)
 	check(v.p.body.st.health == ActorState.MAX_HEALTH, "bandages help")
@@ -366,8 +841,8 @@ func test_water_ends_a_car() -> void:
 	v.put(_road())
 	var car := _give_car(v)
 	v.tap(InputCmd.USE)
-	var sea := Vector3(0, CityPlan.WATER_Y, 900)
-	check(_plan.ground(sea.x, sea.z).y == CityPlan.WATER, "there is sea to the south")
+	var sea := Vector3(-300, Island.WATER_Y, 4900)
+	check(_plan.ground(sea.x, sea.z).y == Island.WATER, "there is sea to the south")
 	car.st.pos = sea
 	v.wait(3.0)
 	check(car.st.dead, "the car is done for")
@@ -381,7 +856,7 @@ func test_dying_costs_money() -> void:
 	var v := _visit()
 	v.p.cash = 1000
 	v.game.hurt(v.p.body, 500.0, null, Vector3.ZERO)
-	check(not v.p.body.st.alive and v.p.cash == 900, "the clinic takes its share")
+	check(not v.p.body.st.alive and v.p.cash == 900, "the hospital takes its share")
 	v.wait(5.0)
 	check(v.p.body.st.alive and v.p.body.st.health == ActorState.MAX_HEALTH, "and sends one back out")
 	v.game.hurt(v.p.body, 50.0, null, Vector3.ZERO)
@@ -430,7 +905,7 @@ func test_police_lose_sight() -> void:
 	v.p.heat = 20.0
 	v.p.seen_tick = v.game.tick
 	v.game.police.cars.clear()
-	v.put(Vector3(-600, CityPlan.WATER_Y, 905)) # out at sea nobody looks
+	v.put(Vector3(-300, Island.WATER_Y, 4900)) # out at sea nobody looks
 	v.wait(16.0)
 	check(v.p.level() == 0, "heat goes down out of sight, now %.0f" % v.p.heat)
 	_over(v)
@@ -438,7 +913,7 @@ func test_police_lose_sight() -> void:
 
 func test_crime_needs_a_witness() -> void:
 	var v := _visit(true)
-	v.put(Vector3(-600, CityPlan.WATER_Y, 905))
+	v.put(Vector3(-300, Island.WATER_Y, 4900))
 	v.game.police.report(v.p, 20.0, v.p.body.pos, 40.0)
 	check(v.p.heat == 0.0, "nobody saw it")
 	_over(v)
@@ -449,12 +924,12 @@ func test_what_one_earns_is_kept() -> void:
 	var v := _visit(false, word)
 	check(v.p.cash == GameServer.START_CASH, "everybody starts alike")
 	v.p.cash = 777
-	v.p.body.st.owned |= 1 << WeaponDB.ROOK
+	v.p.body.st.owned |= 1 << WeaponDB.SMG
 	v.game._on_gone(11)
 	v.game.ledger.save()
 	v.game.queue_free()
 	v = _visit(false, word)
-	check(v.p.cash == 777 and v.p.body.st.owned & (1 << WeaponDB.ROOK) != 0, "and gets back what they had")
+	check(v.p.cash == 777 and v.p.body.st.owned & (1 << WeaponDB.SMG) != 0, "and gets back what they had")
 	var other := _greet(v.game, 13, "Thief", "another word entirely")
 	check(other.cash == GameServer.START_CASH, "nobody else does")
 	check(not FileAccess.get_file_as_string(Ledger.path).contains(word), "the word itself is not in the file")
@@ -638,20 +1113,20 @@ func _ticks(n: int) -> void:
 		await physics_frame
 
 
-## A whole short visit to the city with nothing but a controller.
+## A whole short visit to the island with nothing but a controller.
 func test_controller_plays() -> void:
 	var game := GameServer.new()
 	_port += 1
 	game.port = _port
 	game.with_police = false
 	game.keeps_ledger = false
-	var plan := CityPlan.new(1)
-	var spot := 0
-	for k in plan.park_pos.size(): # beside the car that is parked nearest to a shop
-		if plan.park_pos[k].distance_to(plan.shops[0]) < plan.park_pos[spot].distance_to(plan.shops[0]):
-			spot = k
-	var yaw := plan.park_yaw[spot]
-	game.start_at = Vector2(plan.park_pos[spot].x + 1.7 * cos(yaw), plan.park_pos[spot].z - 1.7 * sin(yaw))
+	var beside: Array = [] # a parked car not far from a shop, with a kerb to walk on
+	for k in 200:
+		var c := Vector2i(floori(_plan.clinics[0].x / RoadGraph.SQUARE) + k % 14 - 7, floori(_plan.clinics[0].z / RoadGraph.SQUARE) + k / 14 - 7)
+		for q: Array in _graph.parking_in(c):
+			if beside.is_empty() and _plan.road_at(q[0].x, q[0].z) >= 0:
+				beside = q
+	game.start_at = Vector2(beside[0].x + 1.7 * cos(beside[1]), beside[0].z - 1.7 * sin(beside[1]))
 	root.add_child(game)
 	var pad := Pad.new()
 	root.add_child(pad)
@@ -663,7 +1138,7 @@ func test_controller_plays() -> void:
 		await physics_frame
 		if client.in_game and k > 90:
 			break
-	check(client.in_game and not Pad.menu, "in the city")
+	check(client.in_game and not Pad.menu, "on the island")
 	# Newcomers do not all stand on one spot; this one has to reach the car.
 	var body: Person = game.players.values()[0].body
 	body.st.pos = Vector3(game.start_at.x, body.st.pos.y, game.start_at.y)
@@ -712,7 +1187,7 @@ func test_controller_plays() -> void:
 	await _ticks(2)
 	_press(JOY_BUTTON_RIGHT_SHOULDER, false)
 	await _ticks(20)
-	check(client.state.slot == WeaponDB.TERN, "RB takes the next weapon")
+	check(client.state.slot == WeaponDB.PISTOL, "RB takes the next weapon")
 
 	_press(JOY_BUTTON_START)
 	await _ticks(3)
@@ -748,7 +1223,7 @@ func test_controller_plays() -> void:
 		toward = k * TAU / 32.0
 		var way := Vector3(-sin(toward), 0, -cos(toward))
 		var there := here + way * 12.0
-		var ground := client.plan.ground(there.x, there.z).x
+		var ground := client.plan.ground(there.x, there.z, here.y + 1.0).x
 		if absf(ground - here.y) < 0.4 and client.plan.ray(here + Vector3(0, 1.5, 0), way, 16.0) > 15.0:
 			other.body.st.pos = Vector3(there.x, ground, there.z)
 			other.body.pos = other.body.st.pos
@@ -765,6 +1240,11 @@ func test_controller_plays() -> void:
 	var off: float = AimHelp.angles(client.cam.global_transform, client.remotes[eid].pos + Vector3(0, 1.15, 0) - client.cam.global_position).length()
 	check(off < deg_to_rad(1.5), "raising the gun turned to them: %.1f degrees off" % rad_to_deg(off))
 	for k in 3:
+		# Nobody drives or walks through the line of fire just now.
+		for e: Ent in game.ents.values():
+			var walks: bool = e is Person and (e as Person).role == Person.WALKER
+			if (walks or e is Car and (e as Car).mode == Car.LANE) and e.pos.distance_to(here) < 40.0:
+				game.remove(e)
 		_lean(JOY_AXIS_TRIGGER_RIGHT, 1.0)
 		await _ticks(8)
 		_lean(JOY_AXIS_TRIGGER_RIGHT, 0.0)
@@ -782,6 +1262,53 @@ func test_controller_plays() -> void:
 	await process_frame
 
 
+# ------------------------------------------------------------ the stats bar
+
+func test_stats_bar() -> void:
+	var smooth := PackedFloat32Array()
+	smooth.resize(500)
+	smooth.fill(10.0)
+	check(is_equal_approx(StatsBar.one_percent_low(smooth), 100.0), "steady 10 ms frames: the 1%% low is the frame rate (%.1f)" % StatsBar.one_percent_low(smooth))
+	for k in 5:
+		smooth[k * 90] = 50.0
+	check(absf(StatsBar.one_percent_low(smooth) - 20.0) < 0.01, "five hitches of 50 ms in five hundred frames: %.1f" % StatsBar.one_percent_low(smooth))
+	check(StatsBar.one_percent_low(PackedFloat32Array()) == 0.0 and StatsBar._last_seconds(smooth, 1.0).size() <= 100 and StatsBar._last_seconds(smooth, 60.0).size() == 500, "it looks back over seconds, not a number of frames")
+	var was := Settings.stats_bar
+	Settings.stats_bar = false
+	var bar := StatsBar.new()
+	root.add_child(bar)
+	await process_frame
+	check(not bar.visible_now() and StatsBar.room() == 0.0, "it is off until asked for")
+	Settings.stats_bar = true
+	for k in 3:
+		await process_frame
+	check(bar.visible_now() and StatsBar.room() == StatsBar.HEIGHT, "and then it is there")
+	var big := {}
+	for item: Array in StatsBar.ITEMS:
+		big[item[0]] = 88.8
+	big.merge({"fps": 888.0, "low": 888.0, "worst": 888.0, "ping": 888.0, "draws": 8888.0, "triangles": 8880000.0, "memory": 8888.0, "video": 8888.0, "down": 888.0, "fixes": 888.0}, true)
+	bar.show_numbers(big)
+	var wide := bar._panel.get_combined_minimum_size()
+	check(wide.x <= 1280.0 and wide.y <= StatsBar.HEIGHT, "full of big numbers it fits the smallest window (%d x %d)" % [wide.x, wide.y])
+	for key: String in StatsBar.NETWORK:
+		big.erase(key)
+	big.erase("gpu")
+	bar.show_numbers(big)
+	check(bar._values["gpu"].text == StatsBar.NOT_KNOWN and bar._groups["gpu"].visible and not bar._groups["ping"].visible, "a time the driver will not tell is n/a, and in the menu there is no network part")
+	check(StatsBar.color_for("fps", 144.0) == UiKit.PAPER and StatsBar.color_for("fps", 45.0) == UiKit.AMBER and StatsBar.color_for("fps", 25.0) == UiKit.RED, "a frame rate is coloured when it is low")
+	check(StatsBar.color_for("ping", 30.0) == UiKit.PAPER and StatsBar.color_for("ping", 120.0) == UiKit.AMBER and StatsBar.color_for("ping", 250.0) == UiKit.RED, "and a ping when it is high")
+	var takes := StatsBar.Memory.of(OS.get_name(), OS.get_process_id())
+	check(takes > 30.0 and takes < 8000.0, "the system says how much memory this takes: %.0f MB" % takes)
+	check(StatsBar.Memory.digits("123.456 K") == 123456.0 and StatsBar.Memory.digits("1,234 K") == 1234.0, "however it writes numbers")
+	check(GameClient.missing_share(PackedInt32Array([3, 6, 9, 12])) == 0.0 and is_equal_approx(GameClient.missing_share(PackedInt32Array([3, 6, 12])), 0.25), "one snapshot of four is missing")
+	Settings.stats_bar = false
+	await process_frame
+	check(not bar.visible_now(), "and gone again")
+	Settings.stats_bar = was
+	bar.queue_free()
+	await process_frame
+
+
 # ------------------------------------------------------------ versions, and the downloads
 
 func test_version_has_a_fingerprint() -> void:
@@ -790,7 +1317,7 @@ func test_version_has_a_fingerprint() -> void:
 	check(mark.length() == 8 and mark.is_valid_hex_number() and BuildInfo.fingerprint() == mark, "eight hex digits, the same every time: %s" % mark)
 	check(id == "%s-%s" % [ProjectSettings.get_setting("application/config/version"), mark], "behind the version number: %s" % id)
 	var files := BuildInfo.files()
-	for path: String in ["res://main.gd", "res://shared/sim/car_motor.gd", "res://server/game_server.gd", "res://client/game_client.gd", "res://client/shaders/car.gdshader"]:
+	for path: String in ["res://main.gd", "res://shared/sim/car_motor.gd", "res://server/game_server.gd", "res://client/game_client.gd", "res://client/shaders/car.gdshader", "res://world/island.bin"]:
 		check(files.has(path), "it covers %s" % path)
 	for path in files:
 		check(not path.begins_with("res://tests/") and not path.begins_with("res://tools/") and not path.begins_with("res://boot/"), "but not %s" % path)

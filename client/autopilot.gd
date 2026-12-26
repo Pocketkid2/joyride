@@ -100,7 +100,7 @@ func _run(dt: float) -> InputCmd:
 	_stuck += dt
 	if _stuck > 0.6:
 		cmd.move_x = 127 if _tries % 2 == 0 else -127
-		cmd.move_y = -20
+		cmd.move_y = -20 if _tries % 4 < 2 else -127
 		if _stuck > 1.1 + _tries * 0.35:
 			_stuck = 0.0
 			_nearest = 1e9
@@ -118,8 +118,8 @@ func _use(cmd: InputCmd) -> void:
 func _shoot() -> InputCmd:
 	var cmd := InputCmd.new()
 	var st := client.state
-	cmd.buttons = InputCmd.SLOT_0 << WeaponDB.TERN
-	if st.spare[WeaponDB.TERN] == 0 and st.mag[WeaponDB.TERN] == 0:
+	cmd.buttons = InputCmd.SLOT_0 << WeaponDB.PISTOL
+	if st.spare[WeaponDB.PISTOL] == 0 and st.mag[WeaponDB.PISTOL] == 0:
 		return cmd
 	var eye := PlayerSim.eye(st, null)
 	var best: Remote = null

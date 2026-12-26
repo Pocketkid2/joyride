@@ -2,20 +2,20 @@
 
 The foundation is Open Fire's: Godot's ENet, a server that decides everything, 60
 ticks a second, prediction and replay on the client, and rewinding for shots. What
-is new is how a big city full of cars and people gets through the wire.
+is new is how an island full of cars and people gets through the wire.
 
 ## Why Open Fire's snapshots were not enough
 
 Open Fire sends every player whole, 30 times a second. That is right for 32 people
-on one map. With 16 players there are about 900 cars and people in this city at
-once; at 16 to 19 bytes each that would be some 450 KB a second for every player. It is 12.
+on one map. With 16 players there are about 1,500 cars and people on this island at
+once; at 16 to 21 bytes each that would be some 750 KB a second for every player. It is 12.
 
 | | Open Fire | Joyride |
 |---|---|---|
 | Who is told about what | everybody about everybody | only what is within 130 m (people) or 230 m (cars) |
 | What is in a snapshot | everything | what has changed since the last one *this* client confirmed |
 | Snapshots | 30 a second | 20 a second, never over 1150 bytes |
-| The map | shipped | made from one number on both sides, compared by a fingerprint |
+| The map | shipped | shipped, and part of the fingerprint both sides compare |
 | Vehicles | none | an own car model that can be predicted and replayed |
 
 ## A tick
@@ -31,7 +31,9 @@ once; at 16 to 19 bytes each that would be some 450 KB a second for every player
 Both sides run `shared/sim/` and nothing else, and every number is rounded to 32 bits
 after each step, so an answer that comes back over the wire leads to exactly the same
 place (`test_replay_is_exact`). That is also why cars are not Godot's rigid bodies:
-those cannot be run again from an earlier state.
+those cannot be run again from an earlier state. `CarMotor` is a small one of our own,
+with four wheels on springs. It takes 25 µs a step on an M4, so running a dozen again
+goes unnoticed.
 
 ## Snapshots
 
@@ -44,7 +46,15 @@ So nothing is ever sent again for its own sake: whatever got lost or did not fit
 still different, and goes into the next one. Parked cars cost nothing. Up to 80 m
 things are in every snapshot, up to 150 m in every second, beyond that in every fourth.
 
+How a car lies is sent in 4 bytes. One in traffic stands as the road does, so for those
+the heading is enough and each client works out the rest.
+
 Traffic lights, the time of day and the rain are worked out from the tick, never sent.
+Cars parked far away are part of the scenery, on the client alone; within 170 m of a
+player the server puts real ones in the same places.
+
+With the list of players, once a second, comes how long the server takes for a tick. It
+is in the stats bar, next to ping, jitter, loss and how often the client was corrected.
 
 ## What is seen and what is hit
 
@@ -52,7 +62,7 @@ Others are drawn 100 ms in the past, between two snapshots. A shot says which mo
 its shooter was looking at, and the server puts everybody back to where they were
 then, up to half a second.
 
-Cars are the exception: one runs into them, and 100 ms at 80 km/h is two metres. For
+Cars are the exception: one runs into them, and 100 ms at 50 mph is two metres. For
 a driver, cars close by are therefore shown and collided with where they will be when
 the server gets the command. In the test that led to this, corrections went from
 0.87 m on average to about 0.02 m.
@@ -61,7 +71,7 @@ the server gets the command. In the test that led to this, corrections went from
 
 A client predicts with its own copy of the rules, so both copies have to be the same.
 The first thing a client says is which build it has: the version number and a
-fingerprint of every script and shader (`shared/build_info.gd`). A server turns any
+fingerprint of every script and shader and of the island (`shared/build_info.gd`). A server turns any
 other away and says which one it has; a downloaded copy then gets that one and joins
 again (`boot/starter.gd`, `shared/updates.gd`).
 
@@ -76,21 +86,24 @@ of it and gives nothing extra.
 
 ## Measured
 
-On an Apple M4, server and all bots on the same machine, version 0.1:
+On an Apple M4, server and all bots on the same machine, version 0.3:
 
 | Players | Cars and people | Server tick, average / worst | To each player |
 |---|---|---|---|
-| 1 | about 100 | 1.2 ms / 4 ms | 9 KB/s |
-| 8 | about 600 | 2.3 ms / 7 ms | 11 KB/s |
-| 16, with police | about 900 | 4.1 ms / 12 ms | 12 KB/s |
+| 1 | about 180 | 2.2 ms / 11 ms | 15 KB/s |
+| 8 | about 1,000 | 4.3 ms / 13 ms | 15 KB/s |
+| 16, with police | about 1,550 | 6.1 ms / 17 ms | 11 KB/s |
 
-A tick may take 16.7 ms. In nine minutes with eight bots the server stayed at 176 MB,
-and corrections averaged 2 cm, half a metre at worst.
+A tick may take 16.7 ms. With six bots driving for
+50 seconds, a client was corrected between 0 and 49 times, by 2 to 6 cm on average and
+0.40 m at worst; with 50 ms each way, jitter and 2 % loss up to 72 times, by 3 to 10 cm
+on average and 0.36 m at worst. Bots without a window build no houses
+and stay at 60 frames a second, or the table would say how fast the machine does that.
 
 | Aimed shots at people walking by, about 120 ms round trip | |
 |---|---|
-| with rewinding | 97 of 99 hit |
-| without (`--no-lagcomp`) | 19 of 108 |
+| with rewinding | 48 of 55 hit |
+| without (`--no-lagcomp`) | 11 of 79 |
 
 Not measured yet: more than 16 players, real internet lines, slower servers.
 

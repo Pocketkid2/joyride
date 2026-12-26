@@ -15,7 +15,7 @@ case "${MODE:-run}" in
 esac
 logs=$(mktemp -d)
 "$GODOT" --headless --path . -- --server --port=$port --per-address=32 --max-players=32 --no-ledger --stats \
-	--duration=$((seconds + 4)) $line $rules ${SERVER:-} > "$logs/server" 2>&1 &
+	--duration=$((seconds + 8)) $line $rules ${SERVER:-} > "$logs/server" 2>&1 &
 sleep 2
 n=1
 while [ $n -le "$players" ]; do

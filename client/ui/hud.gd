@@ -8,7 +8,6 @@ var client: GameClient
 var _face: Control ## everything that is drawn by hand
 var _map: MapView
 var _large: MapView
-var _city: CityMap
 var _pause: PanelContainer
 var _controls: ControlsPanel
 var _shop: PanelContainer
@@ -20,7 +19,6 @@ var _hit := 0.0
 var _hit_over := false
 var _hurts: Array = [] ## [from where, seconds left]
 var _red := 0.0
-var _stats := false
 var _font: Font
 
 
@@ -36,26 +34,19 @@ func _ready() -> void:
 
 func start() -> void:
 	Pad.menu = false
-	_city = CityMap.new(client.plan, 1024 if Settings.preset == 0 else 2048)
-	add_child(_city)
 	_map = MapView.new()
 	_map.client = client
-	_map.picture = _city.get_texture()
-	_map.custom_minimum_size = Vector2(212, 190)
-	_map.size = Vector2(212, 190)
+	_map.custom_minimum_size = Vector2(230, 190)
+	_map.size = Vector2(230, 190)
 	_map.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_KEEP_SIZE, 20)
-	_map.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_face.add_child(_map)
 	_large = MapView.new()
 	_large.client = client
-	_large.picture = _city.get_texture()
 	_large.turns = false
-	_large.scale_px = 0.325
-	_large.corner = 26.0
-	_large.size = Vector2(650, 650)
+	_large.scale_px = 0.0625
+	_large.size = Vector2(1080, 640)
 	_large.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_KEEP_SIZE)
 	_large.visible = false
-	_large.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_face.add_child(_large)
 	_make_pause()
 	_make_shop()
@@ -86,13 +77,13 @@ func _make_pause() -> void:
 	v.add_theme_constant_override("separation", 9)
 	_pause.add_child(v)
 	v.add_child(UiKit.label("Joyride", 26, UiKit.AMBER))
-	v.add_child(UiKit.button("Back to the city", func() -> void: set_paused(false)))
+	v.add_child(UiKit.button("Back to the game", func() -> void: set_paused(false)))
 	UiKit.options(v, get_tree())
 	var how := UiKit.button("Controls", func() -> void:
 		_pause.visible = false
 		_controls.open())
 	v.add_child(how)
-	v.add_child(UiKit.button("Leave the city", func() -> void:
+	v.add_child(UiKit.button("Leave the game", func() -> void:
 		client.leave()
 		client.closed.emit("")))
 	_centre(_pause)
@@ -209,6 +200,10 @@ func _pad(button: JoyButton) -> void:
 			# Only if there was something to close: otherwise it is for the game.
 			if not _back():
 				return
+		JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER:
+			if not _large.visible:
+				return
+			_large.zoom(1 if button == JOY_BUTTON_RIGHT_SHOULDER else -1)
 		JOY_BUTTON_BACK:
 			if not Pad.menu:
 				_large.visible = not _large.visible
@@ -233,6 +228,11 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	var button := event as InputEventMouseButton
+	if button != null and button.pressed and _large != null and _large.visible and button.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		_large.zoom(1 if button.button_index == MOUSE_BUTTON_WHEEL_UP else -1)
+		get_viewport().set_input_as_handled()
+		return
 	var key := event as InputEventKey
 	if key == null or not key.pressed or key.echo or client == null or not client.in_game or _line == null:
 		return
@@ -247,8 +247,6 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		KEY_M:
 			_large.visible = not _large.visible
-		KEY_F3:
-			_stats = not _stats
 		KEY_T:
 			if not client.paused:
 				_start_typing()
@@ -312,7 +310,7 @@ func _draw_face() -> void:
 	var size := _face.size
 	if not client.in_game:
 		_face.draw_rect(Rect2(Vector2.ZERO, size), UiKit.INK)
-		_text(Vector2(0, size.y * 0.5), "Looking for the city …", 24, UiKit.PAPER, HORIZONTAL_ALIGNMENT_CENTER, size.x)
+		_text(Vector2(0, size.y * 0.5), "Looking for the island …", 24, UiKit.PAPER, HORIZONTAL_ALIGNMENT_CENTER, size.x)
 		_text(Vector2(0, size.y * 0.5 + 34.0), "%s to go back" % ("B" if Pad.active else "Esc"), 15, UiKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER, size.x)
 		return
 	var st := client.state
@@ -338,25 +336,26 @@ func _draw_face() -> void:
 		var ammo := "reloading" if st.reload_left > 0.0 else "%d / %d" % [st.mag[st.slot], st.spare[st.slot]]
 		_text(Vector2(32, y + 24), ammo, 18, UiKit.AMBER, HORIZONTAL_ALIGNMENT_RIGHT, 246)
 
-	# Money and the job.
-	_panel(Rect2(20, 20, 270, 84 if client.has_job else 40))
-	_text(Vector2(34, 47), Money.text(client.cash), 20, UiKit.PAPER)
+	# Money and the job. All that stands at the top makes room for the stats bar.
+	var top := StatsBar.room()
+	_panel(Rect2(20, top + 20, 270, 84 if client.has_job else 40))
+	_text(Vector2(34, top + 47), Money.text(client.cash), 20, UiKit.PAPER)
 	if client.has_job:
 		var left := maxi(int((client.job_until - client.server_time) / 60.0), 0)
-		_text(Vector2(34, 72), "Deliver for %s" % Money.text(client.job_pay), 16, UiKit.AMBER)
-		_text(Vector2(34, 72), "%d:%02d" % [left / 60, left % 60], 16, UiKit.RED if left < 20 else UiKit.PAPER, HORIZONTAL_ALIGNMENT_RIGHT, 242)
-		_text(Vector2(34, 93), "%d m to go" % int(client.job_goal.distance_to(st.pos)), 14, UiKit.MUTED)
+		_text(Vector2(34, top + 72), "Deliver for %s" % Money.text(client.job_pay), 16, UiKit.AMBER)
+		_text(Vector2(34, top + 72), "%d:%02d" % [left / 60, left % 60], 16, UiKit.RED if left < 20 else UiKit.PAPER, HORIZONTAL_ALIGNMENT_RIGHT, 242)
+		_text(Vector2(34, top + 93), "%s to go" % miles(client.job_goal.distance_to(st.pos)), 14, UiKit.MUTED)
 
 	# How much the police want one: lamps that light one after the other.
 	if client.heat > 0.0:
-		_panel(Rect2(mid.x - 112, 18, 224, 34))
+		_panel(Rect2(mid.x - 112, top + 18, 224, 34))
 		var blink := client.seen and Time.get_ticks_msec() / 240 % 2 == 0
 		for k in 4:
 			var fill := clampf(client.heat / 25.0 - k, 0.0, 1.0)
-			var r := Rect2(mid.x - 100 + k * 51.0, 28, 46, 13)
+			var r := Rect2(mid.x - 100 + k * 51.0, top + 28, 46, 13)
 			_face.draw_rect(r, Color(1, 1, 1, 0.12))
-			_face.draw_rect(Rect2(r.position, Vector2(46.0 * fill, 13)), Color("4cc4e6") if blink else UiKit.AMBER)
-		_text(Vector2(mid.x - 150, 70), "Wardens see you" if client.seen else "Stay out of sight", 14, UiKit.PAPER if client.seen else UiKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER, 300)
+			_face.draw_rect(Rect2(r.position, Vector2(46.0 * fill, 13)), (Color("ff4136") if k % 2 == 0 else Color("3f7bff")) if blink else UiKit.AMBER)
+		_text(Vector2(mid.x - 150, top + 70), "The police see you" if client.seen else "Stay out of sight", 14, UiKit.PAPER if client.seen else UiKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER, 300)
 
 	# The crosshair.
 	if (st.car == 0 or st.seat != 0) and st.alive and st.slot != WeaponDB.FISTS:
@@ -370,8 +369,8 @@ func _draw_face() -> void:
 
 	# Speed.
 	if client.car != null:
-		_text(Vector2(size.x - 232, size.y - 222), "%d" % int(Vector2(client.car.vel.x, client.car.vel.z).length() * 3.6), 34, UiKit.PAPER, HORIZONTAL_ALIGNMENT_RIGHT, 168)
-		_text(Vector2(size.x - 58, size.y - 222), "km/h", 14, UiKit.MUTED)
+		_text(Vector2(size.x - 250, size.y - 222), "%d" % int(Vector2(client.car.vel.x, client.car.vel.z).length() * 2.23694), 34, UiKit.PAPER, HORIZONTAL_ALIGNMENT_RIGHT, 168)
+		_text(Vector2(size.x - 58, size.y - 222), "mph", 14, UiKit.MUTED)
 
 	_draw_marks()
 	_draw_words(size, mid)
@@ -379,13 +378,16 @@ func _draw_face() -> void:
 	if not hint.is_empty():
 		_draw_hint(Vector2(mid.x, size.y - 110), Pad.key(hint[0]), hint[1])
 	if not st.alive:
-		_text(Vector2(0, mid.y - 20), "Somebody fetches you from the clinic …", 28, UiKit.PAPER, HORIZONTAL_ALIGNMENT_CENTER, size.x)
+		_text(Vector2(0, mid.y - 20), "Somebody fetches you from the hospital …", 28, UiKit.PAPER, HORIZONTAL_ALIGNMENT_CENTER, size.x)
 	if (Input.is_physical_key_pressed(KEY_TAB) or Pad.down(JOY_BUTTON_DPAD_UP)) and not client.typing:
 		_draw_board(mid)
-	if _stats:
-		var ping: int = client.board.get(client.my_eid, {}).get("ping", 0)
-		_text(Vector2(24, 80), "%d fps   %d ms ping   %d around" % [Engine.get_frames_per_second(), ping, client.remotes.size()], 13, UiKit.PAPER)
-		_text(Vector2(24, 98), "%d corrections, worst %.2f m   %.0f KB in" % [client.stat_corrections, client.stat_correction_max, client.transport.bytes_in / 1024.0], 13, UiKit.PAPER)
+	if _large.visible:
+		_text(Vector2(0, size.y - 14), "%s: closer and further" % ("LB, RB" if Pad.active else "Mouse wheel"), 14, UiKit.PAPER, HORIZONTAL_ALIGNMENT_CENTER, size.x)
+
+
+## A distance the way road signs give it.
+static func miles(m: float) -> String:
+	return "%d ft" % (roundi(m * 0.328084) * 10) if m < 300.0 else "%.1f mi" % (m / 1609.344)
 
 
 ## The names of others, crates and the place to go, where they are in the picture.
@@ -416,11 +418,11 @@ func _draw_marks() -> void:
 		if not Rect2(Vector2.ZERO, _face.size).grow(60.0).has_point(p):
 			continue
 		_face.draw_colored_polygon(PackedVector2Array([p + Vector2(-8, -12), p + Vector2(8, -12), p + Vector2(0, 0)]), m[1])
-		_text(p + Vector2(-60, -18), "%s%d m" % [m[2] + "  " if m[2] != "" else "", int(at.distance_to(client.state.pos))], 13, m[1], HORIZONTAL_ALIGNMENT_CENTER, 120)
+		_text(p + Vector2(-60, -18), "%s%s" % [m[2] + "  " if m[2] != "" else "", miles(at.distance_to(client.state.pos))], 13, m[1], HORIZONTAL_ALIGNMENT_CENTER, 120)
 
 
 func _draw_words(size: Vector2, _mid: Vector2) -> void:
-	var y := 118.0
+	var y := 118.0 + StatsBar.room()
 	for n: Array in _notes:
 		var col: Color = n[1]
 		col.a = clampf(n[2], 0.0, 1.0)
@@ -456,6 +458,8 @@ func _hint() -> Array:
 	if not st.alive or client.paused:
 		return []
 	if st.car != 0:
+		if st.seat == 0 and client.car != null and client.car.tipped() and not client.car.dead:
+			return ["steer", "steer left or right to roll it back over"]
 		return []
 	if client.has_job:
 		pass
@@ -481,9 +485,9 @@ func _hint() -> Array:
 func _draw_board(mid: Vector2) -> void:
 	var eids: Array = client.board.keys()
 	eids.sort_custom(func(a: int, b: int) -> bool: return client.board[a].cash > client.board[b].cash)
-	var r := Rect2(mid.x - 230, 130, 460, 46 + eids.size() * 26)
+	var r := Rect2(mid.x - 230, 130 + StatsBar.room(), 460, 46 + eids.size() * 26)
 	_panel(r, Color(0.04, 0.08, 0.09, 0.9))
-	_text(r.position + Vector2(18, 30), "In the city", 18, UiKit.AMBER)
+	_text(r.position + Vector2(18, 30), "On the island", 18, UiKit.AMBER)
 	var y := r.position.y + 58.0
 	for eid: int in eids:
 		var row: Dictionary = client.board[eid]

@@ -11,13 +11,13 @@ const C_CHAT := 4 ## string
 const C_LEAVE := 5
 
 # --- server to client
-const S_WELCOME := 16 ## u16 own entity, u32 seed of the city, u32 its fingerprint, u32 tick
+const S_WELCOME := 16 ## u16 own entity, u32 the fingerprint of the island, u32 tick
 const S_REJECT := 17 ## string why
 const S_SNAPSHOT := 18 ## see GameServer._snapshot_for
 const S_ENTER := 19 ## u32 tick, u8 n, n x (what never changes, what does): now you see them
 const S_GONE := 20 ## u32 tick, u8 n, n x u16: and now you do not
 const S_ROSTER := 21 ## u8 n, n x (u16 entity, string name): everybody who is playing
-const S_BOARD := 22 ## u8 n, n x (u16 entity, u32 cash, u16 ping, i16 x, i16 z, u8 heat level | 8 if they have cargo)
+const S_BOARD := 22 ## u8 how long the server works on a tick in tenths of a ms, u8 n, n x (u16 entity, u32 cash, u16 ping, i16 x, i16 z, u8 heat level | 8 if they have cargo)
 const S_SHOT := 23 ## u16 who, u8 weapon, v3 from, u8 n, n x (direction, u8 metres / 2)
 const S_HIT := 24 ## to the shooter: u16 whom, u8 damage, u8 1 if that was the end
 const S_HURT := 25 ## u8 damage, v3 from where
@@ -97,15 +97,15 @@ static func get_text(r: StreamPeerBuffer) -> String:
 	return data.get_string_from_utf8()
 
 
-## A place in 8 bytes: half a millimetre sideways, up to 4 km from the middle, and
-## 8 mm up and down.
+## A place in 8 bytes: a millimetre sideways, up to 8 km from the middle, and 16 mm up
+## and down.
 static func put_pos(w: StreamPeerBuffer, p: Vector3) -> void:
-	var x := clampi(roundi((p.x + 4096.0) * 2048.0), 0, 0xFFFFFF)
-	var z := clampi(roundi((p.z + 4096.0) * 2048.0), 0, 0xFFFFFF)
+	var x := clampi(roundi((p.x + 8192.0) * 1024.0), 0, 0xFFFFFF)
+	var z := clampi(roundi((p.z + 8192.0) * 1024.0), 0, 0xFFFFFF)
 	w.put_u16(x & 0xFFFF)
 	w.put_u16(z & 0xFFFF)
 	w.put_u16((x >> 16) | (z >> 16) << 8)
-	w.put_u16(clampi(roundi((p.y + 64.0) * 128.0), 0, 0xFFFF))
+	w.put_u16(clampi(roundi((p.y + 200.0) * 64.0), 0, 0xFFFF))
 
 
 static func get_pos(r: StreamPeerBuffer) -> Vector3:
@@ -114,7 +114,38 @@ static func get_pos(r: StreamPeerBuffer) -> Vector3:
 	var high := r.get_u16()
 	x |= (high & 255) << 16
 	z |= (high >> 8) << 16
-	return Vector3(x / 2048.0 - 4096.0, r.get_u16() / 128.0 - 64.0, z / 2048.0 - 4096.0)
+	return Vector3(x / 1024.0 - 8192.0, r.get_u16() / 64.0 - 200.0, z / 1024.0 - 8192.0)
+
+
+## Which way something lies, in 4 bytes: the largest of the four numbers follows from
+## the others, so it is only said which one it is. Good to a tenth of a degree.
+static func put_rot(w: StreamPeerBuffer, q: Quaternion) -> void:
+	var v := [q.x, q.y, q.z, q.w]
+	var top := 0
+	for k in 4:
+		if absf(v[k]) > absf(v[top]):
+			top = k
+	var bits := top
+	for k in 4:
+		if k != top:
+			var x: float = v[k] if v[top] >= 0.0 else -v[k]
+			bits = bits << 10 | clampi(roundi(x * 723.0) + 512, 0, 1023)
+	w.put_u32(bits)
+
+
+static func get_rot(r: StreamPeerBuffer) -> Quaternion:
+	var bits := r.get_u32()
+	var top := bits >> 30
+	var v := [0.0, 0.0, 0.0, 0.0]
+	var sum := 0.0
+	for k in [3, 2, 1, 0]:
+		if k != top:
+			v[k] = ((bits & 1023) - 512) / 723.0
+			sum += v[k] * v[k]
+			bits >>= 10
+	v[top] = sqrt(maxf(1.0 - sum, 0.0))
+	return Quaternion(v[0], v[1], v[2], v[3]).normalized()
+
 
 
 static func put_dir(w: StreamPeerBuffer, d: Vector3) -> void:

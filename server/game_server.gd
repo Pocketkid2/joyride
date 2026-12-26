@@ -1,6 +1,6 @@
 class_name GameServer
 extends Node
-## The city as it really is. Owns every player, car and passer-by, decides what
+## The island as it really is. Owns every player, car and passer-by, decides what
 ## happens to them, and tells each client the part of it that is near them.
 ##
 ## Two speeds: players and the cars they drive move 60 times a second, by the same
@@ -16,9 +16,9 @@ const CELL := 32.0
 
 ## What the shops sell: name, price, weapon it is or is for (-1 for none), ammunition.
 const GOODS: Array[Array] = [
-	["Tern pistol", 200, WeaponDB.TERN, 36],
-	["Rook submachine gun", 900, WeaponDB.ROOK, 96],
-	["Breaker shotgun", 1300, WeaponDB.BREAKER, 24],
+	["Pistol", 200, WeaponDB.PISTOL, 36],
+	["Submachine gun", 900, WeaponDB.SMG, 96],
+	["Shotgun", 1300, WeaponDB.SHOTGUN, 24],
 	["Ammunition for all you have", 90, -1, 1],
 	["Bandages: back to full health", 60, -1, 0],
 ]
@@ -27,21 +27,20 @@ const GOODS: Array[Array] = [
 var port := NetConfig.DEFAULT_PORT
 var max_players := 16
 var per_address := 8
-var city_seed := 1
 var keeps_ledger := true
 var quit_when_empty := false
 var print_stats := false
 var with_police := true ## off, and without spread, for measuring how shots land
 var with_spread := true
 var lag_compensation := true
-var start_at := Vector2.INF ## instead of the first clinic
+var start_at := Vector2.INF ## instead of the first hospital
 var net_lag_ms := 0.0
 var net_jitter_ms := 0.0
 var net_loss := 0.0
 
 # --- state
 var transport: NetTransport
-var plan: CityPlan
+var plan: Island
 var graph: RoadGraph
 var traffic: Traffic
 var crowd: Crowd
@@ -52,6 +51,7 @@ var tick := 0
 var ents := {} ## number -> Ent
 var players := {} ## ENet peer -> ServerPlayer
 var loose: Array[Car] = [] ## every car that is neither in traffic nor the police's
+var _moving: Array[Car] = [] ## those of them that do, this tick
 var bodies: Array[Person] = [] ## officers who fell; walkers look after their own
 var runs_done := 0
 
@@ -70,13 +70,14 @@ var _ticks := 0
 var _stats_at := 0
 var _empty_for := 0
 var _bytes_seen := 0
+var _load := 0.0 ## ms that a tick takes at present
 var _busy := {} ## what each part of the tick has cost, for --stats
 
 
 func _ready() -> void:
 	_rng.randomize()
 	_dice.randomize()
-	plan = CityPlan.new(city_seed)
+	plan = Island.get_it()
 	graph = RoadGraph.new(plan)
 	traffic = Traffic.new(self)
 	crowd = Crowd.new(self)
@@ -97,10 +98,11 @@ func _ready() -> void:
 		printerr("Cannot listen on UDP port %d: %s" % [port, error_string(err)])
 		get_tree().quit(1)
 		return
-	print("Joyride server on UDP port %d, city %d, up to %d players. %s." % [port, city_seed, max_players, BuildInfo.text()])
+	print("Joyride server on UDP port %d, up to %d players. %s." % [port, max_players, BuildInfo.text()])
 
 
 func _exit_tree() -> void:
+	graph.forget()
 	if ledger:
 		for p: ServerPlayer in players.values():
 			ledger.store(p)
@@ -140,8 +142,12 @@ func step() -> void:
 		_run_player(p)
 	var t1 := _spent("players", t0)
 	police.drive(DT)
+	_moving.clear() # hundreds stand parked, and few of them ever do anything
 	for car in loose:
-		if car.awake() and (car.riders[0] == null or car.riders[0].owner == null or car.riders[0].owner.starved > 20):
+		if car.awake():
+			_moving.append(car)
+	for car in _moving:
+		if car.riders[0] == null or car.riders[0].owner == null or car.riders[0].owner.starved > 20:
 			CarMotor.step(car.st, _idle, plan, DT)
 			car.st.snap()
 			_after_car(car)
@@ -162,12 +168,20 @@ func step() -> void:
 		t1 = _spent("pack", t1)
 		_send_snapshots()
 		t1 = _spent("send", t1)
+	if tick % 3 == 1: # each player has a turn four times a second
+		var n := 0
+		for p: ServerPlayer in players.values():
+			if n % 5 == tick / 3 % 5:
+				traffic.populate(p)
+				crowd.populate(p)
+			n += 1
 	match tick % 15:
 		1:
-			traffic.populate()
 			_clear_wrecks()
-		4:
-			crowd.populate()
+		2:
+			traffic.tidy()
+		5:
+			crowd.tidy()
 		7:
 			police.populate(0.25)
 		10:
@@ -177,6 +191,7 @@ func step() -> void:
 	if tick % RATE == 0:
 		_every_second()
 	var used := Time.get_ticks_usec() - t0
+	_load = lerpf(_load, used * 0.001, 0.03)
 	_usec += used
 	_usec_max = maxi(_usec_max, used)
 	_ticks += 1
@@ -247,7 +262,7 @@ func _index() -> void:
 				_car_cells[c] = []
 			_car_cells[c].append(e)
 			var car: Car = e
-			if car.mode == Car.LANE or car.spot >= 0 and not car.touched and not car.awake():
+			if car.mode == Car.LANE or car.parked and not car.touched and not car.awake():
 				continue
 		else:
 			var who: Person = e
@@ -348,7 +363,7 @@ func _run_command(p: ServerPlayer, cmd: InputCmd) -> void:
 
 
 func _after_car(car: Car) -> void:
-	car.pos = car.st.pos
+	car.pos = CarMotor.foot(car.st)
 	car.yaw = car.st.yaw
 	if car.st.bump > 3.5:
 		_tell_bump(car, car.st.bump)
@@ -434,30 +449,26 @@ func _leave_car(b: Person) -> void:
 func beside(car: Car, side: float) -> Vector3:
 	var fwd := car.st.forward()
 	var right := Vector3(-fwd.z, 0.0, fwd.x)
-	var off := CarDB.HALF_WIDE[car.st.model] + 0.6
+	var off := CarMotor.half_wide(car.st) + 0.6
+	var foot := CarMotor.foot(car.st)
 	for d: Vector3 in [right * side * off, right * -side * off, fwd * -(CarDB.HALF_LONG[car.st.model] + 0.6), fwd * (CarDB.HALF_LONG[car.st.model] + 0.6)]:
-		var at := car.st.pos + d
-		if plan.push_out(at.x, at.z, 0.34, car.st.pos.y + 0.5, car.st.pos.y + 1.7).distance_to(Vector2(at.x, at.z)) < 0.05:
-			at.y = maxf(plan.ground(at.x, at.z).x, car.st.pos.y if car.st.pos.y < CityPlan.WATER_Y else -1e9)
+		var at := foot + d
+		if plan.push_out(at.x, at.z, 0.34, foot.y + 0.5, foot.y + 1.7).distance_to(Vector2(at.x, at.z)) < 0.05:
+			at.y = maxf(plan.ground(at.x, at.z, foot.y + 0.8).x, foot.y if foot.y < Island.WATER_Y else -1e9)
 			return at
-	return car.st.pos + Vector3(0, 1.6, 0)
+	return foot + Vector3(0, 1.6, 0)
 
 
 # ------------------------------------------------------------ cars against things
 
 func _collide_cars() -> void:
-	var moving: Array[Car] = []
-	for car in loose:
-		if car.awake():
-			moving.append(car)
-	moving.append_array(police.cars)
-	for a in moving:
+	for a: Car in _moving + police.cars:
 		if a.gone:
 			continue
 		for b in cars_around(a.pos):
 			if b == a or b.eid < a.eid and b.mode != Car.LANE and b.awake():
 				continue
-			if a.pos.distance_squared_to(b.pos) > 36.0:
+			if a.pos.distance_squared_to(b.pos) > 49.0:
 				continue
 			var hit := (a.st.vel - b.st.vel).length()
 			var fixed := b.mode == Car.LANE and hit < 4.5
@@ -483,8 +494,8 @@ func _collide_cars() -> void:
 
 
 func _run_over() -> void:
-	for car in loose:
-		if car.st.vel.length_squared() > 12.0:
+	for car in _moving:
+		if not car.gone and car.st.vel.length_squared() > 12.0:
 			_mow(car)
 	for car in police.cars:
 		if car.st.vel.length_squared() > 30.0:
@@ -567,7 +578,7 @@ func _burn(dt: float) -> void:
 				for rider in car.riders.duplicate():
 					if rider != null:
 						_leave_car(rider)
-						rider.st.pos.y = CityPlan.WATER_Y - FootMotor.FLOAT
+						rider.st.pos.y = Island.WATER_Y - FootMotor.FLOAT
 		elif car.health < 25.0:
 			damage_car(car, 3.5 * dt / CarDB.TOUGH[car.st.model], null)
 
@@ -578,10 +589,10 @@ func _clear_wrecks() -> void:
 			continue
 		var far := nearest_player(car.pos)
 		var since := tick - car.left_at
-		if car.spot >= 0 and not car.touched and not car.st.dead:
+		if car.parked and not car.touched and not car.st.dead:
 			if far > Traffic.PARKED_NEAR + 45.0:
 				remove(car)
-		elif far > 240.0 or far > 60.0 and since > 60 * RATE or car.st.dead and since > 40 * RATE:
+		elif far > NetConfig.SEE_CARS or far > 60.0 and since > 60 * RATE or car.st.dead and since > 40 * RATE:
 			remove(car)
 	for k in range(bodies.size() - 1, -1, -1):
 		if tick - bodies[k].dead_since > Crowd.LIE_TICKS:
@@ -759,7 +770,7 @@ func _die(who: Person, by: ServerPlayer) -> void:
 	runs.drop(p)
 	var fee := mini(p.cash / 10, 250)
 	p.cash -= fee
-	note(p, Protocol.NOTE_BAD, "%s The clinic takes %s." % ["%s got you." % by.name if by != null and by != p else "That was too much.", Money.text(fee)])
+	note(p, Protocol.NOTE_BAD, "%s The hospital takes %s." % ["%s got you." % by.name if by != null and by != p else "That was too much.", Money.text(fee)])
 
 
 ## The police have somebody. It costs them their cargo and some of their money.
@@ -791,6 +802,7 @@ func _every_second() -> void:
 			_greeting.erase(peer)
 			transport.kick(peer)
 	var w := Protocol.writer(Protocol.S_BOARD)
+	w.put_u8(clampi(roundi(_load * 10.0), 0, 255))
 	w.put_u8(players.size())
 	for p: ServerPlayer in players.values():
 		w.put_u16(p.body.eid)
@@ -1047,7 +1059,7 @@ func _on_gone(peer: int) -> void:
 	p.body.owner = null
 	print("%s left." % p.name)
 	_tell_all(_roster(), true)
-	note_all(Protocol.NOTE_PLAIN, "%s left the city." % p.name)
+	note_all(Protocol.NOTE_PLAIN, "%s left the island." % p.name)
 
 
 func _on_packet(peer: int, data: PackedByteArray) -> void:
@@ -1128,14 +1140,14 @@ func _hello(peer: int, r: StreamPeerBuffer) -> void:
 	var st := p.body.st
 	if not (ledger != null and p.token != "" and ledger.load_into(p)):
 		p.cash = START_CASH
-		st.owned = 1 | 1 << WeaponDB.TERN
-		st.spare[WeaponDB.TERN] = 36
+		st.owned = 1 | 1 << WeaponDB.PISTOL
+		st.spare[WeaponDB.PISTOL] = 36
 	for k in range(1, WeaponDB.COUNT):
 		if st.owned & (1 << k):
 			var n := mini(st.spare[k], WeaponDB.MAGAZINE[k])
 			st.mag[k] = n
 			st.spare[k] -= n
-	var start := plan.clinics[0]
+	var start := plan.starts[_rng.randi() % plan.starts.size()]
 	if start_at.is_finite():
 		start = Vector3(start_at.x, plan.ground(start_at.x, start_at.y).x, start_at.y)
 	st.pos = start
@@ -1145,7 +1157,6 @@ func _hello(peer: int, r: StreamPeerBuffer) -> void:
 	print("%s joined." % p.name)
 	var w := Protocol.writer(Protocol.S_WELCOME)
 	w.put_u16(p.body.eid)
-	w.put_u32(plan.city_seed)
 	w.put_u32(plan.fingerprint())
 	w.put_u32(tick)
 	transport.send(peer, w.data_array, true)
@@ -1153,7 +1164,7 @@ func _hello(peer: int, r: StreamPeerBuffer) -> void:
 	transport.send(peer, _drops_packet(), true)
 	for q: ServerPlayer in players.values():
 		if q != p:
-			note(q, Protocol.NOTE_PLAIN, "%s came to the city." % p.name)
+			note(q, Protocol.NOTE_PLAIN, "%s came to the island." % p.name)
 
 
 func _commands(p: ServerPlayer, r: StreamPeerBuffer, size: int) -> void:

@@ -1,0 +1,674 @@
+class_name Island
+extends RefCounted
+## The whole island: 10 by 10 km of land and sea, 500 km of roads, a city and its towns.
+##
+## It is made once, by tools/world/bake.gd, and comes with the game as one file, so
+## client and server always have the same. The simulation asks it directly: how high is
+## the ground here, what is it made of, what is in the way. That needs no physics
+## engine, so a server can keep players at opposite ends of the island without loading
+## anything, and a client can replay any tick.
+
+enum { ROAD, PAVING, LOT, GRASS, WATER, SAND, DIRT }
+## What the land is used for, in squares of 16 m.
+enum { SEA, BEACH, DRY, LAWN, PARK, FOREST, SCRUB, ROCK, FIELD_A, FIELD_B, FIELD_C, CITY, YARD, PLAZA, BARE }
+enum { HIGHWAY, RAMP, AVENUE, STREET, LANE, RURAL, TRACK, PIER }
+enum { OB_TOWER, OB_BLOCK, OB_HOUSE, OB_GARAGE, OB_SHOP, OB_SHED, OB_BOX, OB_BARN, OB_SILO, OB_TANK, OB_TRAILER, OB_CANOPY, OB_CHURCH, OB_RAIL, OB_WALL, OB_LEG, OB_SIGN, OB_CRANE }
+enum { T_BROAD, T_PALM, T_PINE, T_CYPRESS, T_OAK, T_BLOSSOM, T_BUSH, T_DEAD, TREES }
+
+const FILE := "res://world/island.bin"
+const LIMIT := 5060.0 ## nobody gets further out than this
+const HALF := 5120.0
+const STEP := 16.0 ## heights and uses are kept this far apart
+const N := 641
+const M := 640
+const CELL := 32.0 ## obstacles are looked up in squares of this size
+const CELLS := 320
+const WATER_Y := -1.4
+const KERB := 0.14
+const VERGE := 9.0 ## over so many metres the land beside a road comes level with it
+const ROAD_HALF: Array[float] = [5.4, 3.3, 8.5, 5.6, 4.7, 4.3, 3.0, 13.0]
+const ROAD_WALK: Array[float] = [0.0, 0.0, 3.5, 3.0, 1.8, 0.0, 0.0, 0.0]
+const BULB := 9.5 ## where a street ends one can turn round
+const UNDER := 1.7 ## so far below a bridge one still counts as on it
+## Trunks by kind of tree: how thick, and the least and the most height.
+const TRUNK: Array[float] = [0.3, 0.24, 0.3, 0.22, 0.45, 0.2, 0.0, 0.25]
+const TREE_LOW: Array[float] = [6.5, 9.0, 9.0, 7.0, 7.0, 4.5, 0.8, 5.0]
+const TREE_HIGH: Array[float] = [11.0, 15.0, 19.0, 12.0, 11.0, 7.0, 1.9, 9.0]
+
+static var _one: Island
+
+var h := PackedFloat32Array()
+var use := PackedByteArray()
+
+# The road network. Edge e has the points from edge_first[e] up to edge_first[e + 1].
+var node_x := PackedFloat32Array()
+var node_y := PackedFloat32Array()
+var node_z := PackedFloat32Array()
+var node_flags := PackedByteArray() ## 1: has traffic lights
+var edge_a := PackedInt32Array()
+var edge_b := PackedInt32Array()
+var edge_cls := PackedByteArray()
+var edge_first := PackedInt32Array()
+var pt_x := PackedFloat32Array()
+var pt_y := PackedFloat32Array()
+var pt_z := PackedFloat32Array()
+var pt_deck := PackedByteArray() ## from this point to the next it is a bridge
+## How the road is banked in a bend: metres that it falls for every metre to the right.
+## 0 nearly everywhere. A straight road never leans.
+var pt_bank := PackedFloat32Array()
+
+# Everything solid is an upright box, turned about its middle.
+var ob_kind := PackedByteArray()
+var ob_x := PackedFloat32Array()
+var ob_z := PackedFloat32Array()
+var ob_hx := PackedFloat32Array()
+var ob_hz := PackedFloat32Array()
+var ob_c := PackedFloat32Array()
+var ob_s := PackedFloat32Array()
+var ob_y0 := PackedFloat32Array()
+var ob_y1 := PackedFloat32Array()
+var ob_look := PackedInt32Array() ## colour, style and chance for whoever draws it
+var cells: Array[PackedInt32Array] = []
+
+# Trees that were planted. Those in the woods grow by themselves, see trees_in.
+var tree_x := PackedFloat32Array()
+var tree_z := PackedFloat32Array()
+var tree_kind := PackedByteArray()
+
+# Places that matter to the rules.
+var shops := PackedVector3Array()
+var clinics := PackedVector3Array()
+var stations := PackedVector3Array()
+var spots := PackedVector3Array() ## where cargo is left and wanted
+var quay_spots := PackedVector3Array() ## where the tide brings it
+var starts := PackedVector3Array() ## where one begins
+var cranes := PackedVector3Array()
+var crane_yaws := PackedFloat32Array()
+var lighthouses := PackedVector3Array()
+var names: Array = [] ## [name, x, z, how far it reaches, whether it is a town]
+
+# Worked out from the above. The pieces of the roads, for looking them up:
+var seg_edge := PackedInt32Array()
+var _sx := PackedFloat32Array()
+var _sz := PackedFloat32Array()
+var _sdx := PackedFloat32Array()
+var _sdz := PackedFloat32Array()
+var _sinv := PackedFloat32Array() ## one over the square of its length
+var _sy := PackedFloat32Array()
+var _sdy := PackedFloat32Array()
+var _sbank := PackedFloat32Array()
+var _sdbank := PackedFloat32Array()
+var _shalf := PackedFloat32Array()
+var _sout := PackedFloat32Array()
+var _sdeck := PackedByteArray()
+var _sroad := PackedInt32Array() ## its edge, or for the turning place at its end another number
+var _sdirt := PackedByteArray() ## by those numbers: 1 for a track
+var _first := PackedInt32Array() ## square of 16 m -> the first of its entries in _segs
+var _segs := PackedInt32Array()
+var _top := PackedFloat32Array() ## and the highest ground in it
+var _has_deck := PackedByteArray()
+var _planted: Array[PackedInt32Array] = []
+var _trees := {} ## square of 32 m -> what trees_in found, for the simulation
+
+
+## The one island there is. It takes a moment the first time.
+static func get_it() -> Island:
+	if _one == null:
+		var f := FileAccess.open(FILE, FileAccess.READ)
+		var size := f.get_32()
+		_one = Island.new(bytes_to_var(f.get_buffer(f.get_length() - 4).decompress(size, FileAccess.COMPRESSION_ZSTD)))
+	return _one
+
+
+func _init(d: Dictionary) -> void:
+	for key: String in d:
+		set(key, d[key])
+	_index_roads()
+	cells.resize(CELLS * CELLS)
+	_planted.resize(CELLS * CELLS)
+	for o in ob_x.size():
+		_index(o)
+	for t in tree_x.size():
+		_planted[_cell(tree_x[t], tree_z[t])].append(t)
+
+
+## Client and server compare it, to be sure that they are on the same island.
+func fingerprint() -> int:
+	return hash([ob_x, ob_z, ob_y1, h, pt_x, pt_y, shops, spots]) & 0xFFFFFFFF
+
+
+static func _cell(x: float, z: float) -> int:
+	return clampi(int((z + HALF) / CELL), 0, CELLS - 1) * CELLS + clampi(int((x + HALF) / CELL), 0, CELLS - 1)
+
+
+func _index(o: int) -> void:
+	var ex := absf(ob_c[o]) * ob_hx[o] + absf(ob_s[o]) * ob_hz[o]
+	var ez := absf(ob_s[o]) * ob_hx[o] + absf(ob_c[o]) * ob_hz[o]
+	for cz in range(maxi(int((ob_z[o] - ez + HALF) / CELL), 0), mini(int((ob_z[o] + ez + HALF) / CELL), CELLS - 1) + 1):
+		for cx in range(maxi(int((ob_x[o] - ex + HALF) / CELL), 0), mini(int((ob_x[o] + ex + HALF) / CELL), CELLS - 1) + 1):
+			cells[cz * CELLS + cx].append(o)
+
+
+func _index_roads() -> void:
+	var ways := PackedInt32Array()
+	ways.resize(node_x.size())
+	_sdirt.resize(edge_a.size() * 2)
+	for e in edge_a.size():
+		_sdirt[e] = int(edge_cls[e] == TRACK)
+		ways[edge_a[e]] += 1
+		ways[edge_b[e]] += 1
+		for p in range(edge_first[e], edge_first[e + 1] - 1):
+			_piece(e, p, p + 1, ROAD_HALF[edge_cls[e]], ROAD_WALK[edge_cls[e]], pt_deck[p])
+	for e in edge_a.size():
+		if edge_cls[e] == STREET or edge_cls[e] == LANE:
+			for p: int in [edge_first[e], edge_first[e + 1] - 1]:
+				if ways[edge_a[e] if p == edge_first[e] else edge_b[e]] == 1:
+					_piece(e, p, p, BULB, ROAD_WALK[edge_cls[e]], 0)
+	# Which pieces matter in which square: first how many, then where.
+	var count := PackedInt32Array()
+	count.resize(M * M + 1)
+	var spans := PackedInt32Array()
+	for s in seg_edge.size():
+		var reach := _sout[s] + (VERGE if _sdeck[s] == 0 else 1.0)
+		var i0 := clampi(int((minf(_sx[s], _sx[s] + _sdx[s]) - reach + HALF) / STEP), 0, M - 1)
+		var i1 := clampi(int((maxf(_sx[s], _sx[s] + _sdx[s]) + reach + HALF) / STEP), 0, M - 1)
+		var j0 := clampi(int((minf(_sz[s], _sz[s] + _sdz[s]) - reach + HALF) / STEP), 0, M - 1)
+		var j1 := clampi(int((maxf(_sz[s], _sz[s] + _sdz[s]) + reach + HALF) / STEP), 0, M - 1)
+		spans.append_array([i0, i1, j0, j1])
+		for j in range(j0, j1 + 1):
+			for i in range(i0, i1 + 1):
+				count[j * M + i] += 1
+	_first.resize(M * M + 1)
+	_top.resize(M * M)
+	_has_deck.resize(M * M)
+	var total := 0
+	for c in M * M:
+		_first[c] = total
+		total += count[c]
+		var k := c / M * N + c % M
+		_top[c] = maxf(maxf(h[k], h[k + 1]), maxf(h[k + N], h[k + N + 1])) + KERB
+	_first[M * M] = total
+	_segs.resize(total)
+	var at := _first.duplicate()
+	for s in seg_edge.size():
+		var most := maxf(_sy[s], _sy[s] + _sdy[s]) + KERB
+		for j in range(spans[s * 4 + 2], spans[s * 4 + 3] + 1):
+			for i in range(spans[s * 4], spans[s * 4 + 1] + 1):
+				var c := j * M + i
+				_segs[at[c]] = s
+				at[c] += 1
+				_top[c] = maxf(_top[c], most)
+				if _sdeck[s] == 1:
+					_has_deck[c] = 1
+
+
+func _piece(e: int, p: int, q: int, half: float, walk: float, deck: int) -> void:
+	seg_edge.append(e)
+	_sroad.append(e if p != q else edge_a.size() + e)
+	var dx := pt_x[q] - pt_x[p]
+	var dz := pt_z[q] - pt_z[p]
+	_sx.append(pt_x[p])
+	_sz.append(pt_z[p])
+	_sdx.append(dx)
+	_sdz.append(dz)
+	_sinv.append(1.0 / maxf(dx * dx + dz * dz, 0.0001))
+	_sy.append(pt_y[p])
+	_sdy.append(pt_y[q] - pt_y[p])
+	_sbank.append(pt_bank[p])
+	_sdbank.append(pt_bank[q] - pt_bank[p])
+	_shalf.append(half)
+	_sout.append(half + walk)
+	_sdeck.append(deck)
+
+
+# ------------------------------------------------------------ the ground
+
+## The lie of the land, without roads.
+func land_y(x: float, z: float) -> float:
+	var gx := clampf((x + HALF) / STEP, 0.0, M - 0.001)
+	var gz := clampf((z + HALF) / STEP, 0.0, M - 0.001)
+	var i := int(gx)
+	var k := int(gz) * N + i
+	var fx := gx - i
+	return lerpf(lerpf(h[k], h[k + 1], fx), lerpf(h[k + N], h[k + N + 1], fx), gz - int(gz))
+
+
+## x is how high the ground is, y what it is made of. Where one road passes above
+## another, `y` says from how high one is looking down.
+func ground(x: float, z: float, y := 1e9) -> Vector2:
+	var l := look(x, z, y)
+	return Vector2(l.x + l.z, l.y)
+
+
+## The same with the height of the kerb apart, in z: wheels roll over that.
+func look(x: float, z: float, y := 1e9) -> Vector3:
+	var gx := clampf((x + HALF) / STEP, 0.0, M - 0.001)
+	var gz := clampf((z + HALF) / STEP, 0.0, M - 0.001)
+	var i := int(gx)
+	var j := int(gz)
+	var k := j * N + i
+	var fx := gx - i
+	var out := lerpf(lerpf(h[k], h[k + 1], fx), lerpf(h[k + N], h[k + N + 1], fx), gz - j)
+	var c := j * M + i
+	var from := _first[c]
+	var to := _first[c + 1]
+	if from == to:
+		if out < WATER_Y - 0.05:
+			return Vector3(out, WATER, 0.0)
+		return Vector3(out, KIND_OF[use[c]], 0.0)
+	var on_road := false
+	var on_walk := false
+	var dirt := false
+	var most := 0.0 ## how much of a road's height counts, 0 .. 1
+	var sum := 0.0
+	var weight := 0.0
+	var kerbs := 0.0
+	var deck := -1e9 ## and the same for bridges
+	var deck_sum := 0.0
+	var deck_weight := 0.0
+	var deck_most := 0.0
+	var deck_kerb := 0.0
+	var on_deck := false ## on the roadway of one of them, where no pavement of another counts
+	var road := -1
+	var d2 := 1e9 ## of the nearest piece of this road
+	var ry := 0.0
+	var half := 0.0
+	var edge_out := 0.0
+	var is_deck := false
+	for n in range(from, to + 1):
+		var s := _segs[n] if n < to else -1
+		var r := _sroad[s] if s >= 0 else -2
+		if r != road:
+			if d2 < 1e8:
+				if is_deck:
+					if d2 < edge_out * edge_out and y > ry - UNDER and ry > deck - 2.5:
+						if ry > deck + 2.5: # another one, above
+							deck_sum = 0.0
+							deck_weight = 0.0
+							deck_most = 0.0
+							on_deck = false
+						on_deck = on_deck or d2 < half * half
+						var w := 1.0 / (d2 * d2 * d2 + 40.0)
+						deck = maxf(deck, ry)
+						deck_sum += ry * w
+						deck_weight += w
+						if w > deck_most:
+							deck_most = w
+							deck_kerb = 0.0 if d2 < half * half else KERB
+				else:
+					var d := sqrt(d2)
+					if d < half:
+						on_road = true
+						dirt = _sdirt[road] == 1
+					elif d < edge_out:
+						on_walk = true
+					var f := 1.0 if d < edge_out + 0.4 else 1.0 - (d - edge_out - 0.4) / (VERGE - 0.4)
+					if f > 0.0:
+						var w := f / (d2 * d2 * d2 + 40.0)
+						sum += ry * w
+						weight += w
+						if edge_out > half:
+							kerbs += w
+						most = maxf(most, f)
+			road = r
+			d2 = 1e9
+			if s < 0:
+				break
+		var px := x - _sx[s]
+		var pz := z - _sz[s]
+		var dx := _sdx[s]
+		var dz := _sdz[s]
+		var t := clampf((px * dx + pz * dz) * _sinv[s], 0.0, 1.0)
+		px -= dx * t
+		pz -= dz * t
+		var q := px * px + pz * pz
+		if q < d2:
+			var so := _sout[s]
+			if q > (so + VERGE) * (so + VERGE):
+				continue
+			d2 = q
+			ry = _sy[s] + _sdy[s] * t
+			var lean := _sbank[s] + _sdbank[s] * t
+			if lean != 0.0:
+				ry -= lean * clampf((dx * pz - dz * px) * sqrt(_sinv[s]), -so, so)
+			half = _shalf[s]
+			edge_out = so
+			is_deck = _sdeck[s] == 1
+	if weight > 0.0:
+		most = most * most * (3.0 - 2.0 * most)
+		out = lerpf(out, sum / weight, most)
+		kerbs /= weight
+	if deck_weight > 0.0:
+		if on_deck:
+			deck_kerb = 0.0
+		var level := deck_sum / deck_weight
+		if weight > 0.0 and most > 0.99 and absf(sum / weight - level) < 1.5: # where a bridge begins
+			level = (deck_sum + sum) / (deck_weight + weight)
+			return Vector3(level, ROAD, 0.0 if on_road else deck_kerb)
+		if level > out - 0.6 or not on_road and not on_walk:
+			return Vector3(level, ROAD, deck_kerb)
+	if on_road:
+		return Vector3(out, DIRT if dirt else ROAD, 0.0)
+	if on_walk:
+		return Vector3(out, PAVING, KERB)
+	if out < WATER_Y - 0.05:
+		return Vector3(out, WATER, 0.0)
+	return Vector3(out, KIND_OF[use[c]], KERB * most * kerbs)
+
+
+const KIND_OF: Array[int] = [SAND, SAND, GRASS, GRASS, GRASS, GRASS, GRASS, GRASS, GRASS, GRASS, GRASS, LOT, LOT, LOT, DIRT]
+
+
+func ground_y(x: float, z: float, y := 1e9) -> float:
+	return ground(x, z, y).x
+
+
+func use_at(x: float, z: float) -> int:
+	return use[clampi(int((z + HALF) / STEP), 0, M - 1) * M + clampi(int((x + HALF) / STEP), 0, M - 1)]
+
+
+## How far it is from here to the edge of the nearest road and its pavement, less than
+## 0 on it. No more than about VERGE is ever told.
+func road_room(x: float, z: float) -> float:
+	var c := clampi(int((z + HALF) / STEP), 0, M - 1) * M + clampi(int((x + HALF) / STEP), 0, M - 1)
+	var best := VERGE
+	for n in range(_first[c], _first[c + 1]):
+		var s := _segs[n]
+		var px := x - _sx[s]
+		var pz := z - _sz[s]
+		var t := clampf((px * _sdx[s] + pz * _sdz[s]) * _sinv[s], 0.0, 1.0)
+		best = minf(best, Vector2(px - _sdx[s] * t, pz - _sdz[s] * t).length() - _sout[s])
+	return best
+
+
+## The road under or nearest to a place, if there is one within a few metres: the edge.
+func road_at(x: float, z: float) -> int:
+	var c := clampi(int((z + HALF) / STEP), 0, M - 1) * M + clampi(int((x + HALF) / STEP), 0, M - 1)
+	var best := 1e9
+	var edge := -1
+	for n in range(_first[c], _first[c + 1]):
+		var s := _segs[n]
+		var px := x - _sx[s]
+		var pz := z - _sz[s]
+		var t := clampf((px * _sdx[s] + pz * _sdz[s]) * _sinv[s], 0.0, 1.0)
+		var d := Vector2(px - _sdx[s] * t, pz - _sdz[s] * t).length() - _sout[s]
+		if d < best:
+			best = d
+			edge = seg_edge[s]
+	return edge
+
+
+func place_name(x: float, z: float) -> String:
+	var best := ""
+	var least := 1.0
+	for n: Array in names:
+		var d: float = Vector2(x - n[1], z - n[2]).length() / n[3]
+		if d < least:
+			least = d
+			best = n[0]
+	return best
+
+
+# ------------------------------------------------------------ trees
+
+## The trees in a square of 32 m, five numbers for each: x, z, its foot, its height and
+## its kind. Pure, so that threads can ask for the same square at once.
+func trees_in(c: int) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	if c < 0 or c >= CELLS * CELLS:
+		return out
+	for t in _planted[c]:
+		var kind := tree_kind[t]
+		var tall := lerpf(TREE_LOW[kind], TREE_HIGH[kind], (hash(t) & 0xFF) / 255.0)
+		out.append_array([tree_x[t], tree_z[t], ground(tree_x[t], tree_z[t], -1e9).x, tall, kind])
+	var cx := (c % CELLS) * CELL - HALF
+	var cz := (c / CELLS) * CELL - HALF
+	for q in 14:
+		var r := hash(c * 14 + q)
+		var x := cx + (r & 0x3FF) * CELL / 1024.0
+		var z := cz + ((r >> 10) & 0x3FF) * CELL / 1024.0
+		var u := use_at(x, z)
+		var chance: float = WILD[u]
+		if chance == 0.0 or q * 0.0714 > chance or road_room(x, z) < 3.0:
+			continue
+		var g := ground(x, z, -1e9)
+		if g.x < WATER_Y + 1.6 or in_something(x, z, 1.2):
+			continue
+		var luck := (r >> 20) & 0xFF
+		var kind := T_BUSH
+		match u:
+			FOREST:
+				kind = T_PINE if g.x > 110.0 or luck < 60 else (T_OAK if luck < 150 else (T_BROAD if luck < 225 else T_BUSH))
+			PARK:
+				kind = T_BROAD if luck < 110 else (T_OAK if luck < 190 else T_BLOSSOM)
+			BEACH:
+				kind = T_PALM if luck < 150 else T_BUSH
+			DRY:
+				kind = T_OAK if luck < 90 else T_BUSH
+			SCRUB:
+				kind = T_BUSH if luck < 200 else (T_PINE if g.x > 160.0 else T_DEAD)
+			ROCK:
+				kind = T_PINE if luck < 130 else T_BUSH
+		out.append_array([x, z, g.x, lerpf(TREE_LOW[kind], TREE_HIGH[kind], ((hash(r) >> 4) & 0xFF) / 255.0), kind])
+	return out
+
+
+## Trees in every 14 places of a square, by use.
+const WILD: Array[float] = [0.0, 0.09, 0.16, 0.0, 0.62, 1.0, 0.5, 0.14, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+
+
+func _trees_here(c: int) -> PackedFloat32Array:
+	var t: Variant = _trees.get(c)
+	if t == null:
+		if _trees.size() > 6000:
+			_trees.clear()
+		t = trees_in(c)
+		_trees[c] = t
+	return t
+
+
+func in_something(x: float, z: float, r: float) -> bool:
+	for o in cells[_cell(x, z)]:
+		var dx := x - ob_x[o]
+		var dz := z - ob_z[o]
+		if absf(dx * ob_c[o] + dz * ob_s[o]) < ob_hx[o] + r and absf(dz * ob_c[o] - dx * ob_s[o]) < ob_hz[o] + r:
+			return true
+	return false
+
+
+# ------------------------------------------------------------ what is in the way
+
+## Move an upright cylinder out of everything solid between two heights.
+func push_out(x: float, z: float, r: float, y_lo: float, y_hi: float) -> Vector2:
+	x = clampf(x, -LIMIT, LIMIT)
+	z = clampf(z, -LIMIT, LIMIT)
+	var x1 := int((x + r + HALF) / CELL)
+	var z1 := int((z + r + HALF) / CELL)
+	for cz in range(int((z - r + HALF) / CELL), z1 + 1):
+		for cx in range(int((x - r + HALF) / CELL), x1 + 1):
+			for o in cells[cz * CELLS + cx]:
+				if ob_y1[o] <= y_lo or ob_y0[o] >= y_hi:
+					continue
+				var dx := x - ob_x[o]
+				var dz := z - ob_z[o]
+				var c := ob_c[o]
+				var s := ob_s[o]
+				var lx := dx * c + dz * s
+				var lz := dz * c - dx * s
+				var hx := ob_hx[o]
+				var hz := ob_hz[o]
+				if absf(lx) >= hx + r or absf(lz) >= hz + r:
+					continue
+				var qx := clampf(lx, -hx, hx)
+				var qz := clampf(lz, -hz, hz)
+				var ox := lx - qx
+				var oz := lz - qz
+				var d2 := ox * ox + oz * oz
+				if d2 > 0.0:
+					if d2 >= r * r:
+						continue
+					var k := r / sqrt(d2)
+					lx = qx + ox * k
+					lz = qz + oz * k
+				elif hx - absf(lx) < hz - absf(lz):
+					lx = (hx + r) * (1.0 if lx >= 0.0 else -1.0)
+				else:
+					lz = (hz + r) * (1.0 if lz >= 0.0 else -1.0)
+				x = ob_x[o] + lx * c - lz * s
+				z = ob_z[o] + lx * s + lz * c
+			var t := _trees_here(cz * CELLS + cx)
+			for q in range(0, t.size(), 5):
+				var thick := TRUNK[int(t[q + 4])]
+				if thick == 0.0 or t[q + 2] + t[q + 3] * 0.7 <= y_lo or t[q + 2] - 0.3 >= y_hi:
+					continue
+				var dx := x - t[q]
+				var dz := z - t[q + 1]
+				var d2 := dx * dx + dz * dz
+				var most := r + thick
+				if d2 < most * most and d2 > 0.0:
+					var k := most / sqrt(d2)
+					x = t[q] + dx * k
+					z = t[q + 1] + dz * k
+	return Vector2(x, z)
+
+
+## The highest top of anything solid under a circle, no higher than `below`.
+func top_under(x: float, z: float, r: float, below: float) -> float:
+	var best := -1e9
+	for o in cells[_cell(x, z)]:
+		var top := ob_y1[o]
+		if top <= best or top > below:
+			continue
+		var dx := x - ob_x[o]
+		var dz := z - ob_z[o]
+		if absf(dx * ob_c[o] + dz * ob_s[o]) < ob_hx[o] + r and absf(dz * ob_c[o] - dx * ob_s[o]) < ob_hz[o] + r:
+			best = top
+	return best
+
+
+## How far a straight line gets before it meets the ground or anything solid.
+func ray(from: Vector3, dir: Vector3, reach: float) -> float:
+	var best := reach
+	# Square by square along the line, first of 16 m for the ground. Most of them lie
+	# well below it.
+	var i := int((from.x + HALF) / STEP)
+	var j := int((from.z + HALF) / STEP)
+	var sx := 1 if dir.x > 0.0 else -1
+	var sz := 1 if dir.z > 0.0 else -1
+	var ddx := STEP / absf(dir.x) if absf(dir.x) > 1e-6 else 1e9
+	var ddz := STEP / absf(dir.z) if absf(dir.z) > 1e-6 else 1e9
+	var tx := ((i + (1 if sx > 0 else 0)) * STEP - HALF - from.x) / dir.x if absf(dir.x) > 1e-6 else 1e9
+	var tz := ((j + (1 if sz > 0 else 0)) * STEP - HALF - from.z) / dir.z if absf(dir.z) > 1e-6 else 1e9
+	var t := 0.0
+	while i >= 0 and j >= 0 and i < M and j < M and t < best:
+		var leaves := minf(minf(tx, tz), best)
+		var c := j * M + i
+		if minf(from.y + dir.y * t, from.y + dir.y * leaves) < _top[c]:
+			var step := 1.1 if _has_deck[c] == 1 else 2.5
+			var a := t
+			while a < leaves:
+				var b := minf(a + step, leaves)
+				var p := from + dir * b
+				if p.y < _top[c] and p.y < ground(p.x, p.z, p.y).x:
+					var lo := a
+					var hi := b
+					for k in 6:
+						var mid := (lo + hi) * 0.5
+						p = from + dir * mid
+						if p.y < ground(p.x, p.z, p.y).x:
+							hi = mid
+						else:
+							lo = mid
+					best = lo
+					break
+				a = b
+		t = leaves
+		if tx < tz:
+			tx += ddx
+			i += sx
+		else:
+			tz += ddz
+			j += sz
+	# And of 32 m for what stands on it.
+	i = int((from.x + HALF) / CELL)
+	j = int((from.z + HALF) / CELL)
+	ddx = CELL / absf(dir.x) if absf(dir.x) > 1e-6 else 1e9
+	ddz = CELL / absf(dir.z) if absf(dir.z) > 1e-6 else 1e9
+	tx = ((i + (1 if sx > 0 else 0)) * CELL - HALF - from.x) / dir.x if absf(dir.x) > 1e-6 else 1e9
+	tz = ((j + (1 if sz > 0 else 0)) * CELL - HALF - from.z) / dir.z if absf(dir.z) > 1e-6 else 1e9
+	while i >= 0 and j >= 0 and i < CELLS and j < CELLS:
+		for o in cells[j * CELLS + i]:
+			var d := _ray_box(o, from, dir)
+			if d < best:
+				best = d
+		var trees := _trees_here(j * CELLS + i)
+		for q in range(0, trees.size(), 5):
+			var thick := TRUNK[int(trees[q + 4])]
+			if thick == 0.0:
+				continue
+			# Where the line passes the trunk, seen from above.
+			var ox := trees[q] - from.x
+			var oz := trees[q + 1] - from.z
+			var flat := dir.x * dir.x + dir.z * dir.z
+			var near := (ox * dir.x + oz * dir.z) / maxf(flat, 1e-6)
+			if near <= 0.0 or near >= best:
+				continue
+			var ex := ox - dir.x * near
+			var ez := oz - dir.z * near
+			var y := from.y + dir.y * near - trees[q + 2]
+			if ex * ex + ez * ez < thick * thick and y > -0.5 and y < trees[q + 3] * 0.7:
+				best = near
+		if minf(tx, tz) > best:
+			break
+		if tx < tz:
+			tx += ddx
+			i += sx
+		else:
+			tz += ddz
+			j += sz
+	return best
+
+
+func clear(a: Vector3, b: Vector3) -> bool:
+	var d := a.distance_to(b)
+	return d < 0.1 or ray(a, (b - a) / d, d) >= d - 0.05
+
+
+func _ray_box(o: int, from: Vector3, dir: Vector3) -> float:
+	var c := ob_c[o]
+	var s := ob_s[o]
+	var dx := from.x - ob_x[o]
+	var dz := from.z - ob_z[o]
+	var t0 := 0.0
+	var t1 := 1e9
+	for a in 3:
+		var p: float
+		var d: float
+		var lo: float
+		var hi: float
+		if a == 0:
+			p = dx * c + dz * s
+			d = dir.x * c + dir.z * s
+			hi = ob_hx[o]
+			lo = -hi
+		elif a == 1:
+			p = dz * c - dx * s
+			d = dir.z * c - dir.x * s
+			hi = ob_hz[o]
+			lo = -hi
+		else:
+			p = from.y
+			d = dir.y
+			lo = ob_y0[o]
+			hi = ob_y1[o]
+		if absf(d) < 1e-9:
+			if p < lo or p > hi:
+				return 1e9
+			continue
+		var a0 := (lo - p) / d
+		var a1 := (hi - p) / d
+		t0 = maxf(t0, minf(a0, a1))
+		t1 = minf(t1, maxf(a0, a1))
+		if t0 > t1:
+			return 1e9
+	return t0 if t0 > 0.0 else 1e9 # what one is inside of does not count

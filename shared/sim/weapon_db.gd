@@ -2,10 +2,9 @@ class_name WeaponDB
 extends RefCounted
 ## What people can carry. Everything about a weapon is in its row here.
 
-enum { FISTS, TERN, ROOK, BREAKER }
+enum { FISTS, PISTOL, SMG, SHOTGUN }
 
-const NAMES: Array[String] = ["Fists", "Tern", "Rook", "Breaker"]
-const KINDS: Array[String] = ["", "pistol", "submachine gun", "shotgun"]
+const NAMES: Array[String] = ["Fists", "Pistol", "Submachine gun", "Shotgun"]
 const DAMAGE: Array[int] = [20, 27, 16, 11]
 const PELLETS: Array[int] = [1, 1, 1, 8]
 const WAIT: Array[float] = [0.45, 0.2, 0.085, 0.85] ## seconds between shots

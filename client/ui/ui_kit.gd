@@ -137,3 +137,14 @@ static func options(into: Container, tree: SceneTree) -> void:
 	into.add_child(toggle("Full screen", Settings.fullscreen, func(on: bool) -> void:
 		Settings.show_fullscreen(on)
 		Settings.save_settings()))
+	var bar := toggle("Stats bar", Settings.stats_bar, func(on: bool) -> void:
+		Settings.stats_bar = on
+		Settings.save_settings())
+	bar.tooltip_text = "Frame rate, CPU, GPU, memory and network along the top. F3 does the same."
+	# F3 may switch it while the menu is open.
+	var follow := func() -> void:
+		if bar.button_pressed != Settings.stats_bar:
+			bar.button_pressed = Settings.stats_bar
+	bar.tree_entered.connect(func() -> void: tree.process_frame.connect(follow))
+	bar.tree_exiting.connect(func() -> void: tree.process_frame.disconnect(follow))
+	into.add_child(bar)

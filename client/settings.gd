@@ -5,11 +5,15 @@ extends RefCounted
 const PATH := "user://settings.cfg"
 const PRESETS: Array[String] = ["Low", "Medium", "High"]
 
-## What each preset stands for: how far one sees, how far the small things are
-## drawn, shadow map size (0 for none) and reach, smoothing, share of the window's
-## resolution, clouds, people and cars within which a player's lamps are real.
-const VIEW: Array[float] = [330.0, 620.0, 1100.0]
-const DETAIL: Array[float] = [130.0, 230.0, 420.0]
+## What each preset stands for: how far one sees, where the fog begins (never nearer
+## than a kilometre), how far away houses are still drawn with every detail and how far
+## as plain ones, how many of the trees on the horizon, shadow map size (0 for none)
+## and reach, smoothing, share of the window's resolution, clouds.
+const VIEW: Array[float] = [3600.0, 7000.0, 13000.0]
+const FOG_FROM: Array[float] = [1000.0, 1600.0, 2600.0]
+const NEAR: Array[float] = [150.0, 240.0, 380.0]
+const MID: Array[float] = [600.0, 1100.0, 1900.0]
+const FAR_TREES: Array[float] = [0.4, 0.7, 1.0]
 const SHADOW_MAP: Array[int] = [0, 2048, 4096]
 const SHADOW_REACH: Array[float] = [0.0, 80.0, 150.0]
 const SMOOTHING: Array[int] = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X]
@@ -24,6 +28,7 @@ static var fov := 70.0
 static var volume := 0.8
 static var vsync := true
 static var fullscreen := false
+static var stats_bar := false ## frame rate, timings and network numbers along the top
 static var stick_speed := 1.0
 static var invert_look := false ## the right stick, not the mouse
 static var aim_help := true ## with a controller
@@ -50,6 +55,7 @@ static func load_settings() -> void:
 		fov = clampf(cfg.get_value("video", "fov", fov), 55.0, 100.0)
 		vsync = bool(cfg.get_value("video", "vsync", vsync))
 		fullscreen = bool(cfg.get_value("video", "fullscreen", fullscreen))
+		stats_bar = bool(cfg.get_value("video", "stats_bar", stats_bar))
 		stick_speed = clampf(cfg.get_value("pad", "speed", stick_speed), 0.1, 5.0)
 		invert_look = bool(cfg.get_value("pad", "invert", invert_look))
 		aim_help = bool(cfg.get_value("pad", "aim_help", aim_help))
@@ -72,6 +78,7 @@ static func save_settings() -> void:
 	cfg.set_value("video", "fov", fov)
 	cfg.set_value("video", "vsync", vsync)
 	cfg.set_value("video", "fullscreen", fullscreen)
+	cfg.set_value("video", "stats_bar", stats_bar)
 	cfg.set_value("pad", "speed", stick_speed)
 	cfg.set_value("pad", "invert", invert_look)
 	cfg.set_value("pad", "aim_help", aim_help)

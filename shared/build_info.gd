@@ -4,7 +4,8 @@ extends RefCounted
 ## they are running the same one.
 ##
 ## The id looks like "0.4.1-3fa91c07": the project's version number, then a
-## fingerprint of every script, scene and shader the running game is made of.
+## fingerprint of every script, scene and shader the running game is made of, and
+## of the island.
 ## Change one line of how cars steer and the fingerprint changes.
 ## A server only lets in clients whose id equals its own (see
 ## GameServer._hello), so nobody plays against a server whose rules differ
@@ -19,7 +20,7 @@ extends RefCounted
 ## whenever the sources are not there.
 
 const DIRS: Array[String] = ["res://client", "res://server", "res://shared"]
-const FILES: Array[String] = ["res://main.gd", "res://main.tscn"]
+const FILES: Array[String] = ["res://main.gd", "res://main.tscn", "res://world/island.bin"]
 const TYPES: Array[String] = ["gd", "tres", "tscn", "gdshader"]
 const STAMP := "res://build_id.txt"
 
@@ -89,11 +90,15 @@ static func fingerprint() -> String:
 	var ctx := HashingContext.new()
 	ctx.start(HashingContext.HASH_SHA256)
 	for path in paths:
-		var text := FileAccess.get_file_as_string(path)
-		if text == "":
+		var bytes := FileAccess.get_file_as_bytes(path)
+		if bytes.is_empty():
 			return ""
-		# Line endings differ between checkouts; the game does not.
-		ctx.update(("%s\n%s\n" % [path, text.replace("\r", "")]).to_utf8_buffer())
+		if path.get_extension() != "bin":
+			# Line endings differ between checkouts; the game does not.
+			bytes = bytes.get_string_from_utf8().replace("\r", "").to_utf8_buffer()
+		ctx.update(("%s\n" % path).to_utf8_buffer())
+		ctx.update(bytes)
+		ctx.update("\n".to_utf8_buffer())
 	return ctx.finish().hex_encode().left(8)
 
 

@@ -10,7 +10,8 @@ extends RefCounted
 const UNITS: Array[int] = [0, 1, 2, 4, 6]
 const FORGET_AFTER := 12 * 60 ## ticks out of sight before the heat goes down: they need that long to come
 const FORGET := 5.0 ## and by how much a second
-const SIGHT := 75.0
+const SIGHT := 95.0
+const LOST := 430.0 ## further off a car gives up, and a nearer one comes
 
 var game: GameServer
 var cars: Array[Car] = []
@@ -34,7 +35,7 @@ func report(p: ServerPlayer, how_bad: float, at: Vector3, seen_from: float) -> v
 	p.heat = minf(p.heat + how_bad, 100.0)
 	p.seen_tick = game.tick
 	if p.level() > before:
-		game.note(p, Protocol.NOTE_BAD, "Somebody saw that. The Wardens are coming." if before == 0 else "The Wardens want you more.")
+		game.note(p, Protocol.NOTE_BAD, "Somebody saw that. The police are coming." if before == 0 else "The police want you more.")
 
 
 ## Every tick: the cars.
@@ -43,7 +44,7 @@ func drive(dt: float) -> void:
 		if car.cmd != null and not car.st.dead:
 			CarMotor.step(car.st, car.cmd, game.plan, dt)
 			car.st.snap()
-			car.pos = car.st.pos
+			car.pos = CarMotor.foot(car.st)
 			car.yaw = car.st.yaw
 			if car.st.bump > 5.0:
 				game.damage_car(car, car.st.bump * 0.5, null)
@@ -72,17 +73,17 @@ func _mind(car: Car, dt: float) -> void:
 		t = null
 	if t == null:
 		for p: ServerPlayer in game.players.values(): # somebody else, perhaps
-			if p.level() > 0 and p.body.st.alive and p.body.pos.distance_to(car.pos) < 260.0 and _units_on(p) < UNITS[p.level()]:
+			if p.level() > 0 and p.body.st.alive and p.body.pos.distance_to(car.pos) < 300.0 and _units_on(p) < UNITS[p.level()]:
 				car.target = p
 				return
 		car.cmd = InputCmd.new()
-		if game.nearest_player(car.pos) > 120.0 or game.tick - car.left_at > 25 * 60:
+		if game.nearest_player(car.pos) > 190.0 or game.tick - car.left_at > 25 * 60:
 			game.remove(car)
 		return
 	car.left_at = game.tick
 	var goal := t.body.pos
 	var off := car.pos.distance_to(goal)
-	if off > 330.0:
+	if off > LOST:
 		game.remove(car) # a nearer one will come
 		return
 	if off < SIGHT and (game.tick / 3 + car.eid) % 4 == 0 and game.plan.clear(car.pos + Vector3(0, 1.4, 0), goal + Vector3(0, 1.2, 0)):
@@ -164,7 +165,7 @@ func _officer(o: Person, dt: float) -> void:
 
 
 func _act(o: Person, t: ServerPlayer, off: float, sees: bool, cmd: InputCmd, dt: float) -> void:
-	o.st.slot = WeaponDB.TERN if t.level() >= 3 else WeaponDB.FISTS
+	o.st.slot = WeaponDB.PISTOL if t.level() >= 3 else WeaponDB.FISTS
 	if t.level() < 3:
 		# Hold on to them for a second and they are under arrest.
 		o.arrest = o.arrest + dt if off < 2.1 and t.body.st.vel.length() < 5.5 else maxf(o.arrest - dt, 0.0)
@@ -183,7 +184,7 @@ func _act(o: Person, t: ServerPlayer, off: float, sees: bool, cmd: InputCmd, dt:
 		# Worse the faster one moves and the further off one is.
 		var spread := 0.02 + off * 0.0012 + t.body.st.vel.length() * 0.007
 		var dir := d.normalized() + Vector3(_rng.randfn(0, spread), _rng.randfn(0, spread * 0.7), _rng.randfn(0, spread))
-		game.fire(o, null, WeaponDB.TERN, o.pos + Vector3(0, FootMotor.EYE, 0), [dir.normalized()], -1.0, 0.45)
+		game.fire(o, null, WeaponDB.PISTOL, o.pos + Vector3(0, FootMotor.EYE, 0), [dir.normalized()], -1.0, 0.45)
 
 
 func _units_on(p: ServerPlayer) -> int:
@@ -209,27 +210,30 @@ func populate(dt: float) -> void:
 
 
 func _send(p: ServerPlayer) -> void:
+	# In the country there are few roads, so they come from further off.
+	var roads := game.traffic.streets_around(p.body.pos, 110.0, 230.0)
+	if roads[0].size() < 6:
+		roads = game.traffic.streets_around(p.body.pos, 110.0, 380.0)
 	for tries in 16:
-		var a := _rng.randf() * TAU
-		var r := _rng.randf_range(110.0, 190.0)
-		var near := game.graph.near(p.body.pos + Vector3(cos(a) * r, 0, sin(a) * r))
-		if near.is_empty():
-			continue
-		var l: RoadGraph.Lane = near[_rng.randi() % near.size()]
-		var s := _rng.randf_range(4.0, l.length - 4.0)
+		var e := Traffic.pick(roads, _rng)
+		if e < 0:
+			return
+		var lanes := game.graph.lanes_of(e)
+		var l := lanes[_rng.randi() % lanes.size()]
+		var s := _rng.randf_range(minf(4.0, l.length * 0.5), maxf(l.length - 4.0, l.length * 0.5))
 		var at := l.place(s)
-		if game.nearest_player(at) < 85.0 or game.car_near(at, 7.0) != null:
+		var off := game.nearest_player(at)
+		if off < 85.0 or off > 390.0 or game.car_near(at, 7.0) != null:
 			continue
 		var ahead := Vector3(-sin(l.heading(s)), 0, -cos(l.heading(s)))
 		if ahead.dot((p.body.pos - at).normalized()) < 0.35:
 			continue # they were on their way here already
 		var car := Car.new()
 		car.mode = Car.POLICE
-		car.st.model = CarDB.WARDEN
+		car.st.model = CarDB.POLICE
 		car.paint = 2
-		car.st.pos = at
-		car.st.yaw = l.heading(s)
-		car.st.vel = ahead * 14.0
+		CarMotor.put(car.st, game.plan, at, l.heading(s))
+		car.st.vel = ahead * minf(l.limit * 1.2, 24.0)
 		car.pos = at
 		car.yaw = car.st.yaw
 		car.target = p
