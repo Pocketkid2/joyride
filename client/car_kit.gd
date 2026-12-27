@@ -760,9 +760,10 @@ func _passenger(seat: int, m: int) -> void:
 	for i in v.size():
 		k.v.append(v[i] + at)
 		k.uv.append(Vector2(FOLK, seat))
-		k.uv2.append(Vector2(uv2[i].x, 0))
+		k.uv2.append(Vector2(uv2[i].x, at.z + 0.02))
 	k.n.append_array(a[Mesh.ARRAY_NORMAL])
-	k.c.append_array(a[Mesh.ARRAY_COLOR])
+	for c: Color in a[Mesh.ARRAY_COLOR]:
+		k.c.append(Color(c, (at.y + 0.1) * 0.5)) # where their hips are, for car.gdshader to bend them there
 	for i in idx:
 		k.idx.append(from + i)
 

@@ -56,6 +56,11 @@ for a second the command of that player counts as an empty one (`ActorState.busy
 both sides know. What one sees of it, the way round the car, the door and who is pulled
 out, each client works out from who sits where.
 
+The people in traffic are worked out from the number of their car. Only when it has left its
+lane does a byte of it say which seats are still taken, and by whom alive. A player who dies
+in a car stays in it, and from then on their client no longer predicts it but follows it
+like any other.
+
 Who dies or is knocked over is in the snapshots as a flag. Beside that goes one message with
 the direction, the strength and the height of the blow, from which each client works out the
 fall by itself. Nobody waits for a body to come to rest: the server knows where one stands up

@@ -242,11 +242,10 @@ func _step(cmd: InputCmd, ago := 0) -> PlayerSim.Shot:
 	if state.car != 0 and state.seat != 0 and my_car != null:
 		car = my_car.cs
 	var shot := PlayerSim.step(state, car, cmd, plan, DT, around)
-	if car != null and state.seat == 0:
+	if car != null and state.seat == 0 and state.alive:
 		for r in near:
 			r.sample(_time_for(r, server_time - NetConfig.INTERP_TICKS) - ago)
-			var driven := r.last.flags & Protocol.V_DRIVEN != 0
-			CarMotor.collide(car, r.cs.clone(), driven and (car.vel - r.cs.vel).length() < 4.5)
+			CarMotor.collide(car, r.cs.clone(), not r.last.lies and (car.vel - r.cs.vel).length() < 4.5)
 	return shot
 
 
@@ -276,6 +275,13 @@ func _reconcile() -> void:
 	for seq: int in _predicted.keys():
 		if seq <= _srv_ack:
 			_predicted.erase(seq)
+	if srv.car != 0 and not srv.alive and not state.alive: # a car goes on without those who died in it
+		state = srv
+		car = srv_car
+		my_car = remotes.get(srv.car)
+		prev.copy_from(state)
+		prev_car = car.clone()
+		return
 	var moved := srv.spawns != state.spawns or srv.alive != state.alive or srv.car != state.car or srv.seat != state.seat
 	if was != null and not moved and not was[0].differs(srv) and (srv.seat != 0 or was[1] == null or srv_car == null or not was[1].differs(srv_car)):
 		state.health = srv.health
@@ -613,7 +619,7 @@ func _process(delta: float) -> void:
 	var then := now - NetConfig.INTERP_TICKS
 	_offset *= exp(-10.0 * delta)
 	_turn_offset = _turn_offset.slerp(Quaternion.IDENTITY, 1.0 - exp(-10.0 * delta)).normalized()
-	var drives := car != null and state.seat == 0
+	var drives := car != null and state.seat == 0 and state.alive
 	if _seats_due or _sat != Vector2i(state.car, state.seat):
 		_who_sits_where()
 	for r in _glass_due:
@@ -1003,7 +1009,8 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 		Protocol.S_FALL:
 			var who := r.get_u16()
 			var how := Protocol.get_dir(r) * 40.0
-			var high := r.get_u8() / 255.0
+			var b := r.get_u8()
+			var high := b / 254.0 if b != Protocol.THROWN else Person.THROWN
 			if who == my_eid:
 				me.fell(how, high)
 			elif remotes.has(who):
@@ -1196,7 +1203,7 @@ func _snapshot(r: StreamPeerBuffer, size: int) -> void:
 			var e: Remote = remotes[s.eid]
 			var was := e.last
 			e.push(s)
-			if was == null or was.car != s.car or was.seat != s.seat or e.kind == Protocol.CAR and (was.flags ^ s.flags) & (Protocol.V_DRIVEN | Protocol.V_DEAD):
+			if was == null or was.car != s.car or was.seat != s.seat or e.kind == Protocol.CAR and (was.folk != s.folk or (was.flags ^ s.flags) & (Protocol.V_DRIVEN | Protocol.V_DEAD)):
 				_seats_due = true
 			if e.kind == Protocol.CAR and s.glass != e.glass:
 				_glass_due.append(e)

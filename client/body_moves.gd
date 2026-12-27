@@ -83,6 +83,7 @@ var _leaves := false
 var _dragged := false ## out of the car, by somebody at the same door
 var _door := 0
 var _side := -1.0
+var _slump := 0.0 ## how far they have sunk forward: that is how one sits there dead
 
 var _blow := -1.0 ## seconds since the last punch, below 0 if there is none
 var _kind := 0
@@ -214,7 +215,21 @@ static func sitting(m: int, seat_: int) -> Pose:
 	return p
 
 
+## The same without any life in it: over the wheel, or what is in front of them.
+static func slumped(m: int, seat_: int) -> Pose:
+	var p := sitting(m, seat_)
+	var at := p.at
+	var side := 1.0 if seat_ % 2 == 1 else -1.0
+	p.chest = Vector4(0.62 if seat_ == 0 else 0.85, side * -0.12, side * 0.16, 0.55)
+	p.hand_l = at + Vector3(-0.24, -0.16, -0.30)
+	p.hand_r = at + Vector3(0.20, -0.10, -0.36)
+	p.fist_l = 0.35
+	p.fist_r = 0.3
+	return p
+
+
 func sit(in_it: Remote, seat_: int) -> void:
+	_slump = 0.0
 	car = in_it
 	seat = seat_
 	_leaves = false
@@ -227,6 +242,7 @@ func sit(in_it: Remote, seat_: int) -> void:
 ## Somebody at `from`, as the car has it, gets in. `taken` if there is one to be pulled out
 ## first, and `over` if they may slide across from the other side.
 func get_in(in_it: Remote, seat_: int, from: Pose, taken: bool, over: bool) -> void:
+	_slump = 0.0
 	car = in_it
 	seat = seat_
 	_leaves = false
@@ -296,6 +312,7 @@ func slide(seat_: int) -> void:
 
 ## Out of the car again, to wherever they stand: that is told with every step.
 func get_out(of: Remote, seat_: int, side: float) -> void:
+	_slump = 0.0
 	car = of
 	seat = seat_
 	_leaves = true
@@ -491,6 +508,8 @@ func with_car(delta: float, at: Vector3, yaw: float, tall: float) -> bool:
 			car.open_door(_door, p.door)
 		if _t >= last:
 			_door = -1
+	if _slump > 0.0:
+		p = p.to(slumped(car.model, seat), smoothstep(0.0, 1.0, _slump))
 	var root := Vector3(p.at.x, 0.0, p.at.z)
 	place = Transform3D(Basis(Vector3.UP, p.yaw).scaled(Vector3.ONE * tall), root)
 	var back := Basis(Vector3.UP, -p.yaw)
@@ -507,9 +526,14 @@ func with_car(delta: float, at: Vector3, yaw: float, tall: float) -> bool:
 	return true
 
 
+## They have died in their seat.
+func slump(delta: float) -> void:
+	_slump = _slump + delta * 3.0 if _slump < 1.0 else 2.0 # once more as it stays, and that was it
+
+
 ## Whether they sit still, so that nothing has to be worked out.
 func settled() -> bool:
-	return car != null and not _leaves and _t >= _times[-1] + 0.05
+	return car != null and not _leaves and _t >= _times[-1] + 0.05 and (_slump == 0.0 or _slump >= 2.0)
 
 
 ## Sits already, or is at least behind the door.

@@ -125,6 +125,13 @@ longer if somebody has to be pulled out first. Until then the car stands, so get
 before you are surrounded. The door you stand at decides where you sit: with four doors,
 four friends fit in one car. Only the one at the wheel drives, and the others can shoot.
 
+**Crashes.** They hurt whoever sits in the cars, by how much speed a car loses or gains at
+one blow. A bump does nothing. Whoever is hit from behind is pressed into the seat and gets
+away with more than somebody hit from the side. If a car is stopped hard enough from ahead,
+people go out through the windshield, those without a belt first. Whoever dies stays in
+the seat, and the others get out once the car stands. All of that goes for you too, but a
+player stands about three times as much.
+
 **Sounds.** Horns, sirens, tires, crashes, breaking glass and footsteps are recordings.
 The bigger a car, the lower its horn and its squeal, and police cars have one of two
 sirens. The harder a crash, the heavier it sounds, and steps differ on asphalt, concrete

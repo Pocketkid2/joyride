@@ -1842,6 +1842,7 @@ func test_whoever_sits_in_a_car_gets_out_when_it_is_taken() -> void:
 		car.mode = Car.LANE
 		car.driver_look = 77
 		var sat := CarDB.company(car.eid, model)
+		car.folk = sat
 		var seats := 0
 		for k in 4:
 			seats += sat >> k & 1
@@ -1854,6 +1855,225 @@ func test_whoever_sits_in_a_car_gets_out_when_it_is_taken() -> void:
 		v.wait(2.0)
 		check(out[0].out_of == 0 and out[0].pos.distance_to(stood) > 2.0, "then they run: %.1f m" % out[0].pos.distance_to(stood))
 		v.game.remove(car)
+	_over(v)
+
+
+## A car of the traffic, with a driver and somebody next to them, that stands on a long
+## straight road; and the way it faces.
+func _with_two(v: Visit, model := CarDB.HERON) -> Car:
+	var l := _city_lane(400)
+	var car := Car.new()
+	car.mode = Car.LANE
+	car.lane = l
+	car.s = l.length * 0.4
+	car.st.model = model
+	car.driver_look = 77
+	l.cars.append(car)
+	v.game.traffic._place(car)
+	v.game.traffic.cars.append(car)
+	v.game.add(car)
+	car.folk = 3
+	return car
+
+
+func _out_of(v: Visit, car: Car) -> Array:
+	return v.game.crowd.walkers.filter(func(p: Person) -> bool: return p.out_of == car.eid)
+
+
+## How badly a crash hurts goes by how hard it is, and who gets out goes by that.
+func test_a_crash_hurts_by_how_hard_it_is() -> void:
+	var last := 0.0
+	for hard: float in [6.0, 10.0, 15.0, 20.0, 30.0]:
+		var now := Crash.harm_of(hard, hard)
+		check(now > last and Crash.harm_of(hard, 0.0) > now and Crash.harm_of(hard, -hard) < now, "%.0f m/s at once: %.0f of 100, more from the side and less from behind" % [hard, now])
+		last = now
+	check(Crash.harm_of(4.0, 4.0) == 0.0 and last > 100.0, "a bump does nothing, the worst kills")
+	var v := _visit()
+	v.put(_road() + Vector3(0, 0, 60.0))
+	# Not so hard, from behind: they stay in until it stands, and only then get out.
+	var car := _with_two(v)
+	var fwd := car.st.forward()
+	v.game._index()
+	var ram := _give_car(v, CarDB.HERON)
+	CarMotor.put(ram.st, _plan, car.st.pos - fwd * 4.8, car.st.yaw)
+	ram.st.vel = fwd * 14.0
+	ram.pos = ram.st.pos
+	v.game._stir(ram)
+	v.game._index()
+	var rolls := 0
+	var out := []
+	for k in 240:
+		v.step()
+		if out.is_empty():
+			out = _out_of(v, car)
+		if car.mode == Car.LOOSE and car.st.vel.length() > 1.5:
+			rolls += 1
+			check(car.folk == 3 and _out_of(v, car).is_empty(), "nobody gets out of a car that rolls")
+	check(rolls > 20, "and it did roll: %d ticks" % rolls)
+	check(car.folk == 0 and out.size() == 2, "once it stands they do: %d" % out.size())
+	check(out.all(func(p: Person) -> bool: return p.st.alive and p.run_over < 0), "alive, and not run over")
+	v.game.remove(ram)
+	v.game.remove(car)
+	# Very hard, from behind: they die in their seats, and there they stay.
+	car = _with_two(v)
+	v.game.crash.knock_loose(car)
+	car.st.vel = car.st.forward() * 32.0
+	v.game.crash.jolt(car, Vector3.ZERO)
+	check(car.folk == 0 and car.slain == 3 and not car.driven(), "whoever dies stays in the seat: %d, %d" % [car.folk, car.slain])
+	car.st.vel = Vector3.ZERO
+	v.wait(3.0)
+	check(car.slain == 3 and _out_of(v, car).is_empty(), "and does not get out later")
+	var w := StreamPeerBuffer.new()
+	car.pack(w)
+	w.seek(0)
+	check(Remote.Sample.read(w, 1).folk == 3 << 4 and w.get_available_bytes() == 0, "others are told so")
+	v.put(_door(car, 0))
+	v.game._use(v.p)
+	check(v.p.body.car == car and car.slain == 2, "whoever takes the wheel pulls the body out")
+	out = _out_of(v, car)
+	check(out.size() == 1 and not out[0].st.alive and out[0].look == 77 and not v.game.crowd.walkers.any(func(p: Person) -> bool: return p.st.alive and p.out_of == car.eid), "which lies beside the car")
+	v.game._leave_car(v.p.body)
+	v.game.remove(car)
+	_over(v)
+
+
+func test_a_hard_stop_throws_people_out_ahead() -> void:
+	var v := _visit()
+	v.put(_road() + Vector3(0, 0, 60.0))
+	var flew := 0
+	var stayed := 0
+	for n in 12:
+		var car := _with_two(v)
+		var fwd := car.st.forward()
+		v.game.crash.knock_loose(car)
+		car.st.vel = fwd * -3.0
+		v.game.crash.jolt(car, fwd * 20.0)
+		var out := _out_of(v, car)
+		flew += out.size()
+		stayed += int(car.folk & 1 or car.slain & 1) + int(car.folk & 2 or car.slain & 2)
+		for p: Person in out:
+			var ahead := (p.pos - car.pos).dot(fwd)
+			check(ahead > 0.2 and p.st.vel.dot(fwd) > 6.0 and p.pos.y > car.pos.y + 1.0, "out through the windshield: %.1f m ahead, %.1f m/s" % [ahead, p.st.vel.dot(fwd)])
+			check(car.glass & 1 == 1, "which breaks")
+			v.p.near.clear()
+		v.wait(1.6)
+		for p: Person in out:
+			check((p.pos - car.pos).dot(fwd) > CarDB.HALF_LONG[car.st.model], "and comes down ahead of the car: %.1f m" % (p.pos - car.pos).dot(fwd))
+			check(absf(p.pos.y - _plan.ground(p.pos.x, p.pos.z, p.pos.y + 0.5).x) < 0.1, "on the ground")
+			v.game.remove(p)
+		v.game.remove(car)
+	check(flew > 3 and stayed > 6, "some do, and those with a belt on do not: %d and %d" % [flew, stayed])
+	_over(v)
+
+
+## Players in a car are people too.
+func test_a_crash_hurts_players() -> void:
+	var v := _visit()
+	v.put(_road())
+	var car := _give_car(v)
+	v.put(_door(car, 0))
+	v.game._use(v.p)
+	v.wait(1.5)
+	v.p.protect_until = 0
+	var st := v.p.body.st
+	var fwd := car.st.forward()
+	v.game.crash.jolt(car, fwd * 4.0)
+	check(st.health == 100, "a bump does nothing")
+	v.game.crash.jolt(car, fwd * 14.0)
+	check(st.health < 95 and st.health > 70 and v.p.body.car == car, "a crash at 25 mph hurts: %d left" % st.health)
+	st.health = 100
+	v.game.crash.jolt(car, fwd * 25.0)
+	check(v.p.body.car == null and car.riders[0] == null and st.alive and st.down > 0.0 and st.health < 60, "a hard one throws them out: %d left" % st.health)
+	for k in 90:
+		v.step()
+	check((st.pos - car.st.pos).dot(fwd) > CarDB.HALF_LONG[car.st.model], "ahead of the car: %.1f m" % (st.pos - car.st.pos).dot(fwd))
+	st.pos = _door(car, 0)
+	v.tap(InputCmd.USE)
+	check(v.p.body.car == null and st.down > 0.0, "nobody gets into a car while they lie there")
+	v.wait(3.0)
+	check(st.down == 0.0 and st.grounded, "and they get up again")
+	# From behind nobody flies out, but it can kill all the same.
+	v.put(_door(car, 0))
+	v.game._use(v.p)
+	v.wait(1.5)
+	st.health = 100
+	v.game.crash.jolt(car, car.st.forward() * -45.0)
+	check(not st.alive and v.p.body.car == car and st.car == car.eid, "whoever dies stays in the seat")
+	car.st.vel = car.st.forward() * 6.0
+	var from := car.st.pos
+	v.wait(1.0)
+	check(car.st.pos.distance_to(from) > 2.0 and st.pos.distance_to(car.st.pos) < 0.2, "and goes along with the car, which rolls on: %.1f m" % car.st.pos.distance_to(from))
+	v.wait(4.0)
+	check(st.alive and v.p.body.car == null and st.car == 0 and car.riders[0] == null, "until they wake up elsewhere")
+	_over(v)
+
+
+func test_a_car_that_is_hit_keeps_its_speed() -> void:
+	var v := _visit()
+	v.put(_road() + Vector3(0, 0, 60.0))
+	for n in 3: # in each of the three kinds of ticks
+		var car := _with_two(v)
+		v.step()
+		while v.game.tick % 3 != n:
+			v.step()
+		var fwd := car.st.forward()
+		v.game.crash.knock_loose(car)
+		car.st.vel = fwd * 15.0
+		v.step()
+		check(car.st.vel.dot(fwd) > 14.0, "as a loose car should: %.1f m/s" % car.st.vel.dot(fwd))
+		v.game.remove(car)
+	_over(v)
+
+
+func test_an_officer_can_die_in_the_car() -> void:
+	var v := _visit(true)
+	v.put(_road())
+	var car := Car.new()
+	car.mode = Car.POLICE
+	car.st.model = CarDB.POLICE
+	car.folk = 1
+	car.cmd = InputCmd.new()
+	car.mind = Driver.new(_graph)
+	CarMotor.put(car.st, _plan, _road() + Vector3(6, 0, 0), 0.0)
+	car.pos = car.st.pos
+	car.left_at = v.game.tick
+	v.game.police.cars.append(car)
+	v.game.add(car)
+	check(car.driven(), "somebody drives a patrol car")
+	v.game.crash.jolt(car, car.st.forward() * -40.0)
+	check(car.slain == 1 and car.mode == Car.LOOSE and not car.driven() and v.game.loose.has(car), "with its officer dead it is nobody's")
+	v.wait(1.0)
+	check(car.mode == Car.LOOSE and not v.game.police.cars.has(car) and car.st.vel.length() < 0.5, "and stays where it is")
+	_over(v)
+
+
+func test_people_swim_out_of_a_car_that_sinks() -> void:
+	var v := _visit()
+	var at := Vector3.ZERO
+	for k in 400: # a little way out from some shore
+		var way := Vector3.RIGHT.rotated(Vector3.UP, k * 0.37)
+		for off in range(3000, 5600, 25):
+			var q := way * off
+			if _plan.ground(q.x, q.z, 50.0).y == Island.WATER and _plan.ground(q.x, q.z, 50.0).x < Island.WATER_Y - 2.5:
+				at = q
+				break
+		if at != Vector3.ZERO:
+			break
+	v.put(Vector3(at.x, Island.WATER_Y, at.z) - at.normalized() * 60.0)
+	var car := _with_two(v)
+	v.game.crash.knock_loose(car)
+	car.st.pos = Vector3(at.x, Island.WATER_Y - 1.2, at.z)
+	car.pos = car.st.pos
+	car.st.dead = true
+	v.game._burn(0.05)
+	var out := _out_of(v, car)
+	check(out.size() == 2 and out.all(func(p: Person) -> bool: return p.st.swims and p.st.alive), "both get out and swim: %d" % out.size())
+	var from: Vector3 = out[0].pos if not out.is_empty() else at
+	for k in 60 * 40:
+		v.step()
+		if out.all(func(p: Person) -> bool: return not p.st.swims):
+			break
+	check(out.all(func(p: Person) -> bool: return not p.st.swims and p.st.grounded), "to land: %.0f m" % (out[0].pos.distance_to(from) if not out.is_empty() else 0.0))
 	_over(v)
 
 

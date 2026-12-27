@@ -66,6 +66,7 @@ var _still := 0.0
 var _over := Vector3.ZERO ## which way they go over if nothing else decides it
 var age := 0.0
 var _cars: Array[Remote] = []
+var spares: Remote = null ## the car they have just been thrown out of
 var _next_look := 0
 var _counted := false
 
@@ -130,6 +131,17 @@ func push(how: Vector3, high: float) -> void:
 	if along.length_squared() > 0.5:
 		_over = along.normalized() + _over * 0.25
 	_wake()
+
+
+## Arms and legs go every way, and the whole of it turns: nobody flies like a board.
+func flail(how: float) -> void:
+	for k in range(ELBOW_L, POINTS):
+		_before[k] -= Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * how * DT
+	var turns := randf_range(-0.6, 0.6) * how
+	_before[SHOULDER_L].y -= turns * DT
+	_before[SHOULDER_R].y += turns * DT
+	for k: int in [HIP_L, HIP_R, KNEE_L, KNEE_R]:
+		_before[k].y -= how * 0.35 * DT
 
 
 ## Something goes off near it.
@@ -304,7 +316,8 @@ func _meet(plan: Island) -> void:
 				by = Vector3(0, top + r - p.y, 0)
 			_shift(k, by, Vector3.ZERO)
 	for c in _cars:
-		_meet_car(c)
+		if c != spares or age > 0.35:
+			_meet_car(c)
 
 
 ## A point is where something else is: out of it, and along with that as it rubs.

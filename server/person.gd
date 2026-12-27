@@ -3,6 +3,7 @@ extends Ent
 ## Somebody: a player, a passer-by or a police officer.
 
 enum { PLAYER, WALKER, OFFICER }
+const THROWN := 2.0 ## in place of how high up something hit them: out through a windshield
 
 var role := WALKER
 var st := ActorState.new()

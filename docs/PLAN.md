@@ -119,7 +119,7 @@ consistent, and it does not age.
 tick on a fast machine. If measurements on slow servers ask for it, `Island.push_out`,
 `Island.look` and `CarMotor.step` move to C++ first: they are small, and have tests.
 
-## What works (0.8.1)
+## What works (0.9.0)
 
 - The island: a city, seven towns, farms, forest and mountains; 500 km of roads
 - Playgrounds and trees in the greens of the suburbs, bushes everywhere by what the land is
@@ -131,6 +131,9 @@ tick on a fast machine. If measurements on slow servers ask for it, `Island.push
   In cars: drive, ride along in any seat, get in and out by the door one stands at, and pull
   out whoever sits there
 - Moving cars knock people over or kill them, and bodies fall as they were hit
+- A crash hurts the people in the cars by how hard it is and from where. They stay in their
+  seats until the car stands, dead or alive, or fly out through the windshield
+  (`server/crash.gd`)
 - Cars that are moved by their four tires: springs, weight and how high it sits by model,
   leaning, drifting, tipping over and rolling back, and tilting in the air
   (`shared/sim/car_motor.gd`; the

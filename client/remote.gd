@@ -32,6 +32,7 @@ class Sample:
 	var hp := 100
 	var slides := false
 	var glass := 0
+	var folk := -1 ## who is in a car, see Car.folks; below 0 it goes as in all traffic
 	var car := 0
 	var seat := 0
 
@@ -69,6 +70,7 @@ class Sample:
 				s.lies = b2 & 128 != 0
 				if s.lies:
 					s.rot = Protocol.get_rot(r)
+					s.folk = r.get_u8()
 					var back := s.rot * Vector3.BACK
 					s.yaw = atan2(back.x, back.z)
 				else:
@@ -126,10 +128,12 @@ var _push_at := -10000
 var _rises := 0.0
 var _doll_of := 0
 var _pushed := false
+var _thrown := false ## out through a windshield, with the speed in `_push`
 var _swims := 0.0
 var _left := -10000 ## when the driver of a car lost it
 var _in := -1 ## the car they were in when last drawn
 var _in_seat := 0
+var _came_from := 0 ## and the one they have left last
 const RUNS_AT := 3.7 ## m/s from which on somebody runs
 const WALKS_AT := 3.1 ## and below which they walk again
 var _strides := false ## they run
@@ -145,7 +149,7 @@ var _plain := false
 var smoke_due := 0.0
 var lamps: CarLights.Lamps ## while they burn, see there
 var glass := 0 ## the windows that are broken, as far as one has seen it happen
-var folk := 0 ## which seats are taken
+var folk := 0 ## which seats are taken, a bit for each, and four more for those who died there
 var loads := -1.0 ## how far they are with loading their weapon, or below 0
 var empty := false ## there was nothing left in it when they began
 var _shown := 0 ## the weapon in the mesh
@@ -347,8 +351,9 @@ func draw(plan: Island, delta: float, from: Vector3) -> void:
 ## What has knocked them over, dead or alive.
 func fell(how: Vector3, high: float) -> void:
 	_push = how
-	_push_high = high
+	_push_high = minf(high, 1.0)
 	_push_at = Time.get_ticks_msec()
+	_thrown = high > 1.0
 	if doll != null and doll.age < 0.3 and not _pushed:
 		_pushed = true
 		doll.push(how, high)
@@ -380,13 +385,20 @@ func _lies(plan: Island, delta: float, off: float) -> bool:
 			_push_high = 0.3
 			_pushed = true
 		var stride := (1.16 + 0.357 * _pace) / _tall if _pace > 1.0 else 0.0
-		doll = Ragdoll.new(Transform3D(Basis(Vector3.UP, yaw), pos), _tall, _went, stride, _phase)
-		if moves.hand_l.w > 0.6:
-			doll.put(Ragdoll.HAND_L, node.transform * Vector3(moves.hand_l.x, moves.hand_l.y, moves.hand_l.z))
-		if moves.hand_r.w > 0.6:
-			doll.put(Ragdoll.HAND_R, node.transform * Vector3(moves.hand_r.x, moves.hand_r.y, moves.hand_r.z))
-		if _pushed:
-			doll.push(_push, _push_high)
+		var from: Remote = all.get(_came_from)
+		if _thrown and _pushed and from != null and from.node != null:
+			doll = Ragdoll.new(_through_the_glass(from), _tall, _push)
+			doll.spares = from
+			doll.flail(5.0)
+		else:
+			doll = Ragdoll.new(Transform3D(Basis(Vector3.UP, yaw), pos), _tall, _went, stride, _phase)
+			if moves.hand_l.w > 0.6:
+				doll.put(Ragdoll.HAND_L, node.transform * Vector3(moves.hand_l.x, moves.hand_l.y, moves.hand_l.z))
+			if moves.hand_r.w > 0.6:
+				doll.put(Ragdoll.HAND_R, node.transform * Vector3(moves.hand_r.x, moves.hand_r.y, moves.hand_r.z))
+			if _pushed:
+				doll.push(_push, _push_high)
+		_thrown = false
 		_doll_of = last.spawns
 		_rises = 0.0
 	if doll == null:
@@ -416,6 +428,14 @@ func _lies(plan: Island, delta: float, off: float) -> bool:
 	return true
 
 
+## Head first, and the hips where the windshield was.
+func _through_the_glass(of: Remote) -> Transform3D:
+	var pane: PackedVector3Array = CarGlass.panes(of.model)[CarGlass.WINDSCREEN]
+	var at := (pane[0] + pane[2]) * 0.5 + Vector3((0.4 if _in_seat % 2 == 1 else -0.4) * CarDB.HALF_WIDE[of.model], 0.02, 0.0)
+	var lies := Basis(Vector3.RIGHT, -1.42)
+	return of.node.transform * Transform3D(lies, at - lies.y * BodyMoves.HIPS * _tall)
+
+
 func _draw_person(plan: Island, delta: float, from: Vector3) -> void:
 	var up := alive()
 	if last.car != _in or last.car != 0 and moves.car == null:
@@ -425,7 +445,9 @@ func _draw_person(plan: Island, delta: float, from: Vector3) -> void:
 	_in = last.car
 	_in_seat = last.seat
 	if moves.car != null:
-		if up and moves.car.node != null and not moves.car._plain and _ride(delta, from):
+		if (up or last.car != 0) and moves.car.node != null and not moves.car._plain and _ride(delta, from):
+			_stood_there = true
+			_went = moves.car.vel if moves.car != null else Vector3.ZERO
 			return
 		moves.car = null
 	node.visible = last.car == 0
@@ -556,9 +578,12 @@ func _change_over(up: bool) -> void:
 	var first := _in == -1
 	if last.car != 0:
 		var to: Remote = all.get(last.car)
-		if to == null or to.node == null or not up:
+		if to == null or to.node == null:
 			return
 		if moves.car == to and not moves._leaves:
+			return
+		if not up:
+			moves.sit(to, last.seat)
 			return
 		# Where they were drawn last: by now they are where the car is.
 		var stood := node.position
@@ -569,10 +594,14 @@ func _change_over(up: bool) -> void:
 		start.at = to.node.transform.affine_inverse() * stood + Vector3(0, BodyMoves.HIPS, 0)
 		start.yaw = node.rotation.y - to.yaw
 		# Whoever sat at the wheel a moment ago is dragged out.
-		moves.get_in(to, last.seat, start, last.seat == 0 and (to.folk & 1 != 0 or Time.get_ticks_msec() - to._left < 700), not _taken(to, last.seat ^ 1))
+		moves.get_in(to, last.seat, start, to.folk >> last.seat & 17 != 0 or last.seat == 0 and Time.get_ticks_msec() - to._left < 700, \
+				not _taken(to, last.seat ^ 1) and to.folk >> (last.seat ^ 1) & 17 == 0)
 		return
-	var of: Remote = all.get(out_of if first else _in)
-	if of != null and of.node != null and not of._plain and up and of._stood and pos.distance_squared_to(of.pos) < 49.0:
+	_came_from = out_of if first else _in
+	var of: Remote = all.get(_came_from)
+	if of != null and first and (not up or last.down): # whoever falls out of a car was in it until now
+		_stood_there = true
+	if of != null and of.node != null and not of._plain and up and not last.down and of._stood and pos.distance_squared_to(of.pos) < 49.0:
 		var side := signf((of.node.transform.affine_inverse() * pos).x)
 		moves.get_out(of, _in_seat, side if side != 0.0 else -1.0)
 		of.still = 0
@@ -591,6 +620,8 @@ static func _taken(in_it: Remote, seat_: int) -> bool:
 
 func _ride(delta: float, from: Vector3) -> bool:
 	var c := moves.car
+	if not alive():
+		moves.slump(delta)
 	if not moves.settled():
 		if not moves.with_car(delta, pos, yaw, _tall):
 			return false
@@ -643,13 +674,13 @@ func _draw_car(plan: Island, delta: float, from: Vector3) -> void:
 		_tell(&"folk_skin", Vector4(skin.r, skin.g, skin.b, fmod(eid * 0.382, 1.0)))
 
 
-## Who can be seen in it: `players` says who of them sits where. In all other cars that
-## are driven there is somebody, and in some a passenger.
+## Who can be seen in it besides `players`, which says who of them sits where. In traffic
+## there is somebody in every car, and in some a passenger.
 func seat(players: Array) -> void:
 	var before := folk
 	_seat(players)
 	if folk != before:
-		if before & 1 and folk & 1 == 0:
+		if before & 17 and folk & 17 == 0:
 			_left = Time.get_ticks_msec()
 		still = 0
 		if node != null and not _plain:
@@ -660,6 +691,8 @@ func _seat(players: Array) -> void:
 	folk = 0
 	if last == null or last.flags & Protocol.V_DEAD:
 		return
-	if players.is_empty() and last.flags & Protocol.V_DRIVEN:
+	if last.folk >= 0:
+		folk = last.folk
+	elif players.is_empty() and last.flags & Protocol.V_DRIVEN:
 		folk = CarDB.company(eid, model)
 	# Players are drawn as themselves.

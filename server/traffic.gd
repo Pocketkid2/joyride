@@ -33,7 +33,8 @@ func _init(p_game: GameServer) -> void:
 
 func step(dt: float) -> void:
 	for car in cars:
-		_step_car(car, dt)
+		if car.mode == Car.LANE: # and has not just been hit: then it goes where that sends it
+			_step_car(car, dt)
 	for k in range(cars.size() - 1, -1, -1):
 		if cars[k].mode != Car.LANE or cars[k].gone:
 			cars.remove_at(k)
@@ -288,6 +289,7 @@ func _spawn(l: RoadGraph.Lane, s: float) -> Car:
 	_place(car)
 	cars.append(car)
 	game.add(car)
+	car.folk = CarDB.company(car.eid, car.st.model)
 	return car
 
 

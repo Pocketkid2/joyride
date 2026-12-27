@@ -32,7 +32,8 @@ const S_PANES := 32 ## u8 1 if they break now, 2 if they were broken before, 0 i
 const S_FLY := 33 ## a grenade or a rocket, at its start or knocked off its way, see Flyer
 const S_SWING := 34 ## u16 who, u8 weapon: begins to strike or to throw
 const S_WEARS := 36 ## u16 who, u64 what they have bought to wear, see Outfit
-const S_FALL := 35 ## u16 who has died or been knocked over, direction and strength of what hit them, u8 how high up of 255
+const S_FALL := 35 ## u16 who has died or been knocked over, direction and strength of what hit them, u8 how high up of 254, or THROWN
+const THROWN := 255 ## in place of how high up: out of their car through the windshield, and this fast
 const LIES := -128 ## sent as how far somebody looks up who lies on the ground, but will get up again
 
 enum { PERSON, CAR, CRATE } ## kinds of entity: the lowest two bits of their flags

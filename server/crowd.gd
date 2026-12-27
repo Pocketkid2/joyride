@@ -28,6 +28,8 @@ func step(dt: float) -> void:
 		if p.st.down > 0.0:
 			if game.tumble(p, dt) and p.way != Person.AWAY: # and from wherever that was to the next corner
 				_go(p, p.to_corner ^ 3, p.to_corner)
+		elif p.st.swims:
+			_swim(p, dt)
 		else:
 			_walk(p, dt)
 	for k in range(walkers.size() - 1, -1, -1):
@@ -75,6 +77,35 @@ func _walk(p: Person, dt: float) -> void:
 		p.st.yaw = atan2(-p.st.vel.x, -p.st.vel.z)
 	p.pos = p.st.pos
 	p.yaw = p.st.yaw
+
+
+## Whoever has ended up in the water makes for the nearest land.
+func _swim(p: Person, dt: float) -> void:
+	p.scared = maxf(p.scared - dt, 0.0)
+	p.idle -= dt
+	if p.idle <= 0.0:
+		p.idle = 2.0
+		p.a = _shore(p.st.pos)
+	var cmd := InputCmd.new()
+	cmd.yaw = atan2(-p.a.x, -p.a.z)
+	cmd.move_y = 127
+	cmd.buttons = InputCmd.JUMP
+	cmd.quantize()
+	FootMotor.step(p.st, cmd, game.plan, dt)
+	p.pos = p.st.pos
+	p.yaw = p.st.yaw
+	if not p.st.swims and p.st.grounded:
+		p.idle = 0.0
+		make_off(p)
+
+
+func _shore(at: Vector3) -> Vector3:
+	for off: float in [4.0, 8.0, 15.0, 30.0, 60.0, 120.0]:
+		for k in 16:
+			var way := Vector3.RIGHT.rotated(Vector3.UP, k * TAU / 16.0)
+			if game.plan.ground(at.x + way.x * off, at.z + way.z * off, at.y + 2.0).y != Island.WATER:
+				return way
+	return Vector3.RIGHT
 
 
 ## Before stepping into a road: is it not yet time?
@@ -222,13 +253,13 @@ func spawn(at: Vector3, look: int, from: Car = null, seat := 0) -> Person:
 	return p
 
 
-## Whoever is in a car of the traffic leaves it and runs for the nearest pavement.
+## Whoever can leaves a car of the traffic and runs for the nearest pavement.
 ## `dragged` if somebody pulls the driver out, which they do not walk away from as fast.
 func bail_out(from: Car, dragged := false) -> void:
-	var there := CarDB.company(from.eid, from.st.model)
 	for seat in 4:
-		if there >> seat & 1:
+		if from.folk >> seat & 1:
 			_flee(from, seat, dragged and seat == 0)
+	from.folk = 0
 
 
 func _flee(from: Car, seat: int, dragged: bool) -> void:
@@ -239,9 +270,16 @@ func _flee(from: Car, seat: int, dragged: bool) -> void:
 		var on := at + (at - from.pos).slide(Vector3.UP).normalized() * 0.9
 		if game.plan.push_out(on.x, on.z, 0.34, at.y + 0.5, at.y + 1.7).distance_to(Vector2(on.x, on.z)) < 0.05:
 			at = Vector3(on.x, maxf(game.plan.ground(on.x, on.z, at.y + 0.6).x, at.y - 0.6), on.z)
-	var p := spawn(at, from.driver_look if seat == 0 else hash(from.driver_look + seat) & 0xFFFF, from, seat)
+	var p := spawn(at, from.look_of(seat), from, seat)
+	p.st.health = maxi(ActorState.MAX_HEALTH - int(from.harm[seat]), 1)
 	if dragged:
 		p.out_until += int(GameServer.DRAG * 0.5 * GameServer.RATE)
+	make_off(p)
+
+
+## Frightened, and away from here: to the nearest pavement, if there is one.
+func make_off(p: Person) -> void:
+	var at := p.st.pos
 	p.scared = 9.0
 	p.scare_from = at
 	var best := -1

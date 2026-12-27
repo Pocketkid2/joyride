@@ -41,12 +41,14 @@ func report(p: ServerPlayer, how_bad: float, at: Vector3, seen_from: float, most
 func drive(dt: float) -> void:
 	for car in cars:
 		if car.cmd != null and not car.st.dead:
+			var was := car.st.vel
 			CarMotor.step(car.st, car.cmd, game.plan, dt)
 			car.st.snap()
 			car.pos = CarMotor.foot(car.st)
 			car.yaw = car.st.yaw
 			if car.st.bump > 5.0:
 				game.damage_car(car, car.st.bump * 0.5, null)
+				game.crash.jolt(car, was)
 
 
 ## Twenty times a second: what they are up to.
@@ -65,7 +67,21 @@ func step(dt: float) -> void:
 			officers.remove_at(k)
 
 
+## Nobody is left who could drive it: it stays where it is, and others come.
+func lose(car: Car) -> void:
+	if car.mode != Car.POLICE:
+		return
+	car.mode = Car.LOOSE
+	car.target = null
+	car.cmd = null
+	car.left_at = game.tick
+	game._let_loose(car)
+
+
 func _mind(car: Car, dt: float) -> void:
+	if car.folk == 0 and car.officer == null:
+		lose(car)
+		return
 	var t := car.target
 	if t != null and (not game.players.has(t.peer) or t.level() == 0 or not t.body.st.alive):
 		car.target = null
@@ -106,39 +122,52 @@ func _mind(car: Car, dt: float) -> void:
 	if off < 17.0 and (on_foot or slow) and not t.body.st.swims:
 		car.cmd.move_y = -127 if car.st.vel.dot(car.st.forward()) > 1.0 else 0
 		if car.st.vel.length() < 2.5:
-			_get_out(car, t)
+			_get_out(car)
 
 
-func _get_out(car: Car, t: ServerPlayer) -> void:
+func _get_out(car: Car) -> void:
+	var o := officer_of(car, game.beside(car, -1.0), true)
+	o.out_until = game.tick + int(GameServer.GET_OUT * GameServer.RATE)
+	o.st.health = maxi(ActorState.MAX_HEALTH - int(car.harm[0]), 1)
+	car.folk = 0
+
+
+## Whoever has sat in a patrol car until now.
+func officer_of(car: Car, at: Vector3, lives: bool) -> Person:
 	var o := Person.new()
 	o.role = Person.OFFICER
 	o.look = 7
-	o.beat = car
-	o.target = t
 	o.st.owned = 3
-	o.st.pos = game.beside(car, -1.0)
+	o.st.pos = at
 	o.st.yaw = car.yaw
-	o.pos = o.st.pos
+	o.pos = at
 	o.yaw = o.st.yaw
 	o.out_of = car.eid
-	o.out_until = game.tick + int(GameServer.GET_OUT * GameServer.RATE)
 	o.trigger = 1.0
-	car.officer = o
-	officers.append(o)
+	if lives:
+		o.beat = car
+		o.target = car.target
+		car.officer = o
+		officers.append(o)
+	else:
+		game.bodies.append(o)
 	game.add(o)
+	return o
 
 
 func _officer(o: Person, dt: float) -> void:
+	if o.st.down > 0.0 and o.car == null:
+		game.tumble(o, dt)
+		return
 	if o.gets_out(game.tick):
 		return
 	if o.car != null: # gets in again
 		if game.tick >= o.out_until or o.car.gone or o.car.mode != Car.POLICE:
 			if o.car.officer == o:
 				o.car.officer = null
+				o.car.folk = 1
+				o.car.harm[0] = ActorState.MAX_HEALTH - o.st.health
 			game.remove(o)
-		return
-	if o.st.down > 0.0:
-		game.tumble(o, dt)
 		return
 	var t := o.target
 	var over := t == null or not game.players.has(t.peer) or t.level() == 0 or not t.body.st.alive
@@ -312,6 +341,7 @@ func _send(p: ServerPlayer) -> void:
 		car.mode = Car.POLICE
 		car.st.model = CarDB.POLICE
 		car.paint = 2
+		car.folk = 1
 		CarMotor.put(car.st, game.plan, at, l.heading(s))
 		car.st.vel = ahead * minf(l.limit * 1.2, 24.0)
 		car.pos = at

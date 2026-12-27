@@ -11,7 +11,11 @@ var mode := LOOSE
 var st := CarState.new()
 var paint := 0
 var health := 100.0
-var riders: Array[Person] = [null, null, null, null]
+var riders: Array[Person] = [null, null, null, null] ## the players in it
+var folk := 0 ## seats on which somebody else sits, a bit for each: who drives in traffic, or an officer
+var slain := 0 ## and on which somebody sits who died there
+var harm := PackedFloat32Array([0, 0, 0, 0]) ## what those have been through; at 100 they are dead
+var struck := 0 ## when it was knocked out of the traffic
 var horn := false
 var lights := AUTO ## headlights: when it is dark, unless somebody wants it otherwise
 var glass := 0 ## which windows are broken, see CarGlass
@@ -23,6 +27,7 @@ var last_hit_by: ServerPlayer = null
 var touched := false ## a player has driven it
 
 var _was_glass := 0
+var _was_folk := 0
 var _past_vel := PackedVector3Array() ## see Ent.seen_at
 var _seen := CarState.new()
 var _was_health := 100.0
@@ -66,8 +71,9 @@ func awake() -> bool:
 ## that nothing has changed was a third of the server's work. Now and then it is done
 ## all the same, should anything ever be missing from this list.
 func rests(turn: int) -> bool:
-	if mode != LOOSE or horn or st.brakes or glass != _was_glass or health != _was_health or awake():
+	if mode != LOOSE or horn or st.brakes or glass != _was_glass or folks() != _was_folk or health != _was_health or awake():
 		_was_glass = glass
+		_was_folk = folks()
 		_was_health = health
 		same = 0
 		return false
@@ -104,20 +110,30 @@ func stand_on(plan: Island) -> void:
 	st.lie(Quaternion(CarMotor.stand(plan, st.pos, st.yaw, st.model)))
 
 
-## Whether somebody drives it. An officer who got out does not.
+## Whether somebody drives it. An officer who got out does not, nor does anybody dead.
 func driven() -> bool:
-	return riders[0] != null or mode == LANE or mode == POLICE and officer == null
+	return riders[0] != null and riders[0].st.alive or mode == LANE or folk & 1 != 0
+
+
+## Who is in it besides players: the living in the lower four bits, the dead in the upper.
+func folks() -> int:
+	return folk | slain << 4
 
 
 ## Not all of them switch their lights on at the same moment.
 func lit() -> bool:
-	if st.dead or not driven():
+	if st.dead or not driven() and slain & 1 == 0 and riders[0] == null: # nobody else switches them off
 		return false
 	return dark > 0.1 + 0.8 * fmod(eid * 0.618, 1.0) * float(mode == LANE) if lights == AUTO else lights == ON
 
 
-## The seat somebody gets who stands there, or -1. Whoever sits at the wheel of a car in
-## traffic does not count: they get out.
+## What whoever sits there wears, see Person.look.
+func look_of(seat: int) -> int:
+	return driver_look if seat == 0 else hash(driver_look + seat) & 0xFFFF
+
+
+## The seat somebody gets who stands there, or -1. Only players keep theirs: whoever else
+## sits in it gets out, or is pulled out.
 func seat_from(at: Vector3) -> int:
 	var free := 0
 	for k in 4:
@@ -153,5 +169,6 @@ func pack(w: StreamPeerBuffer) -> void:
 	else:
 		w.put_u8(steer | 128)
 		Protocol.put_rot(w, st.rot)
+		w.put_u8(folks())
 	w.put_16(clampi(roundi(st.vel.x * 200.0), -32767, 32767))
 	w.put_16(clampi(roundi(st.vel.z * 200.0), -32767, 32767))

@@ -43,6 +43,7 @@ var graph: RoadGraph
 var traffic: Traffic
 var crowd: Crowd
 var police: Police
+var crash: Crash
 var runs: Runs
 var ledger: Ledger
 var tick := 0
@@ -83,6 +84,7 @@ func _ready() -> void:
 	graph = RoadGraph.new(plan)
 	traffic = Traffic.new(self)
 	crowd = Crowd.new(self)
+	crash = Crash.new(self)
 	police = Police.new(self)
 	runs = Runs.new(self)
 	if keeps_ledger:
@@ -156,10 +158,11 @@ func step() -> void:
 	_moving = up
 	_stirred = up.duplicate()
 	for car in _moving:
-		if car.riders[0] == null or car.riders[0].owner == null or car.riders[0].owner.starved > 20:
-			CarMotor.step(car.st, _idle, plan, DT)
+		if car.riders[0] == null or not car.riders[0].st.alive or car.riders[0].owner == null or car.riders[0].owner.starved > 20:
+			var was := car.st.vel
+			CarMotor.step(car.st, crash.pedals(car), plan, DT)
 			car.st.snap()
-			_after_car(car)
+			_after_car(car, was)
 	_collide_cars()
 	_run_over()
 	_fly()
@@ -172,6 +175,7 @@ func step() -> void:
 			t1 = _spent("traffic", t1)
 		2:
 			crowd.step(NetConfig.SLOW_DT)
+			crash.step(NetConfig.SLOW_DT)
 			t1 = _spent("crowd", t1)
 			# Each player has a turn four times a second, and at once who has only just come.
 			var turn := tick / NetConfig.SNAPSHOT_INTERVAL
@@ -379,8 +383,13 @@ func car_near(at: Vector3, reach: float) -> Car:
 
 func _run_player(p: ServerPlayer) -> void:
 	var b := p.body
-	if not b.st.alive and tick >= p.respawn_tick:
-		_spawn(p, plan.clinics)
+	if not b.st.alive:
+		if tick >= p.respawn_tick:
+			_leave_car(b)
+			_spawn(p, plan.clinics)
+		elif b.car != null: # along with it
+			PlayerSim.ride(b.st, b.car.st)
+			b.pos = b.st.pos
 	var cmd := p.take_command()
 	if cmd == null:
 		return
@@ -407,16 +416,20 @@ func _run_command(p: ServerPlayer, cmd: InputCmd) -> void:
 				those.append(car)
 	var car := p.body.car
 	var winds := st.wind
+	var was := car.st.vel if car != null else Vector3.ZERO
+	var drives := car != null and st.seat == 0 and st.alive
 	var shot := PlayerSim.step(st, car.st if car != null else null, cmd, plan, DT, around)
 	p.last_seq = cmd.seq
 	p.last_cmd = cmd
 	p.body.pos = st.pos
 	p.body.yaw = st.yaw
-	if car != null and st.seat == 0:
+	if drives:
 		car.horn = cmd.buttons & InputCmd.HORN != 0
 		if fresh & InputCmd.LIGHTS:
 			car.lights = Car.OFF if car.lit() else Car.ON
-		_after_car(car)
+		_after_car(car, was)
+		if p.body.car != car: # and that was the end of the drive
+			return
 	if not st.alive:
 		return
 	if st.bump > 0.0 and tick - p.body.run_over > 30:
@@ -430,17 +443,20 @@ func _run_command(p: ServerPlayer, cmd: InputCmd) -> void:
 		w.put_u16(p.body.eid)
 		w.put_u8(st.slot)
 		_tell_near(st.pos, NetConfig.SEE_PEOPLE, w.data_array, false, p)
-	if fresh & InputCmd.USE:
+	if st.down > 0.0:
+		pass # nobody opens a door, or takes anything, while they lie there
+	elif fresh & InputCmd.USE:
 		_use(p)
 	elif car != null and st.seat != 0 and fresh & InputCmd.JUMP:
 		_move_over(p)
-	if fresh & InputCmd.TAKE:
+	if fresh & InputCmd.TAKE and st.down <= 0.0:
 		runs.take(p)
 	if shot != null:
 		_shoot(p, shot, cmd)
 
 
-func _after_car(car: Car) -> void:
+## A car has moved by itself for a tick. `was` is how fast it went before that.
+func _after_car(car: Car, was: Vector3) -> void:
 	car.pos = CarMotor.foot(car.st)
 	car.yaw = car.st.yaw
 	if car.st.bump > 3.5:
@@ -448,6 +464,7 @@ func _after_car(car: Car) -> void:
 		_crack(car, car.st.bump)
 		_through_panes(car)
 		damage_car(car, (car.st.bump - 3.0) * 1.5, null)
+		crash.jolt(car, was)
 
 
 func _spawn(p: ServerPlayer, at: PackedVector3Array) -> void:
@@ -508,16 +525,18 @@ func _use(p: ServerPlayer) -> void:
 		car.target = null
 		_let_loose(car)
 		police.report(p, 36.0, b.st.pos, 60.0, 2)
-	elif car.mode == Car.LANE:
-		traffic.let_go(car)
-		_let_loose(car)
-		crowd.bail_out(car, seat == 0)
-		if seat == 0:
-			takes += DRAG # the driver has to be pulled out by that door first
+	elif car.mode == Car.LANE or car.folk != 0:
+		if car.folk >> seat & 1:
+			takes += DRAG # they have to be pulled out by that door first
+		crash.knock_loose(car)
+		crowd.bail_out(car, car.folk >> seat & 1 and seat == 0)
 		crowd.scare(car.pos, 14.0)
 		police.report(p, 10.0, b.st.pos, 45.0, 1)
 	elif not car.touched and car.riders[0] == null:
 		police.report(p, 6.0, b.st.pos, 30.0, 1)
+	if car.slain >> seat & 1:
+		crash.haul_out(car, seat)
+		takes = GET_IN + DRAG
 	car.touched = true
 	car.riders[seat] = b
 	_stir(car)
@@ -587,13 +606,13 @@ func _collide_cars() -> void:
 			var to := (b.pos - a.pos).normalized()
 			var ran_into := a.st.vel.dot(to) >= -b.st.vel.dot(to) # rather than the other way round
 			var fixed := b.mode == Car.LANE and hit < 4.5
+			var was_a := a.st.vel
+			var was_b := b.st.vel
 			var into := CarMotor.collide(a.st, b.st, fixed)
 			if into <= 0.0:
 				continue
-			if b.mode == Car.LANE and into > 4.0:
-				traffic.let_go(b)
-				_let_loose(b)
-				crowd.bail_out(b)
+			if into > 4.0:
+				crash.knock_loose(b)
 			a.pos = a.st.pos
 			b.pos = b.st.pos
 			_stir(b)
@@ -606,6 +625,8 @@ func _collide_cars() -> void:
 			var pb := b.riders[0].owner if b.riders[0] != null else null
 			damage_car(a, (into - 1.5) * 1.3, pb)
 			damage_car(b, (into - 1.5) * 1.8, pa)
+			crash.jolt(a, was_a, null if ran_into else pb)
+			crash.jolt(b, was_b, pa if ran_into else null)
 			if into > 4.0 and (pa != null or pb != null):
 				crowd.scare(a.pos, 12.0)
 				var by := pa if ran_into else pb
@@ -679,7 +700,7 @@ func _tell_fall(who: Person) -> void:
 	w.put_u16(who.eid)
 	var push := who.shoved if tick - who.shoved_at < 3 else Vector3.ZERO
 	Protocol.put_dir(w, (push / 40.0).limit_length(1.0))
-	w.put_u8(clampi(int(who.shoved_high * 255.0), 0, 255))
+	w.put_u8(clampi(int(who.shoved_high * 254.0), 0, 254) if who.shoved_high < Person.THROWN else Protocol.THROWN)
 	_tell_near(who.pos, NetConfig.SEE_PEOPLE + 30.0, w.data_array, true)
 
 
@@ -707,12 +728,9 @@ func _explode(car: Car) -> void:
 	car.glass = 255
 	car.left_at = tick
 	var by := car.last_hit_by
-	if car.mode == Car.LANE:
-		traffic.let_go(car)
-		_let_loose(car)
-	elif car.mode == Car.POLICE:
-		car.mode = Car.LOOSE
-		_let_loose(car)
+	crash.knock_loose(car)
+	if car.mode == Car.POLICE:
+		police.lose(car)
 		if by != null:
 			police.report(by, 22.0, car.pos, 120.0, 4)
 	var at := car.pos + Vector3(0, 0.8, 0)
@@ -721,6 +739,7 @@ func _explode(car: Car) -> void:
 			_leave_car(rider)
 			rider.shove(tick, Vector3(_rng.randf_range(-3, 3), 6.0, _rng.randf_range(-3, 3)), 1.0)
 			hurt(rider, 500.0, by, at)
+	crash.burst(car, by)
 	_blast(at, Flyer.CAR, 0, by, car)
 
 
@@ -754,10 +773,8 @@ func _blast(at: Vector3, size: int, num: int, by: ServerPlayer, but: Car = null)
 					_tell_fall(who)
 		elif e is Car:
 			var car: Car = e
-			if car.mode == Car.LANE and share > 0.2:
-				traffic.let_go(car)
-				_let_loose(car)
-				crowd.bail_out(car)
+			if share > 0.2:
+				crash.knock_loose(car)
 			if car.mode == Car.LOOSE and share > 0.1:
 				var light := share / sqrt(CarDB.MASS[car.st.model])
 				car.st.vel += push * 9.0 * light + Vector3(0, 4.5 * light, 0)
@@ -778,6 +795,7 @@ func _burn(dt: float) -> void:
 					if rider != null:
 						_leave_car(rider)
 						rider.st.pos.y = Island.WATER_Y - FootMotor.FLOAT
+				crash.sink(car)
 		elif car.health < 25.0:
 			damage_car(car, 3.5 * dt / CarDB.TOUGH[car.st.model], null)
 
@@ -1147,7 +1165,7 @@ func _die(who: Person, by: ServerPlayer) -> void:
 	who.dead_since = tick
 	who.st.down = 0.0
 	_tell_fall(who)
-	if who.car != null:
+	if who.car != null and who.owner == null: # a player stays in the seat, until they wake up elsewhere
 		_leave_car(who)
 	if who.role == Person.OFFICER:
 		if who.beat != null:
