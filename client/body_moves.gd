@@ -83,6 +83,17 @@ var _leaves := false
 var _dragged := false ## out of the car, by somebody at the same door
 var _door := 0
 var _side := -1.0
+var raised := 0.0 ## how far a weapon is up in a car, or how far they are out of its window
+var lefty := false ## they hold it in the left hand
+var head := Vector3.ZERO ## how far that is turned to the left then, and up, and where the knees point
+var _is_out := false
+var _aims_at := Vector3.FORWARD ## as the car has it
+var _shows := Vector3.FORWARD ## where they hold the weapon: there, if the car is not in the way
+var _dodges := Vector2.ZERO ## how far beside that and over it they hold the weapon, because their car is in the way
+var _wants := Vector2.ZERO
+var _looked := 0.0 ## seconds until they look again how far that has to be
+var _fist := Vector3.ZERO
+var _armed := 0 ## with what
 var _slump := 0.0 ## how far they have sunk forward: that is how one sits there dead
 
 var _blow := -1.0 ## seconds since the last punch, below 0 if there is none
@@ -198,8 +209,13 @@ static func sitting(m: int, seat_: int) -> Pose:
 	var p := Pose.new()
 	p.at = at + Vector3(0, 0.10, 0.02)
 	p.chest = Vector4(-0.20 if seat_ < 2 else -0.07, 0.0, 0.0, 0.08) # behind, the roof comes down
-	p.foot_l = Vector3(at.x - 0.11, low, at.z - 0.44)
-	p.foot_r = Vector3(at.x + 0.11, low, at.z - 0.44)
+	var out := absf(at.x) + 0.11
+	if seat_ < 2 and at.z - 0.69 < CarKit.WHEEL_R[m] + CarKit.WELL - CarDB.BASE[m] * 0.5: # beside the front wheel
+		out = minf(out, CarDB.HALF_WIDE[m] - CarKit.DEEP - 0.06)
+	var side := signf(at.x)
+	var feet := [Vector3(side * minf(absf(at.x) - 0.11, out - 0.17), low, at.z - 0.44), Vector3(side * out, low, at.z - 0.44)]
+	p.foot_l = feet[0 if side > 0.0 else 1]
+	p.foot_r = feet[1 if side > 0.0 else 0]
 	p.left = 1.0
 	p.right = 1.0
 	if seat_ == 0:
@@ -526,6 +542,168 @@ func with_car(delta: float, at: Vector3, yaw: float, tall: float) -> bool:
 	return true
 
 
+## Shoots out of the car: after with_car, for as long as something is raised. `dir` is where
+## to, as the car has it. See CarAim for where hand and body are.
+func shoot(delta: float, slot: int, aims: bool, dir: Vector3, loads: float, empty: bool, tall: float) -> void:
+	var m := car.model
+	if aims:
+		_aims_at = dir
+		if raised == 0.0:
+			_armed = slot
+			_is_out = CarAim.leans(slot, seat)
+	var way := CarAim.way(m, seat, _armed, _aims_at)
+	_looked -= delta
+	if not way.blocked:
+		_wants = Vector2.ZERO
+	elif _looked <= 0.0 or _wants == Vector2.ZERO:
+		_looked = 0.1
+		var at := CarAim.holds(m, seat, _armed, _aims_at)
+		_wants = Vector2(wrapf(atan2(-at.x, -at.z) - atan2(-_aims_at.x, -_aims_at.z), -PI, PI), asin(clampf(at.y, -1.0, 1.0)) - asin(clampf(_aims_at.y, -1.0, 1.0)))
+	_dodges = _dodges.lerp(_wants, 1.0 - exp(-14.0 * delta)) if raised > 0.0 else _wants
+	_shows = _aims_at
+	if _dodges.length() > 0.01:
+		_shows = Vector3.FORWARD.rotated(Vector3.RIGHT, asin(clampf(_aims_at.y, -1.0, 1.0)) + _dodges.y).rotated(Vector3.UP, atan2(-_aims_at.x, -_aims_at.z) + _dodges.x)
+		way = CarAim.way(m, seat, _armed, _shows)
+	if CarAim.leans(_armed, seat): # over door and roof they do not get it any lower: then the elbows are in the way
+		_shows.y = maxf(_shows.y, -0.30 * smoothstep(0.15, 0.35, _shows.x * (1.0 if seat % 2 == 1 else -1.0)))
+	if raised == 0.0:
+		lefty = way.left
+		_fist = way.hand
+	var to := 1.0 if aims else 0.0
+	if aims and slot != _armed:
+		if CarAim.leans(slot, seat) == _is_out:
+			_armed = slot
+		else: # in again first
+			to = 0.0
+	if not _is_out and way.left != lefty: # over to the other hand
+		to = minf(to, 0.3)
+		if raised <= 0.31:
+			lefty = way.left
+			_fist = way.hand
+	raised = move_toward(raised, to, delta / CarAim.TAKES[int(_is_out)] * (1.0 if to > raised else 1.8))
+	_fist = _fist.lerp(way.hand, 1.0 - exp(-16.0 * delta))
+	var sits := sitting(m, seat)
+	hips = Vector4.ZERO
+	if _is_out:
+		_lean_out(delta, aims and to > 0.0, sits, loads, empty, tall)
+	else:
+		_reach_out(delta, aims, sits, loads, empty, tall)
+
+
+func _reach_out(delta: float, aims: bool, sits: Pose, loads: float, empty: bool, tall: float) -> void:
+	var over := Vector3(-1.0 if lefty else 1.0, 1, 1)
+	var dir := _shows * over
+	var yaw := GunHold.around(dir)
+	var up := smoothstep(0.35, 1.0, raised)
+	var twist := clampf(0.10 + yaw * (0.46 if yaw < 0.0 else 0.7), -1.35, 0.6)
+	# As far as the arm is too short, the body goes along.
+	var turned := Basis(Vector3.UP, twist)
+	var from := sits.at * over + Vector3(0, 0.09, 0) * tall + turned * Vector3(0.185, 0.39, 0) * tall
+	# Out of the window the elbow goes over the edge of the door, as far as the roof lets them
+	# sit up, and the arm is nearly straight.
+	var lift := 0.0
+	var least := 0.0
+	if _fist.x * (1.0 if seat % 2 == 1 else -1.0) > CarAim.opening(car.model, seat).x:
+		var roof := CarKit.top_at(car.model, sits.at.z / CarDB.HALF_LONG[car.model] * 0.5 + 0.5)
+		lift = clampf(minf(CarAim.opening(car.model, seat).y + 0.16, roof - 0.37) - from.y, 0.0, 0.16) * up
+		least = -0.10
+	from.y += lift
+	var way := _fist * over - dir * 0.06 - from
+	var short := way.normalized() * clampf(way.length() - 0.50 * tall, least, 0.30)
+	var at := sits.at + (Vector3(short.x * 0.45, maxf(short.y, 0.0) * 0.3, short.z * 0.4) * over + Vector3(0, 0, -0.03)) * up + Vector3(0, lift, 0)
+	var side := -clampf(short.x * 1.3, -0.35, 0.35)
+	var bent := clampf(-short.z * 1.2 - short.y * 0.5, -0.10, 0.45)
+	place = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * tall), at - Vector3(0, HIPS, 0) * tall)
+	_legs(sits, at, tall)
+	var mine := place.affine_inverse()
+	hold.from_seat(self, delta, _armed, aims, raised, (mine * _fist) * over, dir, (mine * (sits.hand_l if lefty else sits.hand_r)) * over, (mine * (sits.hand_r if lefty else sits.hand_l)) * over,
+			Vector4(0.02 + bent, twist, side, 0.0), loads, empty, lefty)
+	head = Vector3(clampf(atan2(-_shows.x, -_shows.z), -1.9, 1.9) * up, clampf(asin(_shows.y), -0.7, 0.7) * up, 0.0)
+
+
+## Out of the window with head and shoulders first, until they sit in it. On the way they
+## turn to the window and lie flat, so that they fit between the door and the roof.
+func _lean_out(delta: float, aims: bool, sits: Pose, loads: float, empty: bool, tall: float) -> void:
+	var m := car.model
+	var s := 1.0 if seat % 2 == 1 else -1.0
+	var k := smoothstep(0.0, 1.0, raised)
+	var how := CarLean.of(m, seat, _armed, _shows)
+	var end := CarAim.sill(m, seat) + Vector3(how.x * s, how.y, 0)
+	var turn := CarAim.turn_out(seat, _shows, how.z)
+	var pane := CarAim.own_pane(m, seat)
+	var at := sits.at.lerp(end, k)
+	var tilt := how.z * k
+	if pane >= 0 and raised < 1.0:
+		var p: PackedVector3Array = CarGlass.panes(m)[pane]
+		var mid := Vector3(lerpf(p[0].x, p[2].x, 0.4), lerpf(p[0].y, p[2].y, 0.5), end.z) # of the window
+		var a := Vector4(sits.at.x, sits.at.y, sits.at.z, 0.0)
+		var first := _lies(mid, s, 1.20, 0.60 * tall) # head and shoulders are there
+		var then := _lies(mid, s, 0.9, 0.10 * tall) # and the belly
+		first.z = lerpf(sits.at.z, end.z, 0.7)
+		var now := _along(a, first, then, Vector4(end.x, end.y, end.z, how.z), raised)
+		at = Vector3(now.x, now.y, now.z)
+		at.y -= 0.09 * sin(PI * minf(raised / 0.42, 1.0)) # the head goes down before they get up
+		at.y += 0.07 * sin(PI * clampf((raised - 0.62) / 0.38, 0.0, 1.0)) # and the legs up over the door
+		tilt = now.w
+		var out := -PI * 0.5 * s
+		turn = _along(Vector4.ZERO, Vector4(out, 0, 0, 0), Vector4(lerpf(out, turn, 0.12), 0, 0, 0), Vector4(turn, 0, 0, 0), raised).x
+	else:
+		turn *= smoothstep(0.35, 1.0, k)
+	var b := Basis(Vector3.BACK, -s * tilt) * Basis(Vector3.UP, turn)
+	place = Transform3D(b.scaled_local(Vector3.ONE * tall), at - b.y * HIPS * tall)
+	_legs(sits, at, tall)
+	chest = Vector4.ZERO
+	turn_l = Vector4.ZERO
+	turn_r = Vector4.ZERO
+	hand_l = Vector4.ZERO
+	hand_r = Vector4.ZERO
+	gun = Vector4.ZERO
+	lefty = false
+	var pitch := asin(clampf((b.transposed() * _shows).y, -1.0, 1.0))
+	hold.blade = 0.45 * absf(cos(turn)) # past the post before or behind them it goes sideways
+	hold.step(self, delta, _armed, aims and raised > 0.6, pitch, loads, empty, 0.0, 0.0)
+	hold.blade = 0.0
+	var by := (Basis(Vector3.UP, chest.y) * Basis(Vector3.RIGHT, -chest.x) * Basis(Vector3.BACK, chest.z)).transposed()
+	var mine := place.affine_inverse()
+	var takes := smoothstep(0.0, 0.35, raised)
+	GunHold.comes_from(self, by, mine * sits.hand_r, mine * sits.hand_l, takes * hand_r.w, takes * hand_l.w)
+	hips.w = -s * 0.7 * cos(turn) * k # their front or their back to the door, so that the legs have room
+	head = Vector3(chest.y * 0.35, (pitch * 0.55 - chest.x * 0.35 - chest.w) * k, s * maxf(sin(turn) * s, 0.0) - turn) # knees ahead, or under the roof
+
+
+## The hips of somebody who lies in the window at that angle, that far behind it.
+static func _lies(mid: Vector3, side: float, tilt: float, far: float) -> Vector4:
+	return Vector4(mid.x - sin(tilt) * side * far, mid.y - cos(tilt) * far, mid.z, tilt)
+
+
+## Smoothly from a by b and c to d.
+static func _along(a: Vector4, b: Vector4, c: Vector4, d: Vector4, t: float) -> Vector4:
+	const AT_B := 0.42
+	const AT_C := 0.68
+	var by_b := (c - a) / AT_C # how fast it goes there
+	var by_c := (d - b) / (1.0 - AT_B)
+	if t < AT_B:
+		return _bend(a, Vector4.ZERO, b, by_b * AT_B, t / AT_B)
+	if t < AT_C:
+		return _bend(b, by_b * (AT_C - AT_B), c, by_c * (AT_C - AT_B), (t - AT_B) / (AT_C - AT_B))
+	return _bend(c, by_c * (1.0 - AT_C), d, Vector4.ZERO, (t - AT_C) / (1.0 - AT_C))
+
+
+static func _bend(a: Vector4, from: Vector4, b: Vector4, to: Vector4, t: float) -> Vector4:
+	var u := t * t
+	var v := u * t
+	return a * (2.0 * v - 3.0 * u + 1.0) + from * (v - 2.0 * u + t) + b * (3.0 * u - 2.0 * v) + to * (v - u)
+
+
+## Feet stay in the car, as far as the legs reach.
+func _legs(sits: Pose, at: Vector3, tall: float) -> void:
+	var mine := place.affine_inverse()
+	var l := mine * (at + (sits.foot_l - at).limit_length(0.80 * tall))
+	var r := mine * (at + (sits.foot_r - at).limit_length(0.80 * tall))
+	foot_l = Vector4(l.x, l.y, l.z, 1.0)
+	foot_r = Vector4(r.x, r.y, r.z, 1.0)
+
+
 ## They have died in their seat.
 func slump(delta: float) -> void:
 	_slump = _slump + delta * 3.0 if _slump < 1.0 else 2.0 # once more as it stays, and that was it
@@ -539,3 +717,8 @@ func settled() -> bool:
 ## Sits already, or is at least behind the door.
 func inside() -> bool:
 	return car != null and not _leaves and _t >= _times[-1] - 0.2
+
+
+## Where the weapon points in a car, as that has it.
+func shows() -> Vector3:
+	return _shows

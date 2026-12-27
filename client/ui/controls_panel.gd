@@ -20,6 +20,8 @@ const TABLE: Array[Array] = [
 	["Run", "Shift", "Left stick (press)"],
 	["Jump, climb", "Space", "A"],
 	["Aim, shoot", "Right, left button", "LT, RT"],
+	["The same at the wheel", "Right (hold), left button", "LB (hold), RB"],
+	["Next weapon at the wheel", "Wheel; 1 to 8", "LB (hold), D-pad left, right"],
 	["Reload", "R", "X"],
 	["Weapon wheel", "Tab (hold)", "LB (hold)"],
 	["Next weapon; the last one; one kind", "Wheel; Tab; 1 to 8", "LB, RB"],

@@ -119,7 +119,7 @@ consistent, and it does not age.
 tick on a fast machine. If measurements on slow servers ask for it, `Island.push_out`,
 `Island.look` and `CarMotor.step` move to C++ first: they are small, and have tests.
 
-## What works (0.9.0)
+## What works (0.10.0)
 
 - The island: a city, seven towns, farms, forest and mountains; 500 km of roads
 - Playgrounds and trees in the greens of the suburbs, bushes everywhere by what the land is
@@ -130,6 +130,9 @@ tick on a fast machine. If measurements on slow servers ask for it, `Island.push
 - On foot: walk, run, jump, climb, swim, twelve weapons of eight kinds on a wheel, loaded by hand.
   In cars: drive, ride along in any seat, get in and out by the door one stands at, and pull
   out whoever sits there
+- Shooting out of cars, through the window that is in the way: with one hand at the wheel, with
+  any weapon from the other seats (`shared/sim/car_aim.gd`). How far somebody has to lean out for
+  that without going through door or roof is worked out for every car by `tools/lean_table.gd`
 - Moving cars knock people over or kill them, and bodies fall as they were hit
 - A crash hurts the people in the cars by how hard it is and from where. They stay in their
   seats until the car stands, dead or alive, or fly out through the windshield

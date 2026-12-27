@@ -43,6 +43,7 @@ class Hold:
 
 var weapon := 0 ## what is in the hand, as far as one sees it
 var muzzle := Vector3.ZERO ## where that ends, from the feet
+var blade := 0.0 ## how much further than usual the chest is turned away from what they shoot at
 
 var _next := 0
 var _swap := 0.0 ## seconds until the hand is back with another one
@@ -86,6 +87,22 @@ func hidden() -> bool:
 ## `loads` is how far they are with loading, or -1. `stands` is 1 for somebody who does
 ## not walk. What on_foot has said about arms and legs stays where no hand is needed.
 func step(m: BodyMoves, delta: float, slot: int, aims: bool, pitch: float, loads: float, empty: bool, stands: float, runs: float) -> void:
+	if not _goes_on(delta, slot, aims, loads, empty):
+		return
+	var h := _carried(runs)
+	if _aim > 0.0:
+		h = h.to(_raised(pitch), smoothstep(0.0, 1.0, _aim))
+	h = _show(m, h, empty, func(from: Hold) -> Hold: return _struck(from, pitch), Vector3.ZERO)
+	# One foot ahead of the other, as long as one stands.
+	var w := _aim * stands
+	if w > 0.0:
+		m.foot_l = Vector4(-0.13, 0.09, -0.20, w)
+		m.foot_r = Vector4(0.15, 0.09, 0.19, w)
+		m.hips += Vector4(0, -0.03 * w, 0, h.chest.y * 0.45 * w)
+
+
+## Lets the time go by for whatever the hands do. False if there is nothing in them.
+func _goes_on(delta: float, slot: int, aims: bool, loads: float, empty: bool) -> bool:
 	if slot != _next:
 		_next = slot
 		if _swap <= 0.0:
@@ -98,7 +115,7 @@ func step(m: BodyMoves, delta: float, slot: int, aims: bool, pitch: float, loads
 		if _swap < 0.2:
 			weapon = _next
 	if weapon == WeaponDB.FISTS and _swap <= 0.0:
-		return
+		return false
 	_aim = move_toward(_aim, 1.0 if (aims or _blow >= 0.0) and _swap <= 0.0 else 0.0, delta * (9.0 if _blow < 0.0 else 16.0))
 	_kick = move_toward(_kick * exp(-16.0 * delta), 0.0, delta * 0.4)
 	if loads >= 0.0 and (_load < 0.0 or loads < _load): # begins
@@ -117,10 +134,12 @@ func step(m: BodyMoves, delta: float, slot: int, aims: bool, pitch: float, loads
 		_blow += delta
 		if _blow > 1.0:
 			_blow = -1.0
+	return true
 
-	var h := _carried(runs)
-	if _aim > 0.0:
-		h = h.to(_raised(pitch), smoothstep(0.0, 1.0, _aim))
+
+## What comes on top of how it is held: the kick of a shot, loading it, a blow. `off` is
+## how far whoever sits loads it from where others do.
+func _show(m: BodyMoves, h: Hold, empty: bool, strikes: Callable, off: Vector3) -> Hold:
 	if _kick > 0.0 and WeaponDB.HOW[weapon] != WeaponDB.BLOW:
 		var hard: float = [0, 1.3, 0.55, 1.5, 0, 0, 2.0, 0.7, 1.5, 0, 1.2, 0.6][weapon]
 		h.at += h.way * Vector3(0, 0.006, 0.024) * _kick * hard
@@ -133,7 +152,9 @@ func step(m: BodyMoves, delta: float, slot: int, aims: bool, pitch: float, loads
 		left = GunKit.hold_left(weapon)
 	if _load >= 0.0 and WeaponDB.eats(weapon):
 		var set_ := 1.0 - smoothstep(0.86, 1.0, _load) if not WeaponDB.SINGLY[weapon] else 1.0
-		h = h.to(_loading(), smoothstep(0.0, 0.10, _load) * set_ if not WeaponDB.SINGLY[weapon] else 1.0)
+		var there := _loading()
+		there.at += off
+		h = h.to(there, smoothstep(0.0, 0.10, _load) * set_ if not WeaponDB.SINGLY[weapon] else 1.0)
 		var got := _by_hand(h)
 		left = got[0]
 		gun = got[1]
@@ -150,7 +171,7 @@ func step(m: BodyMoves, delta: float, slot: int, aims: bool, pitch: float, loads
 	elif GunKit.TRAVEL[weapon] > 0.0:
 		gun.w = GunKit.TRAVEL[weapon] * smoothstep(0.6, 1.0, _kick)
 	if _blow >= 0.0:
-		h = _struck(h, pitch)
+		h = strikes.call(h)
 	if _swap > 0.0: # down to the hip, and up again with another one
 		var away := smoothstep(0.0, 1.0, minf((0.3 - _swap) / 0.1, _swap / 0.2))
 		var low := Hold.new()
@@ -159,12 +180,94 @@ func step(m: BodyMoves, delta: float, slot: int, aims: bool, pitch: float, loads
 		low.left = 0.0
 		h = h.to(low, away)
 	_tell(m, h, left, gun, fist)
-	# One foot ahead of the other, as long as one stands.
-	var w := _aim * stands
-	if w > 0.0:
-		m.foot_l = Vector4(-0.13, 0.09, -0.20, w)
-		m.foot_r = Vector4(0.15, 0.09, 0.19, w)
-		m.hips += Vector4(0, -0.03 * w, 0, h.chest.y * 0.45 * w)
+	return h
+
+
+# ------------------------------------------------------------ in a car
+
+## With one hand, from a seat. `goal` is where the fist is once it is up, `dir` where it
+## aims, `rest` where the hand comes from and `other` where the other one stays, all as the
+## body has it. `up` goes from 0 to 1. For the left hand all of that is a mirror image, and
+## so is what comes out.
+func from_seat(m: BodyMoves, delta: float, slot: int, aims: bool, up: float, goal: Vector3, dir: Vector3, rest: Vector3, other: Vector3, chest: Vector4, loads: float, empty: bool, mirrored: bool) -> void:
+	m.chest = Vector4.ZERO
+	m.turn_l = Vector4.ZERO
+	m.turn_r = Vector4.ZERO
+	if not _goes_on(delta, slot, aims, loads, empty):
+		return
+	var yaw := around(dir)
+	var pitch := asin(clampf(dir.y, -1.0, 1.0))
+	var raised := _hold(goal, yaw, pitch, 0.0, chest, 1.0, 0.0)
+	if weapon == WeaponDB.KNIFE:
+		raised = _stick(goal - dir * 0.10, dir + Vector3(0, 0.5, 0), Vector3(0, -1, 0), chest, 1.0, 0.0)
+	elif weapon == WeaponDB.GRENADE:
+		raised = _hold(goal + Vector3(0, 0.12, 0.05), yaw - 0.3, 0.7, 0.0, chest, 1.0, 0.0)
+	var low := _hold(Vector3(0.17, 1.12, -0.24), 0.15, -0.35, 0.0, Vector4(-0.12, 0, 0, 0), 1.0, 0.0)
+	var h := low.to(raised, smoothstep(0.35, 1.0, up))
+	h = _show(m, h, empty, func(from: Hold) -> Hold: return _reaches(from, dir), Vector3(-0.03, 0.07, 0.07))
+	var by := (Basis(Vector3.UP, h.chest.y) * Basis(Vector3.RIGHT, -h.chest.x) * Basis(Vector3.BACK, h.chest.z)).transposed()
+	comes_from(m, by, rest, other, smoothstep(0.0, 0.4, up), h.left)
+	if mirrored:
+		var l := m.hand_l
+		m.hand_l = m.hand_r * Vector4(-1, 1, 1, 1)
+		m.hand_r = l * Vector4(-1, 1, 1, 1)
+		l = m.turn_l
+		m.turn_l = m.turn_r * Vector4(1, -1, -1, 1)
+		m.turn_r = l * Vector4(1, -1, -1, 1)
+		m.chest *= Vector4(1, -1, -1, 1)
+		m.fists = Vector2(m.fists.y, m.fists.x)
+		m.gun.x = -m.gun.x
+		muzzle.x = -muzzle.x
+
+
+## Hands that were somewhere else a moment ago, at the wheel or on the knees, are on their
+## way from there. `by` turns what the body has into what the chest has.
+static func comes_from(m: BodyMoves, by: Basis, rest: Vector3, other: Vector3, right: float, left: float) -> void:
+	var r := WAIST + by * (rest - WAIST)
+	m.hand_r = Vector4(lerpf(r.x, m.hand_r.x, right), lerpf(r.y, m.hand_r.y, right), lerpf(r.z, m.hand_r.z, right), 1.0)
+	if left > 0.01:
+		var l := WAIST + by * (other - WAIST)
+		m.hand_l = Vector4(lerpf(l.x, m.hand_l.x, left), lerpf(l.y, m.hand_l.y, left), lerpf(l.z, m.hand_l.z, left), 1.0)
+	else:
+		m.hand_l = Vector4(other.x, other.y, other.z, 1.0)
+		m.turn_l = Vector4.ZERO
+		m.fists.x = 0.85
+
+
+## Which way that is for a right arm: from straight behind, round by the right, to the left.
+static func around(dir: Vector3) -> float:
+	var yaw := atan2(-dir.x, -dir.z)
+	return yaw - TAU if yaw > 2.2 else yaw
+
+
+## A stab, or a throw, by an arm that is out of the window.
+func _reaches(from: Hold, dir: Vector3) -> Hold:
+	var t := _blow
+	if weapon == WeaponDB.KNIFE:
+		var there := _stick(from.at + dir * 0.24, dir, Vector3(0, -1, 0), from.chest, 1.0, 0.0)
+		return from.to(there, smoothstep(0.02, 0.11, t) * (1.0 - smoothstep(0.18, 0.42, t)))
+	if weapon != WeaponDB.GRENADE:
+		return from
+	var flat := Vector3(dir.x, 0, dir.z).normalized()
+	var back := from.to(from, 0.0)
+	back.at += flat * -0.16 + Vector3(0, 0.10, 0)
+	back.way = from.way * Quaternion(Vector3.RIGHT, 0.7)
+	var lets_go := from.to(from, 0.0)
+	lets_go.at += flat * 0.16 + Vector3(0, 0.22, 0)
+	lets_go.way = from.way * Quaternion(Vector3.RIGHT, -0.5)
+	var after := from.to(from, 0.0)
+	after.at += flat * 0.24 + Vector3(0, -0.20, 0)
+	after.way = from.way * Quaternion(Vector3.RIGHT, -1.5)
+	if t < 0.18:
+		return from.to(back, smoothstep(0.0, 0.18, t))
+	if t < 0.32:
+		return back.to(lets_go, pow((t - 0.18) / 0.14, 1.5))
+	if t < 0.48:
+		return lets_go.to(after, 1.0 - pow(1.0 - (t - 0.32) / 0.16, 1.6))
+	return after.to(from, smoothstep(0.52, 0.9, t))
+
+
+# ------------------------------------------------------------ what the shader is told
 
 
 func _tell(m: BodyMoves, h: Hold, left: Transform3D, gun: Vector4, fist: float) -> void:
@@ -253,7 +356,7 @@ func _raised(pitch: float) -> Hold:
 			return _hold(Vector3(0.30, 1.52, 0.02), -0.3, 0.7, 0.0, Vector4(-0.02 - up * 0.2, -0.55, 0, 0), 1.0, 0.0)
 	# To the shoulder: one stands sideways to it, the cheek on the stock.
 	var b := Quaternion(Vector3.RIGHT, up)
-	return _hold(Vector3(0.106, 1.552, -0.005) + b * Vector3(0, -BORE, -STOCK[weapon]), 0.0, up, 0.0, Vector4(0.10 - up * 0.32, -0.52, 0.10, 0.24))
+	return _hold(Vector3(0.106, 1.552, -0.005) + b * Vector3(0, -BORE, -STOCK[weapon]), 0.0, up, 0.0, Vector4(0.10 - up * 0.32, -0.52 - blade, 0.10, 0.24))
 
 
 ## A blow with what is in the hand, or a throw.

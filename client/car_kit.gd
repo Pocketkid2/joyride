@@ -191,6 +191,7 @@ func _build(m: int, plain: bool) -> Array:
 ## How far the wheel wells reach round a wheel, and how deep they go into the car: the
 ## front ones as deep as a wheel that is turned all the way needs.
 const WELL := 0.075
+const DEEP := 0.46
 
 func _well(z: float, m: int) -> float:
 	for f: float in [-1.0, 1.0]:
@@ -460,7 +461,8 @@ func _inside(m: int) -> void:
 		if m in [CarDB.HERON, CarDB.POLICE, CarDB.TAXI, CarDB.REGENT]: # the shelf under the rear window
 			k.quad(Vector3(-w, yb + 0.005, z1), Vector3(w, yb + 0.005, z1), Vector3(w, yb - 0.01, rows[1] + 0.42), Vector3(-w, yb - 0.01, rows[1] + 0.42), lining)
 	elif m in CarGlass.TRUCKS:
-		k.quad(Vector3(-w, ground, rows[0] + 0.5), Vector3(w, ground, rows[0] + 0.5), Vector3(w, roof - 0.06, rows[0] + 0.5), Vector3(-w, roof - 0.06, rows[0] + 0.5), lining)
+		var wall := minf(rows[0] + 0.5, z1 - 0.01)
+		k.quad(Vector3(-w, ground, wall), Vector3(w, ground, wall), Vector3(w, roof - 0.06, wall), Vector3(-w, roof - 0.06, wall), lining)
 	# The dashboard and the wheel.
 	var dash := rows[0] - 0.62
 	k.at_box(Vector3(0, belt - 0.1, (z0 + dash) * 0.5), Vector3(w, 0.12, absf(dash - z0) * 0.5), _dark)
@@ -691,7 +693,7 @@ static func seat_z(m: int, seat: int) -> float:
 	if m == CarDB.TERN:
 		return 0.055 * long
 	if m in CarGlass.TRUCKS:
-		return (cab[0] - 0.5) * long + 1.02
+		return minf((cab[0] - 0.5) * long + 1.02, (cab[3] - 0.5) * long - 0.4) # with its back inside the cab
 	if CarDB.SEATS[m] == 2:
 		return minf((cab[2] - 0.5) * long - 0.3, (cab[1] - 0.5) * long + 0.55)
 	var first: float = (cab[1] - 0.5) * long + 0.32
@@ -1074,7 +1076,7 @@ func _wheels(m: int, plain: bool) -> void:
 			if plain:
 				k.column(Transform3D(out, Vector3(x - s * 0.12, r + 0.02, z)), r + 0.07, r + 0.07, 0.126, 8, _black)
 			else:
-				var deep := s * (_wide - (0.46 if f < 0.0 else 0.27)) # behind, the seat is next to it
+				var deep := s * (_wide - (DEEP if f < 0.0 else 0.27)) # behind, the seat is next to it
 				var mid := Vector3(deep, r + 0.02, z)
 				var before := Vector3(0, 0.16, z + r + WELL)
 				for i in 12:

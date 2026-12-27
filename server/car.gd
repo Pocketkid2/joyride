@@ -115,6 +115,14 @@ func driven() -> bool:
 	return riders[0] != null and riders[0].st.alive or mode == LANE or folk & 1 != 0
 
 
+## Whether that player sits in it.
+func holds(eid_: int) -> bool:
+	for who in riders:
+		if who != null and who.eid == eid_:
+			return true
+	return false
+
+
 ## Who is in it besides players: the living in the lower four bits, the dead in the upper.
 func folks() -> int:
 	return folk | slain << 4

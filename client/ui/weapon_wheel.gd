@@ -60,7 +60,7 @@ static func kind_at(to: Vector2) -> int:
 
 ## The next one of that kind.
 func turn(by: int) -> void:
-	var had := WeaponDB.had(client.state.owned, kind)
+	var had := WeaponDB.had(client.at_hand(), kind)
 	if had.size() > 1:
 		_of[kind] = had[posmod(had.find(_one(kind)) + by, had.size())]
 		client.sfx.flat("click", -16.0)
@@ -68,7 +68,7 @@ func turn(by: int) -> void:
 
 ## What one would get of a kind: the one last in hand, if one still has it, or -1.
 func _one(k: int) -> int:
-	var had := WeaponDB.had(client.state.owned, k)
+	var had := WeaponDB.had(client.at_hand(), k)
 	return -1 if had.is_empty() else _of[k] if had.has(_of[k]) else had[0]
 
 
@@ -126,7 +126,7 @@ func _draw() -> void:
 		var count := _rounds(st, has)
 		if count != "":
 			_word(font, there + Vector2(0, 43 * scale_), count, 13.0 * scale_, Color(UiKit.PAPER if _some(st, has) else UiKit.RED, show))
-		var all := WeaponDB.had(st.owned, k)
+		var all := WeaponDB.had(client.at_hand(), k)
 		if all.size() > 1:
 			for m in all.size():
 				draw_circle(there + Vector2((m - (all.size() - 1) * 0.5) * 10.0, -40.0) * scale_, 3.0 * scale_, Color(UiKit.AMBER if all[m] == has else UiKit.MUTED, show))
@@ -136,7 +136,7 @@ func _draw() -> void:
 	_word(font, mid + Vector2(0, 8 * scale_), WeaponDB.NAMES[got] if got >= 0 else "none", 17.0 * scale_, Color(UiKit.PAPER if got >= 0 else UiKit.MUTED, show))
 	if got >= 0 and _rounds(st, got) != "":
 		_word(font, mid + Vector2(0, 30 * scale_), _rounds(st, got), 15.0 * scale_, Color(UiKit.AMBER, show))
-	if WeaponDB.had(st.owned, kind).size() > 1:
+	if WeaponDB.had(client.at_hand(), kind).size() > 1:
 		_word(font, mid + Vector2(0, 56 * scale_), "D-pad ‹ ›" if Pad.active else "mouse wheel", 11.0 * scale_, Color(UiKit.MUTED, show))
 
 

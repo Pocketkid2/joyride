@@ -76,6 +76,8 @@ processor, graphics, memory and network along the top.
 | Run | Shift | Press the left stick |
 | Jump, climb | Space | A |
 | Aim, shoot | Right, left button | LT, RT |
+| The same at the wheel | Hold right, left button | Hold LB, RB |
+| Next weapon at the wheel | Wheel; 1 to 8 | Hold LB, D-pad left, right |
 | Reload | R | X |
 | Weapon wheel | Hold Tab | Hold LB |
 | Next weapon; the last one; one kind | Wheel; Tab; 1 to 8 | LB, RB |
@@ -123,7 +125,14 @@ the way they were struck.
 **In and out of cars.** It takes a second to open the door and sit down, and a little
 longer if somebody has to be pulled out first. Until then the car stands, so get away
 before you are surrounded. The door you stand at decides where you sit: with four doors,
-four friends fit in one car. Only the one at the wheel drives, and the others can shoot.
+four friends fit in one car. Only the one at the wheel drives.
+
+**Shooting from cars.** Everybody in a car can. Whoever drives has one hand for it: handguns,
+knives and grenades, and only while they hold the button to aim. Passengers use anything. What
+takes two hands they shoot from outside, with half of their body out of their window, where
+they are easier to hit. Every shot goes where it would: ahead from the driver's seat it breaks
+the windshield, to the side the arm goes through one's own window. Where your own car is in
+the way, the crosshair turns into a red X.
 
 **Crashes.** They hurt whoever sits in the cars, by how much speed a car loses or gains at
 one blow. A bump does nothing. Whoever is hit from behind is pressed into the seat and gets

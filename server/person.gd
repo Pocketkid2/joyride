@@ -79,7 +79,10 @@ func pack(w: StreamPeerBuffer) -> void:
 	var flags := Protocol.PERSON
 	if st.alive:
 		flags |= Protocol.P_ALIVE
-	if st.held & (InputCmd.AIM | InputCmd.FIRE) or st.wind > 0.0:
+	var aims := st.held & (InputCmd.AIM | InputCmd.FIRE) != 0 or st.wind > 0.0
+	if car != null:
+		aims = st.alive and CarAim.usable(st.slot, st.seat) and (CarAim.wants(st.held, st.seat) or st.wind > 0.0)
+	if aims:
 		flags |= Protocol.P_AIMS
 	if st.swims:
 		flags |= Protocol.P_SWIMS
@@ -93,6 +96,9 @@ func pack(w: StreamPeerBuffer) -> void:
 	if car != null:
 		w.put_u16(car.eid)
 		w.put_u8(st.seat)
+		if aims:
+			w.put_u8(int(wrapf(st.yaw, 0.0, TAU) / TAU * 256.0) & 255)
+			w.put_8(clampi(roundi(st.pitch * 80.0), -127, 127))
 		return
 	Protocol.put_pos(w, st.pos)
 	w.put_u8(int(wrapf(st.yaw, 0.0, TAU) / TAU * 256.0) & 255)

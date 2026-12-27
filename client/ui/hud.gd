@@ -22,6 +22,8 @@ var _red := 0.0
 var _had := -1 ## the cash of a moment ago
 var _change := 0 ## what came or went, shown beside it for a while
 var _change_left := 0.0
+var _slot := 0 ## what is in hand, and for how long that is still news
+var _drawn := 0.0
 var _font: Font
 var _curtain: Curtain ## until the server has answered
 
@@ -298,6 +300,9 @@ func _process(delta: float) -> void:
 	_hit = maxf(_hit - delta, 0.0)
 	_red = maxf(_red - delta * 0.7, 0.0)
 	_change_left = maxf(_change_left - delta, 0.0)
+	if client != null and client.in_game:
+		_drawn = maxf(_drawn - delta, 0.0) if client.state.slot == _slot else 2.5
+		_slot = client.state.slot
 	if client != null and client.in_game and client.stat_snapshots > 0 and client.cash != _had:
 		if _had >= 0:
 			_change = client.cash - _had + (_change if _change_left > 0.0 else 0)
@@ -349,8 +354,9 @@ func _draw_face() -> void:
 	_face.draw_rect(Rect2(32, y + 34, 246, 9), Color(1, 1, 1, 0.13))
 	var share := st.health / 100.0
 	_face.draw_rect(Rect2(32, y + 34, 246 * share, 9), Color("7fc4a4") if share > 0.35 else UiKit.RED)
-	_text(Vector2(32, y + 24), WeaponDB.NAMES[st.slot] if st.car == 0 or st.seat != 0 else CarDB.NAMES[client.car.model] if client.car != null else "", 18, UiKit.PAPER)
-	if WeaponDB.eats(st.slot) and (st.car == 0 or st.seat != 0):
+	var armed := not client.at_wheel() or client.aims_in_car() or st.reload_left > 0.0 or _drawn > 0.0 # at the wheel it only says so then
+	_text(Vector2(32, y + 24), WeaponDB.NAMES[st.slot] if armed else CarDB.NAMES[client.car.model] if client.car != null else "", 18, UiKit.PAPER)
+	if WeaponDB.eats(st.slot) and armed:
 		var ammo := "reloading" if st.reload_left > 0.0 and not WeaponDB.SINGLY[st.slot] and st.slot != WeaponDB.GRENADE else WeaponWheel._rounds(st, st.slot)
 		_text(Vector2(32, y + 24), ammo, 18, UiKit.AMBER, HORIZONTAL_ALIGNMENT_RIGHT, 246)
 
@@ -377,7 +383,7 @@ func _draw_face() -> void:
 		_text(Vector2(size.x - 320, y2 + 47.0), ("+" if _change > 0 else "−") + Money.text(absi(_change)), 18, Color(Color("a9dba0") if _change > 0 else UiKit.RED, minf(_change_left, 1.0)), HORIZONTAL_ALIGNMENT_RIGHT, 300)
 
 	# The crosshair.
-	if not client.scoped and (st.car == 0 or st.seat != 0) and st.alive and WeaponDB.HOW[st.slot] != WeaponDB.BLOW and not wheel.visible and not fitting():
+	if not client.scoped and (st.car == 0 or client.aims_in_car()) and st.alive and WeaponDB.HOW[st.slot] != WeaponDB.BLOW and not wheel.visible and not fitting():
 		_draw_cross(mid, st)
 	if _hit > 0.0:
 		for d: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
@@ -401,9 +407,18 @@ func _draw_face() -> void:
 		_draw_board(mid)
 
 
-## Where shots go. For a grenade it is a ring, for buckshot a wider one.
+## Where shots go. For a grenade it is a ring, for buckshot a wider one. In a car it is
+## faint until the weapon is up, and crossed out where the car itself is in the way.
 func _draw_cross(mid: Vector2, st: ActorState) -> void:
 	var aims := st.held & InputCmd.AIM != 0
+	if st.car != 0 and client.blocked:
+		for d: Vector2 in [Vector2(1, 1), Vector2(-1, 1)]:
+			_face.draw_line(mid - d * 7.0, mid + d * 7.0, Color(0, 0, 0, 0.5), 4.5)
+			_face.draw_line(mid - d * 7.0, mid + d * 7.0, UiKit.RED, 2.5)
+		return
+	if st.car != 0 and st.out < 1.0:
+		_face.draw_circle(mid, 2.0, Color(1, 1, 1, 0.7))
+		return
 	match st.slot:
 		WeaponDB.GRENADE, WeaponDB.SHOTGUN:
 			var r := 7.0 if st.slot == WeaponDB.GRENADE else 21.0 if aims else 36.0
@@ -564,7 +579,7 @@ func _hint() -> Array:
 		if st.seat == 0 and client.car != null and client.car.tipped() and not client.car.dead:
 			return ["steer", "steer left or right to roll it back over"]
 		if st.seat != 0 and client.my_car != null and client.my_car.last.flags & (Protocol.V_DRIVEN | Protocol.V_DEAD) == 0:
-			return ["wheel", "move over to the driver's seat"]
+			return ["wheel", "move over to the driver's seat"] if not client.aims_in_car() else []
 		return []
 	if client.has_job:
 		pass

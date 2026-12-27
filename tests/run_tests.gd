@@ -2604,6 +2604,237 @@ func test_grenades_and_rockets() -> void:
 	_over(v)
 
 
+# ------------------------------------------------------------ shooting out of cars
+
+const Clip := preload("res://tools/car_clip.gd")
+
+
+## A player on that seat of a car that stands by itself, with one of each weapon.
+func _seated(v: Visit, model: int, seat: int) -> Car:
+	v.p.protect_until = 0
+	v.put(_road())
+	var car := _give_car(v, model)
+	var along := _city_lane(400).pts[4] - _road()
+	car.st.face(atan2(-along.x, -along.z))
+	car.yaw = car.st.yaw
+	v.wait(0.6)
+	var b := v.p.body
+	v.put(_door(car, seat))
+	v.tap(InputCmd.USE)
+	v.wait(1.5)
+	b.st.owned = (1 << WeaponDB.COUNT) - 1
+	for w in WeaponDB.COUNT:
+		b.st.mag[w] = WeaponDB.MAGAZINE[w]
+		b.st.spare[w] = 5 if WeaponDB.eats(w) else 0
+	b.st.slot = WeaponDB.PISTOL
+	b.st.cooldown = 0.0
+	check(b.car == car and b.st.seat == seat, "sits on seat %d" % seat)
+	return car
+
+
+## Holds the buttons for so long. `off` is where to, clockwise from the nose of the car.
+func _hold(v: Visit, car: Car, buttons: int, off: float, seconds: float, up := 0.0, speed := 0.0) -> void:
+	for k in roundi(seconds * NetConfig.TICK_RATE):
+		if speed > 0.0:
+			car.st.vel = car.st.forward() * speed
+		var c := InputCmd.new()
+		v.seq += 1
+		c.seq = v.seq
+		c.buttons = buttons
+		c.yaw = car.st.yaw - deg_to_rad(off)
+		c.pitch = up
+		c.render_tick = v.game.tick - 6
+		c.quantize()
+		v.p.inputs.append(c)
+		v.game.step()
+
+
+func test_shooting_at_the_wheel() -> void:
+	var v := _visit()
+	var car := _seated(v, CarDB.HERON, 0)
+	var st := v.p.body.st
+	var full := st.mag[WeaponDB.PISTOL]
+	_hold(v, car, InputCmd.FIRE, 0.0, 1.0)
+	check(st.mag[WeaponDB.PISTOL] == full and st.out == 0.0 and car.glass == 0, "without aiming, nothing happens")
+	_hold(v, car, InputCmd.AIM, 0.0, 1.0)
+	check(st.out == 1.0 and car.glass == 0, "to aim ahead breaks nothing: %d" % car.glass)
+	_hold(v, car, InputCmd.AIM | InputCmd.FIRE, 0.0, 0.1)
+	check(st.mag[WeaponDB.PISTOL] == full - 1 and car.glass == 1 << CarGlass.WINDSCREEN, "the shot goes through the windshield: %d" % car.glass)
+	_hold(v, car, 0, 0.0, 0.5)
+	check(st.out == 0.0, "and the hand goes back to the wheel")
+	_hold(v, car, InputCmd.AIM, -90.0, 0.6)
+	check(car.glass == 1 << CarGlass.WINDSCREEN | 1 << 3, "to aim to the left puts the arm through one's own window: %d" % car.glass)
+	_hold(v, car, InputCmd.AIM, 90.0, 0.6)
+	_hold(v, car, InputCmd.AIM | InputCmd.FIRE, 90.0, 0.1)
+	check(car.glass & 4 != 0, "to the right it goes across the car and out over there: %d" % car.glass)
+	_hold(v, car, InputCmd.AIM, 180.0, 0.6)
+	_hold(v, car, InputCmd.AIM | InputCmd.FIRE, 180.0, 0.1)
+	check(car.glass & 1 << CarGlass.REAR != 0, "and back through the rear window: %d" % car.glass)
+	var health := car.health
+	check(car.health > health - 1.0 and v.p.body.st.health > 99.0, "nobody shoots themselves")
+
+	# Nothing that takes both hands.
+	_hold(v, car, InputCmd.PICK * (WeaponDB.CARBINE + 1), 0.0, 0.1)
+	check(st.slot == WeaponDB.PISTOL, "a rifle is not to be had there")
+	st.slot = WeaponDB.CARBINE
+	_hold(v, car, InputCmd.FIRE, 0.0, 0.3)
+	check(st.slot == WeaponDB.CARBINE and st.mag[WeaponDB.CARBINE] == WeaponDB.MAGAZINE[WeaponDB.CARBINE], "one from before does not shoot")
+	_hold(v, car, InputCmd.AIM, 0.0, 0.6)
+	check(st.slot == WeaponDB.PISTOL and st.out == 1.0, "and gives way to a pistol as soon as one aims: %d" % st.slot)
+	st.owned = 1 | 1 << WeaponDB.SHOTGUN | 1 << WeaponDB.BAT
+	st.slot = WeaponDB.SHOTGUN
+	_hold(v, car, InputCmd.AIM | InputCmd.FIRE, 0.0, 0.6)
+	check(st.out == 0.0 and st.mag[WeaponDB.SHOTGUN] == WeaponDB.MAGAZINE[WeaponDB.SHOTGUN], "without any for one hand there is nothing to aim")
+
+	# A grenade and a car at speed.
+	st.owned |= 1 << WeaponDB.GRENADE
+	st.slot = WeaponDB.GRENADE
+	st.cooldown = 0.0
+	_hold(v, car, InputCmd.AIM, -60.0, 0.5)
+	health = car.health
+	for k in 40:
+		car.st.vel = car.st.forward() * 20.0
+		v.step(InputCmd.AIM | InputCmd.FIRE, 127, 0, car.st.yaw)
+	check(v.game.flyers.size() == 1, "one throws from the wheel: %d" % v.game.flyers.size())
+	if v.game.flyers.size() == 1:
+		var f := v.game.flyers[0]
+		check(f.vel.dot(car.st.forward()) > 20.0, "as fast as the car, and then some: %.0f m/s" % f.vel.dot(car.st.forward()))
+	check(car.health == health and v.p.body.st.alive, "and does not hit it")
+	_over(v)
+
+
+func test_shooting_as_a_passenger() -> void:
+	var v := _visit()
+	var car := _seated(v, CarDB.HERON, 1)
+	var b := v.p.body
+	var st := b.st
+	_hold(v, car, InputCmd.FIRE, 0.0, 0.6)
+	check(st.mag[WeaponDB.PISTOL] < WeaponDB.MAGAZINE[WeaponDB.PISTOL] and car.glass & 1 != 0, "a passenger can just shoot: %d" % car.glass)
+	check(not CarAim.is_out(st), "and does so from the seat with a pistol")
+	_hold(v, car, 0, 0.0, 1.0)
+	car.glass = 0
+	_hold(v, car, InputCmd.PICK * (WeaponDB.CARBINE + 1), 0.0, 0.1)
+	_hold(v, car, 0, 0.0, 0.5)
+	var full := st.mag[WeaponDB.CARBINE]
+	_hold(v, car, InputCmd.FIRE, 0.0, 0.3)
+	check(car.glass == 4 and st.mag[WeaponDB.CARBINE] == full, "with a rifle one breaks the own window first, and climbs through: %d" % car.glass)
+	_hold(v, car, InputCmd.FIRE, 0.0, 1.0)
+	check(CarAim.is_out(st) and st.mag[WeaponDB.CARBINE] < full - 3 and car.glass == 4, "and shoots over the windshield, not through it: %d" % car.glass)
+
+	# Out there one can be hit, and only there.
+	var side := car.st.rot * Vector3.RIGHT
+	var chest := CarAim.to_world(car.st, CarAim.body_out(CarDB.HERON, 1, st.slot, CarAim.to_car(car.st, st.yaw, st.pitch)) * Vector3(0, 1.35, 0))
+	var other := _another(v, 40, car.pos + side * 12.0)
+	_hold(v, car, InputCmd.AIM, 0.0, 0.3)
+	var from := chest + side * 9.0
+	var health := st.health
+	v.game.fire(other.body, other, WeaponDB.PISTOL, from, [-side], -1.0, 1.0)
+	check(st.health < health - 5.0, "whoever leans out is hit: %.0f of %.0f" % [st.health, health])
+	st.health = 100.0
+	_hold(v, car, 0, 0.0, 1.5)
+	check(st.out == 0.0 and not CarAim.is_out(st), "then they are in again")
+	health = st.health
+	v.game.fire(other.body, other, WeaponDB.PISTOL, chest + side * 9.0 + Vector3(0, 0.3, 0), [-side], -1.0, 1.0)
+	check(st.health > health - 1.0, "and a shot over the roof meets nobody: %.0f" % st.health)
+
+	# The roof is in the way of what goes down behind it.
+	v.game.tick += 60
+	full = st.mag[WeaponDB.CARBINE]
+	_hold(v, car, InputCmd.AIM | InputCmd.FIRE, -90.0, 1.5, -0.6)
+	check(st.mag[WeaponDB.CARBINE] == full and st.out == 1.0, "one's own car is not shot at: %d of %d" % [st.mag[WeaponDB.CARBINE], full])
+	health = car.health
+
+	# A rocket at speed.
+	_hold(v, car, 0, 0.0, 1.2)
+	st.slot = WeaponDB.ROCKET
+	st.cooldown = 0.0
+	var ahead := 0.0
+	_hold(v, car, InputCmd.AIM, 0.0, 0.8, 0.15, 25.0)
+	for k in 30:
+		_hold(v, car, InputCmd.AIM | InputCmd.FIRE, 0.0, 0.02, 0.15, 25.0)
+		for f in v.game.flyers:
+			ahead = maxf(ahead, (f.pos - car.pos).dot(car.st.forward()))
+	check(st.mag[WeaponDB.ROCKET] == 0 and ahead > 8.0, "a rocket flies on ahead of the car: %.0f m" % ahead)
+	check(car.health == health and st.alive, "and not into it")
+	_over(v)
+
+
+func test_aim_in_cars_goes_over_the_wire() -> void:
+	var st := ActorState.new()
+	st.out = 0.4
+	var w := StreamPeerBuffer.new()
+	st.write(w)
+	w.seek(0)
+	check(absf(ActorState.read(w).out - 0.4) < 0.001, "how far one is out of the window")
+	var v := _visit()
+	var car := _seated(v, CarDB.HERON, 1)
+	v.p.body.st.slot = WeaponDB.CARBINE
+	_hold(v, car, InputCmd.AIM, 70.0, 1.0)
+	w = StreamPeerBuffer.new()
+	v.p.body.pack(w)
+	w.seek(0)
+	var s := Remote.Sample.read(w, v.game.tick)
+	check(s.car == car.eid and s.seat == 1 and s.flags & Protocol.P_AIMS != 0 and absf(angle_difference(s.yaw, car.st.yaw - deg_to_rad(70.0))) < 0.03, "and where to: %.2f" % s.yaw)
+	check(w.get_position() == w.get_size(), "with nothing left over")
+	_over(v)
+	var had := 1 | 1 << WeaponDB.PISTOL | 1 << WeaponDB.CARBINE | 1 << WeaponDB.KNIFE
+	check(CarAim.choice(had, 0) == had & ~(1 << WeaponDB.CARBINE) and CarAim.choice(had, 3) == had, "the wheel has only what one can use")
+
+
+## From every seat of every car one can shoot nearly everywhere, and always ahead.
+func test_a_way_out_of_every_car() -> void:
+	for m in CarDB.COUNT:
+		for seat in CarDB.SEATS[m]:
+			for w: int in [WeaponDB.PISTOL, WeaponDB.CARBINE]:
+				if CarAim.leans(w, 1) and seat == 0:
+					continue
+				var free := 0
+				var ahead := 0
+				for k in 72:
+					var a := k * TAU / 72.0
+					var way := CarAim.way(m, seat, w, Vector3(sin(a), 0.06, -cos(a)).normalized())
+					free += int(not way.blocked)
+					ahead += int(not way.blocked and (k < 3 or k > 69))
+				check(ahead == 5 and free > 40, "%s, seat %d, %s: %d of 5 ahead, %d of 72 all around" % [CarDB.NAMES[m], seat, WeaponDB.NAMES[w], ahead, free])
+
+
+## Whoever shoots out of a car goes through its windows and not through its metal, and no
+## further out than it takes. See tools/lean_table.gd if that is no longer so.
+func test_nobody_goes_through_door_or_roof() -> void:
+	for m in CarDB.COUNT:
+		for seat in CarDB.SEATS[m]:
+			var side := 1.0 if seat % 2 == 1 else -1.0
+			var sits := BodyMoves.new()
+			var it := Remote.new()
+			it.model = m
+			sits.sit(it, seat)
+			sits.with_car(0.1, Vector3.ZERO, 0.0, 1.0)
+			var worst := Clip.worst(m, side, Clip.rods(sits))
+			check(worst[0] < 0.01, "%s, seat %d: whoever just sits there is %.1f cm in it with their %s" % [CarDB.NAMES[m], seat, worst[0] * 100.0, worst[1]])
+			for w: int in [WeaponDB.PISTOL, WeaponDB.CARBINE]:
+				if CarAim.leans(w, 1) and seat == 0:
+					continue
+				var b := Clip.posed(m, seat, w, Vector3.FORWARD)
+				worst = [0.0, ""]
+				var where := 0
+				var far := 0.0
+				for k in 24:
+					var dir := Vector3.FORWARD.rotated(Vector3.UP, k * TAU / 24.0)
+					for again in 3:
+						b.with_car(0.4, Vector3.ZERO, 0.0, 1.0)
+						b.shoot(0.4, w, true, dir, -1.0, false, 1.0)
+					var rods := Clip.rods(b)
+					var q := Clip.worst(m, side, rods)
+					if q[0] > worst[0]:
+						worst = q
+						where = k * 15
+					far = maxf(far, (rods[-1][2] as Vector3).x * side - CarDB.HALF_WIDE[m])
+				check(worst[0] < 0.035, "%s, seat %d, %s: %.1f cm into it with the %s at %d degrees" % [CarDB.NAMES[m], seat, WeaponDB.NAMES[w], worst[0] * 100.0, worst[1], where])
+				check(far < 0.55, "and with the head %.2f m beside it" % far)
+				b.car = null
+			sits.car = null
+
+
 ## Players and what drives into them.
 func test_cars_run_people_over() -> void:
 	var v := _visit()
@@ -3345,6 +3576,36 @@ func test_controller_plays() -> void:
 	_press(JOY_BUTTON_A)
 	await _ticks(60)
 	_press(JOY_BUTTON_A, false)
+
+	# With LB held, RB no longer brakes: it shoots.
+	body.st.owned |= 1 << WeaponDB.PISTOL | 1 << WeaponDB.REVOLVER | 1 << WeaponDB.CARBINE
+	body.st.slot = WeaponDB.PISTOL
+	for w: int in [WeaponDB.PISTOL, WeaponDB.REVOLVER, WeaponDB.CARBINE]:
+		body.st.mag[w] = 6
+	await _ticks(20)
+	_press(JOY_BUTTON_RIGHT_SHOULDER)
+	await _ticks(20)
+	check(client.state.held & InputCmd.JUMP != 0 and body.st.mag[WeaponDB.PISTOL] == 6, "RB is the handbrake")
+	_press(JOY_BUTTON_RIGHT_SHOULDER, false)
+	_press(JOY_BUTTON_LEFT_SHOULDER)
+	await _ticks(30)
+	check(client.aims_in_car() and client.state.out == 1.0 and not client.hud.wheel.visible, "LB takes aim at the wheel: %.2f" % client.state.out)
+	_press(JOY_BUTTON_RIGHT_SHOULDER)
+	await _ticks(4)
+	_press(JOY_BUTTON_RIGHT_SHOULDER, false)
+	await _ticks(20)
+	check(body.st.mag[WeaponDB.PISTOL] == 5 and client.state.held & InputCmd.JUMP == 0, "and RB shoots then: %d left" % body.st.mag[WeaponDB.PISTOL])
+	_press(JOY_BUTTON_DPAD_RIGHT)
+	await _ticks(2)
+	_press(JOY_BUTTON_DPAD_RIGHT, false)
+	await _ticks(30)
+	check(client.state.slot == WeaponDB.REVOLVER, "and the cross takes the next one for one hand: %d" % client.state.slot)
+	_press(JOY_BUTTON_LEFT_SHOULDER, false)
+	await _ticks(30)
+	check(client.state.out == 0.0 and client.me.moves.raised == 0.0, "and both hands are at the wheel again")
+	body.st.slot = WeaponDB.FISTS
+	body.st.owned = 1 | 1 << WeaponDB.PISTOL
+	await _ticks(20)
 	_press(JOY_BUTTON_Y)
 	await _ticks(2)
 	_press(JOY_BUTTON_Y, false)

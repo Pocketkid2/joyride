@@ -29,18 +29,20 @@ var hit := false ## it touched something in the last step, for the sound
 var past := Vector3.ZERO ## where it was before that
 
 
-static func start(weapon_: int, eye: Vector3, yaw: float, pitch: float, along: Vector3, plan: Island) -> Flyer:
+## For somebody in a car, `eye` is already where it leaves the hand, and it has all of the
+## car's speed.
+static func start(weapon_: int, eye: Vector3, yaw: float, pitch: float, along: Vector3, plan: Island, in_car := false) -> Flyer:
 	var f := Flyer.new()
 	f.weapon = weapon_
 	var right := Vector3.RIGHT.rotated(Vector3.UP, yaw)
 	if weapon_ == WeaponDB.GRENADE:
 		var dir := Vector3.FORWARD.rotated(Vector3.RIGHT, minf(pitch + 0.17, 1.4)).rotated(Vector3.UP, yaw)
-		f.pos = eye + _room(plan, eye, right * 0.14 + dir * 0.35 + Vector3(0, 0.12, 0))
-		f.vel = dir * THROW + along * 0.7
+		f.pos = eye + _room(plan, eye, right * 0.14 + dir * 0.35 + Vector3(0, 0.12, 0)) if not in_car else eye
+		f.vel = dir * THROW + along * (0.7 if not in_car else 1.0)
 	else:
 		var dir := Vector3.FORWARD.rotated(Vector3.RIGHT, pitch).rotated(Vector3.UP, yaw)
-		f.pos = eye + _room(plan, eye, right * 0.19 + dir * 0.9)
-		f.vel = (eye + dir * 45.0 - f.pos).normalized() * LEAVES
+		f.pos = eye + _room(plan, eye, right * 0.19 + dir * 0.9) if not in_car else eye
+		f.vel = (eye + dir * 45.0 - f.pos).normalized() * (LEAVES + (maxf(along.dot(dir), 0.0) if in_car else 0.0))
 		f.left = FAR
 	f.past = f.pos
 	return f
@@ -58,7 +60,8 @@ func step(plan: Island, dt: float) -> bool:
 	hit = false
 	past = pos
 	if weapon != WeaponDB.GRENADE:
-		var speed := minf(vel.length() + 90.0 * dt, FAST)
+		var had := vel.length()
+		var speed := maxf(minf(had + 90.0 * dt, FAST), had)
 		vel = vel.normalized() * speed
 		var way := speed * dt
 		var free := plan.ray(pos, vel / speed, way)

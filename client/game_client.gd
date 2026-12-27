@@ -126,6 +126,8 @@ var _last_weapon := 0 ## the one before that in hand
 var _wheel_for := -1.0 ## for how long the key of the weapon wheel has been down
 var _wheel_pad := false ## and whether that is the controller's
 var scoped := false ## one looks through the scope
+var blocked := false ## one's own car is where one would shoot
+var _told_why := -10000 ## when one was last told that what one has takes both hands
 var _scope_t := 0.0
 
 
@@ -242,6 +244,8 @@ func _step(cmd: InputCmd, ago := 0) -> PlayerSim.Shot:
 	if state.car != 0 and state.seat != 0 and my_car != null:
 		car = my_car.cs
 	var shot := PlayerSim.step(state, car, cmd, plan, DT, around)
+	if state.pierces != 0 and my_car != null:
+		_break_mine(state.pierces)
 	if car != null and state.seat == 0 and state.alive:
 		for r in near:
 			r.sample(_time_for(r, server_time - NetConfig.INTERP_TICKS) - ago)
@@ -397,7 +401,10 @@ func _pad_button(button: JoyButton) -> void:
 		JOY_BUTTON_B:
 			_take_or_shop()
 		JOY_BUTTON_RIGHT_SHOULDER: # the left one is for the weapon wheel too, see there
-			_next_weapon(1)
+			if not at_wheel():
+				_next_weapon(1)
+			elif Pad.down(JOY_BUTTON_LEFT_SHOULDER):
+				_presses |= InputCmd.FIRE
 		JOY_BUTTON_LEFT_STICK:
 			_runs = not _runs
 		JOY_BUTTON_DPAD_DOWN:
@@ -405,9 +412,13 @@ func _pad_button(button: JoyButton) -> void:
 		JOY_BUTTON_DPAD_LEFT:
 			if hud.wheel.visible:
 				hud.wheel.turn(-1)
+			elif at_wheel() and Pad.down(JOY_BUTTON_LEFT_SHOULDER):
+				_next_weapon(-1)
 		JOY_BUTTON_DPAD_RIGHT:
 			if hud.wheel.visible:
 				hud.wheel.turn(1)
+			elif at_wheel() and Pad.down(JOY_BUTTON_LEFT_SHOULDER):
+				_next_weapon(1)
 			else:
 				_switch_lights()
 
@@ -418,9 +429,19 @@ func _switch_lights() -> void:
 		sfx.flat("click", -6.0)
 
 
-## Nobody changes weapons at the wheel.
-func _hands_free() -> bool:
-	return state.alive and not (state.car != 0 and state.seat == 0)
+## What there is to choose from, a bit for each weapon: at the wheel one has only one hand
+## for it.
+func at_hand() -> int:
+	return state.owned if state.car == 0 else CarAim.choice(state.owned, state.seat)
+
+
+func at_wheel() -> bool:
+	return state.car != 0 and state.seat == 0
+
+
+## Whether one is about to shoot out of a car.
+func aims_in_car() -> bool:
+	return state.car != 0 and state.alive and state.busy <= 0.0 and CarAim.usable(state.slot, state.seat) and CarAim.wants(state.held, state.seat)
 
 
 ## The next one of those one has, round and round. With the weapon wheel open, only of
@@ -428,14 +449,16 @@ func _hands_free() -> bool:
 func _next_weapon(by: int) -> void:
 	if hud.wheel.visible:
 		hud.wheel.turn(by)
-	elif _hands_free():
-		_pick = WeaponDB.beside(state.owned, _pick if _pick >= 0 else state.slot, by)
+	elif state.alive:
+		_pick = WeaponDB.beside(at_hand(), _pick if _pick >= 0 else state.slot, by)
 
 
 ## One of a kind, or the next one of it if such a one is in hand already.
 func _pick_kind(kind: int) -> void:
-	var had := WeaponDB.had(state.owned, kind)
-	if had.is_empty() or not _hands_free():
+	var had := WeaponDB.had(at_hand(), kind)
+	if had.is_empty() and not WeaponDB.had(state.owned, kind).is_empty():
+		_needs_both()
+	if had.is_empty() or not state.alive:
 		return
 	_pick = had[(had.find(state.slot) + 1) % had.size()]
 
@@ -444,8 +467,8 @@ func _pick_kind(kind: int) -> void:
 ## in hand again, or on the controller the one before.
 func _hold_wheel(delta: float) -> void:
 	var by_key := Input.is_physical_key_pressed(KEY_TAB)
-	var by_pad := Pad.down(JOY_BUTTON_LEFT_SHOULDER)
-	if (by_key or by_pad) and _hands_free() and not paused and not typing and autopilot == null:
+	var by_pad := Pad.down(JOY_BUTTON_LEFT_SHOULDER) and not at_wheel() # there that aims
+	if (by_key or by_pad) and state.alive and not paused and not typing and autopilot == null:
 		_wheel_for = maxf(_wheel_for, 0.0) + delta
 		_wheel_pad = by_pad
 		if _wheel_for > 0.16 and not hud.wheel.visible:
@@ -455,12 +478,18 @@ func _hold_wheel(delta: float) -> void:
 			if hud.wheel.choice() >= 0 and not paused:
 				_pick = hud.wheel.choice()
 			hud.wheel.visible = false
-		elif _hands_free() and not paused:
+		elif state.alive and not paused:
 			if _wheel_pad:
 				_next_weapon(-1)
-			elif state.owned & (1 << _last_weapon):
+			elif at_hand() & (1 << _last_weapon):
 				_pick = _last_weapon
 		_wheel_for = -1.0
+
+
+func _needs_both() -> void:
+	if Time.get_ticks_msec() - _told_why > 6000:
+		_told_why = Time.get_ticks_msec()
+		hud.note("At the wheel you have one hand for a weapon: a pistol, a revolver, a knife or grenades.", Protocol.NOTE_PLAIN)
 
 
 func _take_or_shop() -> void:
@@ -483,7 +512,7 @@ func _read_keys() -> InputCmd:
 		return cmd
 	var k := func(code: Key) -> bool: return Input.is_physical_key_pressed(code)
 	var move := Vector2(float(k.call(KEY_D)) - float(k.call(KEY_A)), float(k.call(KEY_W)) - float(k.call(KEY_S)))
-	var drives := state.car != 0 and state.seat == 0
+	var drives := at_wheel()
 	var mouse := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not hud.wheel.visible
 	if mouse and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		cmd.buttons |= InputCmd.FIRE
@@ -502,7 +531,9 @@ func _read_keys() -> InputCmd:
 	if not Pad.menu:
 		move += _read_pad(cmd, drives)
 	cmd.buttons |= pressed
-	if (cmd.buttons & (InputCmd.AIM | InputCmd.FIRE) or state.wind > 0.0) and not drives:
+	if state.car != 0:
+		_aim_from_car(cmd)
+	elif cmd.buttons & (InputCmd.AIM | InputCmd.FIRE) or state.wind > 0.0:
 		# The crosshair belongs to the camera, the gun to the shoulder: aim the one
 		# at what the other points at, and keep walking the way the camera looks.
 		var to := _aim_point() - PlayerSim.eye(state, car)
@@ -517,12 +548,35 @@ func _read_keys() -> InputCmd:
 	return cmd
 
 
+## The same out of a car. Where shots begin there goes by where they go, so that is found
+## in two steps.
+func _aim_from_car(cmd: InputCmd) -> void:
+	blocked = false
+	if car == null or not state.alive or not CarAim.wants(cmd.buttons, state.seat) and state.wind <= 0.0:
+		return
+	if not CarAim.usable(state.slot, state.seat) and CarAim.first(state) < 0 and state.owned > 1 and state.seat == 0:
+		_needs_both()
+	var goal := _aim_point()
+	for again in 2:
+		var way := CarAim.way(car.model, state.seat, state.slot, CarAim.to_car(car, cmd.yaw, cmd.pitch))
+		blocked = way.blocked
+		var to := goal - CarAim.to_world(car, way.at)
+		if to.length() > 1.5:
+			cmd.yaw = atan2(-to.x, -to.z)
+			cmd.pitch = clampf(atan2(to.y, Vector2(to.x, to.z).length()), -1.5, 1.5)
+
+
 ## The controller's share of a command. Gives back where to walk, or wheel and pedals.
 func _read_pad(cmd: InputCmd, drives: bool) -> Vector2:
 	var stick := Pad.stick(true)
 	var right := Pad.trigger(false)
 	var left := Pad.trigger(true)
-	if Pad.down(JOY_BUTTON_A) or drives and Pad.down(JOY_BUTTON_RIGHT_SHOULDER):
+	var shoots := drives and Pad.down(JOY_BUTTON_LEFT_SHOULDER)
+	if shoots:
+		cmd.buttons |= InputCmd.AIM
+	if Pad.down(JOY_BUTTON_RIGHT_SHOULDER) and drives:
+		cmd.buttons |= InputCmd.FIRE if shoots else InputCmd.JUMP
+	if Pad.down(JOY_BUTTON_A):
 		cmd.buttons |= InputCmd.JUMP
 	if drives:
 		_runs = false
@@ -553,8 +607,7 @@ func _pad_look(delta: float) -> void:
 	if hud.wheel.visible:
 		hud.wheel.lean(stick)
 		return
-	var drives := state.car != 0 and state.seat == 0
-	var aims := state.held & InputCmd.AIM != 0 and not drives
+	var aims := state.held & InputCmd.AIM != 0 and (state.car == 0 or aims_in_car())
 	var out := stick.length()
 	_full_tilt = _full_tilt + delta if out > 0.95 and not aims else 0.0
 	var speed := Vector2(3.0, 2.0) * Settings.stick_speed * lerpf(1.0, 0.5, _aim_t)
@@ -562,7 +615,7 @@ func _pad_look(delta: float) -> void:
 	var turn := -stick * pow(out, 0.8) * speed * delta * (0.3 if scoped else 1.0)
 	if Settings.invert_look:
 		turn.y = -turn.y
-	if not drives and WeaponDB.HOW[state.slot] == WeaponDB.BULLET and Settings.aim_help:
+	if (not at_wheel() or aims) and WeaponDB.HOW[state.slot] == WeaponDB.BULLET and Settings.aim_help:
 		var help := _help.step(cam.global_transform, _in_sight(), aims, out > 0.0 or Pad.stick(true) != Vector2.ZERO, delta)
 		turn *= help.z
 		_help.turned(turn)
@@ -693,12 +746,19 @@ func _who_sits_where() -> void:
 		r.seat(seats.get(r.eid, []))
 
 
+## Windows of the car one is in break here at once, and not only when the server says so.
+func _break_mine(which: int) -> void:
+	if my_car.last != null and which & ~my_car.glass:
+		my_car.last.glass |= my_car.glass | which
+		_glass_due.append(my_car)
+
+
 ## Windows that were whole a moment ago burst.
 func _watch_glass(r: Remote) -> void:
-	if r.last == null or r.last.glass == r.glass:
+	if r.last == null or r.last.glass & ~r.glass == 0:
 		return
 	var fresh := r.last.glass & ~r.glass
-	r.glass = r.last.glass
+	r.glass |= r.last.glass
 	if r.node == null or r.pos.distance_squared_to(cam.global_position) > 6400.0:
 		return
 	var panes := CarGlass.panes(r.model)
@@ -711,7 +771,7 @@ func _watch_glass(r: Remote) -> void:
 
 func _draw_me(delta: float, f: float) -> void:
 	me.last.flags = Protocol.PERSON | (Protocol.P_ALIVE if state.alive else 0) | (Protocol.P_SWIMS if state.swims else 0)
-	if state.held & (InputCmd.AIM | InputCmd.FIRE) or state.wind > 0.0:
+	if aims_in_car() if state.car != 0 else state.held & (InputCmd.AIM | InputCmd.FIRE) != 0 or state.wind > 0.0:
 		me.last.flags |= Protocol.P_AIMS
 	me.last.slot = state.slot if not hud.fitting() else WeaponDB.FISTS
 	var takes := WeaponDB.RELOAD[state.slot]
@@ -735,7 +795,10 @@ func _draw_me(delta: float, f: float) -> void:
 
 
 func _place_camera(delta: float, _f: float) -> void:
-	var aims := state.held & InputCmd.AIM != 0 and state.car == 0 and state.alive
+	var shoots := aims_in_car()
+	var aims := state.held & InputCmd.AIM != 0 and state.car == 0 and state.alive or shoots
+	if shoots: # it stays where one looks
+		_look_idle = 0.0
 	_aim_t = move_toward(_aim_t, 1.0 if aims else 0.0, delta * 6.0)
 	_look_idle += delta
 	var pivot: Vector3
@@ -743,8 +806,10 @@ func _place_camera(delta: float, _f: float) -> void:
 	var side := 0.0
 	if state.car != 0 and my_car != null:
 		pivot = CarMotor.foot(my_car.cs) + Vector3(0, CarDB.HIGH[my_car.model] + 0.35, 0)
+		if CarAim.leans(state.slot, state.seat): # over their head
+			pivot.y += maxf(CarAim.sill(my_car.model, state.seat).y + 1.15 - CarDB.HIGH[my_car.model] - 0.35, 0.0) * smoothstep(0.0, 1.0, state.out)
 		var speed := my_car.vel.length()
-		dist = [5.2, 6.8, 10.0][_zoom] + speed * 0.045
+		dist = lerpf([5.2, 6.8, 10.0][_zoom] + speed * 0.045, 4.6 + CarDB.HALF_LONG[my_car.model] * 0.4 + speed * 0.02, _aim_t)
 		if _look_idle > 1.1 and speed > 1.5 or autopilot != null:
 			var to := my_car.yaw + (PI if my_car.vel.dot(my_car.cs.forward()) < -2.0 else 0.0)
 			if not my_car.cs.grounded and Vector2(my_car.vel.x, my_car.vel.z).length() > 2.0:
@@ -773,13 +838,13 @@ func _place_camera(delta: float, _f: float) -> void:
 			pivot = pivot.lerp(me.pos + Vector3(0, fit.x, 0), t)
 			dist = lerpf(dist, fit.y, t)
 			side = lerpf(side, fit.z, t)
-	_scope_t = move_toward(_scope_t, 1.0 if aims and state.slot == WeaponDB.HUNTING and state.reload_left <= 0.0 and me.moves.hold.weapon == WeaponDB.HUNTING else 0.0, delta * 5.0)
+	_scope_t = move_toward(_scope_t, 1.0 if aims and state.slot == WeaponDB.HUNTING and state.reload_left <= 0.0 and me.moves.hold.weapon == WeaponDB.HUNTING and (state.car == 0 or state.out >= 1.0) else 0.0, delta * 5.0)
 	scoped = _scope_t >= 1.0 and not hud.wheel.visible
 	if scoped:
-		pivot = me.pos + Vector3(0, FootMotor.EYE, 0)
+		pivot = me.pos + Vector3(0, FootMotor.EYE, 0) if state.car == 0 else me.node.transform * Vector3(0.1, 1.62, 0.05)
 		side = 0.0
 	var b := Basis.from_euler(Vector3(_pitch, _yaw, 0))
-	if state.car != 0 and state.seat == 0 and my_car != null and not typing and (Pad.down(JOY_BUTTON_RIGHT_STICK) or Input.is_physical_key_pressed(KEY_V)):
+	if at_wheel() and my_car != null and not shoots and not typing and (Pad.down(JOY_BUTTON_RIGHT_STICK) or Input.is_physical_key_pressed(KEY_V)):
 		b = Basis.from_euler(Vector3(-0.14, my_car.yaw + PI, 0))
 	# Getting in or out, the camera goes along and does not jump.
 	if (state.car != 0) != _rode:
@@ -1205,7 +1270,7 @@ func _snapshot(r: StreamPeerBuffer, size: int) -> void:
 			e.push(s)
 			if was == null or was.car != s.car or was.seat != s.seat or e.kind == Protocol.CAR and (was.folk != s.folk or (was.flags ^ s.flags) & (Protocol.V_DRIVEN | Protocol.V_DEAD)):
 				_seats_due = true
-			if e.kind == Protocol.CAR and s.glass != e.glass:
+			if e.kind == Protocol.CAR and s.glass & ~e.glass:
 				_glass_due.append(e)
 		elif not _early.has(s.eid) or _early[s.eid].tick < tick:
 			_early[s.eid] = s
@@ -1221,7 +1286,9 @@ const _FLASH: Array[float] = [0, 1.0, 0.8, 1.7, 0, 0, 1.3, 1.1, 1.4, 0, 1.8, 1.2
 
 func _my_shot(shot: PlayerSim.Shot) -> void:
 	stat_shots += 1
-	var eye := PlayerSim.eye(state, car)
+	var eye := shot.from
+	if shot.pane >= 0 and my_car != null:
+		_break_mine(1 << shot.pane)
 	var dir := Vector3.FORWARD.rotated(Vector3.RIGHT, shot.pitch).rotated(Vector3.UP, shot.yaw)
 	if WeaponDB.HOW[shot.weapon] == WeaponDB.BLOW:
 		if shot.weapon == WeaponDB.FISTS:
@@ -1233,15 +1300,17 @@ func _my_shot(shot: PlayerSim.Shot) -> void:
 			Pad.rumble(0.3, 0.4, 0.1)
 		return
 	if WeaponDB.HOW[shot.weapon] == WeaponDB.THROWN:
-		flights.let_go(Flyer.start(shot.weapon, eye, shot.yaw, shot.pitch, state.vel, plan))
+		flights.let_go(Flyer.start(shot.weapon, eye, shot.yaw, shot.pitch, state.vel, plan, shot.in_car))
 		return
 	sfx.shot(shot.weapon, eye)
 	var right := dir.cross(Vector3.UP).normalized()
 	var muzzle := eye + dir * 0.75 + right * 0.18 - Vector3(0, 0.16, 0)
 	if scoped:
 		muzzle = eye + dir * 16.0 - Vector3(0, 0.3, 0)
-	elif me.node.visible and me.moves.hold.weapon == shot.weapon and state.car == 0:
+	elif me.node.visible and me.moves.hold.weapon == shot.weapon:
 		muzzle = me.muzzle()
+	elif shot.in_car:
+		muzzle = eye
 	if not scoped:
 		fx.shot(muzzle, true, _FLASH[shot.weapon])
 		_case(me, shot.weapon)
@@ -1254,7 +1323,7 @@ func _my_shot(shot: PlayerSim.Shot) -> void:
 	Pad.rumble(hard, hard * 0.8, 0.07 + hard * 0.12)
 	_shake = maxf(_shake, 0.10 + hard * 0.08)
 	if WeaponDB.HOW[shot.weapon] == WeaponDB.LAUNCHED:
-		flights.let_go(Flyer.start(shot.weapon, eye, shot.yaw, shot.pitch, state.vel, plan))
+		flights.let_go(Flyer.start(shot.weapon, eye, shot.yaw, shot.pitch, state.vel, plan, shot.in_car))
 		return
 	for k in WeaponDB.PELLETS[shot.weapon]:
 		var spread := WeaponDB.SPREAD[shot.weapon] * (1.0 if shot.aimed else 2.0) * 0.6
@@ -1287,7 +1356,7 @@ func _their_shot(r: StreamPeerBuffer) -> void:
 		return
 	sfx.shot(weapon, from)
 	var muzzle := Vector3.INF
-	if them != null and not them.in_car():
+	if them != null:
 		them.moves.hold.shot()
 		if them.moves.hold.weapon == weapon and them.node != null and them.node.visible:
 			muzzle = them.muzzle()

@@ -23,6 +23,7 @@ const MAGAZINE: Array[int] = [0, 12, 32, 6, 0, 0, 6, 30, 5, 1, 1, 100]
 const RELOAD: Array[float] = [0.0, 1.5, 2.0, 0.62, 0.0, 0.0, 2.4, 2.2, 2.3, 0.45, 2.6, 4.2] ## for a shotgun, each shell
 const SINGLY: Array[bool] = [false, false, false, true, false, false, false, false, false, false, false, false] ## one goes in after the other
 const HOLDS: Array[bool] = [false, false, true, false, false, false, false, true, false, false, false, true] ## goes on firing while the button is down
+const ONE_HAND: Array[bool] = [true, true, false, false, false, true, true, false, false, true, false, false] ## what one can use while the other hand is at the wheel
 const AMMO_PACK: Array[int] = [0, 36, 96, 18, 0, 0, 24, 90, 20, 0, 0, 100] ## what the ammunition for all one has adds
 const KICK: Array[float] = [0.0, 0.012, 0.007, 0.03, 0.0, 0.0, 0.028, 0.008, 0.03, 0.0, 0.03, 0.008] ## radians the look goes up with each shot
 const STRENGTH: Array[float] = [2.2, 2.4, 2.2, 1.1, 4.6, 1.6, 3.6, 3.2, 5.0, 0.0, 0.0, 3.2] ## how fast a hit throws a body, in m/s
@@ -58,4 +59,4 @@ static func beside(owned: int, weapon: int, by: int) -> int:
 	var all: Array[int] = []
 	for k in KINDS.size():
 		all.append_array(had(owned, k))
-	return all[posmod(all.find(weapon) + by, all.size())]
+	return all[posmod(all.find(weapon) + by, all.size())] if not all.is_empty() else FISTS

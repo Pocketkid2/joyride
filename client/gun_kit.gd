@@ -71,13 +71,28 @@ static func arrays(weapon: int) -> Array:
 
 
 ## The same as the right hand has it in its fist, see BodyKit: ready to go in with the arm.
-static func in_hand(weapon: int) -> Array:
+## In the left one it is the mirror image.
+static func in_hand(weapon: int, left := false) -> Array:
 	var a := arrays(weapon).duplicate()
 	var hold := hold_right(weapon)
 	var back := hold.affine_inverse()
 	a[Mesh.ARRAY_VERTEX] = back * (a[Mesh.ARRAY_VERTEX] as PackedVector3Array)
 	var turn := Transform3D(back.basis, Vector3.ZERO)
 	a[Mesh.ARRAY_NORMAL] = turn * (a[Mesh.ARRAY_NORMAL] as PackedVector3Array)
+	if left:
+		var over := Transform3D(Basis.from_scale(Vector3(-1, 1, 1)), Vector3.ZERO)
+		a[Mesh.ARRAY_VERTEX] = over * (a[Mesh.ARRAY_VERTEX] as PackedVector3Array)
+		a[Mesh.ARRAY_NORMAL] = over * (a[Mesh.ARRAY_NORMAL] as PackedVector3Array)
+		var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX].duplicate()
+		for k in range(0, idx.size(), 3):
+			var i := idx[k]
+			idx[k] = idx[k + 1]
+			idx[k + 1] = i
+		a[Mesh.ARRAY_INDEX] = idx
+		var which: PackedVector2Array = a[Mesh.ARRAY_TEX_UV].duplicate()
+		for k in which.size():
+			which[k].x = BodyKit.GUN_L
+		a[Mesh.ARRAY_TEX_UV] = which
 	return a
 
 

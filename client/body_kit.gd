@@ -10,7 +10,7 @@ extends RefCounted
 ## What part of the body a corner belongs to: the first of its first pair of numbers. The
 ## second is how much of the lower half of that limb it is, so that knees and elbows are
 ## bent like cloth and not like a hinge.
-enum { TORSO, HEAD, ARM_L, ARM_R, LEG_L, LEG_R, GUN }
+enum { TORSO, HEAD, ARM_L, ARM_R, LEG_L, LEG_R, GUN, GUN_L }
 
 # Where the joints are on somebody who stands upright; person.gdshader has the same.
 const HIP := Vector3(0.092, 0.93, 0.0)
@@ -88,15 +88,15 @@ static func mesh(who: int, plain := false, weapon := 0) -> ArrayMesh:
 	return mesh_of(Outfit.like(who), plain, weapon)
 
 
-static func mesh_of(o: Outfit, plain := false, weapon := 0) -> ArrayMesh:
+static func mesh_of(o: Outfit, plain := false, weapon := 0, left := false) -> ArrayMesh:
 	var key := o.sex | roundi(o.stout * 20.0) << 1 | o.above << 6 | o.below << 9 | o.hair << 11 | int(o.beard) << 15 | o.shoes << 16 | int(plain) << 20 | o.hat << 21 | (o.hat_tint if o.hat != Outfit.NO_HAT else 0) << 23
-	var armed := key | weapon << 28
+	var armed := key | weapon << 28 | int(left) << 32
 	if not _meshes.has(armed):
 		if not _bodies.has(key):
 			_bodies[key] = BodyKit.new().build(o, plain)
 		var a: Array = _bodies[key]
 		if weapon != WeaponDB.FISTS:
-			a = _with(a, GunKit.in_hand(weapon), GunKit.LEAN[weapon])
+			a = _with(a, GunKit.in_hand(weapon, left), GunKit.LEAN[weapon])
 		var m := MeshKit.to_mesh(a, Looks.material("person"))
 		# As far as a stretched arm or somebody who lies there can get.
 		m.custom_aabb = AABB(Vector3(-1.4, -0.5, -2.1), Vector3(2.8, 2.9, 4.2))

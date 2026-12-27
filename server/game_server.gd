@@ -418,7 +418,13 @@ func _run_command(p: ServerPlayer, cmd: InputCmd) -> void:
 	var winds := st.wind
 	var was := car.st.vel if car != null else Vector3.ZERO
 	var drives := car != null and st.seat == 0 and st.alive
-	var shot := PlayerSim.step(st, car.st if car != null else null, cmd, plan, DT, around)
+	# Whoever is driven by somebody else sees their car where it was a moment ago.
+	var ride: CarState = null
+	if car != null and st.seat != 0 and (st.out > 0.0 or cmd.buttons & (InputCmd.AIM | InputCmd.FIRE)):
+		ride = car.as_seen(clampf(cmd.render_tick, tick - p.rewind, tick) if lag_compensation else -1.0)
+	var shot := PlayerSim.step(st, car.st if car != null else null, cmd, plan, DT, around, ride)
+	if car != null:
+		car.glass |= st.pierces | (1 << shot.pane if shot != null and shot.pane >= 0 else 0)
 	p.last_seq = cmd.seq
 	p.last_cmd = cmd
 	p.body.pos = st.pos
@@ -827,9 +833,9 @@ func _shoot(p: ServerPlayer, shot: PlayerSim.Shot, cmd: InputCmd) -> void:
 	var b := p.body
 	b.fired_until = tick + 20
 	var w := shot.weapon
-	var from := PlayerSim.eye(b.st, b.car.st if b.car != null else null)
+	var from := shot.from
 	if WeaponDB.HOW[w] >= WeaponDB.THROWN:
-		_let_fly(b, shot, from)
+		_let_fly(b, shot)
 		if w == WeaponDB.ROCKET:
 			crowd.scare(b.pos, 45.0)
 			police.report(p, 6.0, b.pos, 90.0, 3)
@@ -852,8 +858,8 @@ var flyers: Array[Flyer] = []
 var _next_flyer := 1
 
 
-func _let_fly(b: Person, shot: PlayerSim.Shot, from: Vector3) -> void:
-	var f := Flyer.start(shot.weapon, from, shot.yaw, shot.pitch, b.st.vel, plan)
+func _let_fly(b: Person, shot: PlayerSim.Shot) -> void:
+	var f := Flyer.start(shot.weapon, shot.from, shot.yaw, shot.pitch, b.st.vel, plan, shot.in_car)
 	f.num = _next_flyer
 	_next_flyer = _next_flyer % 60000 + 1
 	f.who = b.eid
@@ -892,7 +898,7 @@ func _meets(f: Flyer, dir: Vector3, far: float) -> bool:
 	var rocket := f.weapon != WeaponDB.GRENADE
 	for car in cars_around(f.pos):
 		var foot := CarMotor.foot(car.st)
-		if absf(foot.y - f.pos.y) > 4.0 or foot.distance_squared_to(f.pos) > 64.0 or f.who != 0 and car.riders[0] != null and car.riders[0].eid == f.who and f.left > Flyer.FAR - 0.3 and rocket:
+		if absf(foot.y - f.pos.y) > 4.0 or foot.distance_squared_to(f.pos) > 64.0 or f.who != 0 and f.left > (Flyer.FAR if rocket else Flyer.FUSE) - 0.4 and car.holds(f.who): # it has just left that one
 			continue
 		var d := _ray_car(f.past, dir, Vector4(foot.x, foot.y, foot.z, car.st.yaw), car.st.model)
 		if d >= far:
@@ -951,11 +957,22 @@ func fire(who: Person, by: ServerPlayer, weapon: int, from: Vector3, dirs: Array
 				continue
 			if e.kind == Protocol.PERSON:
 				var person: Person = e
-				if not person.st.alive or person.car != null:
+				if not person.st.alive:
 					continue
-				var s := person.seen_at(at) if at >= 0.0 else Vector4(e.pos.x, e.pos.y, e.pos.z, e.yaw)
+				var s: Vector4
+				var low := -1e9
+				if person.car != null: # only the half of them that is out of the window
+					if person.car == who.car or not CarAim.is_out(person.st):
+						continue
+					var there := person.car.as_seen(at)
+					var waist := CarAim.to_world(there, CarAim.sill(there.model, person.st.seat))
+					var top := CarAim.to_world(there, CarAim.body_out(there.model, person.st.seat, person.st.slot, CarAim.to_car(there, person.st.yaw, person.st.pitch)) * Vector3(0, 1.72, 0))
+					s = Vector4((waist.x + top.x) * 0.5, top.y - 1.8, (waist.z + top.z) * 0.5, 0.0)
+					low = waist.y
+				else:
+					s = person.seen_at(at) if at >= 0.0 else Vector4(e.pos.x, e.pos.y, e.pos.z, e.yaw)
 				var d := _ray_person(from, dir, s, 0.75 if blow else 0.32)
-				if d < best:
+				if d < best and from.y + dir.y * d > low:
 					best = d
 					hit = e
 					head = not blow and from.y + dir.y * d > s.y + 1.48
@@ -1072,7 +1089,7 @@ func _hit_car(car: Car, by: ServerPlayer, weapon: int, from: Vector3, dir: Vecto
 		return
 	damage_car(car, harm * (0.32 if broke == 0 else 0.1), by)
 	for rider: Person in car.riders:
-		if rider == null:
+		if rider == null or CarAim.is_out(rider.st): # those are hit by themselves
 			continue
 		if broke == 0:
 			hurt(rider, harm * 0.3, by, from)

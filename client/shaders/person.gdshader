@@ -16,6 +16,8 @@ instance uniform vec4 pose : instance_index(5); // fallen (below 0 on the face),
 // If the first of those is 3, nobody holds this body up, see Ragdoll. Then hips are where
 // the whole mesh is, turn_l and turn_r say how chest and head are turned, and the last
 // number of each hand and foot which way its elbow or knee points.
+// If it is 2, they sit in a car with something in hand: the other three are then how far the
+// head is turned to the left and looks up, and where the knees point.
 instance uniform vec4 hand_l : instance_index(6); // where the wrist is, and how much that counts
 instance uniform vec4 hand_r : instance_index(7);
 instance uniform vec4 foot_l : instance_index(8); // where the ankle is, and how much that counts
@@ -145,8 +147,9 @@ void vertex() {
 	float beat = gait.x * TAU;
 	float held = gait.w;
 	bool limp = pose.x > 2.5;
-	float fallen = limp ? 0.0 : abs(pose.x);
-	float swims = pose.y;
+	bool sits = !limp && pose.x > 1.5;
+	float fallen = limp || sits ? 0.0 : abs(pose.x);
+	float swims = sits ? 0.0 : pose.y;
 	float busy = limp ? 1.0 : max(foot_l.w, foot_r.w); // something else than walking
 	moving *= 1.0 - busy;
 	float still = 1.0 - max(moving, busy);
@@ -187,7 +190,10 @@ void vertex() {
 		toes = mix(toes, -0.5, fallen);
 		out_ = mix(out_, -side * 0.5, fallen);
 		vec3 from = at_hips + low * (vec3(side * HIP.x, HIP.y, 0.0) - PELVIS);
-		vec3 pole = about_y(out_ * 0.8) * vec3(side * 0.06, 0.12, -1.0);
+		vec3 pole = about_y(sits ? pose.w : out_ * 0.8) * vec3(side * 0.06, 0.12, -1.0);
+		if (sits) {
+			out_ = pose.w;
+		}
 		if (limp) {
 			ankle = set.xyz;
 			pole = pole_of(from, set, vec3(0.0, 0.0, -1.0));
@@ -206,8 +212,9 @@ void vertex() {
 		vec3 na = mix(mix(one * n, two * n, UV.y), three * n, UV2.y);
 		p = a;
 		n = na;
-	} else if (limb == 2 || limb == 3 || limb == 6) {
-		float side = limb == 2 ? -1.0 : 1.0;
+	} else if (limb == 2 || limb == 3 || limb >= 6) {
+		bool left = limb == 2 || limb == 7;
+		float side = left ? -1.0 : 1.0;
 		vec3 from = at_waist + high * (vec3(side * SHOULDER.x, SHOULDER.y, 0.0) - WAIST);
 		// Arms swing against the legs. Walking, they hang and go along a little, more to the
 		// front than to the back; running, they pump with bent elbows.
@@ -217,8 +224,8 @@ void vertex() {
 		vec3 pumps = mix(vec3(side * 0.055, -0.33, 0.13), vec3(-side * 0.055, -0.10, -0.32), s * 0.5 + 0.5);
 		vec3 wrist = from + high * mix(loose, pumps, run * moving);
 		vec3 pole = high * vec3(side * 0.45, -0.25, 0.85);
-		vec4 set = limb == 2 ? hand_l : hand_r;
-		vec4 turn = limb == 2 ? turn_l : turn_r;
+		vec4 set = left ? hand_l : hand_r;
+		vec4 turn = left ? turn_l : turn_r;
 		float whole = limp ? 0.0 : step(0.25, dot(turn, turn));
 		wrist = mix(wrist, mix(set.xyz, at_waist + high * (set.xyz - WAIST), whole), set.w);
 		pole = mix(pole, mix(vec3(side * 0.55, -0.75, 0.35), high * vec3(side * 0.62, -0.85, 0.18), whole), set.w);
@@ -244,7 +251,7 @@ void vertex() {
 			palm[0] = normalize(cross(palm[1], palm[2]));
 			palm[2] = cross(palm[0], palm[1]);
 		}
-		if (limb == 6) {
+		if (limb >= 6) {
 			// What is in the fist goes with it. Parts of it move: the magazine wherever the
 			// other hand takes it, the bolt straight back.
 			int part = int(UV.y + 0.5);
@@ -286,6 +293,8 @@ void vertex() {
 			mat3 look = about_y(chest.y * 0.35 + sway * 0.25) * about_x(pose.z * 0.55 * (1.0 - swims) - chest.x * 0.35 - chest.w + swims * 0.5) * about_z(chest.z * 0.4);
 			if (limp) {
 				look = turned_by(turn_r);
+			} else if (sits) {
+				look = about_y(pose.y) * about_x(pose.z) * about_z(chest.z * 0.5);
 			}
 			q = mix(q, neck + look * (p - NECK), UV.y);
 			m = mix(m, look * n, UV.y);

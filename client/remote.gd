@@ -51,6 +51,9 @@ class Sample:
 				if s.flags & Protocol.P_IN_CAR:
 					s.car = r.get_u16()
 					s.seat = r.get_u8()
+					if s.flags & Protocol.P_AIMS:
+						s.yaw = r.get_u8() / 256.0 * TAU
+						s.pitch = r.get_8() / 80.0
 				else:
 					s.pos = Protocol.get_pos(r)
 					s.yaw = r.get_u8() / 256.0 * TAU
@@ -153,6 +156,7 @@ var folk := 0 ## which seats are taken, a bit for each, and four more for those 
 var loads := -1.0 ## how far they are with loading their weapon, or below 0
 var empty := false ## there was nothing left in it when they began
 var _shown := 0 ## the weapon in the mesh
+var _in_left := false ## in its left hand
 var wears := Color.WHITE
 var skin := Color.WHITE
 
@@ -294,7 +298,7 @@ func dress(what: int) -> void:
 	chosen = what
 	outfit = Outfit.of(role, look, chosen)
 	if node != null:
-		node.mesh = BodyKit.mesh_of(outfit, _plain, _shown)
+		node.mesh = BodyKit.mesh_of(outfit, _plain, _shown, _in_left)
 		Looks.dress(node, outfit)
 
 
@@ -516,13 +520,14 @@ func muzzle() -> Vector3:
 
 
 ## The mesh for near by, or the plain one, with what is in their hand.
-func _shape(off: float, weapon := WeaponDB.FISTS) -> void:
+func _shape(off: float, weapon := WeaponDB.FISTS, left := false) -> void:
 	var far: float = PLAIN_FROM[Settings.detail]
 	var plain := off > far * (0.9 if _plain else 1.0)
-	if plain != _plain or weapon != _shown:
+	if plain != _plain or weapon != _shown or left != _in_left:
 		_plain = plain
 		_shown = weapon
-		node.mesh = BodyKit.mesh_of(outfit, _plain, _shown)
+		_in_left = left
+		node.mesh = BodyKit.mesh_of(outfit, _plain, _shown, left)
 
 
 ## How far a stride goes at a speed: the faster the longer. The foot on the ground stays
@@ -622,21 +627,40 @@ func _ride(delta: float, from: Vector3) -> bool:
 	var c := moves.car
 	if not alive():
 		moves.slump(delta)
-	if not moves.settled():
+	var aims := alive() and last.flags & Protocol.P_AIMS != 0 and last.slot != WeaponDB.FISTS and moves.inside()
+	var up := aims or moves.raised > 0.0
+	if up or not moves.settled():
 		if not moves.with_car(delta, pos, yaw, _tall):
 			return false
+		if up:
+			_shoots(delta, aims)
 		_tell_moves()
 	node.visible = true
 	node.transform = c.node.transform * moves.place
-	_shape(node.position.distance_to(from))
+	var shows := moves.raised > (0.28 if CarAim.leans(moves.hold.weapon, last.seat) else 0.33) and not moves.hold.hidden()
+	_shape(node.position.distance_to(from), moves.hold.weapon if shows else WeaponDB.FISTS, moves.lefty)
 	_pace = moves.walks
 	_was = Vector3.INF
 	_rise = 0.0
 	_way = 0.0
 	_swims = 0.0
 	_walk(delta, moves.walks)
-	_tell(&"pose", Vector4.ZERO)
+	_tell(&"pose", Vector4(2.0, moves.head.x, moves.head.y, moves.head.z) if moves.raised > 0.0 else Vector4.ZERO)
 	return true
+
+
+## Out of the car they sit in.
+func _shoots(delta: float, aims: bool) -> void:
+	if eid != 0:
+		_guess_loading(delta)
+		var f := 1.0 - exp(-14.0 * delta) if moves.raised > 0.0 else 1.0
+		if aims:
+			yaw = lerp_angle(yaw, last.yaw, f)
+			pitch = lerpf(pitch, last.pitch, f)
+	var to := Vector3.FORWARD.rotated(Vector3.RIGHT, pitch).rotated(Vector3.UP, yaw)
+	moves.shoot(delta, last.slot, aims, moves.car.node.transform.basis.orthonormalized().transposed() * to, loads, empty, _tall)
+	if moves.raised == 0.0:
+		moves.with_car(0.0, pos, yaw, _tall)
 
 
 func _draw_car(plan: Island, delta: float, from: Vector3) -> void:
