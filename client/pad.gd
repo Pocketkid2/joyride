@@ -17,7 +17,7 @@ const KEYS := {
 	"take": ["E", "B"],
 	"menu": ["Esc", "Menu"],
 	"steer": ["A D", "LS"],
-	"wheel": ["W", "A"],
+	"wheel": ["Space", "A"],
 }
 
 static var device := 0

@@ -126,13 +126,12 @@ static func _with(body: Array, thing: Array, lean: float) -> Array:
 
 ## Somebody who sits in a car, for the cars nobody plays in: the plain shape without what
 ## no window shows, bent once and for all.
-static func seated(who_: int, drives: bool) -> Array:
-	var key := who_ * 2 + int(drives)
+static func seated(who_: int, seat: int) -> Array:
+	var key := who_ * 4 + seat
 	if not _seated.has(key):
 		var kit := BodyKit.new()
 		kit._hidden = true
 		var a := kit.build(Outfit.like(who_), true)
-		var seat := 0 if drives else 1
 		var pose := BodyMoves.sitting(CarDB.PLOVER, seat)
 		_bend(a, pose)
 		var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]

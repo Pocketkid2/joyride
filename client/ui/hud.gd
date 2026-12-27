@@ -541,16 +541,18 @@ const _FACE := {"A": Color("5fa83c"), "B": Color("cc4035"), "X": Color("3474c8")
 ## A key as it looks on the keyboard, or a button in its colour, and what it does.
 func _draw_hint(at: Vector2, key: String, text: String) -> void:
 	var wide := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
-	var x := at.x - (wide + 38.0) * 0.5
-	var mid := Vector2(x + 13.0, at.y - 6.0)
+	# The cap of a key is as wide as what is written on it.
+	var half := maxf(12.5, _font.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x * 0.5 + 6.0) if not _FACE.has(key) else 12.5
+	var x := at.x - (wide + half * 2.0 + 13.0) * 0.5
+	var mid := Vector2(x + half + 0.5, at.y - 6.0)
 	if _FACE.has(key):
 		_face.draw_circle(mid, 15.0, Color(0.02, 0.04, 0.05, 0.75))
 		_face.draw_circle(mid, 13.0, _FACE[key])
 	else:
-		_face.draw_rect(Rect2(mid - Vector2(15, 15), Vector2(30, 30)), Color(0.02, 0.04, 0.05, 0.75))
-		_face.draw_rect(Rect2(mid - Vector2(12.5, 12.5), Vector2(25, 25)), Color("d8d2c2"))
-	_face.draw_string(_font, mid + Vector2(-15, 6), key, HORIZONTAL_ALIGNMENT_CENTER, 30, 17, Color.WHITE if _FACE.has(key) else UiKit.INK)
-	_text(Vector2(x + 38.0, at.y), text, 18, UiKit.PAPER)
+		_face.draw_rect(Rect2(mid - Vector2(half + 2.5, 15), Vector2(half * 2.0 + 5.0, 30)), Color(0.02, 0.04, 0.05, 0.75))
+		_face.draw_rect(Rect2(mid - Vector2(half, 12.5), Vector2(half * 2.0, 25)), Color("d8d2c2"))
+	_face.draw_string(_font, mid + Vector2(-half - 2.5, 6), key, HORIZONTAL_ALIGNMENT_CENTER, half * 2.0 + 5.0, 17, Color.WHITE if _FACE.has(key) else UiKit.INK)
+	_text(Vector2(x + half * 2.0 + 13.0, at.y), text, 18, UiKit.PAPER)
 
 
 ## The action that would do something here, and what that is.
@@ -562,7 +564,7 @@ func _hint() -> Array:
 		if st.seat == 0 and client.car != null and client.car.tipped() and not client.car.dead:
 			return ["steer", "steer left or right to roll it back over"]
 		if st.seat != 0 and client.my_car != null and client.my_car.last.flags & (Protocol.V_DRIVEN | Protocol.V_DEAD) == 0:
-			return ["wheel", "take the wheel"]
+			return ["wheel", "move over to the driver's seat"]
 		return []
 	if client.has_job:
 		pass

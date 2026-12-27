@@ -8,9 +8,9 @@ extends RefCounted
 const RADIUS := 0.34
 const HEIGHT := 1.78
 const EYE := 1.6
-const RUN := 4.6
+const WALK := 2.8 ## a brisk one: more than that is no walking any more
 const SPRINT := 7.4
-const AIMING := 2.7
+const AIMING := 2.2
 const SWIM := 2.6
 const ACCEL := 38.0
 const AIR_ACCEL := 9.0
@@ -30,7 +30,7 @@ static func step(st: ActorState, cmd: InputCmd, plan: Island, dt: float) -> void
 		wish = wish.normalized()
 	wish = wish.rotated(Vector3.UP, cmd.yaw)
 	var aims := cmd.buttons & (InputCmd.AIM | InputCmd.FIRE) != 0 or st.wind > 0.0
-	var speed := RUN
+	var speed := WALK
 	if st.swims:
 		speed = SWIM
 	elif aims:

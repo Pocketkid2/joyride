@@ -15,7 +15,7 @@ const FAR_FROM := 55.0 ## metres from which the plain shape will do
 const BODIES: Array[Array] = [
 	[[0.0, 0.5], [0.03, 0.68], [0.12, 0.78], [0.24, 0.88], [0.6, 0.93], [0.93, 0.94], [0.985, 0.82], [1.0, 0.55]], # Plover
 	[[0.0, 0.48], [0.025, 0.66], [0.13, 0.76], [0.28, 0.84], [0.55, 0.88], [0.78, 0.9], [0.95, 0.88], [0.99, 0.78], [1.0, 0.52]], # Heron
-	[[0.0, 0.55], [0.02, 0.86], [0.08, 1.0], [0.15, 1.1], [0.5, 1.12], [0.97, 1.12], [1.0, 0.6]], # Dray
+	[[0.0, 0.55], [0.02, 0.86], [0.08, 1.0], [0.15, 1.1], [0.5, 1.12], [0.994, 1.12], [1.0, 0.9]], # Dray
 	[[0.0, 0.36], [0.03, 0.5], [0.12, 0.6], [0.33, 0.74], [0.6, 0.8], [0.8, 0.86], [0.96, 0.83], [0.99, 0.72], [1.0, 0.45]], # Skiff
 	[[0.0, 0.58], [0.015, 0.88], [0.08, 0.98], [0.25, 1.04], [0.6, 1.06], [0.98, 1.06], [1.0, 0.6]], # Tiller
 	[[0.0, 0.48], [0.025, 0.7], [0.13, 0.79], [0.27, 0.87], [0.55, 0.91], [0.78, 0.92], [0.95, 0.9], [0.99, 0.8], [1.0, 0.52]], # Police car
@@ -398,12 +398,10 @@ func _frame(p: Array[Vector3], holes: Array) -> void:
 		if h.is_empty():
 			continue
 		# The post before it, and what is below and above it.
-		var at := _share(p, h[0])
-		var to := _share(p, h[1])
-		var a0 := p[0].lerp(p[1], at)
-		var a1 := p[3].lerp(p[2], at)
-		var b0 := p[0].lerp(p[1], to)
-		var b1 := p[3].lerp(p[2], to)
+		var a0 := _meet(h[3], h[0], p[0], p[1])
+		var a1 := _meet(h[0], h[3], p[3], p[2])
+		var b0 := _meet(h[2], h[1], p[0], p[1])
+		var b1 := _meet(h[1], h[2], p[3], p[2])
 		both.call(low, a0, a1, high)
 		both.call(a0, b0, h[1], h[0])
 		both.call(h[3], h[2], b1, a1)
@@ -412,19 +410,9 @@ func _frame(p: Array[Vector3], holes: Array) -> void:
 	both.call(low, p[1], p[2], high)
 
 
-## How far from its left to its right edge a place on such a side is.
-static func _share(p: Array[Vector3], at: Vector3) -> float:
-	var lo := 0.0
-	var hi := 1.0
-	for i in 18: # the edges are not parallel: look for the line between them it lies on
-		var t := (lo + hi) * 0.5
-		var a := p[0].lerp(p[1], t)
-		var b := p[3].lerp(p[2], t)
-		if (b - a).cross(at - a).dot((p[1] - p[0]).cross(p[3] - p[0])) < 0.0:
-			lo = t
-		else:
-			hi = t
-	return (lo + hi) * 0.5
+## Where the line through two corners of a window, made longer, meets an edge of the side.
+static func _meet(from: Vector3, to: Vector3, a: Vector3, b: Vector3) -> Vector3:
+	return Geometry3D.get_closest_points_between_segments(from, to + (to - from), a, b)[1]
 
 
 ## The glass of a window: UV goes across it in metres, from its middle, UV2 says which
@@ -477,12 +465,13 @@ func _inside(m: int) -> void:
 	var dash := rows[0] - 0.62
 	k.at_box(Vector3(0, belt - 0.1, (z0 + dash) * 0.5), Vector3(w, 0.12, absf(dash - z0) * 0.5), _dark)
 	var x := _wide * 0.42
-	k.column(Transform3D(Basis(Vector3.RIGHT, 1.15), Vector3(-x, belt + 0.0, dash + 0.12)), 0.18, 0.18, 0.025, 12, _black)
+	k.column(Transform3D(Basis(Vector3.RIGHT, 1.15), Vector3(-x, wheel_of(m), dash + 0.12)), 0.18, 0.18, 0.025, 12, _black)
 	for i in rows.size():
 		for s: float in [-1.0, 1.0]:
 			_is(FIXED)
 			var at := Vector3(s * x, hip, rows[i])
-			k.at_box(at + Vector3(0, -0.12, -0.06), Vector3(_wide * 0.25, 0.09, 0.26), cloth)
+			var under := maxf(hip - 0.21, 0.2) # not through the floor of a low one
+			k.at_box(Vector3(at.x, (hip - 0.03 + under) * 0.5, at.z - 0.06), Vector3(_wide * 0.25, (hip - 0.03 - under) * 0.5, 0.26), cloth)
 			k.box(Transform3D(Basis(Vector3.RIGHT, 0.2), at + Vector3(0, 0.24, 0.25)), Vector3(_wide * 0.24, 0.32, 0.06), cloth, Vector2(0.85, 1.0))
 			if hip + 0.75 < roof:
 				k.at_box(at + Vector3(0, 0.65, 0.33), Vector3(0.12, 0.08, 0.045), cloth)
@@ -490,22 +479,18 @@ func _inside(m: int) -> void:
 
 ## Where the gaps before, between and behind the doors are, as shares of its length.
 static func seams_of(m: int) -> Array[float]:
-	var cab: Array = CarGlass.CABINS[m]
-	var from := lerpf(cab[0], cab[1], 0.35)
-	var to := lerpf(cab[2], cab[3], 0.3)
-	if m in [CarDB.DRAY, CarDB.BARROW, CarDB.AMBULANCE]:
-		return [from, lerpf(cab[1], cab[2], 0.24) if m == CarDB.DRAY else cab[2]]
-	if CarDB.SEATS[m] == 4:
-		return [from, (from + to) * 0.5, to]
-	return [from, lerpf(from, to, 0.82)]
+	var out: Array[float] = []
+	for z: float in CarGlass.DOORS[m]:
+		out.append(z / (CarDB.HALF_LONG[m] * 2.0) + 0.5)
+	return out
 
 
 ## Between where and where the door for a seat is, from the middle of the car: x is its
 ## hinge, y the end with the handle.
 static func door_of(m: int, seat: int) -> Vector2:
-	var seams := seams_of(m)
+	var seams: Array = CarGlass.DOORS[m]
 	var k_ := 1 if seat >= 2 and seams.size() > 2 else 0
-	return Vector2(seams[k_] - 0.5, seams[k_ + 1] - 0.5) * CarDB.HALF_LONG[m] * 2.0
+	return Vector2(seams[k_], seams[k_ + 1])
 
 
 const SILL := 0.3 ## how high the lower edge of a door is
@@ -678,8 +663,8 @@ func _edges(s: int, z0: float, z1: float, top0: float, top1: float, number: int,
 	var r := WHEEL_R[m] + WELL
 	var low0 := maxf(_well(z0, m), SILL)
 	var low1 := maxf(_well(z1, m), SILL)
-	var a0 := -half + r if low0 > SILL else z0
-	var a1 := half - r if low1 > SILL else z1
+	var a0 := signf(z0) * half + r if low0 > SILL else z0
+	var a1 := signf(z1) * half - r if low1 > SILL else z1
 	var c := [Vector2(a0, SILL), Vector2(a1, SILL), Vector2(z1, low1), Vector2(z1, top1), Vector2(z0, top0), Vector2(z0, low0)]
 	for of_door: bool in [true, false]:
 		k.tag1 = Vector2(FIXED, number if of_door else 0)
@@ -708,9 +693,9 @@ static func seat_z(m: int, seat: int) -> float:
 	if m in CarGlass.TRUCKS:
 		return (cab[0] - 0.5) * long + 1.02
 	if CarDB.SEATS[m] == 2:
-		return minf((cab[2] - 0.5) * long - 0.12, (cab[1] - 0.5) * long + 0.55)
+		return minf((cab[2] - 0.5) * long - 0.3, (cab[1] - 0.5) * long + 0.55)
 	var first: float = (cab[1] - 0.5) * long + 0.32
-	return first if seat < 2 else minf(first + 0.88, (cab[2] - 0.5) * long + 0.12)
+	return first if seat < 2 else minf(first + 0.88, (cab[2] - 0.5) * long - 0.18)
 
 
 ## Where the hips of somebody are who sits there.
@@ -720,7 +705,13 @@ static func seat_at(m: int, seat: int) -> Vector3:
 
 static func hip_of(m: int) -> float:
 	var roof := CarGlass.roof_of(m) if m != CarDB.TERN else 1.42
-	return clampf(roof - 0.97, 0.36, belt_of(m) + 0.02)
+	return clampf(roof - 1.03, 0.27, belt_of(m) + 0.02) # room for tall ones
+
+
+## How high the steering wheel is: at the lower edge of the windows, in a low car no higher
+## than arms like to reach.
+static func wheel_of(m: int) -> float:
+	return minf(belt_of(m), hip_of(m) + 0.48)
 
 
 ## How high a car is, so far along it: 0 the front bumper, 1 the back.
@@ -761,7 +752,7 @@ static func floor_of(m: int) -> float:
 ## plays in they are drawn as themselves, see BodyMoves.
 func _passenger(seat: int, m: int) -> void:
 	var at := seat_at(m, seat)
-	var a := BodyKit.seated(12 if m == CarDB.POLICE else [1, 6, 0, 7][seat], seat == 0)
+	var a := BodyKit.seated(12 if m == CarDB.POLICE else [1, 6, 0, 7][seat], seat)
 	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 	var uv2: PackedVector2Array = a[Mesh.ARRAY_TEX_UV2]
 	var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
@@ -883,11 +874,12 @@ func _flanks(m: int) -> void:
 	_is(FIXED)
 	var seams := seams_of(m)
 	for t in seams:
-		var y := _top(t)
-		_pair(Vector3(_wide * _narrow(t) * 0.998, lerpf(0.32, y, 0.5), _z(t)), Vector3(0.006, (y - 0.4) * 0.5, 0.008), _black)
+		var y := _top(t) - 0.04
+		var low := maxf(0.36, _well(_z(t), m) + 0.01) # not across a wheel
+		_pair(Vector3(_wide * _narrow(t) * 0.998 + (0.01 if m in [CarDB.POLICE, CarDB.TAXI] else 0.0), (low + y) * 0.5, _z(t)), Vector3(0.006, (y - low) * 0.5, 0.008), _black)
 	for i in range(0, seams.size() - 1):
 		var t := seams[i + 1] - 0.035
-		_pair(Vector3(_wide + 0.006, _top(t) - 0.17, _z(t)), Vector3(0.014, 0.018, 0.075), _dark if m != CarDB.REGENT else _chrome)
+		_pair(Vector3(_wide + 0.006, _top(t) - 0.15, _z(t)), Vector3(0.014, 0.018, 0.075), _dark if m != CarDB.REGENT else _chrome)
 	# A line of rubber or chrome below the doors, and one along the shoulder.
 	var a := _z(0.5) - CarDB.BASE[m] * 0.5 + WHEEL_R[m] + 0.1
 	var b := _z(0.5) + CarDB.BASE[m] * 0.5 - WHEEL_R[m] - 0.1
@@ -924,7 +916,7 @@ func _extras(m: int, plain: bool) -> void:
 			_pair(Vector3(_wide * 0.6, 0.93, _z(0.95)), Vector3(0.025, 0.09, 0.06), white)
 			if not plain:
 				_is(FIXED)
-				_pair(Vector3(_wide * 0.97, 0.6, _z(0.72)), Vector3(0.05, 0.1, 0.16), _black, Vector2(1.0, 0.7))
+				_pair(Vector3(_wide * 0.97, 0.6, 0.83), Vector3(0.036, 0.1, 0.035), _black, Vector2(1.0, 0.7))
 				k.at_box(Vector3(0, 0.24, tail_z()), Vector3(_wide * 0.7, 0.05, 0.1), _black)
 		CarDB.KESTREL: # two stripes and a scoop
 			_is(FIXED)
@@ -943,8 +935,10 @@ func _extras(m: int, plain: bool) -> void:
 			_is(FIXED)
 			# White doors with a stripe of blue.
 			var y := 0.62
-			_pair(Vector3(_wide * 1.004, y, _z(0.52)), Vector3(0.004, 0.2, _long * 0.2), MeshKit.hex("eceae2"))
-			_pair(Vector3(_wide * 1.01, y - 0.07, _z(0.5)), Vector3(0.004, 0.035, _long * 0.36), MeshKit.hex("1f4fb0"))
+			var arch := CarDB.BASE[m] * 0.5 - WHEEL_R[m] - WELL - 0.03
+			var from: float = CarGlass.DOORS[m][0]
+			_pair(Vector3(_wide * 1.004, y, (from + arch) * 0.5), Vector3(0.004, 0.2, (arch - from) * 0.5), MeshKit.hex("eceae2"))
+			_pair(Vector3(_wide * 1.01, y - 0.07, 0), Vector3(0.004, 0.035, arch), MeshKit.hex("1f4fb0"))
 			if not plain:
 				k.at_box(Vector3(0, 0.55, _z(0.0) - 0.12), Vector3(0.36, 0.2, 0.03), _black)
 				_pair(Vector3(0.3, 0.42, _z(0.0) - 0.08), Vector3(0.03, 0.1, 0.06), _black)
@@ -955,7 +949,7 @@ func _extras(m: int, plain: bool) -> void:
 			k.at_box(Vector3(0, (1.1 + _high) * 0.5 - 0.04, (z0 + z1) * 0.5), Vector3(_wide * 1.01, (_high - 1.18) * 0.5, (z1 - z0) * 0.5), MeshKit.hex("eceae2"))
 			for y: float in [1.32]:
 				_pair(Vector3(_wide * 1.015, y, (z0 + z1) * 0.5), Vector3(0.006, 0.1, (z1 - z0) * 0.5), MeshKit.hex("c43a2e"))
-			_pair(Vector3(_wide * 1.002, 0.8, 0), Vector3(0.006, 0.05, _long * 0.36), MeshKit.hex("c43a2e"))
+			_pair(Vector3(_wide * 1.002, 0.95, 0), Vector3(0.006, 0.045, _long * 0.36), MeshKit.hex("c43a2e")) # over the wheels
 			if not plain:
 				_pair(Vector3(_wide * 1.02, 1.85, _z(0.68)), Vector3(0.004, 0.26, 0.085), MeshKit.hex("1f6fb0"))
 				_pair(Vector3(_wide * 1.02, 1.85, _z(0.68)), Vector3(0.0045, 0.085, 0.26), MeshKit.hex("1f6fb0"))
@@ -1004,7 +998,12 @@ func _extras(m: int, plain: bool) -> void:
 			for s: float in [-1.0, 1.0]:
 				var f := Vector3(s, 1, 1)
 				k.quad(a * f + Vector3(-0.03, 0, 0), a * f + Vector3(0.03, 0, 0), b * f + Vector3(0.03, 0, 0), b * f + Vector3(-0.03, 0, 0), white)
-				k.quad(a * f + Vector3(0.03, 0, 0.02), a * f + Vector3(-0.03, 0, 0.02), b * f + Vector3(-0.03, 0, 0.02), b * f + Vector3(0.03, 0, 0.02), white)
+				k.quad(a * f + Vector3(0.03, 0, 0.045), a * f + Vector3(-0.03, 0, 0.045), b * f + Vector3(-0.03, 0, 0.045), b * f + Vector3(0.03, 0, 0.045), white)
+				for e: float in [-1.0, 1.0]: # its narrow sides
+					var u := [a * f + Vector3(e * 0.03, 0, 0), a * f + Vector3(e * 0.03, 0, 0.045), b * f + Vector3(e * 0.03, 0, 0.045), b * f + Vector3(e * 0.03, 0, 0)]
+					if e > 0.0:
+						u.reverse()
+					k.quad(u[0], u[1], u[2], u[3], white)
 			k.at_box(b * Vector3(0, 1, 1), Vector3(b.x, 0.025, 0.03), white)
 			if plain:
 				_is(GLASS)
@@ -1074,7 +1073,7 @@ func _wheels(m: int, plain: bool) -> void:
 			if plain:
 				k.column(Transform3D(out, Vector3(x - s * 0.12, r + 0.02, z)), r + 0.07, r + 0.07, 0.126, 8, _black)
 			else:
-				var deep := s * (_wide - (0.46 if f < 0.0 else 0.38))
+				var deep := s * (_wide - (0.46 if f < 0.0 else 0.27)) # behind, the seat is next to it
 				var mid := Vector3(deep, r + 0.02, z)
 				var before := Vector3(0, 0.16, z + r + WELL)
 				for i in 12:

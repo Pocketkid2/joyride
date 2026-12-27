@@ -196,14 +196,14 @@ static func sitting(m: int, seat_: int) -> Pose:
 	var low := CarKit.floor_of(m) + 0.09
 	var p := Pose.new()
 	p.at = at + Vector3(0, 0.10, 0.02)
-	p.chest = Vector4(-0.20, 0.0, 0.0, 0.08)
+	p.chest = Vector4(-0.20 if seat_ < 2 else -0.07, 0.0, 0.0, 0.08) # behind, the roof comes down
 	p.foot_l = Vector3(at.x - 0.11, low, at.z - 0.44)
 	p.foot_r = Vector3(at.x + 0.11, low, at.z - 0.44)
 	p.left = 1.0
 	p.right = 1.0
 	if seat_ == 0:
-		p.hand_l = Vector3(at.x - 0.155, CarKit.belt_of(m) + 0.06, at.z - 0.42)
-		p.hand_r = Vector3(at.x + 0.155, CarKit.belt_of(m) + 0.06, at.z - 0.42)
+		p.hand_l = Vector3(at.x - 0.155, CarKit.wheel_of(m) + 0.06, at.z - 0.42)
+		p.hand_r = Vector3(at.x + 0.155, CarKit.wheel_of(m) + 0.06, at.z - 0.42)
 		p.fist_l = 0.85
 		p.fist_r = 0.85
 	else:

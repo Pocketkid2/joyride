@@ -85,7 +85,9 @@ alike and cost the same however much stands there: three beams on Low, eight on 
 **People are one mesh each, bent by their shader.** It is told where hands and feet are to
 be and finds out how elbows and knees bend for that (`person.gdshader`). Walking and
 running it works out by itself from how far they have come, so a foot on the ground stays
-where it is. For everything else (punches, jumps, the way through a car door to the seat)
+where it is. They are two movements, not one done faster: who walks is upright and lets
+the arms hang, who runs leans forward and works with bent ones, and nobody stays in between
+(`Remote._walk` says which it is). For everything else (punches, jumps, the way through a car door to the seat)
 `BodyMoves` names the places. A crowd costs little more than people who only slide along.
 
 **Whoever falls, falls by themselves.** The server only says who was hit, from where and how
@@ -104,7 +106,7 @@ consistent, and it does not age.
 tick on a fast machine. If measurements on slow servers ask for it, `Island.push_out`,
 `Island.look` and `CarMotor.step` move to C++ first: they are small, and have tests.
 
-## What works (0.7.0)
+## What works (0.7.1)
 
 - The island: a city, seven towns, farms, forest and mountains; 500 km of roads
 - Playgrounds and trees in the greens of the suburbs, bushes everywhere by what the land is
@@ -112,7 +114,7 @@ tick on a fast machine. If measurements on slow servers ask for it, `Island.push
 - Gun stores, diners, burger bars, gas stations, clothing stores and hair salons one can go
   into, most of the places to eat on the sidewalks of the city
 - Glass in their windows and in those of the cars: any bullet, a fist or a crash breaks it
-- On foot: run, jump, climb, swim, twelve weapons of eight kinds on a wheel, loaded by hand.
+- On foot: walk, run, jump, climb, swim, twelve weapons of eight kinds on a wheel, loaded by hand.
   In cars: drive, ride along in any seat, get in and out by the door one stands at, and pull
   out whoever sits there
 - Moving cars knock people over or kill them, and bodies fall as they were hit

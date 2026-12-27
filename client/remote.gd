@@ -130,6 +130,10 @@ var _swims := 0.0
 var _left := -10000 ## when the driver of a car lost it
 var _in := -1 ## the car they were in when last drawn
 var _in_seat := 0
+const RUNS_AT := 3.7 ## m/s from which on somebody runs
+const WALKS_AT := 3.1 ## and below which they walk again
+var _strides := false ## they run
+var _run := 0.0 ## and how far they are with the change from the one to the other
 var _doors := Vector4.ZERO ## of a car: how far each is open
 var _rolled := 0.0
 var _stood := false
@@ -461,7 +465,7 @@ func _draw_person(plan: Island, delta: float, from: Vector3) -> void:
 		if holds:
 			if eid != 0:
 				_guess_loading(delta)
-			moves.hold.step(moves, delta, has, aims, pitch, loads if dry else -1.0, empty, 0.0 if in_air else stands, smoothstep(2.3, 3.6, _pace))
+			moves.hold.step(moves, delta, has, aims, pitch, loads if dry else -1.0, empty, 0.0 if in_air else stands, smoothstep(0.0, 1.0, _run))
 		_tell_moves()
 	elif moves.hips != Vector4.ZERO or moves.hand_l != Vector4.ZERO or moves.foot_l != Vector4.ZERO or moves.hand_r != Vector4.ZERO:
 		moves.on_foot(0.0, 1.0, false, false)
@@ -501,8 +505,10 @@ func _shape(off: float, weapon := WeaponDB.FISTS) -> void:
 ## How far a stride goes at a speed: the faster the longer. The foot on the ground stays
 ## where it is only if the shader and this agree about it.
 func _walk(delta: float, speed: float, sign_ := 1.0) -> void:
-	var run := smoothstep(2.3, 3.6, speed)
-	var stride := lerpf(0.62 + 0.55 * speed, 1.16 + 0.357 * speed, run) / _tall if speed > 0.12 else 0.0
+	# One either walks or runs; there is nothing in between but the change itself.
+	_strides = speed > (RUNS_AT if not _strides else WALKS_AT)
+	_run = move_toward(_run, 1.0 if _strides else 0.0, delta * 5.0)
+	var stride := lerpf(0.75 + 0.46 * speed, 1.16 + 0.357 * speed, _run) / _tall if speed > 0.12 else 0.0
 	var before := floori(_phase * 2.0)
 	if _swims > 0.0:
 		_phase += delta * (0.45 + 0.25 * speed)
@@ -512,7 +518,7 @@ func _walk(delta: float, speed: float, sign_ := 1.0) -> void:
 		steps += 1
 	if absf(_phase) > 512.0:
 		_phase = fposmod(_phase, 1.0)
-	_tell(&"gait", Vector4(fposmod(_phase, 1.0), stride, run, 1.0 if _shown != WeaponDB.FISTS else 0.0))
+	_tell(&"gait", Vector4(fposmod(_phase, 1.0), stride, smoothstep(0.0, 1.0, _run), 1.0 if _shown != WeaponDB.FISTS else 0.0))
 
 
 ## How the ground rises, from where they have been; and whether they are in the air.

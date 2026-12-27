@@ -715,6 +715,7 @@ func _draw_me(delta: float, f: float) -> void:
 	else:
 		me.loads = clampf(1.0 - state.reload_left / takes, 0.0, 0.999)
 	me.last.car = state.car
+	me.last.seat = state.seat
 	me.last.down = state.alive and state.down > FootMotor.GETS_UP
 	me.last.spawns = state.spawns
 	me.pos = prev.pos.lerp(state.pos, f) + _offset

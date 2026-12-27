@@ -104,7 +104,7 @@ vec3 pole_of(vec3 a, vec4 b, vec3 begins) {
 vec3 tread(float u, float stride, float run) {
 	float down = mix(0.62, 0.36, run);
 	float span = stride * down;
-	float ahead = span * mix(0.47, 0.40, run);
+	float ahead = span * mix(0.47, 0.33, run); // running, the body is ahead of its feet
 	float strike = mix(0.32, 0.08, run) * min(stride, 1.0);
 	float push = mix(0.85, 0.75, run) * min(stride, 1.0);
 	float s0 = sin(strike);
@@ -158,12 +158,12 @@ void vertex() {
 	at_hips.y += moving * mix(-0.034 - 0.018 * cos(2.0 * beat - 0.5), -0.075 - 0.034 * cos(2.0 * beat - 2.26), run) - still * 0.012;
 	at_hips.x += -sin(beat) * 0.02 * moving * (1.0 - 0.5 * run) + sway * 0.018;
 	at_hips.y -= fallen * (1.0 - fallen) * 1.5;
-	float turned = hips.w + pose.w * 0.75 * moving - cos(beat) * mix(0.09, 0.14, run) * moving;
-	float lean = chest.x + moving * mix(0.03, 0.16 + 0.012 * stride, run);
+	float turned = hips.w + pose.w * 0.75 * moving - cos(beat) * mix(0.07, 0.14, run) * moving;
+	float lean = chest.x + moving * mix(0.02, 0.20 + 0.035 * stride, run);
 	mat3 low = about_y(turned) * about_x(-lean * 0.45) * about_z(sin(beat) * 0.045 * moving - sway * 0.03);
 	// With both hands on something the shoulders hardly swing.
 	float steady = dot(turn_l, turn_l) * hand_l.w;
-	mat3 high = about_y(chest.y + cos(beat) * mix(0.09, 0.20, run) * moving * (1.0 - steady)) * about_x(-lean) * about_z(chest.z + sway * 0.02 * (1.0 - steady));
+	mat3 high = about_y(chest.y + cos(beat) * mix(0.045, 0.20, run) * moving * (1.0 - steady)) * about_x(-lean) * about_z(chest.z + sway * 0.02 * (1.0 - steady));
 	if (limp) {
 		low = mat3(1.0);
 		high = turned_by(turn_l);
@@ -209,10 +209,11 @@ void vertex() {
 	} else if (limb == 2 || limb == 3 || limb == 6) {
 		float side = limb == 2 ? -1.0 : 1.0;
 		vec3 from = at_waist + high * (vec3(side * SHOULDER.x, SHOULDER.y, 0.0) - WAIST);
-		// Arms swing against the legs: loosely when walking, with bent elbows when running.
+		// Arms swing against the legs. Walking, they hang and go along a little, more to the
+		// front than to the back; running, they pump with bent elbows.
 		float s = cos(beat) * side;
-		float swing = 0.10 + 0.36 * s * min(stride, 1.5);
-		vec3 loose = vec3(side * (0.045 + 0.01 * breath * still), -cos(swing) * (0.522 - 0.020 * s * moving), -sin(swing) * 0.52);
+		float swing = 0.09 + moving * (0.03 + 0.15 * s * min(stride, 1.5));
+		vec3 loose = vec3(side * (0.045 + 0.01 * breath * still), -cos(swing) * (0.522 - 0.014 * (s + 1.0) * moving), -sin(swing) * 0.52);
 		vec3 pumps = mix(vec3(side * 0.055, -0.33, 0.13), vec3(-side * 0.055, -0.10, -0.32), s * 0.5 + 0.5);
 		vec3 wrist = from + high * mix(loose, pumps, run * moving);
 		vec3 pole = high * vec3(side * 0.45, -0.25, 0.85);

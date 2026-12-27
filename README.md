@@ -70,6 +70,7 @@ processor, graphics, memory and network along the top.
 | Handbrake | Space | A or RB |
 | Tilt the car in the air | A, D, Shift, Ctrl | Left stick |
 | Get in and out | F | Y |
+| From another seat to the driver's | Space | A |
 | Horn; look behind | H; V | Press the left stick; the right one |
 | Headlights | L | D-pad right |
 | Run | Shift | Press the left stick |

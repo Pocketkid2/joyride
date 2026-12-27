@@ -420,7 +420,7 @@ func _run_command(p: ServerPlayer, cmd: InputCmd) -> void:
 		_tell_near(st.pos, NetConfig.SEE_PEOPLE, w.data_array, false, p)
 	if fresh & InputCmd.USE:
 		_use(p)
-	elif car != null and st.seat != 0 and (fresh & InputCmd.JUMP or cmd.move_y > 90):
+	elif car != null and st.seat != 0 and fresh & InputCmd.JUMP:
 		_move_over(p)
 	if fresh & InputCmd.TAKE:
 		runs.take(p)

@@ -1936,6 +1936,55 @@ func test_windows_break() -> void:
 
 
 ## Four people, four doors, and one car that only the first of them drives.
+## Doors as wide as real ones, behind the front wheel, with the posts of the windows on
+## the gaps between them; and room for a head over every seat.
+func test_doors_and_seats_fit() -> void:
+	for m in CarDB.COUNT:
+		var doors: Array = CarGlass.DOORS[m]
+		check(doors.size() == (3 if CarDB.SEATS[m] == 4 else 2), "%s has a door for every seat" % CarDB.NAMES[m])
+		var arch := CarDB.BASE[m] * 0.5 - CarKit.WHEEL_R[m] - CarKit.WELL
+		if m not in CarGlass.TRUCKS:
+			check(doors[0] > -arch - 0.06, "it begins behind the front wheel: %.2f m, that ends at %.2f" % [doors[0], -arch])
+			check(doors[-1] < CarDB.BASE[m] * 0.5 + 0.08, "and ends over the middle of the back wheel at the latest: %.2f m" % doors[-1])
+		for k in doors.size() - 1:
+			var wide: float = doors[k + 1] - doors[k]
+			check(wide > (0.95 if k == 0 else 0.8) and wide < 1.42, "door %d is %.2f m wide" % [k, wide])
+			check(doors[k + 1] > CarKit.seat_z(m, k * 2) + 0.12, "and goes back past the hips of whoever sits there")
+			if k + 1 < CarGlass.SIDES[m].size():
+				var post: float = (CarGlass.SIDES[m][k][1] + CarGlass.SIDES[m][k + 1][0]) * 0.5
+				check(absf(post - doors[k + 1]) < (0.05 if m != CarDB.REGENT or k == 0 else 0.3), "the post stands on the gap: %.2f and %.2f" % [post, doors[k + 1]])
+		if m == CarDB.TERN:
+			continue
+		var cab: Array = CarGlass.CABINS[m]
+		for seat in range(0, CarDB.SEATS[m], 2):
+			var room := 9.0
+			for v: Vector3 in BodyKit.seated(6, seat)[Mesh.ARRAY_VERTEX]:
+				var q := v + CarKit.seat_at(m, seat)
+				var behind := clampf((q.z / (CarDB.HALF_LONG[m] * 2.0) + 0.5 - cab[2]) / (cab[3] - cab[2]), 0.0, 1.0)
+				if v.y > 0.6 and m != CarDB.BARROW:
+					room = minf(room, lerpf(CarGlass.roof_of(m), CarGlass.BELT[m].y, behind) - q.y)
+			check(room > 0.03, "over the head on seat %d there is room: %.2f m" % [seat, room])
+
+
+## Two ways to go, and nobody is ever between them for long.
+func test_walking_is_not_running() -> void:
+	check(FootMotor.WALK < Remote.WALKS_AT and FootMotor.AIMING < FootMotor.WALK, "who walks is not shown running")
+	check(FootMotor.SPRINT > Remote.RUNS_AT and Crowd.HURRY > Remote.RUNS_AT, "and who runs is")
+	var r := Remote.new()
+	r.kind = Protocol.PERSON
+	r.node = MeshInstance3D.new()
+	for k in 60:
+		r._walk(DT, FootMotor.WALK)
+	check(r._run == 0.0, "a walk is all walk")
+	for k in 15:
+		r._walk(DT, FootMotor.SPRINT)
+	check(r._run == 1.0, "a quarter of a second later it is all run")
+	for k in 15:
+		r._walk(DT, FootMotor.WALK)
+	check(r._run == 0.0, "and back")
+	r.node.free()
+
+
 func test_every_door_has_its_seat() -> void:
 	var v := _visit()
 	v.put(_road())
@@ -2671,6 +2720,11 @@ func test_controller_plays() -> void:
 	_press(JOY_BUTTON_Y, false)
 	await _ticks(100)
 	check(client.state.car != 0 and client.state.seat == 1, "Y gets in, by the door one stands at: seat %d" % client.state.seat)
+	check(client.me.moves.car == client.my_car and client.me.moves.seat == 1, "and there one sees oneself: seat %d" % client.me.moves.seat)
+	_lean(JOY_AXIS_LEFT_Y, -1.0)
+	await _ticks(30)
+	_lean(JOY_AXIS_LEFT_Y, 0.0)
+	check(client.state.seat == 1, "to push forward does not change the seat")
 	_press(JOY_BUTTON_A)
 	await _ticks(2)
 	_press(JOY_BUTTON_A, false)
