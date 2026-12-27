@@ -25,8 +25,10 @@ const DRAG := 0.0009
 const COAST := 1.6 ## the engine holds it back when nobody is on the gas
 
 const LOCK := 0.62 ## radians, the furthest the front wheels turn
-const PEAK := 0.13 ## the angle between where a tyre points and where it goes at which it holds best
-const PEAK_BACK := 0.11
+const PEAK := 0.085 ## the angle between where a tyre points and where it goes at which it holds best
+const PEAK_BACK := 0.075
+const USE := 0.12 ## how far the front wheels turn at most from the way they go
+const CREEP := 0.5 ## m/s sideways: below 13 mph a tyre holds best at this, whatever the angle
 const DAMP := 0.42 ## share of the damping that would stop all bouncing
 const TRAVEL := 0.1 ## metres a spring gives beyond where it stands, before it is hard
 const WALL := 0.75 ## metres: a step in the ground that no wheel gets over
@@ -73,7 +75,7 @@ static func _measure() -> void:
 ## them slide: this is what the bend needs that the tyres can just hold, and the angle
 ## at which they hold best.
 static func steer_limit(m: int, speed: float) -> float:
-	return minf(LOCK, CarDB.BASE[m] * CarDB.GRIP[m] * GRAVITY / maxf(speed * speed, 1.0) + PEAK * 1.05)
+	return minf(LOCK, CarDB.BASE[m] * CarDB.GRIP[m] * 0.88 * GRAVITY / maxf(speed * speed, 1.0) + PEAK * 0.4)
 
 
 static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
@@ -100,13 +102,26 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 	c.bump = 0.0
 	c.brakes = hand or gas < 0.0 and along > 0.5 or gas > 0.0 and along < -0.5
 
-	# The stick turns the front wheels, and that is all it does. When the car goes
-	# another way than its nose points there is more room to steer into the slide, and
+	# The stick turns the front wheels, and that is all it does. When the tail goes
+	# another way than the nose points there is more room to steer into the slide, and
 	# the wheels go part of that way by themselves, as they do on a real car.
 	var limit := steer_limit(m, speed)
-	var off_nose := atan2(vel.dot(right), speed) if along > 4.0 else 0.0
-	var drift := off_nose - clampf(off_nose, -0.1, 0.1)
-	var want := clampf(cmd.move_x / 127.0 * (limit + absf(drift)) + drift * 0.55, -LOCK, LOCK) / LOCK
+	var off_nose := 0.0
+	var drift := 0.0
+	var want := cmd.move_x / 127.0 * limit
+	if along > 4.0:
+		var sideways := vel.dot(right)
+		var round_it := -turn.dot(up) * CarDB.BASE[m] * 0.5
+		off_nose = atan2(sideways, along)
+		drift = atan2(sideways - round_it, along)
+		drift -= clampf(drift, -0.06, 0.06)
+		want += cmd.move_x / 127.0 * absf(drift) + drift * 0.85
+		# They never point much further off than the tyres can use from the way that
+		# end of the car goes: beyond that they would only slide, and turn it less.
+		var goes := atan2(sideways + round_it, along)
+		var use := lerpf(LOCK, USE, clampf(along * 0.5 - 2.0, 0.0, 1.0))
+		want = clampf(want, goes - use, goes + use)
+	want = clampf(want, -LOCK, LOCK) / LOCK
 	var quick := 1.0 + 3.6 * limit / LOCK + absf(drift) * 4.0
 	if signf(want) != signf(c.steer) or absf(want) < absf(c.steer):
 		quick *= 1.6
@@ -146,8 +161,15 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 		var grip0 := CarDB.GRIP[m]
 		var front := CarDB.FRONT[m]
 		var angle := c.steer * LOCK
-		var aim := fwd * cos(angle) + right * sin(angle)
-		aim = (aim - n * aim.dot(n)).normalized()
+		# Both front wheels stand at right angles to the line to the middle of the bend,
+		# so the inner one is turned further. With both the same they would work against
+		# each other, and the car would not go where they point.
+		var turned := sin(angle)
+		var inner := turned * out / CarDB.BASE[m]
+		var aim_l := fwd * (cos(angle) + inner) + right * turned
+		var aim_r := fwd * (cos(angle) - inner) + right * turned
+		aim_l = (aim_l - n * aim_l.dot(n)).normalized()
+		aim_r = (aim_r - n * aim_r.dot(n)).normalized()
 		var straight := (fwd - n * fwd.dot(n)).normalized()
 		# The electronics keep the engine from asking more of a tyre than it has. Cars
 		# with few of them can be brought round with the gas.
@@ -199,7 +221,7 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 			load = minf(load, 32.0)
 			# Twice the weight does not hold twice as well.
 			var grip := grip0 * load * clampf(1.1 - 0.1 * load / (GRAVITY * 0.25), 0.72, 1.06) * HOLDS[int(g.y)]
-			var dir := aim
+			var dir := aim_l if i == 0 else aim_r
 			var peak := PEAK
 			if i > 1:
 				grip *= CarDB.TAIL[m]
@@ -212,23 +234,27 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 			var fy := 0.0
 			if hand and i > 1:
 				# Nearly locked: it rubs, and holds sideways only part of what it could. The
-				# quicker the car, the larger that part, or it would come round for good.
+				# quicker the car, the larger that part: in a street the tail comes round, on
+				# a highway the handbrake is first of all a brake.
 				var rate := sqrt(vx * vx + vy * vy)
-				fx = -vx * grip * 0.6 / (rate + 0.5)
-				fy = -clampf(vy / (absf(vx) * peak * 1.6 + 1.0), -1.0, 1.0) * grip * clampf(0.26 + speed * 0.022, 0.34, 0.82)
+				fx = -vx * grip * clampf(0.35 + speed * 0.02, 0.5, 0.95) / (rate + 0.5)
+				fy = -clampf(vy / maxf(absf(vx) * peak * 1.6, 1.0), -1.0, 1.0) * grip * clampf(speed * 0.037 - 0.04, 0.28, 1.0)
 				if rate > 3.0:
 					slides = true
 			else:
-				var slip := vy / (absf(vx) * peak + 1.0)
+				var slip := vy / maxf(absf(vx) * peak, CREEP)
 				var s := absf(slip)
 				fy = -signf(slip) * grip * (s * (1.5 - 0.5 * s * s) if s < 1.0 else maxf(1.0 - 0.035 * (s - 1.0), 0.84))
-				if s > 1.7 and speed > 3.0:
+				if s > (1.7 if speed < 11.0 else 1.3) and speed > 3.0:
 					slides = true
 				if drive != 0.0:
 					fx = drive * 0.5 * (front if i < 2 else 1.0 - front)
-					if absf(fx) > grip * most_pull:
-						slides = slides or absf(fx) > grip * 1.5 and speed < 9.0
-						fx = signf(fx) * grip * most_pull
+					var left := grip * most_pull
+					if CarDB.CALM[m] > 5.0: # of what the bend leaves
+						left *= sqrt(maxf(1.0 - fy * fy / (grip * grip), 0.09))
+					if absf(fx) > left:
+						slides = slides or CarDB.PULL[m] > 9.0 and absf(fx) > grip * 1.35 and speed < 9.0
+						fx = signf(fx) * left
 				fx -= signf(vx) * minf(minf(stop * load / GRAVITY, grip * LENGTHWAYS), absf(vx) / dt * load / GRAVITY)
 				# Both together cannot be had: who brakes hard steers less.
 				var all := sqrt(fx * fx / (LENGTHWAYS * LENGTHWAYS) + fy * fy)
@@ -271,11 +297,11 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 	if touching > 2 and absf(off_nose) < 1.4:
 		# And they do not let the tail come further round than the driver can catch: at
 		# walking pace the handbrake turns a car about, on a highway it only steps out.
-		var room := clampf(9.0 / maxf(speed, 1.0), 0.32, 1.0) if hand else clampf(11.0 / maxf(speed, 1.0), 0.4, 0.9)
+		var room := clampf(6.5 / maxf(speed, 1.0), 0.14, 1.0) if hand else clampf(11.0 / maxf(speed, 1.0), 0.4, 0.9)
 		var over := off_nose - clampf(off_nose, -room, room)
 		if over != 0.0:
 			var yaw := turn.dot(up)
-			turn -= up * (over * 46.0 + (yaw * 9.0 if yaw * over > 0.0 else 0.0)) * dt
+			turn -= up * (over * 60.0 + (yaw * 11.0 if yaw * over > 0.0 else 0.0)) * dt
 	if touching == 0:
 		turn *= 1.0 - 0.25 * dt
 

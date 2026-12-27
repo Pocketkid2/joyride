@@ -17,13 +17,13 @@ const PULL: Array[float] = [6.8, 7.4, 5.2, 11.8, 7.0, 9.8, 7.2, 7.0, 10.6, 6.2, 
 const FRONT: Array[float] = [1.0, 1.0, 1.0, 0.0, 0.0, 0.35, 0.45, 1.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.5, 0.0]
 
 # --- the tyres and the weight on them
-const GRIP: Array[float] = [1.15, 1.18, 0.97, 1.48, 1.02, 1.34, 1.05, 1.15, 1.2, 1.08, 1.18, 0.85, 0.96, 1.34, 1.0, 1.24] ## how much of the weight on it a tyre can push sideways
+const GRIP: Array[float] = [1.4, 1.43, 1.18, 1.76, 1.24, 1.61, 1.28, 1.4, 1.42, 1.32, 1.43, 1.02, 1.16, 1.6, 1.22, 1.5] ## how much of the weight on it a tyre can push sideways
 const TAIL: Array[float] = [1.08, 1.08, 1.06, 1.05, 1.02, 1.06, 1.08, 1.08, 1.02, 1.08, 1.08, 1.06, 1.06, 1.03, 1.05, 1.05] ## times that at the back: less than 1 and it likes to come round
 const CALM: Array[float] = [8.0, 8.0, 6.0, 5.0, 4.0, 7.0, 7.0, 8.0, 2.0, 7.0, 8.0, 5.0, 6.0, 4.0, 4.0, 8.0] ## how much its electronics do against a spin
 const MASS: Array[float] = [1.1, 1.45, 2.2, 1.35, 1.95, 1.7, 2.15, 1.55, 1.65, 0.85, 1.5, 4.6, 2.9, 1.25, 1.7, 1.95] ## tonnes
 ## How high up the middle of that weight is. Half the width between the wheels divided
 ## by it is what one can turn at before the wheels on the inside leave the road, in g.
-const CENTRE: Array[float] = [0.52, 0.5, 0.86, 0.4, 0.69, 0.52, 0.74, 0.54, 0.48, 0.55, 0.52, 1.22, 0.95, 0.44, 0.765, 0.53]
+const CENTRE: Array[float] = [0.43, 0.41, 0.64, 0.33, 0.57, 0.43, 0.61, 0.44, 0.43, 0.45, 0.43, 0.96, 0.74, 0.37, 0.58, 0.44]
 const AHEAD: Array[float] = [0.2, 0.16, 0.15, -0.12, 0.12, 0.1, 0.1, 0.14, 0.06, 0.12, 0.16, -0.1, 0.0, 0.0, 0.05, 0.04] ## and how far before the middle
 const SPRING: Array[float] = [120.0, 115.0, 105.0, 190.0, 110.0, 150.0, 100.0, 115.0, 130.0, 125.0, 110.0, 125.0, 105.0, 165.0, 95.0, 100.0] ## how hard it is sprung
 

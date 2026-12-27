@@ -8,10 +8,12 @@ const GAP := 2.6
 const PULL := 2.6
 const BRAKE := 8.0
 const LEAN := 3.6 ## m/s² sideways they are willing to feel in a bend
-const PER_PLAYER := 36
-const MOST := 320
+const PER_PLAYER := 40
+const MOST := 400
 const PARKED_NEAR := 170.0
-const AROUND := 300.0 ## as far as cars are counted and made
+const AROUND := 300.0 ## so many cars there are this near
+const FURTHER := 24 ## and so many more beyond that, up to here: that is where they come from
+const BEYOND := 455.0
 ## How many cars there should be on each 64 m of road, by class.
 const OFTEN: Array[float] = [0.75, 0.0, 0.85, 0.42, 0.13, 0.2, 0.0, 0.0]
 
@@ -182,14 +184,25 @@ func tidy() -> void:
 func populate(p: ServerPlayer) -> void:
 	_park_near(p.body.pos)
 	var around := 0
+	var beyond := 0
 	for car in cars:
-		if car.pos.distance_squared_to(p.body.pos) < AROUND * AROUND:
+		var off := car.pos.distance_squared_to(p.body.pos)
+		if off < AROUND * AROUND:
 			around += 1
+		elif off < BEYOND * BEYOND:
+			beyond += 1
 	var fresh := p.near.is_empty() # they have only just come: fill the street at once
 	var roads := streets_around(p.body.pos, 30.0 if fresh else 110.0, AROUND)
-	var room := mini(ceili(roads[2]), PER_PLAYER)
-	for tries in (24 if fresh else 6):
-		if around >= room or cars.size() >= MOST:
+	_fill(p, roads, mini(ceili(roads[2]), PER_PLAYER) - around, 30.0 if fresh else 100.0, AROUND, 24 if fresh else 6, fresh)
+	roads = streets_around(p.body.pos, AROUND, BEYOND)
+	_fill(p, roads, mini(ceili(roads[2] * 0.7), FURTHER) - beyond, AROUND, BEYOND, 16 if fresh else 5, fresh)
+
+
+## Put so many more cars on these roads, between so near to the player and so far. None
+## comes into being where somebody can watch it do so, unless that is a long way off.
+func _fill(p: ServerPlayer, roads: Array, wanted: int, least: float, most: float, tries: int, watched: bool) -> void:
+	for k in tries:
+		if wanted <= 0 or cars.size() >= MOST:
 			break
 		var e := pick(roads, _rng)
 		if e < 0:
@@ -200,10 +213,12 @@ func populate(p: ServerPlayer) -> void:
 			continue
 		var s := _rng.randf_range(4.0, l.length * 0.85)
 		var at := l.place(s)
-		if at.distance_squared_to(p.body.pos) > AROUND * AROUND or game.nearest_player(at) < (30.0 if fresh else 115.0) or not _room(l, s):
+		if at.distance_squared_to(p.body.pos) > most * most or game.nearest_player(at) < least or not _room(l, s):
+			continue
+		if not watched and game.in_view(at):
 			continue
 		_spawn(l, s)
-		around += 1
+		wanted -= 1
 
 
 ## The roads around a place: which they are, how much traffic each should have, and

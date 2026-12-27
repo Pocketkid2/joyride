@@ -6,6 +6,7 @@ extends RefCounted
 
 const Layout := preload("res://tools/world/layout.gd")
 const Grade := preload("res://tools/world/grade.gd")
+const Rails := preload("res://tools/world/rails.gd")
 const I := preload("res://shared/world/island.gd")
 
 # Styles of a house. What they look like is in client/house_kit.gd.
@@ -31,6 +32,7 @@ var _fixed := {} ## corners of the 4 m grid that belong to a house and stay as t
 var _beds := {} ## house -> how high the ground was made for it, whether it was filled up, too, and how wide its slopes are
 var _dug := {} ## what _dig has changed last: corner -> how high it was
 var _level := {} ## heights that have been made level for one of them, and must stay as they are
+var _lines: Rails ## where barriers stand
 var _open: Array[Array] = [] ## lots behind the houses, for sheds, trees and pools
 var _lots: Array[Array] = [] ## homes with their piece of land, see _home
 var _ledge := FastNoiseLite.new() ## where the bare rock shows
@@ -47,6 +49,7 @@ func _init(p_isl: I, p_grade: Grade, p_seed: int) -> void:
 	_ledge.seed = p_seed + 78
 	_ledge.frequency = 1.0 / 130.0
 	_ledge.fractal_octaves = 2
+	_lines = Rails.new(isl)
 	_use_land()
 	_rails()
 	var order := range(isl.edge_a.size())
@@ -860,73 +863,34 @@ func _billboard(p: Vector2, t: Vector2) -> void:
 
 func _rails() -> void:
 	var gores := Gore.all(isl)
-	var none := {} # side of a road -> where along it there is no barrier: the triangles beside ramps
-	for g in gores:
-		var ends := Vector2(g.gore, g.nose)
-		for way: Array in [[g.ramp, 0], [g.beside, 1]]:
-			var first := isl.edge_first[way[0]]
-			var long := 0.0
-			for p in range(first, isl.edge_first[way[0] + 1] - 1):
-				long += Vector2(isl.pt_x[p + 1] - isl.pt_x[p], isl.pt_z[p + 1] - isl.pt_z[p]).length()
-			none.get_or_add(way[0] * 2 + way[1], []).append(ends if g.leaves else Vector2(long - ends.y, long - ends.x))
 	for e in isl.edge_a.size():
 		var cls := isl.edge_cls[e]
-		var out: float = I.ROAD_HALF[cls] + I.ROAD_WALK[cls] + (0.15 if cls <= I.RAMP else -0.12)
-		var left := _edge_line(e, -out)
-		var right := _edge_line(e, out)
-		var first := isl.edge_first[e]
+		for run: Array in _lines.of(e):
+			var from: Vector3 = run[0]
+			var to: Vector3 = run[1]
+			var r0 := Vector2(from.x, from.z)
+			var r1 := Vector2(to.x, to.z)
+			var t := (r1 - r0).normalized()
+			var n := Vector2(-t.y, t.x) * (run[2] as float)
+			# Short where it is steep, for what one runs into is level.
+			var parts := maxi(ceili(absf(to.y - from.y) / 0.4), 1)
+			var y0 := from.y
+			for q in parts:
+				var r := r0.lerp(r1, (q + 1.0) / parts)
+				var y1 := _lines.beside(r - n * 0.5, lerpf(from.y, to.y, (q + 1.0) / parts)) if q < parts - 1 else to.y
+				_line(I.OB_RAIL, r0.lerp(r1, (q + 0.5) / parts), r0.distance_to(r1) / parts, 0.14, t, y0, y1, 1.0, 0.95, cls)
+				y0 = y1
 		var since := 0.0
 		var done := 0.0
 		for p in range(isl.edge_first[e], isl.edge_first[e + 1] - 1):
 			var a := Vector2(isl.pt_x[p], isl.pt_z[p])
 			var b := Vector2(isl.pt_x[p + 1], isl.pt_z[p + 1])
-			var ya := isl.pt_y[p]
 			var yb := isl.pt_y[p + 1]
 			var t := (b - a).normalized()
-			var n := Vector2(-t.y, t.x)
-			var mid := (a + b) * 0.5
 			var long := a.distance_to(b)
-			var s0 := done
 			done += long
 			if isl.pt_deck[p] == 0:
 				continue
-			for side: float in [-1.0, 1.0]:
-				var runs: Array[Vector2] = [] # where along this piece there is one
-				if cls <= I.RAMP: # to the half metre: other lanes run along with these
-					var many := ceili(long / 0.5)
-					var since_q := -1
-					for q in many + 1:
-						var s := (q + 0.5) / many
-						var free := q < many and not _other_road(e, a.lerp(b, s) + n * side * out, lerpf(ya, yb, s))
-						for r: Vector2 in none.get(e * 2 + int(side > 0.0), []):
-							free = free and (s0 + s * long < r.x or s0 + s * long > r.y)
-						if free and since_q < 0:
-							since_q = q
-						elif not free and since_q >= 0:
-							if q - since_q > 1:
-								runs.append(Vector2(since_q, q) / many)
-							since_q = -1
-				else:
-					var free := true
-					for q: float in [-0.5, 0.0, 0.5]:
-						free = free and not _other_road(e, mid + t * long * q + n * side * out, (ya + yb) * 0.5)
-					if free:
-						runs.append(Vector2(0.0, 1.0))
-				for run in runs:
-					var end_a := (left if side < 0.0 else right)[p - first]
-					var end_b := (left if side < 0.0 else right)[p - first + 1]
-					var from := end_a.lerp(end_b, run.x)
-					var to := end_a.lerp(end_b, run.y)
-					var r0 := Vector2(from.x, from.z)
-					var r1 := Vector2(to.x, to.z)
-					# Short where it is steep, for what one runs into is level.
-					var parts := maxi(ceili(absf(to.y - from.y) / 0.4), 1)
-					var y0 := from.y
-					for q in parts:
-						var r := r0.lerp(r1, (q + 1.0) / parts)
-						var y1 := _beside(r - n * side * 0.5, lerpf(from.y, to.y, (q + 1.0) / parts)) if q < parts - 1 else to.y
-						_line(I.OB_RAIL, r0.lerp(r1, (q + 0.5) / parts), r0.distance_to(r1) / parts, 0.14, (r1 - r0).normalized(), y0, y1, 1.0, 0.95, cls)
-						y0 = y1
 			since += long
 			var ground := isl.land_y(b.x, b.y)
 			if since > 31.0 and yb - ground > 3.6 and not (cls == I.RAMP and _beside_freeway(e, done, gores)):
@@ -935,15 +899,94 @@ func _rails() -> void:
 					add(I.OB_LEG, b.x, b.y, thick, thick, t, ground - 3.0, yb - 1.1, 0)
 					since = 0.0
 	_noses(gores)
-	# Between the two halves of the highway.
-	var s := 0.0
-	while s < lay.ring_long - 8.0:
-		var p := lay.ring_place(s)
-		if lay.raised(s) < 0.02 and grade.ring_height(p) - isl.land_y(p.x, p.y) < 2.4 and isl.land_y(p.x, p.y) > 0.0:
-			var from := lay.ring_place(s - 7.0)
-			var to := lay.ring_place(s + 7.0)
-			_line(I.OB_WALL, (from + to) * 0.5, from.distance_to(to), 0.25, (to - from).normalized(), _between(from, lay.ring_way(s - 7.0)), _between(to, lay.ring_way(s + 7.0)), 1.5, 0.85, 0)
-		s += 14.0
+	_median()
+
+
+## The wall between the two halves of the highway. Where these are bridges each has a
+## barrier of its own on that side, and the wall parts into the two.
+func _median() -> void:
+	var many := int(lay.ring_long / 14.0)
+	var each := lay.ring_long / many
+	var there: Array[bool] = []
+	for m in many:
+		var p := lay.ring_place((m + 0.5) * each)
+		var room := isl.land_y(p.x, p.y) > 0.0
+		for d: float in [-0.5, 0.0, 0.5, 1.0, 1.5]: # also some way before and after it, to part in
+			room = room and _inner((m + d) * each, 1.0) == Vector3.INF and _inner((m + d) * each, -1.0) == Vector3.INF
+		there.append(room)
+	var parted := 0
+	for m in many:
+		if not there[m]:
+			continue
+		var from := _median_at(m * each)
+		var to := _median_at((m + 1) * each)
+		var low := minf(isl.land_y(from.x, from.z), isl.land_y(to.x, to.z))
+		_line(I.OB_WALL, Vector2(from.x + to.x, from.z + to.z) * 0.5, Vector2(from.x - to.x, from.z - to.z).length(), 0.25, Vector2(to.x - from.x, to.z - from.z).normalized(), from.y, to.y, clampf(minf(from.y, to.y) - low + 0.6, 1.5, 6.0), 0.95, 0)
+		for way: int in [-1, 1]:
+			if there[posmod(m + way, many)]:
+				continue
+			var at := from if way < 0 else to
+			var s := (m if way < 0 else m + 1) * each
+			for side: float in [-1.0, 1.0]:
+				for d in range(12, 160):
+					var on := _inner(s + way * d * 0.5, side)
+					if on != Vector3.INF:
+						for back in 9: # to where it begins
+							var before := _inner(s + way * (d * 0.5 - back * 0.06), side)
+							on = before if before != Vector3.INF else on
+						var v := Vector2(on.x - at.x, on.z - at.z)
+						_line(I.OB_WALL, Vector2(at.x + on.x, at.z + on.z) * 0.5, v.length(), 0.2, v.normalized(), at.y, on.y, 3.5, 0.95, 0)
+						parted += 1
+						break
+	# Where there is no room for that between two bridges, the barriers simply run on.
+	var filled := 0
+	for side: float in [-1.0, 1.0]:
+		var last := -1.0
+		var s := 0.0
+		while s < lay.ring_long:
+			if there[mini(int(s / each), many - 1)]:
+				last = -1.0
+			elif _inner(s, side) != Vector3.INF:
+				if last >= 0.0 and s - last > 1.2:
+					filled += 1
+					var before := _inner(last, side)
+					var n := ceili((s - last) / 12.0)
+					for q in n:
+						var at := lerpf(last, s, (q + 1.0) / n)
+						var p := lay.ring_place(at)
+						var way := lay.ring_way(at)
+						var right := Vector2(-way.y, way.x) * side
+						var next := _inner(s, side) if q == n - 1 else Vector3(p.x + right.x * 2.42, _lines.beside(p + right * 3.0, grade.ring_height(p)), p.y + right.y * 2.42)
+						var v := Vector2(next.x - before.x, next.z - before.z)
+						_line(I.OB_WALL, Vector2(before.x + next.x, before.z + next.z) * 0.5, v.length(), 0.14, v.normalized(), before.y, next.y, 2.5, 0.95, 0)
+						before = next
+				last = s
+			s += 0.5
+	print("  the wall between the lanes parts at %d places, and %d gaps are closed" % [parted, filled])
+
+
+func _median_at(s: float) -> Vector3:
+	var p := lay.ring_place(s)
+	return Vector3(p.x, _between(p, lay.ring_way(s)), p.y)
+
+
+## The barrier on the inner side of one half of the highway, as high as the road is there, or
+## INF where there is none.
+func _inner(s: float, side: float) -> Vector3:
+	var p := lay.ring_place(s)
+	var way := lay.ring_way(s)
+	var y := grade.ring_height(p)
+	for off: float in [2.42, 2.1, 2.75]:
+		var q := p + Vector2(-way.y, way.x) * side * off
+		for o in isl.cells[I._cell(q.x, q.y)]:
+			if isl.ob_kind[o] != I.OB_RAIL or absf(isl.ob_y1[o] - y) > 3.0:
+				continue
+			var ax := Vector2(isl.ob_c[o], isl.ob_s[o])
+			var d := q - Vector2(isl.ob_x[o], isl.ob_z[o])
+			if absf(d.dot(ax)) < isl.ob_hx[o] and absf(d.cross(ax)) < 0.25:
+				var on := Vector2(isl.ob_x[o], isl.ob_z[o]) + ax * d.dot(ax)
+				return Vector3(on.x, _lines.beside(on + Vector2(-way.y, way.x) * side * 0.6, y), on.y)
+	return Vector3.INF
 
 
 ## Whether a ramp still lies on the freeway there, which has pillars of its own.
@@ -978,38 +1021,12 @@ func _noses(gores: Array[Gore]) -> void:
 		add(I.OB_SIGN, far.x, far.y, 0.12, 0.7, g.way, y - 1.0, y + 3.7, look_of(15, 0, 0, 0))
 
 
-## The line that a railing takes along a road, `out` metres to the right of its middle: as
-## high as the road is there, for that leans in its bends.
-func _edge_line(e: int, out: float) -> PackedVector3Array:
-	var line := PackedVector3Array()
-	var from := isl.edge_first[e]
-	var last := isl.edge_first[e + 1] - 1
-	for p in range(from, last + 1):
-		var here := Vector2(isl.pt_x[p], isl.pt_z[p])
-		var came := (here - Vector2(isl.pt_x[p - 1], isl.pt_z[p - 1])).normalized() if p > from else Vector2.ZERO
-		var goes := (Vector2(isl.pt_x[p + 1], isl.pt_z[p + 1]) - here).normalized() if p < last else Vector2.ZERO
-		var way := (came + goes).normalized()
-		var right := Vector2(-way.y, way.x)
-		var far := out / maxf(way.dot(goes if p < last else came), 0.7)
-		var y := isl.pt_y[p] - isl.pt_bank[p] * out
-		# Where two roads run into each other, both have a say in how high the ground is.
-		y = _beside(here + right * (far - signf(out) * 0.4), y)
-		line.append(Vector3(here.x + right.x * far, y, here.y + right.y * far))
-	return line
-
-
-## How high a road is at a place on it that should be about as high as `y`.
-func _beside(p: Vector2, y: float) -> float:
-	var l := isl.look(p.x, p.y, y + 1.0)
-	return l.x if (l.y == I.ROAD or l.y == I.DIRT) and absf(l.x - y) < 1.0 else y
-
-
 ## How high the highway is where its two halves meet, for each of them leans by itself.
 func _between(p: Vector2, way: Vector2) -> float:
 	var y := grade.ring_height(p)
 	var sum := 0.0
 	for side: float in [-4.0, 4.0]:
-		sum += _beside(p + Vector2(-way.y, way.x) * side, y)
+		sum += _lines.beside(p + Vector2(-way.y, way.x) * side, y)
 	return sum * 0.5
 
 
@@ -1041,7 +1058,7 @@ func _retain() -> void:
 		var town := cls == I.AVENUE or cls == I.STREET or cls == I.LANE
 		var least := 1.5 if town else 2.4
 		for side: float in [-1.0, 1.0]:
-			var foot := _edge_line(e, side * out)
+			var foot := _lines.line(e, side * out)
 			var away := PackedVector2Array() # from the road, at each point
 			var high := PackedFloat32Array() # the wall, 0 where there cannot be one
 			var deep := PackedFloat32Array() # how far behind it the hillside comes up to its top

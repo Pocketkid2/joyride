@@ -143,6 +143,7 @@ var _sits := Vector4.ZERO
 var _settles := 0.3
 var _plain := false
 var smoke_due := 0.0
+var lamps: CarLights.Lamps ## while they burn, see there
 var glass := 0 ## the windows that are broken, as far as one has seen it happen
 var folk := 0 ## which seats are taken
 var loads := -1.0 ## how far they are with loading their weapon, or below 0

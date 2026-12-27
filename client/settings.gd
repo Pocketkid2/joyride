@@ -31,7 +31,8 @@ static var trees := 1
 static var brush := 1 ## bushes and tufts of grass near by, see BrushKit.SHARE
 static var shadows := 1
 static var smoothing := 1
-static var effects := 1 ## headlights that light things, lamps in rooms, clouds, rain
+static var effects := 1 ## lamps in rooms, clouds, rain
+static var headlights := 1 ## how many cars throw real light, see CarLights.SHARE
 static var scale := 1.0
 static var occlusion := 0 ## darker corners: 0 is off, and no preset changes it
 static var fps_limit := 0
@@ -59,13 +60,14 @@ static func use_preset(p: int) -> void:
 	shadows = p
 	smoothing = p
 	effects = p
+	headlights = p
 	scale = SCALE[p]
 
 
 ## Which preset it is just now, or one more than the last if it is none of them.
 static func preset_now() -> int:
 	for p in PRESETS.size():
-		if [view, detail, trees, brush, shadows, smoothing, effects] == [p, p, p, p, p, p, p] and is_equal_approx(scale, SCALE[p]):
+		if [view, detail, trees, brush, shadows, smoothing, effects, headlights] == [p, p, p, p, p, p, p, p] and is_equal_approx(scale, SCALE[p]):
 			return p
 	return PRESETS.size()
 
@@ -121,6 +123,7 @@ static func read_video(cfg: ConfigFile) -> void:
 	shadows = clampi(cfg.get_value("video", "shadows", shadows), 0, 2)
 	smoothing = clampi(cfg.get_value("video", "smoothing", smoothing), 0, SMOOTHING.size() - 1)
 	effects = clampi(cfg.get_value("video", "effects", effects), 0, 2)
+	headlights = clampi(cfg.get_value("video", "headlights", effects), 0, 2) # one with those until 0.8
 	scale = SCALES[nearest(SCALES, cfg.get_value("video", "scale", scale))]
 	occlusion = clampi(cfg.get_value("video", "occlusion", occlusion), 0, 3)
 	vsync = bool(cfg.get_value("video", "vsync", vsync))
@@ -137,6 +140,7 @@ static func write_video(cfg: ConfigFile) -> void:
 	cfg.set_value("video", "shadows", shadows)
 	cfg.set_value("video", "smoothing", smoothing)
 	cfg.set_value("video", "effects", effects)
+	cfg.set_value("video", "headlights", headlights)
 	cfg.set_value("video", "scale", scale)
 	cfg.set_value("video", "occlusion", occlusion)
 	cfg.set_value("video", "vsync", vsync)

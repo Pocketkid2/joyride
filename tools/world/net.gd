@@ -510,6 +510,137 @@ func finish_ends() -> void:
 	print("  %d ends led into the road beside them, %d stubs taken away" % [joined, cut])
 
 
+## What laying roads piece by piece has left behind: roads that turn back on themselves right
+## at a crossing, crossings that lie on a road which knows nothing of them, and roads that
+## run across each other as if the other were not there.
+func mend() -> void:
+	var folded := 0
+	for e: Edge in edges.duplicate():
+		if e.gone or e.cls <= RAMP or e.cls == PIER:
+			continue
+		var pts := e.pts.duplicate()
+		for last in 2:
+			var turn := 0 # where it turns back
+			var gone := 0.0
+			for p in range(1, pts.size() - 1):
+				gone += pts[p - 1].distance_to(pts[p])
+				if gone > 70.0:
+					break
+				if (pts[p] - pts[p - 1]).normalized().dot((pts[p + 1] - pts[p]).normalized()) < -0.3:
+					turn = p
+			if turn > 0:
+				for p in turn:
+					pts.remove_at(1)
+				while pts.size() > 2 and (pts[1].distance_to(pts[0]) < 14.0 or (pts[1] - pts[0]).normalized().dot((pts[2] - pts[1]).normalized()) < 0.7):
+					pts.remove_at(1)
+			pts.reverse()
+		if pts.size() < e.pts.size():
+			remove(e)
+			add_edge(e.a, e.b, e.cls, pts, e.free).region = e.region
+			folded += 1
+	var on_it := 0
+	for n in nodes.size():
+		if at_node[n].is_empty():
+			continue
+		var high := false
+		for id in at_node[n]:
+			high = high or edges[id].free or edges[id].cls <= RAMP or edges[id].cls == PIER
+		if high:
+			continue
+		var where := _road_under(nodes[n], n)
+		if where.x >= 0:
+			_through(edges[where.x], where.y, n)
+			on_it += 1
+	var across := 0
+	var k := 0
+	while k < edges.size(): # those that are split go on at the end of the list
+		var e := edges[k]
+		k += 1
+		if e.gone or e.free or e.cls <= RAMP or e.cls == PIER:
+			continue
+		for m in e.pts.size() - 1:
+			var hit := _across(e, m)
+			if hit == null:
+				continue
+			var f := hit.edge
+			var n := near_node(hit.at, 9.0)
+			if n < 0:
+				n = add_node(hit.at)
+			if f.a != n and f.b != n:
+				_through(f, hit.seg, n)
+			if e.a != n and e.b != n:
+				_through(e, m, n)
+			across += 1
+			_no_twins(n)
+			break
+		if across > 40:
+			push_error("roads that cross again and again")
+			break
+	print("  %d roads unfolded, %d crossings joined to the road they lay on, %d new ones where roads ran across each other" % [folded, on_it, across])
+
+
+## Of two short roads between the same two crossings one is enough.
+func _no_twins(n: int) -> void:
+	for id: int in at_node[n].duplicate():
+		for other: int in at_node[n].duplicate():
+			var e := edges[id]
+			var f := edges[other]
+			if id == other or e.gone or f.gone or e.a + e.b != f.a + f.b or e.a != f.a and e.a != f.b or e.length() > 70.0 or f.length() > 70.0:
+				continue
+			remove(f if e.cls <= f.cls else e)
+
+
+## The road on the ground, and which piece of it, that a crossing lies on without belonging to it.
+func _road_under(p: Vector2, n: int) -> Vector2i:
+	for c in _around(p, p, 6.0):
+		for v: Vector2i in _cells.get(c, []):
+			var e := edges[v.x]
+			if e.gone or e.free or e.cls <= RAMP or e.cls == PIER or e.a == n or e.b == n:
+				continue
+			if Geometry2D.get_closest_point_to_segment(p, e.pts[v.y], e.pts[v.y + 1]).distance_to(p) < 4.0:
+				return v
+	return Vector2i(-1, -1)
+
+
+## The next road that a piece of another runs across without a crossing.
+func _across(e: Edge, m: int) -> Hit:
+	for c in _around(e.pts[m], e.pts[m + 1], 0.0):
+		for v: Vector2i in _cells.get(c, []):
+			var f := edges[v.x]
+			if f == e or f.gone or f.free or f.cls <= RAMP or f.cls == PIER:
+				continue
+			var x: Variant = Geometry2D.segment_intersects_segment(e.pts[m], e.pts[m + 1], f.pts[v.y], f.pts[v.y + 1])
+			if x == null:
+				continue
+			var at: Vector2 = x
+			var known := false
+			for n: int in [e.a, e.b]:
+				known = known or (n == f.a or n == f.b) and nodes[n].distance_to(at) < 9.0
+			if known:
+				continue
+			var hit := Hit.new()
+			hit.edge = f
+			hit.seg = v.y
+			hit.at = at
+			return hit
+	return null
+
+
+## Lead a road through a crossing that is there already.
+func _through(e: Edge, seg: int, n: int) -> void:
+	var first := e.pts.slice(0, seg + 1)
+	var second := e.pts.slice(seg + 1)
+	while first.size() > 1 and first[-1].distance_to(nodes[n]) < 5.0:
+		first.resize(first.size() - 1)
+	while second.size() > 1 and second[0].distance_to(nodes[n]) < 5.0:
+		second = second.slice(1)
+	first.append(nodes[n])
+	second.insert(0, nodes[n])
+	remove(e)
+	add_edge(e.a, n, e.cls, first, e.free).region = e.region
+	add_edge(n, e.b, e.cls, second, e.free).region = e.region
+
+
 static func smooth(raw: PackedVector2Array, step: float, closed := false) -> PackedVector2Array:
 	# Through every point, evenly spaced.
 	var out := PackedVector2Array()

@@ -661,7 +661,7 @@ func _process(delta: float) -> void:
 	if _since_light > 0.06:
 		world.set_time(now, _since_light)
 		_since_light = 0.0
-	_lights.follow(_cars, my_car, cam, Day.dark_at(now))
+	_lights.follow(_cars, my_car, cam, Day.dark_at(now), delta)
 	signals.follow(cam.global_position, now, delta)
 	glazing.follow(cam.global_position, Day.dark_at(now), delta)
 	_smoke(delta)

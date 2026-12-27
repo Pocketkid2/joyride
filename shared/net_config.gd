@@ -3,7 +3,7 @@ extends RefCounted
 ## Constants shared by client and server. Changing any of them changes the wire
 ## protocol or the simulation, so bump PROTOCOL_VERSION when you do.
 
-const PROTOCOL_VERSION := 7
+const PROTOCOL_VERSION := 8
 
 ## People and the cars they drive are simulated this often.
 const TICK_RATE := 60
@@ -33,7 +33,7 @@ const SNAPSHOT_BYTES := 1150
 ## How far away things are still told to a client, in metres. HYSTERESIS more
 ## before they are taken away again.
 const SEE_PEOPLE := 150.0
-const SEE_CARS := 340.0
+const SEE_CARS := 480.0
 const HYSTERESIS := 25.0
 ## Up to NEAR an entity is in every snapshot, up to MID in every second one, and
 ## beyond that in every fourth.

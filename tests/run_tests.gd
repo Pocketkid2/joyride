@@ -763,6 +763,188 @@ func test_nothing_lies_across_a_road() -> void:
 	check(keys.size() > 300 and worst < 8.0, "%d squares: at most %.1f m² of something else lie on a road, near %s; more than 2 m² at %d places" % [keys.size(), worst, at, spots])
 
 
+## Whatever road one stands on at a crossing is drawn as that road, up to its very edge,
+## and so are the pavements between them.
+func test_crossings_are_drawn_as_they_are() -> void:
+	WorldView.prepare()
+	var g := Streets.get_it()._graph
+	var keys := {}
+	var many := 0
+	for n in range(0, _plan.node_x.size(), 23):
+		if g.ways_at(n) > 2:
+			many += 1
+			var s := TileBuilder.SIZE[TileBuilder.NEAR]
+			keys.get_or_add(Vector2i(int((_plan.node_x[n] + Island.HALF) / s), int((_plan.node_z[n] + Island.HALF) / s)), []).append(n)
+	var found: Array[Vector3] = []
+	found.resize(keys.size())
+	WorkerThreadPool.wait_for_group_task_completion(WorkerThreadPool.add_group_task(func(k: int) -> void: found[k] = _crossing_right(keys.keys()[k], keys.values()[k]), keys.size()))
+	var sum := Vector3.ZERO
+	for f in found:
+		sum += f
+	check(many > 60 and sum.x > 20000.0 and sum.y < sum.x * 0.0001 and sum.z < sum.x * 0.0002, "%d crossings, %.0f m²: %.1f m² drawn as something else, %.1f m² in the colour of another road" % [many, sum.x, sum.y, sum.z])
+
+
+## How much was looked at round these crossings, how much of it is the wrong kind of ground
+## and how much the wrong kind of road, in m².
+func _crossing_right(tile: Vector2i, nodes: Array) -> Vector3:
+	const D := 0.5
+	var b := TileBuilder.new()
+	b.isl = _plan
+	b.st = Streets.get_it()
+	b.level = TileBuilder.NEAR
+	b.size = TileBuilder.SIZE[b.level]
+	b.x0 = tile.x * b.size - Island.HALF
+	b.z0 = tile.y * b.size - Island.HALF
+	b._lattice()
+	b._ground()
+	var k := b.k
+	var paving := MeshKit.hex("9a988f")
+	var out := Vector3.ZERO
+	for t in range(0, k.idx.size(), 3):
+		var p := k.v[k.idx[t]]
+		var q := k.v[k.idx[t + 1]]
+		var r := k.v[k.idx[t + 2]]
+		var det := (q.x - p.x) * (r.z - p.z) - (r.x - p.x) * (q.z - p.z)
+		if absf(det) < 0.0001:
+			continue
+		var col := k.c[k.idx[t]]
+		var shown := 0 if col.a > 0.6 else (1 if absf(col.r - paving.r) + absf(col.g - paving.g) + absf(col.b - paving.b) < 0.01 else 2)
+		for j in range(ceili(minf(p.z, minf(q.z, r.z)) / D - 0.5), floori(maxf(p.z, maxf(q.z, r.z)) / D - 0.5) + 1):
+			for i in range(ceili(minf(p.x, minf(q.x, r.x)) / D - 0.5), floori(maxf(p.x, maxf(q.x, r.x)) / D - 0.5) + 1):
+				var x := (i + 0.5) * D
+				var z := (j + 0.5) * D
+				var w1 := ((x - p.x) * (r.z - p.z) - (r.x - p.x) * (z - p.z)) / det
+				var w2 := ((q.x - p.x) * (z - p.z) - (x - p.x) * (q.z - p.z)) / det
+				if w1 < 0.0 or w2 < 0.0 or w1 + w2 > 1.0:
+					continue
+				var n := -1
+				for m: int in nodes:
+					if Vector2(x - _plan.node_x[m], z - _plan.node_z[m]).length() < 22.0:
+						n = m
+				var c := TileBuilder._square_at(x, z)
+				if n < 0 or _plan._has_deck[c] == 1:
+					continue
+				b._probe(x, z, c, p.y)
+				var is_ := 0 if b.p_d0 < -0.2 else (1 if b.p_d0 > 0.2 and b.p_d1 < -0.2 else (2 if b.p_d1 > 0.2 and b.p_d0 > 0.2 else -1))
+				if is_ < 0:
+					continue
+				out.x += D * D
+				if is_ != shown:
+					out.y += D * D
+				elif is_ == 0:
+					# It has the colour of one of the roads that lie here.
+					var fits := false
+					for m in range(_plan._first[c], _plan._first[c + 1]):
+						var want := TileBuilder._asphalt(_plan.edge_cls[_plan.seg_edge[_plan._segs[m]]])
+						fits = fits or absf(col.r - want.r) + absf(col.g - want.g) + absf(col.b - want.b) < 0.01
+					out.z += 0.0 if fits else D * D
+	return out
+
+
+func test_roads_only_cross_at_crossings() -> void:
+	var cross := 0
+	for e in _plan.edge_a.size():
+		for p in range(_plan.edge_first[e], _plan.edge_first[e + 1] - 1):
+			var a := Vector2(_plan.pt_x[p], _plan.pt_z[p])
+			var b := Vector2(_plan.pt_x[p + 1], _plan.pt_z[p + 1])
+			var c := TileBuilder._square_at((a.x + b.x) * 0.5, (a.y + b.y) * 0.5)
+			for m in range(_plan._first[c], _plan._first[c + 1]):
+				var s := _plan._segs[m]
+				var f := _plan.seg_edge[s]
+				if f <= e or _plan._sroad[s] != f or absf(_plan.pt_y[p] - _plan._sy[s]) > 2.5:
+					continue
+				var u := Vector2(_plan._sx[s], _plan._sz[s])
+				var hit: Variant = Geometry2D.segment_intersects_segment(a, b, u, u + Vector2(_plan._sdx[s], _plan._sdz[s]))
+				if hit == null:
+					continue
+				var meet := false
+				for n: int in [_plan.edge_a[e], _plan.edge_b[e]]:
+					meet = meet or (n == _plan.edge_a[f] or n == _plan.edge_b[f]) and Vector2(_plan.node_x[n], _plan.node_z[n]).distance_to(hit) < 3.0
+				cross += int(not meet)
+	check(cross == 0, "%d roads run across another one without a crossing" % cross)
+
+
+## No leaf reaches into a freeway, a ramp or a bridge, or over their barriers.
+func test_no_tree_reaches_into_a_freeway() -> void:
+	var meshes: Array[PackedVector3Array] = []
+	for kind in Island.TREES:
+		for s in 2:
+			meshes.append(TreeKit.grow(kind, s, 0).v)
+	var many := 0
+	var bad := 0
+	for c in Island.CELLS * Island.CELLS:
+		if _plan._near_big[c] == 0 or c % 3 != 0:
+			continue
+		var t := _plan.trees_in(c)
+		for q in range(0, t.size(), 5):
+			many += 1
+			var r := hash(Vector2(t[q], t[q + 1]))
+			var wide := t[q + 3] * (0.86 + ((r >> 20) & 31) * 0.009)
+			var b := Basis(Vector3.UP, ((r >> 12) & 255) * TAU / 256.0).scaled_local(Vector3(wide, t[q + 3], wide))
+			var at := Vector3(t[q], t[q + 2] - 0.05, t[q + 1])
+			var mesh := meshes[int(t[q + 4]) * 2 + (r >> 26 & 1)]
+			var reaches := false
+			for v in range(0, mesh.size(), 3):
+				var p := at + b * mesh[v]
+				var k := TileBuilder._square_at(p.x, p.z)
+				for n in range(_plan._first[k], _plan._first[k + 1]):
+					var s := _plan._segs[n]
+					if _plan._sdeck[s] == 0 and _plan.edge_cls[_plan.seg_edge[s]] > Island.RAMP:
+						continue
+					var d := Vector2(p.x - _plan._sx[s], p.z - _plan._sz[s])
+					var way := Vector2(_plan._sdx[s], _plan._sdz[s])
+					var u := clampf(d.dot(way) * _plan._sinv[s], 0.0, 1.0)
+					var y := _plan._sy[s] + _plan._sdy[s] * u
+					reaches = reaches or (d - way * u).length() < _plan._sout[s] + 0.3 and p.y > y - 1.2 and p.y < y + 4.5
+				if reaches:
+					break
+			bad += int(reaches)
+	check(many > 500 and bad == 0, "%d of %d trees by a freeway or a bridge reach into it" % [bad, many])
+
+
+## Where the barrier of a freeway ends and that of a ramp or a bridge begins, the two meet.
+func test_barriers_meet() -> void:
+	var from := {}
+	var to := {}
+	var grid := {}
+	for o in _plan.ob_x.size():
+		if _plan.ob_kind[o] != Island.OB_RAIL or _plan.ob_look[o] & 7 > Island.RAMP:
+			continue
+		var l := _plan.line_of(o)
+		var hx := _plan.ob_hx[o]
+		var half := Vector3(_plan.ob_c[o], l.y / (hx * 2.0), _plan.ob_s[o]) * (hx - 0.15)
+		var m := Vector3(_plan.ob_x[o], l.x, _plan.ob_z[o])
+		from[o] = m - half
+		to[o] = m + half
+		for q in 5:
+			var p := m + half * (q * 0.5 - 1.0)
+			grid.get_or_add(Vector2i(floori(p.x / 8.0), floori(p.z / 8.0)), {})[o] = true
+	var joined := 0
+	var apart := 0
+	var at := Vector3.ZERO
+	for o: int in from:
+		for last in 2:
+			var p: Vector3 = to[o] if last == 1 else from[o]
+			var least := 1e9
+			for i in range(-1, 2):
+				for j in range(-1, 2):
+					for f: int in grid.get(Vector2i(floori(p.x / 8.0) + i, floori(p.z / 8.0) + j), {}):
+						if f == o:
+							continue
+						var a: Vector3 = from[f]
+						var b: Vector3 = to[f]
+						var d := Vector2(b.x - a.x, b.z - a.z)
+						var q := a.lerp(b, clampf(Vector2(p.x - a.x, p.z - a.z).dot(d) / maxf(d.length_squared(), 0.0001), 0.0, 1.0))
+						if absf(q.y - p.y) < 2.0:
+							least = minf(least, Vector2(q.x - p.x, q.z - p.z).length() + absf(q.y - p.y))
+			if least < 0.25:
+				joined += 1
+			elif least < 1.5:
+				apart += 1
+				at = p
+	check(joined > 5000 and apart < 6, "%d ends of freeway barriers meet the next one, %d miss it, as at %s" % [joined, apart, at.round()])
+
+
 ## How much of what is drawn on the roadways of a square is no road, by places of 24 m.
 func _across_roads(key: Vector3i) -> Dictionary:
 	var b := TileBuilder.new()
@@ -1205,7 +1387,14 @@ func test_the_front_wheels_steer() -> void:
 		_drive(c, 1.0, 1.0, 0.15)
 		var circle := Vector2(c.vel.x, c.vel.z).length() / maxf(absf(c.turn.y), 0.001)
 		var meant := Vector2(CarDB.BASE[m] / tan(CarMotor.LOCK), CarDB.BASE[m] * 0.5).length()
-		check(c.turn.y < 0.0 and circle > meant * 0.8 and circle < meant * 1.35, "%s turns on a circle of %.1f m, by its wheels %.1f" % [CarDB.NAMES[m], circle, meant])
+		check(c.turn.y < 0.0 and circle > meant * 0.95 and circle < meant * 1.12, "%s turns on a circle of %.1f m, by its wheels %.1f" % [CarDB.NAMES[m], circle, meant])
+		# And in a street it still nearly does, with the wheel all the way over.
+		for speed: float in [10.0, 15.0]:
+			c = _on_plain(m, speed)
+			_drive(c, 1.2, 1.0, 0.3)
+			circle = Vector2(c.vel.x, c.vel.z).length() / maxf(absf(c.turn.y), 0.001)
+			meant = Vector2(CarDB.BASE[m] / tan(c.steer * CarMotor.LOCK), CarDB.BASE[m] * 0.5).length()
+			check(circle > meant * 0.85 and circle < meant * 1.35, "%s at %.0f mph: a circle of %.1f m, by its wheels %.1f" % [CarDB.NAMES[m], speed * 2.237, circle, meant])
 
 
 func test_tyres_hold_well() -> void:
@@ -1215,7 +1404,7 @@ func test_tyres_hold_well() -> void:
 		var c := _on_plain(m, 20.0)
 		_drive(c, 1.6, 1.0 if not tall else 0.6, 0.5)
 		var g := absf(c.turn.y) * c.vel.length() / 9.81
-		check(g > CarDB.GRIP[m] * (0.65 if not tall else 0.45), "%s turns with %.2f g at 45 mph" % [called, g])
+		check(g > CarDB.GRIP[m] * (0.75 if not tall else 0.45) and g > 0.6, "%s turns with %.2f g at 45 mph" % [called, g])
 		check(_slip(c) < 9.0 and not c.tipped(), "%s goes where it points: %.0f degrees off" % [called, _slip(c)])
 		_drive(c, 1.2, 0.0, 0.3)
 		check(absf(c.turn.y) < 0.05 and _slip(c) < 1.0, "%s goes straight when the stick is let go" % called)
@@ -1225,6 +1414,27 @@ func test_tyres_hold_well() -> void:
 		c.vel = Vector3.ZERO if c.vel.length() < 9.1 else c.vel # by then it goes back
 		_drive(c, 0.1)
 		check(c.pos.distance_to(from) < 45.0, "%s stops from 60 mph in %.0f m" % [called, c.pos.distance_to(from)])
+
+
+## Only the strongest cars with the fewest electronics spin their wheels when the light turns green.
+func test_everyday_cars_do_not_squeal() -> void:
+	for m in CarDB.COUNT:
+		var strong: bool = m in [CarDB.KESTREL, CarDB.SKIFF, CarDB.TERN]
+		var squeals := 0
+		var c := _on_plain(m)
+		for k in 240:
+			_drive(c, DT, 0.0, 1.0)
+			squeals += int(c.slides)
+		check(squeals == 0 or strong and squeals < 45, "%s: %d ticks of squealing off the line" % [CarDB.NAMES[m], squeals])
+		if strong:
+			continue
+		# Nor when one just turns into another street.
+		squeals = 0
+		c = _on_plain(m, 7.0)
+		for k in 90:
+			_drive(c, DT, 0.7, 0.4)
+			squeals += int(c.slides)
+		check(squeals < 10, "%s: %d ticks of it round a corner" % [CarDB.NAMES[m], squeals])
 
 
 ## The higher the weight, the more it leans, and the highest of all fall over.
@@ -1280,7 +1490,16 @@ func test_the_handbrake_does_not_spin_a_fast_car() -> void:
 					_drive(c, DT, 1.0, gas, true)
 					worst = maxf(worst, _slip(c))
 				_drive(c, 1.8, 0.0, gas)
-				check(worst < 75.0 and _slip(c) < 8.0, "%s at %.0f mph%s: it slides %.0f degrees and catches itself, %.1f left" % [CarDB.NAMES[m], speed * 2.237, " on the gas" if gas > 0.0 else "", worst, _slip(c)])
+				check(worst < 28.0 and _slip(c) < 8.0, "%s at %.0f mph%s: it slides %.0f degrees and catches itself, %.1f left" % [CarDB.NAMES[m], speed * 2.237, " on the gas" if gas > 0.0 else "", worst, _slip(c)])
+
+
+## On a highway it is first of all a brake.
+func test_the_handbrake_stops_a_car() -> void:
+	for m in CarDB.COUNT:
+		var c := _on_plain(m, 30.0)
+		var from := c.pos
+		_drive(c, 9.0, 0.0, 0.0, true)
+		check(c.vel.length() < 1.0 and c.pos.distance_to(from) < 105.0, "%s stops from 67 mph with the handbrake alone in %.0f m" % [CarDB.NAMES[m], c.pos.distance_to(from)])
 
 
 func test_a_car_on_its_roof_can_be_rolled_back() -> void:
@@ -2246,7 +2465,7 @@ func test_resting_cars_still_tell() -> void:
 	var other := _give_car(v)
 	v.wait(0.5)
 	check(car.pos.distance_to(stood) < 0.01, "not disturbed so far")
-	other.st.vel = along * -14.0
+	other.st.vel = along * -20.0
 	v.game._stir(other)
 	v.wait(1.2)
 	check(car.pos.distance_to(stood) > 0.3, "a knock moves it: %.2f m" % car.pos.distance_to(stood))
@@ -2302,6 +2521,127 @@ func test_headlights() -> void:
 	other.mode = Car.LOOSE
 	check(not other.lit(), "a parked car does not")
 	Car.dark = 0.0
+	_over(v)
+
+
+## How far the light gets, as the shaders look it up, is how far it is to the first house.
+func test_houses_stop_headlights() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	var out := PackedFloat32Array()
+	out.resize(LightWalls.RAYS)
+	var blocked := 0
+	var wrong := 0
+	for n in 60:
+		var l := _city_lane(n * 9)
+		var s := rng.randf_range(0.0, l.length)
+		var at := l.place(s) + Vector3(0, 0.7, 0)
+		var way := Vector2.from_angle(rng.randf() * TAU)
+		LightWalls.trace(_plan, LightWalls.near(_plan, at), at, way, out, 0)
+		for k in LightWalls.RAYS:
+			var side := ((k + 0.5) / LightWalls.RAYS * 2.0 - 1.0) * LightWalls.SPREAD
+			var dir := Vector3(way.x - way.y * side, 0.0, way.y + way.x * side)
+			var far := dir.length()
+			var is_ := _plan.wall_ahead(at, dir / far, 90.0) / far
+			var says := minf(1.0 / out[k], 90.0 / far)
+			blocked += int(is_ < 80.0 / far)
+			wrong += int(absf(is_ - says) > 0.1)
+	check(blocked > 400 and wrong < 4, "%d of %d directions are blocked, %d of all are not what a ray finds" % [blocked, 60 * LightWalls.RAYS, wrong])
+
+
+## Cars drive past a camera at night: their light neither comes nor goes from one frame to
+## the next, those that are out of the picture light what is in it, and no more beams are
+## thrown than the settings allow.
+func test_headlights_do_not_pop() -> void:
+	WorldView.prepare()
+	var kept := Settings.headlights
+	Settings.headlights = 1
+	var lights := CarLights.new()
+	root.add_child(lights)
+	var cam := Camera3D.new()
+	root.add_child(cam)
+	var from := _city_lane(40)
+	cam.global_transform = Transform3D(Basis(Vector3.UP, from.heading(4.0)), from.place(4.0) + Vector3(0, 3, 0))
+	var cars: Array[Remote] = []
+	var ways: Array = []
+	for n in 400:
+		var l := _city_lane(n)
+		if cars.size() < 45 and l.place(0.0).distance_to(cam.global_position) < 260.0:
+			var r := Remote.new()
+			r.kind = Protocol.CAR
+			r.eid = n + 1
+			r.model = n % CarDB.COUNT
+			r.last = Remote.Sample.new()
+			r.last.flags = Protocol.CAR | Protocol.V_LIT
+			cars.append(r)
+			ways.append(l)
+	var steps := 0
+	var most := 0
+	var pops := 0
+	for f in 240:
+		var had := {}
+		for r in cars:
+			if r.lamps != null and r.lamps.worth > 0.0:
+				had[r] = Vector2(r.lamps.on * r.lamps.beam, r.lamps.on * (1.0 - r.lamps.beam))
+		for k in cars.size():
+			var l: RoadGraph.Lane = ways[k]
+			var s := fmod(f * 0.4 + k * 11.0, l.length)
+			cars[k].pos = l.place(s)
+			cars[k].shown_basis = Basis(Vector3.UP, l.heading(s))
+		lights.follow(cars, null, cam, 1.0, DT)
+		await process_frame
+		var beams := 0
+		for r in cars:
+			if r.lamps == null:
+				continue
+			beams += int(r.lamps.beam > 0.0)
+			if had.has(r) and r.lamps.worth > 0.0 and not r.lamps.fresh and had[r].x > 0.0:
+				steps += 1
+				pops += int(absf(had[r].x - r.lamps.on * r.lamps.beam) > DT / CarLights.SWAPS + DT / CarLights.COMES + 0.001)
+		most = maxi(most, beams)
+	check(cars.size() > 20 and steps > 500 and pops == 0, "%d cars, %d times a light changed at once" % [cars.size(), pops])
+	check(most > 3 and most <= CarLights.SHARE[1], "%d beams at most" % most)
+	# One behind the camera lights the street before it, unless it goes the other way.
+	for back in 2:
+		cars[0].pos = cam.global_position + cam.global_basis.z * 14.0 - Vector3(0, 3, 0)
+		cars[0].shown_basis = cam.global_basis.rotated(Vector3.UP, PI * back)
+		for f in 60:
+			lights.follow(cars, null, cam, 1.0, DT)
+			await process_frame
+		check(is_equal_approx(cars[0].lamps.beam, 1.0 - back) and cars[0].lamps.worth > 0.0 == (back == 0), "a car behind the camera, %s: a beam of %.1f" % ["facing away" if back else "facing the same way", cars[0].lamps.beam])
+	for r in cars:
+		r.last.flags = Protocol.CAR
+	for f in 60:
+		lights.follow(cars, null, cam, 1.0, DT)
+	check(cars.all(func(r: Remote) -> bool: return r.lamps == null) and lights._walls._free.size() == LightWalls.ROWS, "and all of it is given back when they are out")
+	lights.queue_free()
+	cam.queue_free()
+	Settings.headlights = kept
+	await process_frame
+
+
+## Nobody sees a car come into being, or not nearer than one would notice.
+func test_traffic_comes_from_afar() -> void:
+	var v := _visit()
+	v.put(_road())
+	v.wait(1.0)
+	var known := {}
+	for car in v.game.traffic.cars:
+		known[car.eid] = true
+	var fresh := 0
+	var seen := 0
+	for k in 60 * 25:
+		if k % 90 == 0: # along the street
+			v.p.body.st.pos = _city_lane(400 + k / 90).pts[2] + Vector3(0, 0.1, 0)
+			v.p.body.pos = v.p.body.st.pos
+		var stood := v.p.body.pos
+		v.step()
+		for car in v.game.traffic.cars:
+			if not known.has(car.eid):
+				known[car.eid] = true
+				fresh += 1
+				seen += int(car.pos.distance_to(stood) < GameServer.WATCHED - 40.0 and _plan.clear(stood + Vector3(0, 2.6, 0), car.pos + Vector3(0, 1.3, 0)))
+	check(fresh > 10 and seen <= fresh / 20, "%d cars came into being, %d of them where one could watch" % [fresh, seen])
 	_over(v)
 
 

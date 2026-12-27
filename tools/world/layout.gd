@@ -144,6 +144,7 @@ func _init(p_land: Land, p_seed: int) -> void:
 	_piers()
 	net.tidy(42.0)
 	net.finish_ends()
+	net.mend()
 	net.join_up()
 	_say("done")
 
@@ -942,25 +943,38 @@ func _piers() -> void:
 	for spec: Array in [[Vector2(-2350, 3560), Vector2(-0.12, 1), 330.0], [Vector2(-2720, 3580), Vector2(-0.12, 1), 300.0], [Vector2(-1000, 3850), Vector2(0.0, 1), 300.0], [Vector2(-740, 3880), Vector2(0.0, 1), 300.0],
 			[Vector2(780, 4060), Vector2(0.05, 1), 520.0], [Vector2(620, -3950), Vector2(0.1, -1), 260.0], [Vector2(330, -3950), Vector2(-0.1, -1), 220.0]]:
 		var t: Vector2 = spec[1].normalized()
-		# From the last road before the sea.
+		# From the last road before the sea, or on from the end of one that leads there.
 		var p: Vector2 = spec[0]
+		while land.inland(p.x, p.y) > 12.0 and p.distance_to(spec[0]) < 600.0:
+			p += t * 8.0
 		var hit: Net.Hit = null
-		for back in 40:
+		var end_of := -1
+		for q in net.nodes.size():
+			if net.at_node[q].size() == 1 and net.nodes[q].distance_to(p) < 90.0 and net.edges[net.at_node[q][0]].cls in [Net.STREET, Net.LANE, Net.RURAL] and net.leaves(q, net.edges[net.at_node[q][0]]).dot(t) < -0.8:
+				end_of = q
+		if end_of >= 0:
+			var known := net.edges[net.at_node[end_of][0]]
+			hit = Net.Hit.new()
+			hit.edge = known
+			hit.at = net.nodes[end_of]
+		for back in (75 if end_of < 0 else 0):
 			var from := p - t * back * 12.0
 			hit = net.first_hit(from, from - t * 12.0)
+			if hit != null and hit.edge.cls <= Net.RAMP: # it passes under the freeway
+				hit = null
 			if hit != null:
 				break
 		if hit == null or hit.edge.cls <= Net.RAMP:
 			print("  no road for the pier at ", p)
 			continue
-		var n := net.near_node(hit.at, 24.0)
+		var n := net.near_node(hit.at, 24.0) if end_of < 0 else end_of
 		if n < 0 or net.at_node[n].size() >= 4:
 			n = net.split(hit.edge, hit.seg, hit.at)
 		var start := net.nodes[n]
 		var shore := 0.0
 		while land.inland(start.x + t.x * shore, start.y + t.y * shore) > 4.0 and shore < 600.0:
 			shore += 8.0
-		var foot := start + t * maxf(shore - 34.0, 40.0)
+		var foot := start + t * maxf(shore - 34.0, 40.0 if end_of < 0 else 8.0)
 		var end: Vector2 = start + t * (shore + spec[2])
 		var pts := PackedVector2Array()
 		for k in maxi(int(start.distance_to(foot) / 12.0), 1) + 1:

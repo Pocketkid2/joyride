@@ -14,6 +14,7 @@ const RESPAWN_TICKS := 4 * RATE
 const PROTECT_TICKS := 3 * RATE
 const START_CASH := 150
 const CELL := 32.0
+const WATCHED := 340.0 ## metres
 const WIDE := 128.0 ## squares for finding what a player can see
 const PANE_TICKS := 240 * RATE ## until somebody puts new glass into a window
 
@@ -277,6 +278,17 @@ func nearest_player(at: Vector3) -> float:
 	for p: ServerPlayer in players.values():
 		best = minf(best, p.body.pos.distance_squared_to(at))
 	return sqrt(best)
+
+
+## Whether a player could watch something appear there, or vanish. A long way off nobody
+## notices.
+func in_view(at: Vector3) -> bool:
+	at.y += 1.3
+	for p: ServerPlayer in players.values():
+		var eye := p.body.pos + Vector3(0, 2.6, 0)
+		if eye.distance_squared_to(at) < WATCHED * WATCHED and plan.clear(eye, at):
+			return true
+	return false
 
 
 func _cell(p: Vector3) -> Vector2i:
@@ -783,7 +795,7 @@ func _clear_wrecks() -> void:
 		if car.parked and not car.touched and not car.st.dead:
 			if far > Traffic.PARKED_NEAR + 45.0:
 				remove(car)
-		elif far > NetConfig.SEE_CARS or far > 60.0 and since > 60 * RATE or car.st.dead and since > 40 * RATE:
+		elif far > NetConfig.SEE_CARS or (far > 60.0 and since > 60 * RATE or car.st.dead and since > 40 * RATE) and not in_view(car.pos):
 			remove(car)
 	for k in range(bodies.size() - 1, -1, -1):
 		if tick - bodies[k].dead_since > Crowd.LIE_TICKS:

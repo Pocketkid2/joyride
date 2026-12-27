@@ -450,7 +450,73 @@ func _setback(n: int, e: int) -> float:
 			if c < -0.92:
 				continue
 			out = maxf(out, clampf((Island.ROAD_HALF[plan.edge_cls[f]] + half * c) / maxf(s, 0.3), 2.0, 26.0))
+		if plan.edge_cls[e] > Island.RAMP:
+			out = _round_bends(n, e, out)
 	_back[key] = out
+	return out
+
+
+## Where roads bend close to a crossing it reaches further or less far than two straight ones
+## would. And one does not walk across in the middle of a bend, but behind it.
+func _round_bends(n: int, e: int, out: float) -> float:
+	var mine := _first_points(n, e)
+	var others: Array[PackedVector2Array] = []
+	var halves := PackedFloat32Array()
+	var straight := mine.size() < 3
+	for f in _at_node[n]:
+		if f != e and plan.edge_cls[f] != Island.PIER:
+			others.append(_first_points(n, f))
+			halves.append(Island.ROAD_HALF[plan.edge_cls[f]] - 0.05)
+			straight = straight and others[-1].size() < 3
+	if straight:
+		return out
+	var half: float = Island.ROAD_HALF[plan.edge_cls[e]]
+	var most := _long[e] * 0.45
+	var last := 0.0
+	var s := 0.25
+	var gone := 0.0
+	for k in mine.size() - 1:
+		var way := (mine[k + 1] - mine[k]).normalized()
+		var long := mine[k].distance_to(mine[k + 1])
+		while s < gone + long and s < last + 14.0:
+			var mid := mine[k] + way * (s - gone)
+			for side: float in [-half, half]:
+				var p := mid + Vector2(-way.y, way.x) * side
+				for o in others.size():
+					for m in others[o].size() - 1:
+						if Geometry2D.get_closest_point_to_segment(p, others[o][m], others[o][m + 1]).distance_to(p) < halves[o]:
+							last = s
+							break
+			s += 0.25
+		gone += long
+	out = clampf(last, 2.0, maxf(most, 2.0))
+	gone = 0.0
+	var limit := minf(out + 9.0, most)
+	for k in range(1, mine.size() - 1):
+		gone += mine[k - 1].distance_to(mine[k])
+		var turn := absf((mine[k] - mine[k - 1]).angle_to(mine[k + 1] - mine[k]))
+		var inside := half * tan(turn * 0.5) # so far before and after it the inner side of the bend is missing
+		if turn > 0.07 and gone + inside > out - 0.1 and gone - inside < out + 4.3 and gone + inside < limit:
+			out = maxf(gone + inside + 0.1, out)
+	return out
+
+
+## The points of a road from a crossing on, some 50 m of it: only its two ends if it is straight.
+func _first_points(n: int, e: int) -> PackedVector2Array:
+	var from := plan.edge_first[e]
+	var to := plan.edge_first[e + 1] - 1
+	var step := 1 if plan.edge_a[e] == n else -1
+	var p := from if step == 1 else to
+	var out := PackedVector2Array([Vector2(plan.pt_x[p], plan.pt_z[p])])
+	var gone := 0.0
+	while gone < 50.0 and p + step >= from and p + step <= to:
+		p += step
+		var q := Vector2(plan.pt_x[p], plan.pt_z[p])
+		gone += out[-1].distance_to(q)
+		if out.size() > 1 and (out[-1] - out[-2]).normalized().dot((q - out[-1]).normalized()) > 0.9995:
+			out[-1] = q
+		else:
+			out.append(q)
 	return out
 
 

@@ -1,7 +1,8 @@
 shader_type spatial;
 // Streets, pavements and open land. All markings are worked out here, so the island
-// needs no textures: UV is metres across and along the road, UV2 its class plus one
-// and the distance to the nearest crossing. COLOR.a says what lies here: 1 road, 0.7
+// needs no textures: UV is metres across and along the road, UV2 its class plus one, and a
+// quarter more on the way to the crossing at its end, and the distance to the nearest
+// crossing; without a class it is the middle of one. COLOR.a says what lies here: 1 road, 0.7
 // a track, 0.5 pavement, 0.45 a bare edge of stone, 0.2 a field, 0 whatever grows; there
 // UV.x is how much of it is hidden by bushes. Class 8 is the freeway together with a ramp
 // beside it: UV.x counts from the freeway's middle, and UV2.y is how far off the ramp's is.
@@ -105,15 +106,24 @@ void fragment() {
 				wear = band(ax, 1.1, 0.3, 0.45) + band(ax, 2.8, 0.3, 0.45);
 			}
 			col *= 1.0 - 0.07 * clamp(wear, 0.0, 1.0);
-		} else if (cls >= 2 && cls <= 4 && UV2.y > 0.6 && UV2.y < 4.4 && ax < half_road - 0.3) {
-			if (UV2.y < 3.3) { // where people cross
-				float s2 = blur.x * 1.5 + 0.02;
-				white = smoothstep(0.5 - s2, 0.5 + s2, abs(fract(UV.x / 1.1) - 0.5) * 2.0) * 0.9 * smoothstep(0.6, 0.7, UV2.y) * (1.0 - smoothstep(3.2, 3.3, UV2.y));
-			} else if (UV2.y > 3.85 && UV2.y < 4.25) { // and where cars wait for them
-				white = 0.9;
-			}
-			if (cls == 4) {
-				white *= 0.0;
+		} else if (cls >= 0) {
+			float soft_y = 0.02 + blur.y * 0.8;
+			// Whoever comes to the crossing keeps to the right: that is the side with the line.
+			float right = fract(UV2.x + 0.1) > 0.2 ? x : -x;
+			float waits = band(UV2.y, 4.05, 0.2, soft_y);
+			if (cls == 2 || cls == 3) {
+				// Where people cross: as many stripes as fit, the first as far from its kerb as the last.
+				float wide = half_road - 0.4;
+				float each = (wide * 2.0 - 0.55) / floor((wide * 2.0 - 0.55) / 1.1 + 0.5);
+				float stripe = abs(fract((x + wide - 0.275) / each + 0.5) - 0.5) * each;
+				white = (1.0 - smoothstep(0.275 - soft, 0.275 + soft, stripe)) * step(ax, wide + 0.1) * band(UV2.y, 1.95, 1.3, soft_y) * 0.95;
+				white = max(white, waits * step(0.1, right) * step(right, half_road - 0.35) * 0.95);
+			} else if (cls == 1) { // a ramp is lined up to the crossing, and at its end one waits
+				float on = smoothstep(0.25, 0.35, UV2.y);
+				white = max(band(x, 2.6, 0.07, soft) * on, fract(UV2.x + 0.1) > 0.2 ? waits * step(ax, 2.55) : 0.0);
+				yellow = band(x, -2.6, 0.07, soft) * on;
+			} else if (cls == 5) {
+				white = band(ax, 3.55, 0.06, soft) * smoothstep(0.25, 0.35, UV2.y);
 			}
 		}
 		if (cls == 7) { // a pier has planks

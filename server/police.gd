@@ -303,7 +303,7 @@ func _send(p: ServerPlayer) -> void:
 		var s := _rng.randf_range(minf(4.0, l.length * 0.5), maxf(l.length - 4.0, l.length * 0.5))
 		var at := l.place(s)
 		var off := game.nearest_player(at)
-		if off < 85.0 or off > 390.0 or game.car_near(at, 7.0) != null:
+		if off < 85.0 or off > 390.0 or game.car_near(at, 7.0) != null or tries < 12 and game.in_view(at):
 			continue
 		var ahead := Vector3(-sin(l.heading(s)), 0, -cos(l.heading(s)))
 		if ahead.dot((p.body.pos - at).normalized()) < 0.35:

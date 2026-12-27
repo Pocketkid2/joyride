@@ -89,12 +89,13 @@ processor, graphics, memory and network along the top.
 | Stats bar; full screen | F3; F11 | in the menu |
 
 **Driving.** The stick, or A and D, turns the front wheels, and only the tires move the
-car. They hold well, but what they hold they share out: who brakes hard steers less. The
-handbrake locks the back wheels and brings the tail round; steer into the slide to catch
-it. Sixteen models differ in weight and in how high it sits. A sports car stays flat, an
-SUV leans, and a van, an off-roader, an ambulance or a box truck can be thrown on its
-side. If that happens, steer left or right to roll it back over. In the air the same stick
-tilts the car, forward and back as well as to the sides, so that it comes down on its wheels.
+car. They hold well, but what they hold they share out: who brakes hard steers less. In the
+streets the handbrake brings the tail round; steer into the slide to catch it. At highway
+speed it is first of all a brake. Only fast cars spin their wheels when they set off.
+Sixteen models differ in weight and in how high they sit. A sports car stays flat, an SUV
+leans, and a van, an off-roader, an ambulance or a box truck can be thrown on its side. If
+that happens, steer left or right to roll it back over. In the air the same stick tilts
+the car, forward and back as well as to the sides, so that it comes down on its wheels.
 
 **Finding the way.** Put a waypoint on the map, and the shortest way by road is drawn on
 both maps, with the next turn over the small one. Cargo gets a line of its own.

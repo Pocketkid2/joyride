@@ -38,6 +38,10 @@ const UNDER := 1.7 ## so far below a bridge one still counts as on it
 const TRUNK: Array[float] = [0.3, 0.24, 0.3, 0.22, 0.45, 0.2, 0.0, 0.25, 0.35, 0.8]
 const TREE_LOW: Array[float] = [6.5, 9.0, 9.0, 7.0, 7.0, 4.5, 0.8, 5.0, 13.0, 1.1]
 const TREE_HIGH: Array[float] = [11.0, 15.0, 19.0, 12.0, 11.0, 7.0, 1.9, 9.0, 23.0, 2.0]
+## How far its leaves reach out from the trunk and how high up they begin, for one metre of
+## height, see TreeKit.
+const CROWN: Array[float] = [0.46, 0.39, 0.23, 0.12, 0.64, 0.46, 0.8, 0.28, 0.32, 1.02]
+const CROWN_LOW: Array[float] = [0.28, 0.6, 0.05, 0.0, 0.25, 0.25, 0.0, 0.3, 0.25, 0.0]
 
 static var _one: Island
 
@@ -123,6 +127,8 @@ var _sdbank := PackedFloat32Array()
 var _shalf := PackedFloat32Array()
 var _sout := PackedFloat32Array()
 var _sdeck := PackedByteArray()
+var _sflat := PackedByteArray() ## 1: it ends at a line where it begins, 2: where it ends, see _flat_ends
+var _sway := PackedVector2Array() ## for both: which way it lies from there
 var _sroad := PackedInt32Array() ## its edge, or for the turning place at its end another number
 var _sdirt := PackedByteArray() ## by those numbers: 1 for a track
 var _first := PackedInt32Array() ## square of 16 m -> the first of its entries in _segs
@@ -132,6 +138,7 @@ var _has_deck := PackedByteArray()
 var _has_bank := PackedByteArray() ## 1 where a wall holds back the earth beside a road
 var _banks := {} ## square of 16 m -> those walls
 var _planted: Array[PackedInt32Array] = []
+var _near_big := PackedByteArray() ## squares of 32 m with a bridge or a freeway in or near them
 var _trees := {} ## square of 32 m -> what trees_in found, for the simulation
 
 
@@ -339,7 +346,64 @@ func _index(o: int) -> void:
 				_banks[c].append(o)
 
 
+## A road is as wide as it is round its ends too, for where two meet at an angle the outside
+## of that bend belongs to them. But where a side street comes to a road that goes straight
+## on, that round end would stick out on its far side. So only the two roads on either side
+## of about half a turn or more keep theirs, and the others end at the line along which these
+## two run. For each road at its beginning and its end: which way it lies from that line, or
+## nothing.
+func _flat_ends() -> PackedVector2Array:
+	var flat := PackedVector2Array()
+	flat.resize(edge_a.size() * 2)
+	var at: Array[PackedInt32Array] = []
+	at.resize(node_x.size())
+	for e in edge_a.size():
+		at[edge_a[e]].append(e * 2)
+		at[edge_b[e]].append(e * 2 + 1)
+	for ends in at:
+		if ends.size() < 3:
+			continue
+		var turned: Array[Vector2] = []
+		for c in ends:
+			var p := edge_first[c >> 1] if c & 1 == 0 else edge_first[(c >> 1) + 1] - 1
+			var q := p + 1 if c & 1 == 0 else p - 1
+			turned.append(Vector2(atan2(pt_z[q] - pt_z[p], pt_x[q] - pt_x[p]), c))
+		turned.sort()
+		var main := -1
+		for k in turned.size():
+			flat[int(turned[k].y)] = Vector2.from_angle(turned[k].x)
+			if fposmod(turned[(k + 1) % turned.size()].x - turned[k].x, TAU) > PI - 0.02:
+				main = k
+		if main < 0:
+			continue
+		var a := turned[main]
+		var b := turned[(main + 1) % turned.size()]
+		var along := (Vector2.from_angle(a.x) - Vector2.from_angle(b.x)).normalized()
+		for t in turned:
+			var side := Vector2(-along.y, along.x)
+			if side.dot(Vector2.from_angle(t.x)) < 0.0:
+				side = -side
+			flat[int(t.y)] = side
+		flat[int(a.y)] = Vector2.ZERO
+		flat[int(b.y)] = Vector2.ZERO
+	return flat
+
+
+## How far a place is beyond the line where this piece of road ends because another one goes
+## on there; much less than 0 if it has no such end.
+func past_end(s: int, x: float, z: float) -> float:
+	var out := -1e9
+	if _sflat[s] & 1 != 0:
+		var way := _sway[s * 2]
+		out = -((x - _sx[s]) * way.x + (z - _sz[s]) * way.y)
+	if _sflat[s] & 2 != 0:
+		var way := _sway[s * 2 + 1]
+		out = maxf(out, -((x - _sx[s] - _sdx[s]) * way.x + (z - _sz[s] - _sdz[s]) * way.y))
+	return out
+
+
 func _index_roads() -> void:
+	var flat := _flat_ends()
 	var ways := PackedInt32Array()
 	ways.resize(node_x.size())
 	_sdirt.resize(edge_a.size() * 2)
@@ -349,6 +413,12 @@ func _index_roads() -> void:
 		ways[edge_b[e]] += 1
 		for p in range(edge_first[e], edge_first[e + 1] - 1):
 			_piece(e, p, p + 1, ROAD_HALF[edge_cls[e]], ROAD_WALK[edge_cls[e]], pt_deck[p])
+			if p == edge_first[e] and flat[e * 2] != Vector2.ZERO:
+				_sflat[-1] = 1
+				_sway[-2] = flat[e * 2]
+			if p == edge_first[e + 1] - 2 and flat[e * 2 + 1] != Vector2.ZERO:
+				_sflat[-1] |= 2
+				_sway[-1] = flat[e * 2 + 1]
 	for e in edge_a.size():
 		if edge_cls[e] == STREET or edge_cls[e] == LANE:
 			for p: int in [edge_first[e], edge_first[e + 1] - 1]:
@@ -358,7 +428,13 @@ func _index_roads() -> void:
 	var count := PackedInt32Array()
 	count.resize(M * M + 1)
 	var spans := PackedInt32Array()
+	_near_big.resize(CELLS * CELLS)
 	for s in seg_edge.size():
+		if _sdeck[s] == 1 or edge_cls[seg_edge[s]] <= RAMP:
+			var far := _sout[s] + 15.0 # as far as a crown reaches
+			for j in range(maxi(int((minf(_sz[s], _sz[s] + _sdz[s]) - far + HALF) / CELL), 0), mini(int((maxf(_sz[s], _sz[s] + _sdz[s]) + far + HALF) / CELL), CELLS - 1) + 1):
+				for i in range(maxi(int((minf(_sx[s], _sx[s] + _sdx[s]) - far + HALF) / CELL), 0), mini(int((maxf(_sx[s], _sx[s] + _sdx[s]) + far + HALF) / CELL), CELLS - 1) + 1):
+					_near_big[j * CELLS + i] = 1
 		var reach := _sout[s] + (VERGE if _sdeck[s] == 0 else 1.0)
 		var i0 := clampi(int((minf(_sx[s], _sx[s] + _sdx[s]) - reach + HALF) / STEP), 0, M - 1)
 		var i1 := clampi(int((maxf(_sx[s], _sx[s] + _sdx[s]) + reach + HALF) / STEP), 0, M - 1)
@@ -409,6 +485,9 @@ func _piece(e: int, p: int, q: int, half: float, walk: float, deck: int) -> void
 	_shalf.append(half)
 	_sout.append(half + walk)
 	_sdeck.append(deck)
+	_sflat.append(0)
+	_sway.append(Vector2.ZERO)
+	_sway.append(Vector2.ZERO)
 
 
 ## Railings, walls beside a road and hedges are not level: they run along with what they
@@ -519,13 +598,14 @@ func look(x: float, z: float, y := 1e9) -> Vector3:
 	var half := 0.0
 	var edge_out := 0.0
 	var is_deck := false
+	var beyond := false ## past the end of this road, where another goes on
 	for n in range(from, to + 1):
 		var s := _segs[n] if n < to else -1
 		var r := _sroad[s] if s >= 0 else -2
 		if r != road:
 			if d2 < 1e8:
 				if is_deck:
-					if d2 < edge_out * edge_out and y > ry - UNDER and ry > deck - 2.5:
+					if d2 < edge_out * edge_out and y > ry - UNDER and ry > deck - 2.5 and not beyond:
 						if ry > deck + 2.5: # another one, above
 							deck_sum = 0.0
 							deck_weight = 0.0
@@ -541,7 +621,9 @@ func look(x: float, z: float, y := 1e9) -> Vector3:
 							deck_kerb = 0.0 if d2 < half * half else KERB
 				else:
 					var d := sqrt(d2)
-					if d < half:
+					if beyond:
+						pass
+					elif d < half:
 						on_road = true
 						dirt = _sdirt[road] == 1
 					elif d < edge_out:
@@ -551,7 +633,7 @@ func look(x: float, z: float, y := 1e9) -> Vector3:
 						var w := f / (d2 * d2 * d2 + 40.0)
 						sum += ry * w
 						weight += w
-						if edge_out > half:
+						if edge_out > half and not beyond:
 							kerbs += w
 						most = maxf(most, f)
 			road = r
@@ -578,6 +660,7 @@ func look(x: float, z: float, y := 1e9) -> Vector3:
 			half = _shalf[s]
 			edge_out = so
 			is_deck = _sdeck[s] == 1
+			beyond = _sflat[s] != 0 and past_end(s, x, z) > 0.0
 	if weight > 0.0:
 		most = most * most * (3.0 - 2.0 * most)
 		out = lerpf(out, sum / weight, most)
@@ -667,8 +750,7 @@ func trees_in(c: int) -> PackedFloat32Array:
 		return out
 	for t in _planted[c]:
 		var kind := tree_kind[t]
-		var tall := lerpf(TREE_LOW[kind], TREE_HIGH[kind], (hash(t) & 0xFF) / 255.0)
-		out.append_array([tree_x[t], tree_z[t], ground(tree_x[t], tree_z[t], -1e9).x, tall, kind])
+		_add_tree(out, c, tree_x[t], tree_z[t], ground(tree_x[t], tree_z[t], -1e9).x, (hash(t) & 0xFF) / 255.0, kind)
 	var cx := (c % CELLS) * CELL - HALF
 	var cz := (c / CELLS) * CELL - HALF
 	for q in 14:
@@ -703,8 +785,44 @@ func trees_in(c: int) -> PackedFloat32Array:
 				kind = T_BUSH if luck < 222 else (T_OAK if luck < 246 else T_BOULDER)
 			ROCK:
 				kind = T_BOULDER if luck < 165 else T_BUSH
-		out.append_array([x, z, g.x, lerpf(TREE_LOW[kind], TREE_HIGH[kind], ((hash(r) >> 4) & 0xFF) / 255.0), kind])
+		_add_tree(out, c, x, z, g.x, ((hash(r) >> 4) & 0xFF) / 255.0, kind)
 	return out
+
+
+## Where its leaves would hang into a freeway or a bridge there is a bush instead, or nothing.
+func _add_tree(out: PackedFloat32Array, c: int, x: float, z: float, foot: float, size: float, kind: int) -> void:
+	var tall := lerpf(TREE_LOW[kind], TREE_HIGH[kind], size)
+	if _near_big[c] == 1 and _in_big_road(x, z, foot, tall, kind):
+		if kind == T_BUSH or road_room(x, z) < 2.0:
+			return
+		kind = T_BUSH
+		tall = lerpf(TREE_LOW[kind], TREE_HIGH[kind], size)
+		if _in_big_road(x, z, foot, tall, kind):
+			return
+	out.append_array([x, z, foot, tall, kind])
+
+
+## Whether a tree would reach into the room that a freeway, a ramp or any bridge needs, with
+## the barriers at its sides and whoever drives there.
+func _in_big_road(x: float, z: float, foot: float, tall: float, kind: int) -> bool:
+	var r := CROWN[kind] * tall * 1.14 + 0.4
+	var low := foot + CROWN_LOW[kind] * tall
+	for j in range(maxi(int((z - r + HALF) / STEP), 0), mini(int((z + r + HALF) / STEP), M - 1) + 1):
+		for i in range(maxi(int((x - r + HALF) / STEP), 0), mini(int((x + r + HALF) / STEP), M - 1) + 1):
+			for n in range(_first[j * M + i], _first[j * M + i + 1]):
+				var s := _segs[n]
+				if _sdeck[s] == 0 and edge_cls[seg_edge[s]] > RAMP:
+					continue
+				var px := x - _sx[s]
+				var pz := z - _sz[s]
+				var t := clampf((px * _sdx[s] + pz * _sdz[s]) * _sinv[s], 0.0, 1.0)
+				var y := _sy[s] + _sdy[s] * t
+				if foot + tall < y - 1.6 or low > y + 5.0:
+					continue
+				var room := _sout[s] + 0.3 + r
+				if Vector2(px - _sdx[s] * t, pz - _sdz[s] * t).length_squared() < room * room:
+					return true
+	return false
 
 
 ## Trees in every 14 places of a square, by use.

@@ -34,6 +34,8 @@ func _ready() -> void:
 			"How many bushes and tufts of grass grow near you. Gardens keep theirs.")
 	_pick(left, "Shadows", ["Off", "Medium", "High"], func() -> int: return Settings.shadows, func(k: int) -> void: Settings.shadows = k)
 	_pick(left, "Lights and sky", Settings.PRESETS, func() -> int: return Settings.effects, func(k: int) -> void: Settings.effects = k)
+	_pick(left, "Headlights", ["Few", "Some", "Many"], func() -> int: return Settings.headlights, func(k: int) -> void: Settings.headlights = k,
+			"How many cars at night light up the walls, trees and people in front of them. The others only light the road.")
 	_pick(left, "Smooth edges", ["Off", "2x", "4x", "8x"], func() -> int: return Settings.smoothing, func(k: int) -> void: Settings.smoothing = k)
 
 	_pick(right, "Ambient occlusion", ["Off", "Low", "Medium", "High"], func() -> int: return Settings.occlusion, func(k: int) -> void: Settings.occlusion = k,

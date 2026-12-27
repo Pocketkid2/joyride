@@ -44,7 +44,8 @@ void vertex() {
 		p.yz = vec2(p.y * c - p.z * s, p.y * s + p.z * c);
 		NORMAL.yz = vec2(NORMAL.y * c - NORMAL.z * s, NORMAL.y * s + NORMAL.z * c);
 		if (UV2.x < 0.0) {
-			float t = -drive.y;
+			// The inner wheel is turned further, as in car_motor.gd.
+			float t = -atan(sin(drive.y), cos(drive.y) - sin(drive.y) * axle.x / (2.0 * -axle.z));
 			p.xz = vec2(p.x * cos(t) + p.z * sin(t), -p.x * sin(t) + p.z * cos(t));
 			NORMAL.xz = vec2(NORMAL.x * cos(t) + NORMAL.z * sin(t), -NORMAL.x * sin(t) + NORMAL.z * cos(t));
 		}
