@@ -13,24 +13,27 @@ enum { FIXED, PAINT, GLASS, HEAD, TAIL, WHEEL, SIREN_L, SIREN_R, FOLK }
 const FAR_FROM := 55.0 ## metres from which the plain shape will do
 
 const BODIES: Array[Array] = [
-	[[0.0, 0.5], [0.03, 0.68], [0.12, 0.78], [0.24, 0.88], [0.6, 0.93], [0.93, 0.94], [0.985, 0.82], [1.0, 0.55]], # Plover
-	[[0.0, 0.48], [0.025, 0.66], [0.13, 0.76], [0.28, 0.84], [0.55, 0.88], [0.78, 0.9], [0.95, 0.88], [0.99, 0.78], [1.0, 0.52]], # Heron
-	[[0.0, 0.55], [0.02, 0.86], [0.08, 1.0], [0.15, 1.1], [0.5, 1.12], [0.994, 1.12], [1.0, 0.9]], # Dray
-	[[0.0, 0.36], [0.03, 0.5], [0.12, 0.6], [0.33, 0.74], [0.6, 0.8], [0.8, 0.86], [0.96, 0.83], [0.99, 0.72], [1.0, 0.45]], # Skiff
-	[[0.0, 0.58], [0.015, 0.88], [0.08, 0.98], [0.25, 1.04], [0.6, 1.06], [0.98, 1.06], [1.0, 0.6]], # Tiller
-	[[0.0, 0.48], [0.025, 0.7], [0.13, 0.79], [0.27, 0.87], [0.55, 0.91], [0.78, 0.92], [0.95, 0.9], [0.99, 0.8], [1.0, 0.52]], # Police car
-	[[0.0, 0.58], [0.02, 0.86], [0.09, 0.98], [0.24, 1.04], [0.6, 1.07], [0.95, 1.07], [0.99, 0.94], [1.0, 0.6]], # Moraine
-	[[0.0, 0.48], [0.025, 0.68], [0.13, 0.78], [0.26, 0.86], [0.6, 0.9], [0.95, 0.91], [0.99, 0.8], [1.0, 0.52]], # Curlew
-	[[0.0, 0.5], [0.015, 0.72], [0.1, 0.79], [0.36, 0.86], [0.6, 0.88], [0.8, 0.92], [0.97, 0.9], [1.0, 0.56]], # Kestrel
-	[[0.0, 0.5], [0.04, 0.72], [0.13, 0.84], [0.22, 0.92], [0.6, 0.95], [0.94, 0.95], [0.99, 0.8], [1.0, 0.55]], # Wren
-	[[0.0, 0.48], [0.025, 0.68], [0.13, 0.78], [0.27, 0.86], [0.55, 0.9], [0.78, 0.91], [0.95, 0.89], [0.99, 0.78], [1.0, 0.52]], # Taxi
-	[[0.0, 0.7], [0.012, 1.1], [0.05, 1.24], [0.13, 1.34], [0.24, 1.36], [0.27, 1.1], [0.99, 1.1], [1.0, 0.7]], # Barrow
-	[[0.0, 0.62], [0.02, 0.98], [0.08, 1.1], [0.15, 1.18], [0.3, 1.2], [0.98, 1.2], [1.0, 0.65]], # Ambulance
-	[[0.0, 0.42], [0.025, 0.6], [0.13, 0.7], [0.32, 0.79], [0.6, 0.84], [0.8, 0.87], [0.95, 0.85], [0.99, 0.74], [1.0, 0.48]], # Tern
-	[[0.0, 0.62], [0.015, 0.94], [0.06, 1.02], [0.26, 1.06], [0.6, 1.08], [0.97, 1.08], [1.0, 0.64]], # Fell
-	[[0.0, 0.5], [0.015, 0.76], [0.1, 0.83], [0.3, 0.88], [0.6, 0.91], [0.82, 0.92], [0.97, 0.88], [1.0, 0.54]], # Regent
+	[[0.0, 0.5], [0.012, 0.68], [0.05, 0.79], [0.13, 0.875], [0.255, 0.935], [0.6, 0.935], [0.9, 0.96], [0.985, 0.93], [1.0, 0.58]], # Plover
+	[[0.0, 0.5], [0.012, 0.68], [0.045, 0.79], [0.13, 0.88], [0.268, 0.94], [0.55, 0.935], [0.78, 0.975], [0.9, 1.0], [0.975, 0.98], [0.99, 0.86], [1.0, 0.56]], # Heron
+	[[0.0, 0.55], [0.008, 0.84], [0.03, 0.97], [0.09, 1.07], [0.15, 1.12], [0.5, 1.13], [0.994, 1.13], [1.0, 0.9]], # Dray
+	[[0.0, 0.4], [0.02, 0.54], [0.1, 0.67], [0.25, 0.83], [0.55, 0.845], [0.8, 0.93], [0.96, 0.93], [0.99, 0.8], [1.0, 0.48]], # Skiff
+	[[0.0, 0.66], [0.01, 0.98], [0.035, 1.09], [0.12, 1.16], [0.264, 1.2], [0.6, 1.2], [0.985, 1.2], [1.0, 0.66]], # Tiller
+	[[0.0, 0.52], [0.01, 0.75], [0.03, 0.83], [0.12, 0.9], [0.265, 0.95], [0.55, 0.945], [0.8, 0.985], [0.9, 1.01], [0.975, 0.99], [0.992, 0.86], [1.0, 0.56]], # Police car
+	[[0.0, 0.62], [0.01, 0.93], [0.045, 1.03], [0.14, 1.1], [0.255, 1.13], [0.6, 1.12], [0.95, 1.14], [0.988, 1.05], [1.0, 0.66]], # Moraine
+	[[0.0, 0.5], [0.012, 0.7], [0.05, 0.8], [0.13, 0.88], [0.275, 0.94], [0.6, 0.94], [0.9, 0.98], [0.985, 0.94], [1.0, 0.58]], # Curlew
+	[[0.0, 0.54], [0.01, 0.79], [0.07, 0.86], [0.34, 0.95], [0.6, 0.945], [0.8, 0.99], [0.96, 0.98], [0.99, 0.86], [1.0, 0.58]], # Kestrel
+	[[0.0, 0.52], [0.02, 0.72], [0.06, 0.82], [0.14, 0.92], [0.235, 0.965], [0.6, 0.955], [0.93, 0.965], [0.985, 0.9], [1.0, 0.58]], # Wren
+	[[0.0, 0.5], [0.012, 0.7], [0.045, 0.78], [0.15, 0.855], [0.295, 0.91], [0.55, 0.9], [0.8, 0.945], [0.95, 0.94], [0.99, 0.82], [1.0, 0.54]], # Taxi
+	[[0.0, 0.6], [0.004, 1.0], [0.012, 1.28], [0.03, 1.36], [0.254, 1.36], [0.262, 1.24]], # Barrow: only its cab
+	[[0.0, 0.62], [0.01, 0.98], [0.045, 1.13], [0.14, 1.23], [0.3, 1.23], [0.98, 1.2], [1.0, 0.65]], # Ambulance
+	[[0.0, 0.46], [0.015, 0.66], [0.06, 0.75], [0.15, 0.82], [0.335, 0.885], [0.6, 0.88], [0.8, 0.925], [0.95, 0.915], [0.99, 0.8], [1.0, 0.5]], # Tern
+	[[0.0, 0.68], [0.012, 1.02], [0.05, 1.09], [0.28, 1.15], [0.6, 1.15], [0.97, 1.15], [1.0, 0.68]], # Fell
+	[[0.0, 0.52], [0.01, 0.8], [0.05, 0.86], [0.15, 0.915], [0.29, 0.96], [0.6, 0.95], [0.82, 0.995], [0.93, 1.0], [0.985, 0.94], [1.0, 0.58]], # Regent
 ]
-const WHEEL_R: Array[float] = [0.31, 0.33, 0.35, 0.34, 0.39, 0.34, 0.38, 0.33, 0.35, 0.28, 0.33, 0.43, 0.38, 0.32, 0.42, 0.36]
+const WHEEL_R: Array[float] = [0.32, 0.335, 0.35, 0.345, 0.4, 0.35, 0.385, 0.335, 0.355, 0.295, 0.345, 0.43, 0.39, 0.33, 0.41, 0.365]
+## How high the underside is, and the middle of the bumpers.
+const LOW: Array[float] = [0.2, 0.19, 0.28, 0.15, 0.4, 0.2, 0.3, 0.2, 0.2, 0.2, 0.2, 0.42, 0.38, 0.17, 0.44, 0.18]
+const BUMP: Array[float] = [0.42, 0.42, 0.5, 0.36, 0.62, 0.43, 0.54, 0.42, 0.44, 0.42, 0.44, 0.62, 0.6, 0.4, 0.62, 0.42]
 const SPOKES: Array[int] = [5, 10, 6, 5, 6, 8, 5, 7, 5, 4, 8, 6, 6, 9, 6, 12]
 
 static var _near: Array[ArrayMesh] = []
@@ -86,8 +89,8 @@ static func prepare() -> void:
 		var kit := CarKit.new()
 		kit._toy(n)
 		all.append([kit.k.v, kit.k.n, kit.k.c, kit.k.uv, kit.k.idx])
-		_lamp_places.append(Vector3(kit._wide * 0.7, kit._top(0.025) - 0.13, kit._z(0.0) - 0.06))
-		_lamp_places.append(Vector3(kit._wide * 0.74, kit._top(0.985) - 0.14 if n != CarDB.BARROW else 0.72, kit._z(1.0) + 0.05))
+		_lamp_places.append(Vector3(kit._wide * 0.7, kit._lamp_y(n), kit._z(0.0) - 0.06))
+		_lamp_places.append(Vector3(kit._wide * 0.74, kit._top(0.985) - 0.14 if n != CarDB.BARROW else 0.78, kit._z(1.0) + 0.05))
 	_toys = all
 
 
@@ -96,19 +99,20 @@ func _toy(m: int) -> void:
 	_wide = CarDB.HALF_WIDE[m]
 	_high = CarDB.HIGH[m]
 	_body = BODIES[m]
+	_low = LOW[m]
 	_is(PAINT)
 	var rows: Array[PackedVector3Array] = []
-	for t: float in [0.0, 0.03, 0.3, 0.92, 1.0]:
+	for t: float in ([0.0, 0.03, 0.3, 0.92, 1.0] if m != CarDB.BARROW else [0.0, 0.012, 0.03, 0.254, 0.262]):
 		var y := _top(t)
 		var w := _wide * _narrow(t)
-		rows.append(PackedVector3Array([Vector3(w, 0.28, _z(t)), Vector3(w, y - 0.06, _z(t)), Vector3(w * 0.9, y, _z(t)), Vector3(-w * 0.9, y, _z(t)), Vector3(-w, y - 0.06, _z(t)), Vector3(-w, 0.28, _z(t))]))
+		rows.append(PackedVector3Array([Vector3(w, _low + 0.06, _z(t)), Vector3(w, y - 0.06, _z(t)), Vector3(w * 0.9, y, _z(t)), Vector3(-w * 0.9, y, _z(t)), Vector3(-w, y - 0.06, _z(t)), Vector3(-w, _low + 0.06, _z(t))]))
 	_loft(rows, Color.WHITE)
 	k.quad(rows[0][5], rows[0][4], rows[0][1], rows[0][0], Color.WHITE)
 	k.quad(rows[4][0], rows[4][1], rows[4][4], rows[4][5], Color.WHITE)
 	if m != CarDB.TERN:
 		var cab: Array = CarGlass.CABINS[m]
-		var up := _wide * 0.8
-		var roof := _high if m != CarDB.BARROW else 2.35
+		var up := _wide * CarGlass.ROOF_WIDE[m]
+		var roof := CarGlass.roof_of(m)
 		var lo := _wide * 0.93
 		var p: Array[Vector3] = [Vector3(lo, _top(cab[0]) - 0.02, _z(cab[0])), Vector3(up, roof, _z(cab[1])), Vector3(up, roof, _z(cab[2])), Vector3(lo, _top(cab[3]) - 0.02, _z(cab[3]))]
 		k.quad(p[2] * FLIP, p[2], p[1], p[1] * FLIP, Color.WHITE)
@@ -117,6 +121,9 @@ func _toy(m: int) -> void:
 		k.quad(p[3] * FLIP, p[3], p[2], p[2] * FLIP, _glass)
 		k.quad(p[3], p[0], p[1], p[2], _glass)
 		k.quad(p[0] * FLIP, p[3] * FLIP, p[2] * FLIP, p[1] * FLIP, _glass)
+	if m == CarDB.BARROW:
+		_is(FIXED)
+		k.at_box(Vector3(0, 0.8, _z(0.62)), Vector3(0.5, 0.25, _long * 0.36), _black)
 	if m == CarDB.BARROW or m == CarDB.AMBULANCE:
 		_is(FIXED)
 		k.at_box(Vector3(0, (1.05 + _high) * 0.5, _z(0.64)), Vector3(_wide, (_high - 1.05) * 0.5, _long * 0.35), MeshKit.hex("e4e0d4"))
@@ -132,6 +139,7 @@ var _long := 0.0
 var _wide := 0.0
 var _high := 0.0
 var _body: Array = []
+var _low := 0.0
 var _dark := MeshKit.hex("17191b")
 var _black := MeshKit.hex("0b0c0d")
 var _glass := MeshKit.hex("141c20")
@@ -149,6 +157,11 @@ func _top(t: float) -> float:
 		if _body[i + 1][0] >= t:
 			return lerpf(_body[i][1], _body[i + 1][1], (t - _body[i][0]) / maxf(_body[i + 1][0] - _body[i][0], 0.001))
 	return _body[_body.size() - 1][1]
+
+
+## The middle of the headlamps: those of a truck with a flat face are down by its bumper.
+func _lamp_y(m: int) -> float:
+	return 0.8 if m == CarDB.BARROW else _top(0.025) - 0.13
 
 
 ## And how wide, as a share: noses and tails are narrower.
@@ -171,6 +184,8 @@ func _build(m: int, plain: bool) -> Array:
 	_wide = CarDB.HALF_WIDE[m]
 	_high = CarDB.HIGH[m]
 	_body = BODIES[m]
+	_low = LOW[m]
+	_which = m
 	_shell(m, plain)
 	if m != CarDB.TERN:
 		_cabin(m, plain)
@@ -190,6 +205,7 @@ func _build(m: int, plain: bool) -> Array:
 
 ## How far the wheel wells reach round a wheel, and how deep they go into the car: the
 ## front ones as deep as a wheel that is turned all the way needs.
+const BED := Vector2(0.6, 0.975) ## where the bed of the pickup is open, as shares of its length
 const WELL := 0.075
 const DEEP := 0.46
 
@@ -213,13 +229,19 @@ func _shell(m: int, plain: bool) -> void:
 	var cab: Array = CarGlass.CABINS[m]
 	var hole := Vector2(cab[0], cab[3]) if m != CarDB.TERN else Vector2(0.335, 0.74)
 	if not plain: # a few more, so that the curves are round
-		for t: float in [0.06, 0.18, 0.4, 0.7, 0.9, hole.x, hole.y]:
-			stops.append(Vector2(t, 0))
+		var more: Array[float] = [0.06, 0.18, 0.4, 0.7, 0.9, hole.x, hole.y]
+		if m == CarDB.TILLER:
+			more.append_array([BED.x, BED.y])
+		for t in more:
+			if t <= _body[-1][0]:
+				stops.append(Vector2(t, 0))
 		var r := WHEEL_R[m] + WELL
 		for f: float in [-1.0, 1.0]:
 			var mid := 0.5 + f * CarDB.BASE[m] * 0.5 / _long
+			if m == CarDB.BARROW and f > 0.0: # there is only a frame between those
+				continue
 			for i in range(stops.size() - 1, -1, -1): # its own ones will do there
-				if absf(stops[i].x - mid) < r / _long + 0.004 and stops[i].x != hole.x and stops[i].x != hole.y:
+				if absf(stops[i].x - mid) < r / _long + 0.004 and stops[i].x != hole.x and stops[i].x != hole.y and stops[i].x != BED.y:
 					stops.remove_at(i)
 			for i in range(stops.size()):
 				if absf(stops[i].x - mid) < r / _long:
@@ -239,11 +261,11 @@ func _shell(m: int, plain: bool) -> void:
 		var row := PackedVector3Array()
 		var half: Array[Vector2]
 		if plain:
-			half = [Vector2(0.95, 0.26), Vector2(1.0, lerpf(0.26, y, 0.55)), Vector2(0.9 if not square else 0.95, y)]
+			half = [Vector2(0.95, _low + 0.05), Vector2(1.0, lerpf(_low, y, 0.55)), Vector2(0.9 if not square else 0.95, y)]
 		elif square:
-			half = [Vector2(0.94, 0.27), Vector2(0.99, 0.42), Vector2(1.0, lerpf(0.42, y, 0.6)), Vector2(0.985, y - 0.07), Vector2(0.95, y - 0.012), Vector2(0.6, y)]
+			half = [Vector2(0.94, _low), Vector2(0.99, _low + 0.15), Vector2(1.0, lerpf(_low + 0.15, y, 0.6)), Vector2(0.985, y - 0.07), Vector2(0.95, y - 0.012), Vector2(0.6, y)]
 		else:
-			half = [Vector2(0.93, 0.22), Vector2(0.985, 0.36), Vector2(1.0, lerpf(0.36, y, 0.5)), Vector2(0.985, lerpf(0.36, y, 0.78)), Vector2(0.94, y - 0.045), Vector2(0.86, y - 0.008), Vector2(0.5, y + 0.012)]
+			half = [Vector2(0.93, _low + 0.02), Vector2(0.985, _low + 0.16), Vector2(1.0, lerpf(_low + 0.16, y, 0.5)), Vector2(0.985, lerpf(_low + 0.16, y, 0.78)), Vector2(0.94, y - 0.045), Vector2(0.86, y - 0.008), Vector2(0.5, y + 0.012)]
 		if stop.y == 1.0:
 			_cut_well(half, _well(z, m))
 		for q in half:
@@ -251,7 +273,8 @@ func _shell(m: int, plain: bool) -> void:
 		for i in range(half.size() - 1, -1, -1):
 			row.append(Vector3(-half[i].x * w, half[i].y, z))
 		rows.append(row)
-		open.append(int(not plain and t > hole.x - 0.0001 and t < hole.y - 0.0001))
+		var inside := t > hole.x - 0.0001 and t < hole.y - 0.0001
+		open.append(int(not plain and (inside or m == CarDB.TILLER and t > BED.x - 0.0001 and t < BED.y - 0.0001)))
 	_loft(rows, Color.WHITE, open)
 	# Nose and tail.
 	for e: int in [0, rows.size() - 1]:
@@ -266,15 +289,17 @@ func _shell(m: int, plain: bool) -> void:
 				k.tri(mid, a, b, Color.WHITE)
 	# Underneath.
 	_is(FIXED)
+	if m == CarDB.BARROW: # the frame its box stands on
+		k.at_box(Vector3(0, 0.82, _z(0.62)), Vector3(0.46, 0.16, _long * 0.37), _black)
 	if plain:
-		k.at_box(Vector3(0, 0.24, 0), Vector3(_wide * 0.88, 0.06, _long * 0.47), _black)
+		k.at_box(Vector3(0, _low + 0.04, 0), Vector3(_wide * 0.88, 0.06, _long * 0.47), _black)
 		return
 	var r := WHEEL_R[m] + WELL
 	var half_base := CarDB.BASE[m] * 0.5
-	k.at_box(Vector3(0, 0.24, 0), Vector3(_wide - 0.46, 0.06, _long * 0.47), _black)
+	k.at_box(Vector3(0, _low + 0.03, 0), Vector3(_wide - 0.46, 0.06, _long * 0.47), _black)
 	for z: Vector2 in [Vector2(-_long * 0.47, -half_base - r), Vector2(-half_base + r, half_base - r), Vector2(half_base + r, _long * 0.47)]:
 		if z.y > z.x:
-			_pair(Vector3(_wide * 0.88 - 0.21, 0.24, (z.x + z.y) * 0.5), Vector3(0.21, 0.06, (z.y - z.x) * 0.5), _black)
+			_pair(Vector3(_wide * 0.88 - 0.21, _low + 0.03, (z.x + z.y) * 0.5), Vector3(0.21, 0.06, (z.y - z.x) * 0.5), _black)
 
 
 ## Takes away what is lower than the wheel well. Where that is higher than the car is
@@ -495,7 +520,9 @@ static func door_of(m: int, seat: int) -> Vector2:
 	return Vector2(seams[k_], seams[k_ + 1])
 
 
-const SILL := 0.3 ## how high the lower edge of a door is
+## How high the lower edge of a door is.
+static func sill_of(m: int) -> float:
+	return LOW[m] + 0.1
 
 
 ## Cuts the doors out of the sides: whatever lies there gets the number of its door as
@@ -503,6 +530,7 @@ const SILL := 0.3 ## how high the lower edge of a door is
 ## about that. Behind it one sees into the car, and both it and the hole have edges.
 func _doors(m: int) -> void:
 	_which = m
+	var sill := sill_of(m)
 	var seams := seams_of(m)
 	var panes := CarGlass.panes(m)
 	var turns := PackedFloat32Array()
@@ -516,7 +544,7 @@ func _doors(m: int) -> void:
 		var c := k.v[old[i + 2]]
 		var least := _wide * 0.72
 		var part := k.uv[old[i]].x
-		if part != FOLK and (a.x > least and b.x > least and c.x > least or a.x < -least and b.x < -least and c.x < -least) and maxf(a.y, maxf(b.y, c.y)) > SILL:
+		if part != FOLK and (a.x > least and b.x > least and c.x > least or a.x < -least and b.x < -least and c.x < -least) and maxf(a.y, maxf(b.y, c.y)) > sill:
 			(sides[1 if a.x > 0.0 else 0] as Array).append(PackedInt32Array([old[i], old[i + 1], old[i + 2]]))
 		else:
 			k.idx.append_array(PackedInt32Array([old[i], old[i + 1], old[i + 2]]))
@@ -529,7 +557,7 @@ func _doors(m: int) -> void:
 			var number := d * 2 + s + 1
 			var hinge := Vector2((_wide if s == 1 else -_wide) * 0.97, z0)
 			# What it covers, looked at from the side: a box, and the frame of its window above.
-			var fields: Array[PackedVector2Array] = [PackedVector2Array([Vector2(z0, SILL), Vector2(z1, SILL), Vector2(z1, belt), Vector2(z0, belt)])]
+			var fields: Array[PackedVector2Array] = [PackedVector2Array([Vector2(z0, sill), Vector2(z1, sill), Vector2(z1, belt), Vector2(z0, belt)])]
 			for i in range(3 - s, CarGlass.MOST, 2): # the windows on the right have even numbers
 				var pane: PackedVector3Array = panes[i]
 				if pane.is_empty():
@@ -650,7 +678,7 @@ func _shoulder(y: float, x: float) -> float:
 		return y - lerpf(0.012, 0.07, clampf((f - 0.95) / 0.035, 0.0, 1.0))
 	if f < 0.94:
 		return y - lerpf(0.008, 0.045, clampf((f - 0.86) / 0.08, 0.0, 1.0))
-	return lerpf(y - 0.045, lerpf(0.36, y, 0.78), clampf((f - 0.94) / 0.045, 0.0, 1.0))
+	return lerpf(y - 0.045, lerpf(_low + 0.16, y, 0.78), clampf((f - 0.94) / 0.045, 0.0, 1.0))
 
 
 ## The narrow sides of a door and of the hole it leaves.
@@ -663,11 +691,12 @@ func _edges(s: int, z0: float, z1: float, top0: float, top1: float, number: int,
 	var m := _which
 	var half := CarDB.BASE[m] * 0.5
 	var r := WHEEL_R[m] + WELL
-	var low0 := maxf(_well(z0, m), SILL)
-	var low1 := maxf(_well(z1, m), SILL)
-	var a0 := signf(z0) * half + r if low0 > SILL else z0
-	var a1 := signf(z1) * half - r if low1 > SILL else z1
-	var c := [Vector2(a0, SILL), Vector2(a1, SILL), Vector2(z1, low1), Vector2(z1, top1), Vector2(z0, top0), Vector2(z0, low0)]
+	var sill := sill_of(m)
+	var low0 := maxf(_well(z0, m), sill)
+	var low1 := maxf(_well(z1, m), sill)
+	var a0 := signf(z0) * half + r if low0 > sill else z0
+	var a1 := signf(z1) * half - r if low1 > sill else z1
+	var c := [Vector2(a0, sill), Vector2(a1, sill), Vector2(z1, low1), Vector2(z1, top1), Vector2(z0, top0), Vector2(z0, low0)]
 	for of_door: bool in [true, false]:
 		k.tag1 = Vector2(FIXED, number if of_door else 0)
 		k.tag = hinge if of_door else Vector2.ZERO
@@ -686,18 +715,13 @@ func _edges(s: int, z0: float, z1: float, top0: float, top1: float, number: int,
 	_is(FIXED)
 
 
-## Where people sit in a car: how far back their hips are.
+## Where people sit in a car: how far back their hips are, in front and behind.
+const SEATS_AT: Array[Vector2] = [Vector2(0.06, 0.94), Vector2(-0.04, 0.84), Vector2(-0.95, 0), Vector2(0.06, 0), Vector2(-0.09, 0), Vector2(-0.08, 0.82),
+		Vector2(-0.16, 0.7), Vector2(0.0, 0.88), Vector2(0.38, 0), Vector2(0.24, 0), Vector2(-0.01, 0.86), Vector2(-2.26, 0),
+		Vector2(-1.24, 0), Vector2(0.24, 0), Vector2(-0.12, 0.74), Vector2(0.01, 0.94)]
+
 static func seat_z(m: int, seat: int) -> float:
-	var cab: Array = CarGlass.CABINS[m]
-	var long := CarDB.HALF_LONG[m] * 2.0
-	if m == CarDB.TERN:
-		return 0.055 * long
-	if m in CarGlass.TRUCKS:
-		return minf((cab[0] - 0.5) * long + 1.02, (cab[3] - 0.5) * long - 0.4) # with its back inside the cab
-	if CarDB.SEATS[m] == 2:
-		return minf((cab[2] - 0.5) * long - 0.3, (cab[1] - 0.5) * long + 0.55)
-	var first: float = (cab[1] - 0.5) * long + 0.32
-	return first if seat < 2 else minf(first + 0.88, (cab[2] - 0.5) * long - 0.18)
+	return SEATS_AT[m].x if seat < 2 else SEATS_AT[m].y
 
 
 ## Where the hips of somebody are who sits there.
@@ -707,7 +731,7 @@ static func seat_at(m: int, seat: int) -> Vector3:
 
 static func hip_of(m: int) -> float:
 	var roof := CarGlass.roof_of(m) if m != CarDB.TERN else 1.42
-	return clampf(roof - 1.03, 0.27, belt_of(m) + 0.02) # room for tall ones
+	return clampf(roof - 1.03, 0.27, belt_of(m) - 0.28) # room for tall ones, and the windows where their heads are
 
 
 ## How high the steering wheel is: at the lower edge of the windows, in a low car no higher
@@ -733,6 +757,8 @@ static func top_at(m: int, t: float) -> float:
 	var roof := CarGlass.roof_of(m)
 	if t < c[1]:
 		return maxf(high, lerpf(high, roof, (t - c[0]) / (c[1] - c[0])))
+	if t > c[3]:
+		return CarDB.HIGH[m]
 	return roof if t < c[2] or end == 1.0 else maxf(high, lerpf(roof, high, (t - c[2]) / (c[3] - c[2])))
 
 
@@ -747,7 +773,7 @@ static func belt_of(m: int) -> float:
 
 
 static func floor_of(m: int) -> float:
-	return maxf(hip_of(m) - 0.26, 0.3)
+	return maxf(hip_of(m) - 0.26, sill_of(m))
 
 
 ## Somebody who sits there. The shader only shows those who do. In cars that somebody
@@ -771,7 +797,7 @@ func _passenger(seat: int, m: int) -> void:
 
 
 func _plain_lights() -> void:
-	var ny := _top(0.02) - 0.14
+	var ny := _lamp_y(_which)
 	var ty := _top(0.985) - 0.18
 	_is(HEAD)
 	_pair(Vector3(_wide * 0.62, ny, _z(0.012)), Vector3(_wide * 0.18, 0.06, 0.04), MeshKit.hex("e8e2cf"))
@@ -784,7 +810,8 @@ func _face(m: int) -> void:
 	var lamp := MeshKit.hex("efeadb")
 	var red := MeshKit.hex("8a1712")
 	var amber := MeshKit.hex("c8752a")
-	var ny := _top(0.025) - 0.13
+	var ny := _lamp_y(m)
+	var by := BUMP[m]
 	var ty := _top(0.985) - 0.16
 	var nose := _z(0.0)
 	var tail := _z(1.0)
@@ -798,11 +825,11 @@ func _face(m: int) -> void:
 	if m in [CarDB.PLOVER, CarDB.HERON, CarDB.SKIFF, CarDB.CURLEW, CarDB.WREN]:
 		_is(PAINT)
 		stuff = Color.WHITE
-	k.at_box(Vector3(0, 0.4, nose - 0.0), Vector3(nw * 0.985, 0.1, 0.075), stuff, Vector2(0.98, 0.8))
-	k.at_box(Vector3(0, 0.42, tail + 0.0), Vector3(tw * 0.985, 0.11, 0.075), stuff, Vector2(0.98, 0.8))
+	k.at_box(Vector3(0, by - 0.02, nose - 0.0), Vector3(nw * 0.985, 0.1, 0.075), stuff, Vector2(0.98, 0.8))
+	k.at_box(Vector3(0, by, tail + 0.0), Vector3(tw * 0.985, 0.11, 0.075), stuff, Vector2(0.98, 0.8))
 	_is(FIXED)
-	k.at_box(Vector3(0, 0.27, nose + 0.05), Vector3(nw * 0.9, 0.05, 0.06), _dark)
-	k.at_box(Vector3(0, 0.27, tail - 0.05), Vector3(tw * 0.9, 0.06, 0.06), _dark)
+	k.at_box(Vector3(0, by - 0.15, nose + 0.05), Vector3(nw * 0.9, 0.06, 0.06), _dark)
+	k.at_box(Vector3(0, by - 0.15, tail - 0.05), Vector3(tw * 0.9, 0.07, 0.06), _dark)
 	# Between the lamps.
 	match m:
 		CarDB.REGENT: # upright chrome bars
@@ -820,8 +847,8 @@ func _face(m: int) -> void:
 		CarDB.KESTREL:
 			k.at_box(Vector3(0, ny + 0.0, nose + 0.01), Vector3(nw * 0.93, 0.085, 0.035), _black)
 		CarDB.SKIFF:
-			k.at_box(Vector3(0, 0.31, nose - 0.03), Vector3(nw * 0.6, 0.06, 0.05), _black)
-			_pair(Vector3(nw * 0.78, 0.35, nose - 0.02), Vector3(0.12, 0.05, 0.06), _black)
+			k.at_box(Vector3(0, by - 0.07, nose - 0.03), Vector3(nw * 0.6, 0.06, 0.05), _black)
+			_pair(Vector3(nw * 0.78, by - 0.03, nose - 0.02), Vector3(0.12, 0.05, 0.06), _black)
 		_:
 			k.at_box(Vector3(0, ny - 0.05, nose + 0.01), Vector3(nw * 0.42, 0.075, 0.03), _black)
 			k.at_box(Vector3(0, ny - 0.05, nose - 0.015), Vector3(nw * 0.42, 0.01, 0.015), _chrome)
@@ -841,13 +868,13 @@ func _face(m: int) -> void:
 			_pair(Vector3(nw * 0.72, ny, _z(0.014)), Vector3(nw * 0.2, 0.06, 0.07), lamp, Vector2(0.96, 0.7))
 	_is(FIXED)
 	_pair(Vector3(nw * 0.93, ny - 0.02, _z(0.03)), Vector3(0.03, 0.05, 0.06), amber)
-	_pair(Vector3(nw * 0.66, 0.34, nose - 0.06), Vector3(0.07, 0.035, 0.02), lamp)
+	_pair(Vector3(nw * 0.66, by - 0.08, nose - 0.06), Vector3(0.07, 0.035, 0.02), lamp)
 	_is(TAIL)
 	match m:
 		CarDB.DRAY, CarDB.AMBULANCE:
 			_pair(Vector3(tw * 0.95, 0.95, tail - 0.0), Vector3(0.05, 0.28, 0.035), red)
 		CarDB.BARROW:
-			_pair(Vector3(tw * 0.85, 0.72, tail + 0.02), Vector3(0.12, 0.08, 0.03), red)
+			_pair(Vector3(tw * 0.85, 0.78, tail + 0.02), Vector3(0.12, 0.08, 0.03), red)
 		CarDB.MORAINE, CarDB.CURLEW, CarDB.PLOVER, CarDB.WREN:
 			_pair(Vector3(tw * 0.88, ty + 0.05, _z(0.99)), Vector3(tw * 0.11, 0.14, 0.05), red)
 		CarDB.KESTREL:
@@ -864,11 +891,11 @@ func _face(m: int) -> void:
 	if m not in [CarDB.KESTREL, CarDB.SKIFF, CarDB.BARROW]:
 		_pair(Vector3(tw * 0.5, ty + 0.0, tail - 0.012), Vector3(tw * 0.045, 0.05, 0.03), lamp)
 	# Plates and pipes.
-	k.at_box(Vector3(0, 0.52 if m != CarDB.BARROW else 0.62, tail + 0.05), Vector3(0.23, 0.065, 0.012), MeshKit.hex("d9d3bd"))
-	k.at_box(Vector3(0, 0.52 if m != CarDB.BARROW else 0.62, tail + 0.064), Vector3(0.17, 0.028, 0.002), MeshKit.hex("2f4a7a"))
-	k.at_box(Vector3(0, 0.39, nose - 0.085), Vector3(0.2, 0.05, 0.01), MeshKit.hex("d9d3bd"))
+	k.at_box(Vector3(0, by + (0.1 if m != CarDB.BARROW else 0.0), tail + 0.05), Vector3(0.23, 0.065, 0.012), MeshKit.hex("d9d3bd"))
+	k.at_box(Vector3(0, by + (0.1 if m != CarDB.BARROW else 0.0), tail + 0.064), Vector3(0.17, 0.028, 0.002), MeshKit.hex("2f4a7a"))
+	k.at_box(Vector3(0, by - 0.03, nose - 0.085), Vector3(0.2, 0.05, 0.01), MeshKit.hex("d9d3bd"))
 	for s: float in ([-1.0, 1.0] if m in [CarDB.SKIFF, CarDB.KESTREL, CarDB.REGENT, CarDB.TERN, CarDB.POLICE] else [1.0]):
-		k.column(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(s * tw * 0.6, 0.25, tail - 0.12)), 0.035, 0.035, 0.22, 7, _chrome)
+		k.column(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(s * tw * 0.6, _low + 0.04, tail - 0.12)), 0.035, 0.035, 0.22, 7, _chrome)
 
 
 ## Doors, handles, sills.
@@ -878,7 +905,7 @@ func _flanks(m: int) -> void:
 	var seams := seams_of(m)
 	for t in seams:
 		var y := _top(t) - 0.04
-		var low := maxf(0.36, _well(_z(t), m) + 0.01) # not across a wheel
+		var low := maxf(sill_of(m) + 0.04, _well(_z(t), m) + 0.01) # not across a wheel
 		_pair(Vector3(_wide * _narrow(t) * 0.998 + (0.01 if m in [CarDB.POLICE, CarDB.TAXI] else 0.0), (low + y) * 0.5, _z(t)), Vector3(0.006, (y - low) * 0.5, 0.008), _black)
 	for i in range(0, seams.size() - 1):
 		var t := seams[i + 1] - 0.035
@@ -886,9 +913,11 @@ func _flanks(m: int) -> void:
 	# A line of rubber or chrome below the doors, and one along the shoulder.
 	var a := _z(0.5) - CarDB.BASE[m] * 0.5 + WHEEL_R[m] + 0.1
 	var b := _z(0.5) + CarDB.BASE[m] * 0.5 - WHEEL_R[m] - 0.1
-	_pair(Vector3(_wide * 0.99, 0.27, (a + b) * 0.5), Vector3(0.03, 0.05, (b - a) * 0.5), _dark)
+	_pair(Vector3(_wide * 0.99, _low + 0.05, (a + b) * 0.5), Vector3(0.03, 0.05, (b - a) * 0.5), _dark)
+	if m in [CarDB.TILLER, CarDB.MORAINE]: # a board to step on
+		_pair(Vector3(_wide * 0.99, _low, (a + b) * 0.5), Vector3(0.09, 0.025, (b - a) * 0.5), _black)
 	if m in [CarDB.REGENT, CarDB.KESTREL, CarDB.TERN]:
-		_pair(Vector3(_wide * 1.0, 0.36, (a + b) * 0.5), Vector3(0.012, 0.014, (b - a) * 0.5), _chrome)
+		_pair(Vector3(_wide * 1.0, _low + 0.18, (a + b) * 0.5), Vector3(0.012, 0.014, (b - a) * 0.5), _chrome)
 	if m in [CarDB.MORAINE, CarDB.CURLEW]: # rails on the roof
 		_pair(Vector3(_wide * 0.68, _high + 0.05, _z(lerpf(cab[1], cab[2], 0.5))), Vector3(0.018, 0.018, _long * (cab[2] - cab[1]) * 0.42), _dark)
 	if m not in [CarDB.BARROW, CarDB.AMBULANCE, CarDB.TERN]:
@@ -900,65 +929,93 @@ func _extras(m: int, plain: bool) -> void:
 	var white := Color.WHITE
 	match m:
 		CarDB.TILLER: # an open bed with something in it
+			var z0 := _z(BED.x)
+			var z1 := _z(BED.y)
+			var top := _top(0.8)
+			var w := _wide * 0.9
 			_is(FIXED)
-			var z0 := _z(0.62)
-			var z1 := _z(0.985)
-			k.at_box(Vector3(0, 1.068, (z0 + z1) * 0.5), Vector3(_wide * 0.8, 0.004, (z1 - z0) * 0.5), _black)
-			_is(PAINT)
-			_pair(Vector3(_wide * 0.89, 1.13, (z0 + z1) * 0.5), Vector3(_wide * 0.07, 0.09, (z1 - z0) * 0.5), white)
-			k.at_box(Vector3(0, 1.13, z1 - 0.02), Vector3(_wide * 0.93, 0.09, 0.05), white)
-			if not plain:
-				_is(FIXED)
-				k.at_box(Vector3(0, 1.21, z0 + 0.22), Vector3(_wide * 0.8, 0.13, 0.2), MeshKit.hex("5b6063"))
-				k.at_box(Vector3(0.3, 1.13, z0 + 1.0), Vector3(0.3, 0.07, 0.28), MeshKit.hex("8a6a40"))
-				_pair(Vector3(_wide * 0.86, 1.5, z0 - 0.02), Vector3(0.03, 0.3, 0.03), _chrome)
-				k.at_box(Vector3(0, 1.8, z0 - 0.02), Vector3(_wide * 0.88, 0.03, 0.03), _chrome)
+			if plain:
+				k.at_box(Vector3(0, top + 0.004, (z0 + z1) * 0.5), Vector3(w * 0.92, 0.004, (z1 - z0) * 0.5), _black)
+				k.at_box(Vector3(0, top + 0.06, z0 + 0.22), Vector3(w * 0.95, 0.12, 0.2), MeshKit.hex("5b6063"))
+				return
+			var low := top - 0.5
+			var liner := MeshKit.hex("24272a")
+			# Its floor and its walls, seen from above.
+			k.quad(Vector3(-w, low, z1), Vector3(w, low, z1), Vector3(w, low, z0), Vector3(-w, low, z0), liner.lightened(0.06))
+			k.quad(Vector3(-w, low, z0), Vector3(w, low, z0), Vector3(w, top, z0), Vector3(-w, top, z0), liner)
+			k.quad(Vector3(w, low, z1), Vector3(-w, low, z1), Vector3(-w, top, z1), Vector3(w, top, z1), liner)
+			k.quad(Vector3(w, low, z0), Vector3(w, low, z1), Vector3(w, top, z1), Vector3(w, top, z0), liner)
+			k.quad(Vector3(-w, low, z1), Vector3(-w, low, z0), Vector3(-w, top, z0), Vector3(-w, top, z1), liner)
+			var axle := CarDB.BASE[m] * 0.5
+			_pair(Vector3(w - 0.14, low + 0.11, axle), Vector3(0.14, 0.13, 0.46), liner, Vector2(1.0, 0.75)) # over the wheels
+			for y: float in [0.0]: # the rails round it
+				_pair(Vector3(_wide * 0.925, top + 0.0, (z0 + z1) * 0.5), Vector3(_wide * 0.045, 0.022, (z1 - z0) * 0.5 + 0.03), _black)
+			k.at_box(Vector3(0, top, z1 + 0.03), Vector3(_wide * 0.95, 0.022, 0.035), _black)
+			k.at_box(Vector3(0, top, z0 - 0.02), Vector3(_wide * 0.95, 0.022, 0.03), _black)
+			k.at_box(Vector3(0, top + 0.03, z0 + 0.24), Vector3(_wide * 0.93, 0.13, 0.22), MeshKit.hex("5b6063")) # a box for tools
+			k.at_box(Vector3(0.3, low + 0.13, z0 + 1.0), Vector3(0.3, 0.13, 0.28), MeshKit.hex("8a6a40"))
 		CarDB.SKIFF: # a wing
 			_is(PAINT)
-			k.at_box(Vector3(0, 1.02, _z(0.955)), Vector3(_wide * 0.86, 0.02, 0.14), white)
-			_pair(Vector3(_wide * 0.6, 0.93, _z(0.95)), Vector3(0.025, 0.09, 0.06), white)
+			k.at_box(Vector3(0, 1.07, _z(0.955)), Vector3(_wide * 0.88, 0.02, 0.14), white)
+			_pair(Vector3(_wide * 0.6, 1.0, _z(0.95)), Vector3(0.025, 0.08, 0.06), white)
 			if not plain:
 				_is(FIXED)
-				_pair(Vector3(_wide * 0.97, 0.6, 0.83), Vector3(0.036, 0.1, 0.035), _black, Vector2(1.0, 0.7))
-				k.at_box(Vector3(0, 0.24, tail_z()), Vector3(_wide * 0.7, 0.05, 0.1), _black)
+				_pair(Vector3(_wide * 0.97, 0.62, 0.74), Vector3(0.036, 0.13, 0.05), _black, Vector2(1.0, 0.7))
+				k.at_box(Vector3(0, _low + 0.06, tail_z()), Vector3(_wide * 0.7, 0.05, 0.1), _black)
 		CarDB.KESTREL: # two stripes and a scoop
 			_is(FIXED)
-			for t: Array in [[0.03, 0.36], [0.89, 0.99]]:
-				for i in 4:
-					var a := lerpf(t[0], t[1], i / 4.0)
-					var b := lerpf(t[0], t[1], (i + 1) / 4.0)
+			for t: Array in [[0.03, 0.33], [0.88, 0.985]]:
+				var at: Array[float] = [t[0]]
+				for q: Array in _body: # with every bend of the hood
+					if q[0] > t[0] and q[0] < t[1]:
+						at.append(q[0])
+				at.append(t[1])
+				for i in at.size() - 1:
+					var a := at[i]
+					var b := at[i + 1]
 					for s: float in [-0.2, 0.2]:
 						k.quad(Vector3(s - 0.11, _top(a) + 0.02, _z(a)), Vector3(s - 0.11, _top(b) + 0.02, _z(b)), Vector3(s + 0.11, _top(b) + 0.02, _z(b)), Vector3(s + 0.11, _top(a) + 0.02, _z(a)), MeshKit.hex("e8e4d8"))
 			if not plain:
 				_is(PAINT)
-				k.at_box(Vector3(0, _top(0.22) + 0.05, _z(0.22)), Vector3(0.2, 0.05, 0.32), white, Vector2(0.8, 0.8))
+				k.at_box(Vector3(0, _top(0.22) + 0.04, _z(0.22)), Vector3(0.085, 0.05, 0.4), white, Vector2(0.8, 0.8)) # between the stripes
 				k.at_box(Vector3(0, _top(0.97) + 0.05, _z(0.97)), Vector3(_wide * 0.85, 0.025, 0.08), white)
 		CarDB.POLICE:
 			_bar(0.55, plain)
 			_is(FIXED)
 			# White doors with a stripe of blue.
-			var y := 0.62
+			var y := 0.68
 			var arch := CarDB.BASE[m] * 0.5 - WHEEL_R[m] - WELL - 0.03
 			var from: float = CarGlass.DOORS[m][0]
 			_pair(Vector3(_wide * 1.004, y, (from + arch) * 0.5), Vector3(0.004, 0.2, (arch - from) * 0.5), MeshKit.hex("eceae2"))
 			_pair(Vector3(_wide * 1.01, y - 0.07, 0), Vector3(0.004, 0.035, arch), MeshKit.hex("1f4fb0"))
 			if not plain:
-				k.at_box(Vector3(0, 0.55, _z(0.0) - 0.12), Vector3(0.36, 0.2, 0.03), _black)
-				_pair(Vector3(0.3, 0.42, _z(0.0) - 0.08), Vector3(0.03, 0.1, 0.06), _black)
+				k.at_box(Vector3(0, 0.6, _z(0.0) - 0.12), Vector3(0.36, 0.2, 0.03), _black)
+				_pair(Vector3(0.3, 0.45, _z(0.0) - 0.08), Vector3(0.03, 0.1, 0.06), _black)
+		CarDB.DRAY: # a door that slides, on the side of the curb, and two at the back
+			if not plain:
+				_is(FIXED)
+				var y0 := _low + 0.12
+				var y1 := _high - 0.2
+				for z: float in [-0.42, 0.82]:
+					k.at_box(Vector3(_wide * 0.996, (y0 + 1.09) * 0.5, z), Vector3(0.008, (1.09 - y0) * 0.5, 0.008), _black)
+				k.at_box(Vector3(_wide * 0.996, 1.0, 1.55), Vector3(0.014, 0.022, 0.72), _black) # its rail
+				k.at_box(Vector3(_wide + 0.004, 0.92, -0.28), Vector3(0.016, 0.02, 0.08), _dark)
+				k.at_box(Vector3(0, (y0 + y1) * 0.5, _z(1.0) + 0.004), Vector3(0.009, (y1 - y0) * 0.5, 0.012), _black)
+				_pair(Vector3(_wide * 0.995, _low + 0.22, 0.1), Vector3(0.02, 0.05, CarDB.BASE[m] * 0.5 - WHEEL_R[m] - 0.22), _dark)
 		CarDB.AMBULANCE: # a box with everything in it
 			_is(FIXED)
 			var z0 := _z(0.375)
 			var z1 := _z(0.99)
 			k.at_box(Vector3(0, (1.1 + _high) * 0.5 - 0.04, (z0 + z1) * 0.5), Vector3(_wide * 1.01, (_high - 1.18) * 0.5, (z1 - z0) * 0.5), MeshKit.hex("eceae2"))
-			for y: float in [1.32]:
+			for y: float in [1.45]:
 				_pair(Vector3(_wide * 1.015, y, (z0 + z1) * 0.5), Vector3(0.006, 0.1, (z1 - z0) * 0.5), MeshKit.hex("c43a2e"))
 			_pair(Vector3(_wide * 1.002, 0.95, 0), Vector3(0.006, 0.045, _long * 0.36), MeshKit.hex("c43a2e")) # over the wheels
 			if not plain:
-				_pair(Vector3(_wide * 1.02, 1.85, _z(0.68)), Vector3(0.004, 0.26, 0.085), MeshKit.hex("1f6fb0"))
-				_pair(Vector3(_wide * 1.02, 1.85, _z(0.68)), Vector3(0.0045, 0.085, 0.26), MeshKit.hex("1f6fb0"))
-				k.at_box(Vector3(0, 1.4, z1 + 0.005), Vector3(0.01, 0.8, 0.006), _black)
-				_pair(Vector3(0.45, 1.75, z1 + 0.005), Vector3(0.3, 0.25, 0.006), _glass)
-			_bar(0.27, plain)
+				_pair(Vector3(_wide * 1.02, 2.05, _z(0.68)), Vector3(0.004, 0.29, 0.095), MeshKit.hex("1f6fb0"))
+				_pair(Vector3(_wide * 1.02, 2.05, _z(0.68)), Vector3(0.0045, 0.095, 0.29), MeshKit.hex("1f6fb0"))
+				k.at_box(Vector3(0, 1.6, z1 + 0.005), Vector3(0.01, 0.95, 0.006), _black)
+				_pair(Vector3(0.47, 1.95, z1 + 0.005), Vector3(0.3, 0.27, 0.006), _glass)
+			_bar(0.31, plain)
 			_is(SIREN_L)
 			k.at_box(Vector3(-_wide * 0.8, _high - 0.12, z1 + 0.02), Vector3(0.12, 0.06, 0.03), MeshKit.hex("b3221e"))
 			_is(SIREN_R)
@@ -969,7 +1026,7 @@ func _extras(m: int, plain: bool) -> void:
 			for i in 12: # a band of squares
 				var t := 0.3 + i * 0.035
 				for q in 2:
-					_pair(Vector3(_wide * 1.006, 0.6 + q * 0.07, _z(t + (0.0175 if q == 1 else 0.0))), Vector3(0.004, 0.035, _long * 0.00875), _black)
+					_pair(Vector3(_wide * 1.006, 0.68 + q * 0.07, _z(t + (0.0175 if q == 1 else 0.0))), Vector3(0.004, 0.035, _long * 0.00875), _black)
 			if not plain:
 				k.at_box(Vector3(0, _high + 0.1, _z(0.55) - 0.122), Vector3(0.24, 0.045, 0.004), _black)
 		CarDB.BARROW: # the box
@@ -978,14 +1035,14 @@ func _extras(m: int, plain: bool) -> void:
 			_is(FIXED)
 			k.at_box(Vector3(0, (1.05 + _high) * 0.5, (z0 + z1) * 0.5), Vector3(_wide, (_high - 1.05) * 0.5, (z1 - z0) * 0.5), MeshKit.hex("e4e0d4"))
 			_is(PAINT)
-			_pair(Vector3(_wide * 1.004, 2.0, (z0 + z1) * 0.5), Vector3(0.006, 0.32, (z1 - z0) * 0.42), white)
+			_pair(Vector3(_wide * 1.004, 2.15, (z0 + z1) * 0.5), Vector3(0.006, 0.36, (z1 - z0) * 0.42), white)
 			if not plain:
 				_is(FIXED)
 				for y: float in [1.09, _high - 0.03]:
 					_pair(Vector3(_wide * 1.0, y, (z0 + z1) * 0.5), Vector3(0.02, 0.045, (z1 - z0) * 0.5), _chrome)
-				for i in 6: # a roller door
+				for i in 7: # a roller door
 					k.at_box(Vector3(0, 1.25 + i * 0.28, z1 + 0.004), Vector3(_wide * 0.86, 0.13, 0.012), MeshKit.hex("c9c4b6"))
-				k.at_box(Vector3(0, 0.62, z1 + 0.1), Vector3(_wide * 0.8, 0.05, 0.12), _dark)
+				k.at_box(Vector3(0, BUMP[m] - 0.02, z1 + 0.1), Vector3(_wide * 0.8, 0.05, 0.12), _dark)
 		CarDB.TERN: # no roof, only a screen
 			var ya := _top(0.4)
 			if plain:
@@ -995,7 +1052,7 @@ func _extras(m: int, plain: bool) -> void:
 				k.at_box(Vector3(0, ya + 0.022, (z0 + z1) * 0.5), Vector3(_wide * 0.78, 0.008, (z1 - z0) * 0.5), _black)
 				for s: float in [-0.38, 0.38]:
 					k.at_box(Vector3(s, ya + 0.2, _z(0.6)), Vector3(0.23, 0.2, 0.09), MeshKit.hex("b08a5c"))
-			var a := Vector3(_wide * 0.86, ya - 0.02, _z(0.33))
+			var a := Vector3(_wide * 0.86, ya - 0.02, _z(0.335))
 			var b := Vector3(_wide * 0.74, _high, _z(0.42))
 			_is(PAINT)
 			for s: float in [-1.0, 1.0]:
@@ -1020,16 +1077,16 @@ func _extras(m: int, plain: bool) -> void:
 				k.at_box(Vector3(0, ya + 0.08, _z(0.76)), Vector3(_wide * 0.8, 0.07, 0.16), MeshKit.hex("2f2a26"), Vector2(0.95, 0.7))
 		CarDB.FELL: # a spare wheel, wide wings, lamps on the roof
 			_is(FIXED)
-			k.column(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.12, 1.02, _z(1.0))), 0.4, 0.4, 0.22, 12 if not plain else 7, _black)
+			k.column(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.12, 1.08, _z(1.0))), 0.4, 0.4, 0.22, 12 if not plain else 7, _black)
 			if not plain:
-				k.column(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.12, 1.02, _z(1.0) + 0.2)), 0.2, 0.18, 0.04, 8, _chrome)
+				k.column(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.12, 1.08, _z(1.0) + 0.2)), 0.2, 0.18, 0.04, 8, _chrome)
 				for i in 4:
 					k.at_box(Vector3(-0.45 + i * 0.3, _high + 0.07, _z(0.37)), Vector3(0.1, 0.07, 0.06), _black)
 				_is(HEAD)
 				for i in 4:
 					k.at_box(Vector3(-0.45 + i * 0.3, _high + 0.07, _z(0.37) - 0.065), Vector3(0.08, 0.055, 0.006), MeshKit.hex("efeadb"))
 				_is(FIXED)
-				k.at_box(Vector3(0, 0.42, _z(0.0) - 0.1), Vector3(_wide * 0.5, 0.07, 0.07), _dark)
+				k.at_box(Vector3(0, BUMP[m], _z(0.0) - 0.1), Vector3(_wide * 0.5, 0.07, 0.07), _dark)
 
 
 ## Where the headlamps are, the one on the right.
@@ -1073,7 +1130,11 @@ func _wheels(m: int, plain: bool) -> void:
 			# The arch: from far off a dark disc, near by a hollow in the body, and round it
 			# a lip that stands out a little.
 			var x := s * _wide * _narrow(z / _long + 0.5)
-			if plain:
+			var bare := m == CarDB.BARROW and f > 0.0 # under the box, not in a body
+			if bare:
+				k.at_box(Vector3(s * (_wide - 0.38), r, z), Vector3(0.16, r * 0.98, r * 0.7), _black) # the inner one of two
+				k.at_box(Vector3(s * 0.4, r, z), Vector3(0.42, 0.07, 0.07), _black)
+			elif plain:
 				k.column(Transform3D(out, Vector3(x - s * 0.12, r + 0.02, z)), r + 0.07, r + 0.07, 0.126, 8, _black)
 			else:
 				var deep := s * (_wide - (DEEP if f < 0.0 else 0.27)) # behind, the seat is next to it
@@ -1095,11 +1156,11 @@ func _wheels(m: int, plain: bool) -> void:
 						k.quad(p0, before + o, now + o, p1, _black)
 						k.tri(mid, p0, p1, _black)
 					before = now
-			if not plain:
+			if not plain and not bare:
 				var plastic := m in [CarDB.FELL, CarDB.MORAINE, CarDB.TILLER, CarDB.DRAY]
 				_is(FIXED if plastic else PAINT)
 				var wide := 0.075 if plastic else 0.035
-				var lift := 0.05 if plastic else 0.018
+				var lift := 0.13 if m == CarDB.FELL else (0.05 if plastic else 0.018)
 				for i in 12:
 					var a := -0.12 + (PI + 0.24) * i / 12.0
 					var b := -0.12 + (PI + 0.24) * (i + 1) / 12.0

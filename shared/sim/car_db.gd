@@ -23,15 +23,15 @@ const CALM: Array[float] = [8.0, 8.0, 6.0, 5.0, 4.0, 7.0, 7.0, 8.0, 2.0, 7.0, 8.
 const MASS: Array[float] = [1.1, 1.45, 2.2, 1.35, 1.95, 1.7, 2.15, 1.55, 1.65, 0.85, 1.5, 4.6, 2.9, 1.25, 1.7, 1.95] ## tonnes
 ## How high up the middle of that weight is. Half the width between the wheels divided
 ## by it is what one can turn at before the wheels on the inside leave the road, in g.
-const CENTRE: Array[float] = [0.43, 0.41, 0.64, 0.33, 0.57, 0.43, 0.61, 0.44, 0.43, 0.45, 0.43, 0.96, 0.74, 0.37, 0.58, 0.44]
+const CENTRE: Array[float] = [0.43, 0.41, 0.64, 0.33, 0.57, 0.43, 0.61, 0.44, 0.43, 0.45, 0.43, 1.0, 0.8, 0.37, 0.58, 0.44]
 const AHEAD: Array[float] = [0.2, 0.16, 0.15, -0.12, 0.12, 0.1, 0.1, 0.14, 0.06, 0.12, 0.16, -0.1, 0.0, 0.0, 0.05, 0.04] ## and how far before the middle
 const SPRING: Array[float] = [120.0, 115.0, 105.0, 190.0, 110.0, 150.0, 100.0, 115.0, 130.0, 125.0, 110.0, 125.0, 105.0, 165.0, 95.0, 100.0] ## how hard it is sprung
 
 # --- its size
-const HALF_LONG: Array[float] = [1.95, 2.3, 2.6, 2.15, 2.7, 2.35, 2.4, 2.35, 2.35, 1.6, 2.3, 3.4, 2.8, 2.1, 2.0, 2.55]
-const HALF_WIDE: Array[float] = [0.86, 0.92, 1.0, 0.95, 1.0, 0.94, 0.98, 0.91, 0.95, 0.78, 0.92, 1.12, 1.04, 0.9, 0.93, 0.96]
-const HIGH: Array[float] = [1.48, 1.42, 2.25, 1.25, 1.8, 1.5, 1.78, 1.48, 1.34, 1.5, 1.48, 2.95, 2.5, 1.28, 1.84, 1.46]
-const BASE: Array[float] = [2.4, 2.75, 3.1, 2.6, 3.3, 2.8, 2.85, 2.75, 2.8, 2.0, 2.75, 4.0, 3.3, 2.5, 2.4, 3.1] ## between the axles
+const HALF_LONG: Array[float] = [2.14, 2.44, 2.76, 2.29, 2.76, 2.53, 2.55, 2.41, 2.5, 1.8, 2.62, 3.5, 3.3, 2.15, 2.32, 2.62]
+const HALF_WIDE: Array[float] = [0.89, 0.92, 1.02, 0.97, 1.01, 0.95, 1.0, 0.93, 0.96, 0.815, 0.97, 1.14, 1.1, 0.92, 0.94, 0.965]
+const HIGH: Array[float] = [1.47, 1.45, 2.2, 1.26, 1.92, 1.48, 1.84, 1.5, 1.42, 1.5, 1.48, 3.2, 2.75, 1.3, 1.87, 1.49]
+const BASE: Array[float] = [2.63, 2.83, 3.3, 2.68, 3.2, 3.0, 2.96, 2.84, 2.94, 2.3, 2.95, 4.2, 3.9, 2.5, 2.9, 3.14] ## between the axles
 const RIM := 0.1 ## the wheels stand this far inside its sides
 
 const SEATS: Array[int] = [4, 4, 2, 2, 2, 4, 4, 4, 2, 2, 4, 2, 2, 2, 4, 4]

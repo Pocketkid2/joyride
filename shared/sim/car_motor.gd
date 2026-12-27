@@ -270,11 +270,12 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 	if touching < 3 or up.y < 0.9:
 		rub = true
 
-	# On its side or its roof: whoever sits in it can rock it back over with the stick.
-	if cmd.move_x != 0 and not c.dead and c.grounded and touching < 3 and c.tipped():
+	# On its side or its roof: whoever sits in it can rock it back over with the stick, once
+	# it has come to rest. While it is still falling over nothing helps.
+	if cmd.move_x != 0 and not c.dead and c.grounded and touching < 3 and vel.length_squared() < 36.0 and c.tipped():
 		var how := cmd.move_x / 127.0
 		if turn.dot(fwd) * signf(how) < minf(2.6, 2.0 / high):
-			twist += fwd * how * GRAVITY * 1.75 * maxf(high, CarDB.HALF_WIDE[m])
+			twist += fwd * how * GRAVITY * 1.75 * maxf(maxf(high, CarDB.HALF_WIDE[m]), (CarDB.HIGH[m] - high) * 0.68)
 	# In the air the stick tilts it: ahead and back over its nose, to the sides about
 	# its length. A hop over a kerb is too low for that, so nothing happens there.
 	elif touching == 0 and not c.grounded and not c.dead and (cmd.move_x != 0 or cmd.lean != 0):

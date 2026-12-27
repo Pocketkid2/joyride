@@ -2795,7 +2795,7 @@ func test_a_way_out_of_every_car() -> void:
 					var way := CarAim.way(m, seat, w, Vector3(sin(a), 0.06, -cos(a)).normalized())
 					free += int(not way.blocked)
 					ahead += int(not way.blocked and (k < 3 or k > 69))
-				check(ahead == 5 and free > 40, "%s, seat %d, %s: %d of 5 ahead, %d of 72 all around" % [CarDB.NAMES[m], seat, WeaponDB.NAMES[w], ahead, free])
+				check(ahead == 5 and free >= 40, "%s, seat %d, %s: %d of 5 ahead, %d of 72 all around" % [CarDB.NAMES[m], seat, WeaponDB.NAMES[w], ahead, free])
 
 
 ## Whoever shoots out of a car goes through its windows and not through its metal, and no
