@@ -295,7 +295,7 @@ func get_out(of: Remote, seat_: int, side: float) -> void:
 	away.left = 0.0
 	away.right = 0.0
 	away.door = 0.0
-	_go(away, _OUT[4])
+	_go(away, _OUT[4] + 0.1)
 	_t = 0.0
 	if _opens() != null:
 		_dragged = true
@@ -451,6 +451,11 @@ func with_car(delta: float, at: Vector3, yaw: float, tall: float) -> bool:
 			p.hand_l = to.hand_l if to.left > before.left else before.hand_l
 			p.hand_r = to.hand_r if to.right > before.right else before.hand_r
 			p.chest = before.chest.lerp(to.chest, near)
+			if _leaves: # shut behind them, once they are out of its way
+				p.door = lerpf(before.door, to.door, smoothstep(0.45, 1.0, t))
+				if before.left > to.left or before.right > to.right:
+					p.left = before.left * (1.0 - smoothstep(0.0, 0.35, t))
+					p.right = before.right * (1.0 - smoothstep(0.0, 0.35, t))
 		if walks > 2.0 and not _leaves and k + 2 < _keys.size() and way.length() > 0.5: # looks where they go
 			p.yaw = lerp_angle(atan2(-way.x, -way.z), p.yaw, smoothstep(0.55, 1.0, t))
 	else:

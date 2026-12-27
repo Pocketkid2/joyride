@@ -551,9 +551,17 @@ func _doors(m: int) -> void:
 				if mid.z < z0 or mid.z > z1:
 					continue
 				var frame := PackedVector2Array()
-				for q in pane:
-					var off := Vector2(q.z - mid.z, q.y - mid.y)
-					frame.append(Vector2(mid.z, mid.y) + off + Vector2(signf(off.x) * 0.035, 0.035 if off.y > 0.0 else -0.12))
+				for c in pane.size():
+					var q := pane[c]
+					var z := q.z + signf(q.z - mid.z) * 0.035
+					if q.y > mid.y:
+						frame.append(Vector2(z, q.y + 0.035))
+						continue
+					# Below the window it is as wide as the door, not as the window.
+					var foot: Array[Vector2] = [Vector2(z, q.y - 0.025), Vector2(clampf(z, z0, z1), q.y - 0.12)]
+					if pane[(c + pane.size() - 1) % pane.size()].y <= mid.y:
+						foot.reverse()
+					frame.append_array(foot)
 				fields.append(frame)
 				for n in g.v.size():
 					if int(g.uv2[n].x + 0.5) == i:
@@ -648,6 +656,16 @@ func _cut(all: Array, field: PackedVector2Array, number: int, hinge: Vector2) ->
 	return out
 
 
+## How high the side of the car is there where its middle is `y` high, see _shell.
+func _shoulder(y: float, x: float) -> float:
+	var f := x / _wide
+	if _which in [CarDB.DRAY, CarDB.BARROW, CarDB.AMBULANCE, CarDB.FELL, CarDB.TILLER]:
+		return y - lerpf(0.012, 0.07, clampf((f - 0.95) / 0.035, 0.0, 1.0))
+	if f < 0.94:
+		return y - lerpf(0.008, 0.045, clampf((f - 0.86) / 0.08, 0.0, 1.0))
+	return lerpf(y - 0.045, lerpf(0.36, y, 0.78), clampf((f - 0.94) / 0.045, 0.0, 1.0))
+
+
 ## The narrow sides of a door and of the hole it leaves.
 func _edges(s: int, z0: float, z1: float, top0: float, top1: float, number: int, hinge: Vector2) -> void:
 	var f := 1.0 if s == 1 else -1.0
@@ -669,10 +687,12 @@ func _edges(s: int, z0: float, z1: float, top0: float, top1: float, number: int,
 		for e: Array in [[c[0], c[1]], [c[2], c[3]], [c[4], c[5]]]:
 			var p: Vector2 = e[0]
 			var q: Vector2 = e[1]
-			var a := Vector3(x0, p.y, p.x)
-			var b := Vector3(x1, p.y, p.x)
-			var d := Vector3(x1, q.y, q.x)
-			var h := Vector3(x0, q.y, q.x)
+			# The post behind the opening is thin, for people come close to it.
+			var x := f * _wide * 0.945 if not of_door and e[0] == c[2] else x0
+			var a := Vector3(x, _shoulder(p.y, absf(x)) if e[0] == c[4] else p.y, p.x)
+			var b := Vector3(x1, _shoulder(p.y, absf(x1)) if e[0] == c[4] else p.y, p.x)
+			var d := Vector3(x1, _shoulder(q.y, absf(x1)) if e[1] == c[3] else q.y, q.x)
+			var h := Vector3(x, _shoulder(q.y, absf(x)) if e[1] == c[3] else q.y, q.x)
 			k.quad(a, b, d, h, col)
 			k.quad(b, a, h, d, col)
 	k.tag = Vector2.ZERO
