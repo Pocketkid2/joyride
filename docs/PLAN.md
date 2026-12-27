@@ -37,7 +37,8 @@ the banking of a bend, and a crossing is flat to within 2 %. Tests measure it.
 
 **The land looks like the coast of California.** Ridges with canyons between them
 (`tools/world/rivers.gd` lets water find its way down), oaks where it is damp, dark brush on
-the shady side, grey sage and golden grass on the sunny one. What grows by itself is worked
+the shady side, sage on the sunny one, and everywhere brown, dry grass of nearly one
+colour: the green comes from what grows on it, and from lawns somebody waters. What grows by itself is worked
 out where one is, square by square (`BrushKit`), and never sent or stored. Hedges stand only
 round the gardens of the better neighborhoods.
 
@@ -74,6 +75,12 @@ out again until something happens to them, on the server as on the client.
 cars themselves (`beams.gdshaderinc`), so they fall on roads, houses, cars and people
 alike and cost the same however much stands there: three beams on Low, eight on High.
 
+**People are one mesh each, bent by their shader.** It is told where hands and feet are to
+be and finds out how elbows and knees bend for that (`person.gdshader`). Walking and
+running it works out by itself from how far they have come, so a foot on the ground stays
+where it is. For everything else (punches, jumps, the way through a car door to the seat)
+`BodyMoves` names the places. A crowd costs little more than people who only slide along.
+
 **A flat, bright look without textures.** It is quick to draw, one person can keep it
 consistent, and it does not age.
 
@@ -81,20 +88,21 @@ consistent, and it does not age.
 tick on a fast machine. If measurements on slow servers ask for it, `Island.push_out`,
 `Island.look` and `CarMotor.step` move to C++ first: they are small, and have tests.
 
-## What works (0.5.1)
+## What works (0.6.0)
 
 - The island: a city, seven towns, farms, forest and mountains; 500 km of roads
 - Playgrounds and trees in the greens of the suburbs, bushes everywhere by what the land is
 - Day and night, rain, 16 models of car, traffic with headlights, crowds
-- Gas stations, diners and burger bars one can go into, with goods at the till
+- Gun stores, diners, burger bars and gas stations one can go into, each with goods of its own
 - Glass in their windows and in those of the cars: any bullet, a fist or a crash breaks it
-- On foot: run, jump, climb, swim, three guns and fists. In cars: drive, ride along
+- On foot: run, jump, climb, swim, three guns and four kinds of punches. In cars: drive, ride
+  along, get in and out by the doors, and pull out whoever sits there
 - Cars that are moved by their four tires: springs, weight and how high it sits by model,
   leaning, drifting, tipping over and rolling back, and tilting in the air
   (`shared/sim/car_motor.gd`; the
   numbers of each model are in `car_db.gd`)
 - Police: they need a witness, chase, get out, arrest, and shoot from three stars of four on
-- Cargo runs, the tide's cargo, shops, money and weapons that are kept
+- Cargo runs, the tide's cargo, stores, money and weapons that are kept
 - Playing alone, hosting, joining, chat, graphics presets and single settings, a stats bar
 - A map to move about in, with waypoints and directions
 - Keyboard and mouse, or a controller for everything, with rumble and aim help
@@ -115,7 +123,7 @@ Each step is a version that can be played, and is done when its last line is tru
    people at the wheel. Damage one can see, tire marks, motorbikes and a lorry, boats for
    the harbour and the coast, recorded engines.
    *Done when people drive around for no reason.*
-3. **Places.** Stores and diners are open. Next the hospital, the police station, a bar,
+3. **Places.** Stores of four kinds are open. Next the hospital, the police station, a bar,
    one's own flat and garage. A dozen landmarks made by hand.
    *Done when players say where to meet without the map.*
 4. **Work.** Jobs for one to four players: hijack, escort, burglary, getaway, races.

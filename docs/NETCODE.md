@@ -51,6 +51,11 @@ Which windows of a car are broken is one byte of it, so whoever comes later sees
 broken too. The windows of buildings are part of the island. The server says once when some
 break, tells newcomers which are broken, and mends them minutes later when nobody is near.
 
+Getting in and out of a car is a moment for the server too: the seat is taken at once, and
+for a second the command of that player counts as an empty one (`ActorState.busy`), which
+both sides know. What one sees of it, the way round the car, the door and who is pulled
+out, each client works out from who sits where.
+
 How a car lies is sent in 4 bytes. One in traffic stands as the road does, so for those
 the heading is enough and each client works out the rest.
 

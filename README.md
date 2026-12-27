@@ -7,16 +7,16 @@ the police, and be on the shore when the tide leaves something worth fighting ov
 ![The city from the sea](docs/pictures/island.jpg)
 ![In the hills above it](docs/pictures/day.jpg)
 ![Night drive](docs/pictures/night.jpg)
-![A gas station with two windows less](docs/pictures/store.jpg)
+![Getting into a car](docs/pictures/car.jpg)
+![A diner](docs/pictures/store.jpg)
 
 The map is 10 by 10 km, two thirds of it land: a city with towers, a harbour, old
 quarters and, behind it, suburbs in the hills; seven towns, farms, and in the middle
-mountains of 520 m like those on the coast of California, with canyons full of oaks,
-dark brush and golden grass. A highway goes all the way round, and 500 km of roads lead
+mountains of 520 m like those on the coast of California: brown, dry grass, with green
+oaks and brush in the canyons. A highway goes all the way round, and 500 km of roads lead
 everywhere else. Houses are cut into gentle slopes and stand on foundations over steep
 ones, and every one has a path, a driveway or stairs to its street.
-More than two hundred gas stations, diners and burger bars have a door one can walk
-through and windows that break.
+More than two hundred stores have a door one can walk through and windows that break.
 
 ![The map, with the way to a waypoint](docs/pictures/map.jpg)
 
@@ -73,7 +73,7 @@ processor, graphics, memory and network along the top.
 | Aim, shoot | Right, left button | LT, RT |
 | Reload | R | X |
 | Next weapon | Wheel, or 1 to 4 | LB, RB |
-| Cargo, shop | E | B |
+| Cargo; buy in a store | E | B |
 | Map; who is here | M; Tab | View; D-pad up |
 | In the map: move | Drag, or W A S D | Left stick |
 | closer, further | Wheel, or E, Q | RT, LT or RB, LB |
@@ -93,8 +93,21 @@ tilts the car, forward and back as well as to the sides, so that it comes down o
 **Finding the way.** Put a waypoint on the map, and the shortest way by road is drawn on
 both maps, with the next turn over the small one. Cargo gets a line of its own.
 
-**The police.** Up to four stars say how badly they want you. While the stars blink, no
-officer sees you; stay out of sight, and they go out one by one.
+**The police.** Up to four stars say how badly they want you. They come slowly: a stolen
+car or a broken window never makes more than one, and the fourth takes a small war. While
+the stars blink, no officer sees you; stay out of sight, and they go out one by one.
+From three stars on officers shoot. With one or two they want to arrest you, which costs
+your cargo and a sixth of your money, but never more than $500.
+
+**Stores.** Each kind has its own sign on the map. A **gun store** is the only place for
+guns and ammunition, and there are nine on the whole island, so plan the trip. **Diners**
+and **burger bars** sell food, which heals; the better the meal, the more. **Gas stations**
+have bandages and snacks for a little of it. Without any of that, wounds heal by
+themselves only half way.
+
+**In and out of cars.** It takes a second to open the door and sit down, and a little
+longer if somebody has to be pulled out first. Until then the car stands, so get away
+before you are surrounded.
 
 **Sounds.** Horns, sirens, tires, crashes, breaking glass and footsteps are recordings.
 The bigger a car, the lower its horn and its squeal, and police cars have one of two

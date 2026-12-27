@@ -21,7 +21,7 @@ const TABLE: Array[Array] = [
 	["Aim, shoot", "Right, left button", "LT, RT"],
 	["Reload", "R", "X"],
 	["Next weapon", "Wheel, 1 to 4", "LB, RB"],
-	["Cargo, shop", "E", "B"],
+	["Cargo; buy in a store", "E", "B"],
 	["Map and waypoint; who is here", "M; Tab", "View; D-pad up"],
 	["Camera; chat", "C; T", "D-pad down; D-pad left"],
 	["Stats bar", "F3", "in the menu"],
