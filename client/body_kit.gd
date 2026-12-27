@@ -91,8 +91,8 @@ const _SHOE: Array[Vector3] = [
 	Vector3(0.080, 0.010, 0.030), Vector3(0.074, 0.029, 0.066), Vector3(0.045, 0.036, 0.084), Vector3(0.0, 0.037, 0.090), Vector3(-0.04, 0.040, 0.079),
 	Vector3(-0.08, 0.045, 0.060), Vector3(-0.12, 0.046, 0.049), Vector3(-0.155, 0.037, 0.040), Vector3(-0.176, 0.013, 0.026)]
 
-static var _near: Array[ArrayMesh] = []
-static var _far: Array[ArrayMesh] = []
+static var _bodies := {} ## arrays of those that have been seen, by what they look like
+static var _meshes := {} ## the same with a weapon in their hand
 static var _seated := {} ## by who and whether they drive: arrays, round the place where they sit
 
 var k := MeshKit.new()
@@ -104,21 +104,54 @@ var _limb := 10
 
 
 static func forget() -> void:
-	_near.clear()
-	_far.clear()
+	_bodies.clear()
+	_meshes.clear()
 	_seated.clear()
 
 
-static func mesh(who: int, plain := false) -> ArrayMesh:
-	var all := _far if plain else _near
-	if all.is_empty():
-		for n in PEOPLE.size():
-			var kit := BodyKit.new()
-			var m := MeshKit.to_mesh(kit.build(n, plain), Looks.material("person"))
-			# As far as a stretched arm or somebody who lies there can get.
-			m.custom_aabb = AABB(Vector3(-1.4, -0.5, -2.1), Vector3(2.8, 2.9, 4.2))
-			all.append(m)
-	return all[who]
+## Somebody with that in their hand, see WeaponDB. Each is made when first seen.
+static func mesh(who: int, plain := false, weapon := 0) -> ArrayMesh:
+	return mesh_of(PEOPLE[who], shoes_of(who), plain, weapon)
+
+
+static func mesh_of(like: Array, shoes: int, plain := false, weapon := 0) -> ArrayMesh:
+	var key := int(like[0]) | roundi(like[1] * 20.0) << 1 | int(like[2]) << 6 | int(like[3]) << 9 | int(like[4]) << 11 | int(like[5]) << 15 | shoes << 16 | int(plain) << 20
+	var armed := key | weapon << 21
+	if not _meshes.has(armed):
+		if not _bodies.has(key):
+			_bodies[key] = BodyKit.new().build(like, shoes, plain)
+		var a: Array = _bodies[key]
+		if weapon != WeaponDB.FISTS:
+			a = _with(a, GunKit.in_hand(weapon), GunKit.LEAN[weapon])
+		var m := MeshKit.to_mesh(a, Looks.material("person"))
+		# As far as a stretched arm or somebody who lies there can get.
+		m.custom_aabb = AABB(Vector3(-1.4, -0.5, -2.1), Vector3(2.8, 2.9, 4.2))
+		_meshes[armed] = m
+	return _meshes[armed]
+
+
+## A body and what it holds as one. The shader finds the way to slide a bolt by how far the
+## grip leans, which is said where the shade is.
+static func _with(body: Array, thing: Array, lean: float) -> Array:
+	var out := []
+	out.resize(Mesh.ARRAY_MAX)
+	var cols: PackedColorArray = (thing[Mesh.ARRAY_COLOR] as PackedColorArray).duplicate()
+	for i in cols.size():
+		cols[i].a = lean
+	for part: int in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_COLOR, Mesh.ARRAY_TEX_UV, Mesh.ARRAY_TEX_UV2]:
+		out[part] = body[part].duplicate()
+		out[part].append_array(cols if part == Mesh.ARRAY_COLOR else thing[part])
+	var idx: PackedInt32Array = (thing[Mesh.ARRAY_INDEX] as PackedInt32Array).duplicate()
+	var from: int = body[Mesh.ARRAY_VERTEX].size()
+	for i in idx.size():
+		idx[i] += from
+	out[Mesh.ARRAY_INDEX] = body[Mesh.ARRAY_INDEX].duplicate()
+	out[Mesh.ARRAY_INDEX].append_array(idx)
+	return out
+
+
+static func shoes_of(who_: int) -> int:
+	return who_ % _SHOES.size() if PEOPLE[who_][2] != UNIFORM and PEOPLE[who_][2] != SUIT else 0
 
 
 ## Which of PEOPLE somebody with this number is.
@@ -136,7 +169,7 @@ static func seated(who_: int, drives: bool) -> Array:
 	if not _seated.has(key):
 		var kit := BodyKit.new()
 		kit._hidden = true
-		var a := kit.build(who_, true, false)
+		var a := kit.build(PEOPLE[who_], shoes_of(who_), true)
 		var seat := 0 if drives else 1
 		var pose := BodyMoves.sitting(CarDB.PLOVER, seat)
 		_bend(a, pose)
@@ -211,18 +244,15 @@ static func _reach(from: Vector3, to: Vector3, pole: Vector3, l1: float, l2: flo
 	return [from, Basis(x, y1, x.cross(y1)), Basis(x, y2, x.cross(y2)), mid]
 
 
-func build(who_: int, plain: bool, armed := true) -> Array:
-	var p := PEOPLE[who_]
+func build(p: Array, shoes: int, plain: bool) -> Array:
 	_fine = not plain
 	_round = 8 if plain else 16
 	_limb = 6 if plain else 10
 	_woman = p[0] == WOMAN
 	_trunk(p[1], p[2])
-	_legs(p[3], _SHOES[who_ % _SHOES.size()] if p[2] != UNIFORM and p[2] != SUIT else _SHOES[0])
+	_legs(p[3], _SHOES[shoes])
 	_arms(p[2])
 	_head(p[4], p[5], p[2])
-	if armed:
-		_guns()
 	return k.arrays()
 
 
@@ -417,9 +447,10 @@ func _arms(wears: int) -> void:
 	for s: float in [-1.0, 1.0]:
 		var limb := ARM_L if s < 0.0 else ARM_R
 		var x := s * (SHOULDER.x - narrow)
-		var at := Vector2(x, 0.0)
 		var short := wears == TEE
 		var loose: float = {TEE: 0.002, JACKET: 0.006, SHIRT: 0.0, HOODIE: 0.007, SUIT: 0.004, UNIFORM: 0.0}[wears]
+		# Narrow shoulders, but the hands are where everybody has them: so they fit what is held.
+		var place := func(y: float) -> Vector2: return Vector2(x + s * narrow * (1.0 - _ease(1.12, 1.40, y)), 0.0)
 		var rings: Array[PackedVector3Array] = []
 		var lower := PackedFloat32Array()
 		for r in _rows(_SLEEVE):
@@ -428,21 +459,21 @@ func _arms(wears: int) -> void:
 			var more := loose * (1.0 - _ease(1.42, 1.475, r.x))
 			# The top leans in towards the neck, as shoulders do.
 			var up := maxf(r.x - 1.40, 0.0)
-			rings.append(_ring(r.x - up * 0.08, r.y * slim + more, r.z * slim + more, r.w * slim + more, at - Vector2(s * up * 0.62, 0.0), _limb))
+			rings.append(_ring(r.x - up * 0.08, r.y * slim + more, r.z * slim + more, r.w * slim + more, place.call(r.x) - Vector2(s * up * 0.62, 0.0), _limb))
 			lower.append(1.0 - _ease(1.095, 1.215, r.x))
 		if short:
-			rings.append(_ring(1.265, 0.056 * slim, 0.059 * slim, 0.060 * slim, at, _limb))
-			rings.append(_ring(1.262, 0.040 * slim, 0.042 * slim, 0.043 * slim, at, _limb))
+			rings.append(_ring(1.265, 0.056 * slim, 0.059 * slim, 0.060 * slim, place.call(1.265), _limb))
+			rings.append(_ring(1.262, 0.040 * slim, 0.042 * slim, 0.043 * slim, place.call(1.262), _limb))
 			lower.append(0.0)
 			lower.append(0.0)
 			var arm: Array[PackedVector3Array] = []
 			var bend := PackedFloat32Array()
 			for r in _rows(_BARE):
-				arm.append(_ring(r.x, r.y * slim, r.z * slim, r.w * slim, at, _limb))
+				arm.append(_ring(r.x, r.y * slim, r.z * slim, r.w * slim, place.call(r.x), _limb))
 				bend.append(1.0 - _ease(1.095, 1.215, r.x))
 			_skin(arm, limb, Looks.SKIN, Color.WHITE, bend)
 		_skin(rings, limb, Looks.COAT, Color(wears / 8.0, 0.5, 0, 1), lower)
-		_hand(limb, s, x, 0.9 if _woman else 1.0)
+		_hand(limb, s, s * SHOULDER.x, 0.9 if _woman else 1.0)
 
 
 ## A hand hangs with the thumb in front and the palm to the thigh. How much a corner
@@ -608,34 +639,3 @@ func _brim(y: float, wide: float, long: float, col: Color, stuff: int) -> void:
 			ring.append(Vector3(x, y - t * 0.012 - x * x * 2.4 + sin(a) * 0.004, -0.072 - t * long))
 		rings.append(ring)
 	_skin(rings, HEAD, stuff, col, PackedFloat32Array([1, 1, 1, 1, 1]))
-
-
-# ------------------------------------------------------------ what they carry
-
-## Pistol, submachine gun and shotgun, each round the place where the fist holds it and
-## pointing along -Z. The last number says which one it is.
-func _guns() -> void:
-	k.tag1 = Vector2(GUN, 0)
-	var iron := MeshKit.hex("1f2225")
-	var dull := MeshKit.hex("33373b")
-	var wood := MeshKit.hex("5a3a22")
-	k.tag = Vector2(Looks.OTHER, 1)
-	k.at_box(Vector3(0, 0.052, -0.068), Vector3(0.0125, 0.0145, 0.098), iron)
-	k.at_box(Vector3(0, 0.030, -0.045), Vector3(0.011, 0.010, 0.070), dull)
-	k.box(Transform3D(Basis(Vector3.RIGHT, 0.22), Vector3(0, -0.018, 0.010)), Vector3(0.0125, 0.050, 0.019), dull)
-	k.tag = Vector2(Looks.OTHER, 2)
-	k.at_box(Vector3(0, 0.050, -0.10), Vector3(0.018, 0.028, 0.15), iron)
-	k.at_box(Vector3(0, 0.048, -0.30), Vector3(0.010, 0.010, 0.06), dull)
-	k.at_box(Vector3(0, -0.045, -0.13), Vector3(0.012, 0.075, 0.020), dull)
-	k.box(Transform3D(Basis(Vector3.RIGHT, 0.22), Vector3(0, -0.018, 0.010)), Vector3(0.0135, 0.050, 0.020), dull)
-	k.at_box(Vector3(0, 0.045, 0.14), Vector3(0.010, 0.012, 0.10), dull)
-	k.at_box(Vector3(0, 0.025, 0.235), Vector3(0.013, 0.045, 0.012), dull)
-	k.tag = Vector2(Looks.OTHER, 3)
-	k.at_box(Vector3(0, 0.050, -0.09), Vector3(0.017, 0.027, 0.12), iron)
-	k.at_box(Vector3(0, 0.062, -0.46), Vector3(0.012, 0.012, 0.26), iron)
-	k.at_box(Vector3(0, 0.036, -0.42), Vector3(0.010, 0.010, 0.22), dull)
-	k.at_box(Vector3(0, 0.034, -0.36), Vector3(0.019, 0.018, 0.085), wood)
-	k.box(Transform3D(Basis(Vector3.RIGHT, 0.16), Vector3(0, 0.012, 0.13)), Vector3(0.016, 0.028, 0.12), wood)
-	k.at_box(Vector3(0, -0.018, 0.255), Vector3(0.018, 0.055, 0.045), wood)
-	k.tag = Vector2.ZERO
-	k.tag1 = Vector2.ZERO

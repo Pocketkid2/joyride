@@ -161,6 +161,7 @@ func step() -> void:
 			_after_car(car)
 	_collide_cars()
 	_run_over()
+	_fly()
 	t1 = _spent("cars", t1)
 	match tick % NetConfig.SNAPSHOT_INTERVAL:
 		1:
@@ -382,11 +383,18 @@ func _run_command(p: ServerPlayer, cmd: InputCmd) -> void:
 	var st := p.body.st
 	var fresh := cmd.buttons & ~st.held
 	var around: Array[CarState] = []
-	if st.car == 0:
+	var those: Array[Car] = []
+	if st.car == 0 and st.alive:
+		var at := clampf(cmd.render_tick, tick - p.rewind, tick) if lag_compensation else -1.0
 		for car in cars_around(st.pos):
-			if car.mode != Car.LANE and not car.driven() and car.pos.distance_squared_to(st.pos) < 16.0:
-				around.append(car.st)
+			if car.pos.distance_squared_to(st.pos) > 1600.0:
+				continue
+			var seen := car.as_seen(at)
+			if seen.pos.distance_squared_to(st.pos) < 36.0:
+				around.append(seen)
+				those.append(car)
 	var car := p.body.car
+	var winds := st.wind
 	var shot := PlayerSim.step(st, car.st if car != null else null, cmd, plan, DT, around)
 	p.last_seq = cmd.seq
 	p.last_cmd = cmd
@@ -399,8 +407,21 @@ func _run_command(p: ServerPlayer, cmd: InputCmd) -> void:
 		_after_car(car)
 	if not st.alive:
 		return
+	if st.bump > 0.0 and tick - p.body.run_over > 30:
+		for c in those:
+			if c.st == st.bump_by or c._seen == st.bump_by:
+				_ran_over(p.body, c, st.bump)
+		if not st.alive:
+			return
+	if st.wind > winds: # everybody else sees them swing their arm at once
+		var w := Protocol.writer(Protocol.S_SWING)
+		w.put_u16(p.body.eid)
+		w.put_u8(st.slot)
+		_tell_near(st.pos, NetConfig.SEE_PEOPLE, w.data_array, false, p)
 	if fresh & InputCmd.USE:
 		_use(p)
+	elif car != null and st.seat != 0 and (fresh & InputCmd.JUMP or cmd.move_y > 90):
+		_move_over(p)
 	if fresh & InputCmd.TAKE:
 		runs.take(p)
 	if shot != null:
@@ -430,7 +451,9 @@ func _spawn(p: ServerPlayer, at: PackedVector3Array) -> void:
 	st.car = 0
 	st.seat = 0
 	st.reload_left = 0.0
+	st.wind = 0.0
 	st.busy = 0.0
+	st.down = 0.0
 	st.spawns = (st.spawns + 1) & 255
 	p.body.pos = st.pos
 	p.heat = 0.0
@@ -443,6 +466,7 @@ func _spawn(p: ServerPlayer, at: PackedVector3Array) -> void:
 const GET_IN := 1.1
 const GET_OUT := 0.8
 const DRAG := 0.5
+const MOVE_OVER := 0.5
 
 
 func _use(p: ServerPlayer) -> void:
@@ -459,6 +483,9 @@ func _use(p: ServerPlayer) -> void:
 	var car := car_near(b.st.pos, CarMotor.GET_IN)
 	if car == null or car.st.dead or car.st.vel.length() > 7.0:
 		return
+	var seat := car.seat_from(b.st.pos)
+	if seat < 0:
+		return
 	var takes := GET_IN
 	if car.mode == Car.POLICE:
 		if car.officer == null:
@@ -472,17 +499,13 @@ func _use(p: ServerPlayer) -> void:
 	elif car.mode == Car.LANE:
 		traffic.let_go(car)
 		_let_loose(car)
-		var same := CarGlass.to_car(Vector4(car.pos.x, car.pos.y, car.pos.z, car.yaw), b.st.pos).x < 0.0
-		crowd.bail_out(car, same)
-		if same:
+		crowd.bail_out(car, seat == 0)
+		if seat == 0:
 			takes += DRAG # the driver has to be pulled out by that door first
 		crowd.scare(car.pos, 14.0)
 		police.report(p, 10.0, b.st.pos, 45.0, 1)
 	elif not car.touched and car.riders[0] == null:
 		police.report(p, 6.0, b.st.pos, 30.0, 1)
-	var seat := car.free_seat()
-	if seat < 0:
-		return
 	car.touched = true
 	car.riders[seat] = b
 	_stir(car)
@@ -494,6 +517,18 @@ func _use(p: ServerPlayer) -> void:
 	PlayerSim.ride(b.st, car.st)
 
 
+## From a passenger's seat to the wheel, once nobody sits there.
+func _move_over(p: ServerPlayer) -> void:
+	var b := p.body
+	if b.st.busy > 0.0 or b.car.riders[0] != null or b.car.mode != Car.LOOSE:
+		return
+	b.car.riders[b.st.seat] = null
+	b.car.riders[0] = b
+	b.st.seat = 0
+	b.st.busy = MOVE_OVER
+	_stir(b.car)
+
+
 func _leave_car(b: Person) -> void:
 	var car := b.car
 	if car == null:
@@ -503,20 +538,21 @@ func _leave_car(b: Person) -> void:
 		car.horn = false
 		car.lights = Car.AUTO
 	b.car = null
-	b.st.pos = beside(car, 1.0 if b.st.seat % 2 == 1 else -1.0)
-	b.st.vel = car.st.vel * 0.4
+	b.st.pos = beside(car, 1.0 if b.st.seat % 2 == 1 else -1.0, 0.85 if b.st.seat >= 2 else 0.0)
+	if b.st.alive:
+		b.st.vel = car.st.vel * 0.4
 	b.st.car = 0
 	b.st.seat = 0
 	b.pos = b.st.pos
 
 
-## Room to stand next to a car, on the side asked for if there is any.
-func beside(car: Car, side: float) -> Vector3:
+## Room to stand next to a car, on the side asked for if there is any, and so far back.
+func beside(car: Car, side: float, back := 0.0) -> Vector3:
 	var fwd := car.st.forward()
 	var right := Vector3(-fwd.z, 0.0, fwd.x)
 	var off := CarMotor.half_wide(car.st) + 0.6
 	var foot := CarMotor.foot(car.st)
-	for d: Vector3 in [right * side * off, right * -side * off, fwd * -(CarDB.HALF_LONG[car.st.model] + 0.6), fwd * (CarDB.HALF_LONG[car.st.model] + 0.6)]:
+	for d: Vector3 in [right * side * off - fwd * back, right * side * off, right * -side * off, fwd * -(CarDB.HALF_LONG[car.st.model] + 0.6), fwd * (CarDB.HALF_LONG[car.st.model] + 0.6)]:
 		var at := foot + d
 		if plan.push_out(at.x, at.z, 0.34, foot.y + 0.5, foot.y + 1.7).distance_to(Vector2(at.x, at.z)) < 0.05:
 			at.y = maxf(plan.ground(at.x, at.z, foot.y + 0.8).x, foot.y if foot.y < Island.WATER_Y else -1e9)
@@ -566,9 +602,11 @@ func _collide_cars() -> void:
 					police.report(by, 5.0 if badge else 2.0, a.pos, 35.0, 2 if badge else 1)
 
 
+## Walkers and officers that something runs into. Players see to that themselves, where
+## they see the car, see _run_command; only for one who sends nothing it is done here.
 func _run_over() -> void:
 	for car in _moving:
-		if not car.gone and car.st.vel.length_squared() > 12.0:
+		if not car.gone and car.st.vel.length_squared() > 1.0:
 			_mow(car)
 	for car in police.cars:
 		if car.st.vel.length_squared() > 30.0:
@@ -579,23 +617,58 @@ func _mow(car: Car) -> void:
 	var speed := car.st.vel.length()
 	var fwd := car.st.forward()
 	var c := _cell(car.pos)
-	var by := car.riders[0].owner if car.riders[0] != null else null
 	for dx in range(-1, 2):
 		for dz in range(-1, 2):
 			for who: Person in _person_cells.get(c + Vector2i(dx, dz), []):
-				if who.gone or not who.st.alive or who.car != null or tick - who.run_over < 40:
+				if who.gone or not who.st.alive or who.car != null or tick - who.run_over < 40 or who.owner != null and who.owner.starved < 10:
 					continue
 				var d := who.st.pos - car.st.pos
 				if absf(d.y) > 1.6 or absf(d.dot(fwd)) > CarDB.HALF_LONG[car.st.model] + 0.35 or absf(d.x * fwd.z - d.z * fwd.x) > CarDB.HALF_WIDE[car.st.model] + 0.3:
 					continue
 				if car.mode == Car.POLICE and who.role != Person.PLAYER:
 					continue
-				who.run_over = tick
-				crowd.scare(car.pos, 25.0)
-				if by != null and who.role != Person.PLAYER:
-					police.report(by, 3.0, car.pos, 45.0, 3)
-				who.st.vel += car.st.vel * 0.8 + Vector3(0, 3.0, 0)
-				hurt(who, speed * (6.5 if who.role != Person.PLAYER else 3.6), by, car.pos)
+				if speed > CarMotor.KNOCK:
+					_ran_over(who, car, speed)
+				elif who.role == Person.WALKER: # one that creeps up makes them step aside
+					var side := d.x * fwd.z - d.z * fwd.x
+					who.way = Person.AWAY
+					who.a = Vector3(fwd.z, 0.0, -fwd.x) * (1.0 if side > 0.0 else -1.0)
+					who.scared = maxf(who.scared, 1.6)
+					who.scare_from = car.pos
+
+
+## `how` is how fast it came at them.
+func _ran_over(who: Person, car: Car, how: float) -> void:
+	var by := car.riders[0].owner if car.riders[0] != null else null
+	who.run_over = tick
+	crowd.scare(car.pos, 25.0)
+	if by != null and by.body != who and who.role != Person.PLAYER:
+		police.report(by, 3.0, car.pos, 45.0, 3)
+	# Off the ground, and over the hood if that is what comes.
+	who.shove(tick, car.st.vel * 0.9 + Vector3(0, 2.0 + minf(how, 25.0) * 0.12, 0), 0.3)
+	hurt(who, how * (6.5 if who.role != Person.PLAYER else 3.6), by, car.pos)
+	if who.st.alive and how > CarMotor.TOPPLE:
+		if who.role != Person.PLAYER or who.st.down <= 0.0: # a player's own step has seen to it
+			who.st.vel = who.shoved
+			CarMotor.fall_over(who.st)
+		_tell_fall(who)
+
+
+## One more tick of somebody of ours who lies there. True once they stand again.
+func tumble(who: Person, dt: float) -> bool:
+	PlayerSim.step(who.st, null, InputCmd.new(), plan, dt)
+	who.pos = who.st.pos
+	return who.st.down <= 0.0
+
+
+## Which way somebody falls is worked out where one sees it, from what hit them last.
+func _tell_fall(who: Person) -> void:
+	var w := Protocol.writer(Protocol.S_FALL)
+	w.put_u16(who.eid)
+	var push := who.shoved if tick - who.shoved_at < 3 else Vector3.ZERO
+	Protocol.put_dir(w, (push / 40.0).limit_length(1.0))
+	w.put_u8(clampi(int(who.shoved_high * 255.0), 0, 255))
+	_tell_near(who.pos, NetConfig.SEE_PEOPLE + 30.0, w.data_array, true)
 
 
 ## A hard knock costs a car some of its windows.
@@ -631,24 +704,55 @@ func _explode(car: Car) -> void:
 		if by != null:
 			police.report(by, 22.0, car.pos, 120.0, 4)
 	var at := car.pos + Vector3(0, 0.8, 0)
-	var w := Protocol.writer(Protocol.S_BOOM)
-	Protocol.put_v3(w, at)
-	_tell_near(at, 400.0, w.data_array, true)
 	for rider in car.riders.duplicate():
 		if rider != null:
 			_leave_car(rider)
+			rider.shove(tick, Vector3(_rng.randf_range(-3, 3), 6.0, _rng.randf_range(-3, 3)), 1.0)
 			hurt(rider, 500.0, by, at)
+	_blast(at, Flyer.CAR, 0, by, car)
+
+
+## Something goes off: a car, a grenade or a rocket. Walls keep most of it out.
+func _blast(at: Vector3, size: int, num: int, by: ServerPlayer, but: Car = null) -> void:
+	var w := Protocol.writer(Protocol.S_BOOM)
+	Protocol.put_v3(w, at)
+	w.put_u8(size)
+	w.put_u16(num)
+	_tell_near(at, 600.0, w.data_array, true)
 	crowd.scare(at, 70.0)
-	_break_panes(plan.panes_near(at, 13.0))
+	_break_panes(plan.panes_near(at, 13.0 if size != Flyer.SMALL else 9.0))
+	var from := at + Vector3(0, 0.35, 0)
 	for e: Ent in ents.values():
-		var d := e.pos.distance_to(at)
-		if d > 8.0 or e == car:
+		var to := e.pos + Vector3(0, 0.9, 0)
+		var d := minf(e.pos.distance_to(at), to.distance_to(at))
+		if d > Flyer.REACH[size] or e == but or e.gone:
 			continue
-		var share := 1.0 - d / 8.0
+		var share := 1.0 - d / Flyer.REACH[size]
+		if not plan.clear(from, to):
+			share *= 0.25
+		var push := (to - at + Vector3(0, 0.4, 0)).normalized()
 		if e is Person and (e as Person).car == null:
-			hurt(e, 150.0 * share, by, at)
+			var who: Person = e
+			if who.st.alive:
+				who.shove(tick, push * (3.0 + 11.0 * share) + Vector3(0, 2.5, 0), 0.9)
+				hurt(who, Flyer.HARM[size] * share, by, at)
+				if who.st.alive and share > 0.3 and not who.gets_out(tick):
+					who.st.vel += push * 10.0 * share + Vector3(0, 1.0 + 3.0 * share, 0)
+					CarMotor.fall_over(who.st)
+					_tell_fall(who)
 		elif e is Car:
-			damage_car(e, 75.0 * share, by)
+			var car: Car = e
+			if car.mode == Car.LANE and share > 0.2:
+				traffic.let_go(car)
+				_let_loose(car)
+				crowd.bail_out(car)
+			if car.mode == Car.LOOSE and share > 0.1:
+				var light := share / sqrt(CarDB.MASS[car.st.model])
+				car.st.vel += push * 9.0 * light + Vector3(0, 4.5 * light, 0)
+				car.st.turn += Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1), _rng.randf_range(-1, 1)) * 3.0 * light
+				car.st.grounded = false
+				_stir(car)
+			damage_car(car, Flyer.HARM_CARS[size] * share, by)
 
 
 ## Cars that are nearly done for burn, and what has sunk is lost.
@@ -694,6 +798,12 @@ func _shoot(p: ServerPlayer, shot: PlayerSim.Shot, cmd: InputCmd) -> void:
 	b.fired_until = tick + 20
 	var w := shot.weapon
 	var from := PlayerSim.eye(b.st, b.car.st if b.car != null else null)
+	if WeaponDB.HOW[w] >= WeaponDB.THROWN:
+		_let_fly(b, shot, from)
+		if w == WeaponDB.ROCKET:
+			crowd.scare(b.pos, 45.0)
+			police.report(p, 6.0, b.pos, 90.0, 3)
+		return
 	var ahead := Vector3.FORWARD.rotated(Vector3.RIGHT, shot.pitch).rotated(Vector3.UP, shot.yaw)
 	var spread := (WeaponDB.SPREAD[w] * (1.0 if shot.aimed else 2.0) + (0.02 if b.car != null else 0.0)) * (1.0 if with_spread else 0.0)
 	var dirs: Array = []
@@ -702,9 +812,86 @@ func _shoot(p: ServerPlayer, shot: PlayerSim.Shot, cmd: InputCmd) -> void:
 	# What they saw, but no further back than their connection explains.
 	var at := clampf(cmd.render_tick, tick - p.rewind, tick) if lag_compensation else -1.0
 	fire(b, p, w, from, dirs, at, 1.0)
-	if w != WeaponDB.FISTS:
+	if WeaponDB.HOW[w] != WeaponDB.BLOW:
 		crowd.scare(b.pos, 45.0)
 		police.report(p, 1.0, b.pos, 60.0, 1)
+
+
+## Grenades and rockets, which take their time.
+var flyers: Array[Flyer] = []
+var _next_flyer := 1
+
+
+func _let_fly(b: Person, shot: PlayerSim.Shot, from: Vector3) -> void:
+	var f := Flyer.start(shot.weapon, from, shot.yaw, shot.pitch, b.st.vel, plan)
+	f.num = _next_flyer
+	_next_flyer = _next_flyer % 60000 + 1
+	f.who = b.eid
+	flyers.append(f)
+	_tell_flyer(f)
+
+
+func _tell_flyer(f: Flyer) -> void:
+	var w := Protocol.writer(Protocol.S_FLY)
+	f.write(w)
+	_tell_near(f.pos, 500.0, w.data_array, true)
+
+
+func _fly() -> void:
+	for f: Flyer in flyers.duplicate():
+		var ends := f.step(plan, DT)
+		var way := f.pos - f.past
+		var far := way.length()
+		if far > 0.001:
+			_break_panes(PackedInt32Array(plan.panes_on(f.past, way / far, far).map(func(q: Array) -> int: return q[0])))
+			ends = _meets(f, way / far, far) or ends
+		if not ends:
+			continue
+		flyers.erase(f)
+		var by: ServerPlayer = null
+		for p: ServerPlayer in players.values():
+			if p.body.eid == f.who:
+				by = p
+		if by != null:
+			police.report(by, 10.0, f.pos, 120.0, 3)
+		_blast(f.pos, Flyer.SMALL if f.weapon == WeaponDB.GRENADE else Flyer.ROCKET, f.num, by)
+
+
+## Whether a rocket meets somebody or something that moves. A grenade bounces off that.
+func _meets(f: Flyer, dir: Vector3, far: float) -> bool:
+	var rocket := f.weapon != WeaponDB.GRENADE
+	for car in cars_around(f.pos):
+		var foot := CarMotor.foot(car.st)
+		if absf(foot.y - f.pos.y) > 4.0 or foot.distance_squared_to(f.pos) > 64.0 or f.who != 0 and car.riders[0] != null and car.riders[0].eid == f.who and f.left > Flyer.FAR - 0.3 and rocket:
+			continue
+		var d := _ray_car(f.past, dir, Vector4(foot.x, foot.y, foot.z, car.st.yaw), car.st.model)
+		if d >= far:
+			continue
+		if rocket:
+			f.pos = f.past + dir * d
+			return true
+		if d > 0.0:
+			f.pos = f.past + dir * maxf(d - 0.05, 0.0)
+			f.vel = f.vel * -0.25 + car.st.vel
+			f.vel.y = maxf(f.vel.y, 0.5)
+			_tell_flyer(f)
+			return false
+	if rocket or f.vel.length() > 4.0:
+		var c := _cell(f.pos)
+		for dx in range(-1, 2):
+			for dz in range(-1, 2):
+				for who: Person in _person_cells.get(c + Vector2i(dx, dz), []):
+					if who.gone or not who.st.alive or who.car != null or who.eid == f.who:
+						continue
+					var d := _ray_person(f.past, dir, Vector4(who.pos.x, who.pos.y, who.pos.z, 0), 0.35)
+					if d < far:
+						f.pos = f.past + dir * d
+						if rocket:
+							return true
+						f.vel = Vector3(-f.vel.x * 0.15, 0.0, -f.vel.z * 0.15)
+						_tell_flyer(f)
+						return false
+	return false
 
 
 ## Bullets fly at once here. `at` is the tick at which others are looked for, -1
@@ -724,6 +911,7 @@ func fire(who: Person, by: ServerPlayer, weapon: int, from: Vector3, dirs: Array
 	Protocol.put_v3(w, from)
 	w.put_u8(dirs.size())
 	var reach := WeaponDB.REACH[weapon]
+	var blow := WeaponDB.HOW[weapon] == WeaponDB.BLOW
 	for dir: Vector3 in dirs:
 		var best := plan.ray(from, dir, reach)
 		var hit: Ent = null
@@ -736,11 +924,11 @@ func fire(who: Person, by: ServerPlayer, weapon: int, from: Vector3, dirs: Array
 				if not person.st.alive or person.car != null:
 					continue
 				var s := person.seen_at(at) if at >= 0.0 else Vector4(e.pos.x, e.pos.y, e.pos.z, e.yaw)
-				var d := _ray_person(from, dir, s, 0.32 if weapon != WeaponDB.FISTS else 0.75)
+				var d := _ray_person(from, dir, s, 0.75 if blow else 0.32)
 				if d < best:
 					best = d
 					hit = e
-					head = weapon != WeaponDB.FISTS and from.y + dir.y * d > s.y + 1.48
+					head = not blow and from.y + dir.y * d > s.y + 1.48
 			elif e.kind == Protocol.CAR:
 				var s := e.seen_at(at) if at >= 0.0 else Vector4(e.pos.x, e.pos.y, e.pos.z, e.yaw)
 				var d := _ray_car(from, dir, s, (e as Car).st.model)
@@ -748,7 +936,7 @@ func fire(who: Person, by: ServerPlayer, weapon: int, from: Vector3, dirs: Array
 					best = d
 					hit = e
 					head = false
-		if weapon == WeaponDB.FISTS and hit == null: # a fist need not be aimed at a car
+		if blow and hit == null: # that need not be aimed at a car
 			for e in targets:
 				if e.kind == Protocol.CAR and e != who.car and not e.gone and CarMotor.off_from((e as Car).st, from + Vector3(dir.x * 0.7, -1.4, dir.z * 0.7)) < CarMotor.half_wide((e as Car).st) + 0.35:
 					hit = e
@@ -759,6 +947,7 @@ func fire(who: Person, by: ServerPlayer, weapon: int, from: Vector3, dirs: Array
 			continue
 		var harm := WeaponDB.DAMAGE[weapon] * scale * (1.0 if best < reach * 0.5 else 0.7)
 		if hit is Person:
+			(hit as Person).shove(tick, dir * WeaponDB.STRENGTH[weapon] + Vector3(0, 0.7 if blow else 0.3, 0), clampf((from.y + dir.y * best - hit.pos.y) / 1.78, 0.1, 1.0) if not blow else 0.8)
 			hurt(hit, harm * (2.2 if head else 1.0), by, from)
 		else:
 			_hit_car(hit, by, weapon, from, dir, harm)
@@ -770,7 +959,8 @@ func fire(who: Person, by: ServerPlayer, weapon: int, from: Vector3, dirs: Array
 ## Bullets go through every pane on their way. A fist breaks the one in front of it.
 func _shatter(from: Vector3, dir: Vector3, far: float, weapon: int, by: ServerPlayer) -> void:
 	var which := PackedInt32Array()
-	if weapon == WeaponDB.FISTS:
+	var blow := WeaponDB.HOW[weapon] == WeaponDB.BLOW
+	if blow:
 		if by == null:
 			return # it has met somebody
 		var least := 1e9
@@ -783,7 +973,7 @@ func _shatter(from: Vector3, dir: Vector3, far: float, weapon: int, by: ServerPl
 	else:
 		for q in plan.panes_on(from, dir, far):
 			which.append(q[0])
-	if _break_panes(which) and by != null and weapon == WeaponDB.FISTS:
+	if _break_panes(which) and by != null and blow:
 		crowd.scare(from, 14.0)
 		police.report(by, 3.0, from, 40.0, 1)
 
@@ -838,14 +1028,17 @@ func _hit_car(car: Car, by: ServerPlayer, weapon: int, from: Vector3, dir: Vecto
 	var here := CarGlass.to_car(s, from)
 	var way := dir.rotated(Vector3.UP, -car.yaw)
 	var broke := CarGlass.through(car.st.model, here, way, 200.0)
-	if weapon == WeaponDB.FISTS:
+	if WeaponDB.HOW[weapon] == WeaponDB.BLOW:
 		broke = CarGlass.next_to(car.st.model, here + way * 0.8 + Vector3(0, -0.45, 0), 1.0) & ~car.glass
-		if broke == 0:
+		if broke == 0 and weapon != WeaponDB.BAT:
 			return
 		if by != null and not car.touched:
 			police.report(by, 3.0, car.pos, 30.0, 1)
 	car.glass |= broke
-	if weapon == WeaponDB.FISTS:
+	if weapon == WeaponDB.BAT:
+		_tell_bump(car, 3.6)
+		damage_car(car, 7.0, by)
+	if WeaponDB.HOW[weapon] == WeaponDB.BLOW:
 		return
 	damage_car(car, harm * (0.32 if broke == 0 else 0.1), by)
 	for rider: Person in car.riders:
@@ -938,7 +1131,10 @@ func hurt(who: Person, amount: float, by: ServerPlayer, from: Vector3) -> void:
 
 func _die(who: Person, by: ServerPlayer) -> void:
 	who.st.alive = false
+	who.st.wind = 0.0
 	who.dead_since = tick
+	who.st.down = 0.0
+	_tell_fall(who)
 	if who.car != null:
 		_leave_car(who)
 	if who.role == Person.OFFICER:
@@ -1334,7 +1530,7 @@ func _hello(peer: int, r: StreamPeerBuffer) -> void:
 	var st := p.body.st
 	if not (ledger != null and p.token != "" and ledger.load_into(p)):
 		p.cash = START_CASH
-		st.owned = 1 | 1 << WeaponDB.PISTOL
+		st.owned = 1 << WeaponDB.FISTS | 1 << WeaponDB.PISTOL
 		st.spare[WeaponDB.PISTOL] = 36
 	for k in range(1, WeaponDB.COUNT):
 		if st.owned & (1 << k):
@@ -1401,14 +1597,21 @@ func _buy(p: ServerPlayer, what: int) -> void:
 		note(p, Protocol.NOTE_BAD, "You are in perfect health.")
 		return
 	if g[2] >= 0:
+		if it[0] == Rooms.GUNS and it[1] == Stores.ROCKETS and st.owned & (1 << WeaponDB.ROCKET) == 0:
+			note(p, Protocol.NOTE_BAD, "You have nothing to fire them with.")
+			return
+		if g[3] == 0 and st.owned & (1 << g[2]):
+			note(p, Protocol.NOTE_BAD, "You have one already.")
+			return
 		st.owned |= 1 << g[2]
-		st.spare[g[2]] = mini(st.spare[g[2]] + g[3], 999)
+		if WeaponDB.eats(g[2]):
+			st.spare[g[2]] = mini(st.spare[g[2]] + g[3], 999)
 	elif g[3] > 0:
-		if st.owned & ~(1 << WeaponDB.FISTS) == 0:
+		if not range(WeaponDB.COUNT).any(func(k: int) -> bool: return st.owned & (1 << k) != 0 and WeaponDB.AMMO_PACK[k] > 0):
 			note(p, Protocol.NOTE_BAD, "You have no gun to load.")
 			return
 		for k in range(1, WeaponDB.COUNT):
-			if st.owned & (1 << k):
+			if st.owned & (1 << k) and WeaponDB.eats(k):
 				st.spare[k] = mini(st.spare[k] + WeaponDB.AMMO_PACK[k], 999)
 	st.health = mini(st.health + g[4], ActorState.MAX_HEALTH)
 	p.cash -= g[1]

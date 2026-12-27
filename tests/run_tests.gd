@@ -1395,6 +1395,7 @@ class Visit:
 	## A server and one player in it, who does what a test says.
 	var game: GameServer
 	var p: ServerPlayer
+	var friends: Array[ServerPlayer] = [] ## who only look on
 	var seq := 0
 
 	func step(buttons := 0, ahead := 0, turn := 0, yaw := 0.0) -> void:
@@ -1408,6 +1409,11 @@ class Visit:
 		c.render_tick = game.tick - 6
 		c.quantize()
 		p.inputs.append(c)
+		for f in friends:
+			var idle := InputCmd.new()
+			idle.seq = seq
+			idle.render_tick = c.render_tick
+			f.inputs.append(idle)
 		game.step()
 
 	func wait(seconds: float) -> void:
@@ -1456,6 +1462,7 @@ func _visit(police := false, token := "") -> Visit:
 
 func _over(v: Visit) -> void:
 	v.p = null
+	v.friends.clear()
 	v.game.queue_free()
 
 
@@ -1474,12 +1481,32 @@ func _give_car(v: Visit, model := 0) -> Car:
 	return car
 
 
+## Where one stands to get in by the door of that seat.
+func _door(car: Car, seat: int) -> Vector3:
+	var span := CarKit.door_of(car.st.model, seat)
+	var side := 1.0 if seat % 2 == 1 else -1.0
+	return CarMotor.foot(car.st) + Basis(Vector3.UP, car.st.yaw) * Vector3(side * (CarDB.HALF_WIDE[car.st.model] + 0.6), 0, (span.x + span.y) * 0.5)
+
+
+## Somebody else on the same server, who does nothing by themselves.
+func _another(v: Visit, peer: int, at: Vector3) -> ServerPlayer:
+	var p := _greet(v.game, peer, "Friend %d" % peer)
+	v.wait(0.1)
+	p.body.st.pos = at
+	p.body.pos = at
+	p.protect_until = 0
+	v.friends.append(p)
+	return p
+
+
 func test_cars_can_be_taken_and_left() -> void:
 	var v := _visit()
 	v.put(_road())
 	var car := _give_car(v)
 	var along := _city_lane(400).pts[4] - _road()
 	car.st.face(atan2(-along.x, -along.z))
+	v.wait(0.1)
+	v.put(_door(car, 0))
 	v.tap(InputCmd.USE)
 	check(v.p.body.car == car and v.p.body.st.seat == 0, "F gets one in")
 	var from := car.st.pos
@@ -1499,7 +1526,7 @@ func test_cars_can_be_taken_and_left() -> void:
 	check(v.p.body.pos.distance_to(car.st.pos) < 4.0, "next to the car")
 	var stood := v.p.body.st.pos
 	for k in 30:
-		v.step(InputCmd.SLOT_0 << WeaponDB.PISTOL, 127)
+		v.step(InputCmd.PICK * (WeaponDB.PISTOL + 1), 127)
 	check(v.p.body.st.pos.distance_to(stood) < 0.8, "where one shuts the door before one walks off: %.2f m" % v.p.body.st.pos.distance_to(stood))
 	check(v.p.body.st.slot == WeaponDB.PISTOL, "and can say what to have in hand: %d" % v.p.body.st.slot)
 	for k in 60:
@@ -1652,10 +1679,10 @@ func test_stores() -> void:
 	var v := _visit()
 	v.p.cash = 1000
 	v.put(_plan.spots[0])
-	v.game._buy(v.p, Stores.code(Rooms.GUNS, 1))
+	v.game._buy(v.p, Stores.code(Rooms.GUNS, 5))
 	check(v.p.cash == 1000, "nothing is sold out in the street")
 	v.put(_plan.tills[Rooms.PETROL][0])
-	v.game._buy(v.p, Stores.code(Rooms.GUNS, 1))
+	v.game._buy(v.p, Stores.code(Rooms.GUNS, 5))
 	check(v.p.cash == 1000 and v.p.body.st.owned & (1 << WeaponDB.SMG) == 0, "nor guns at a gas station")
 	v.game._buy(v.p, Stores.code(Rooms.PETROL, 2))
 	check(v.p.cash == 1000, "nor bandages to those who are well")
@@ -1669,11 +1696,11 @@ func test_stores() -> void:
 	v.p.cash = 1000
 	v.p.body.st.owned = 1
 	v.put(_plan.tills[Rooms.GUNS][0])
-	v.game._buy(v.p, Stores.code(Rooms.GUNS, 3))
+	v.game._buy(v.p, Stores.code(Rooms.GUNS, 0))
 	check(v.p.cash == 1000, "no ammunition for fists")
-	v.game._buy(v.p, Stores.code(Rooms.GUNS, 1))
+	v.game._buy(v.p, Stores.code(Rooms.GUNS, 5))
 	check(v.p.cash == 100 and v.p.body.st.owned & (1 << WeaponDB.SMG) != 0, "a gun for its price")
-	v.game._buy(v.p, Stores.code(Rooms.GUNS, 2))
+	v.game._buy(v.p, Stores.code(Rooms.GUNS, 6))
 	check(v.p.cash == 100 and v.p.body.st.owned & (1 << WeaponDB.SHOTGUN) == 0, "no money, no gun")
 	v.game._buy(v.p, 255)
 	check(v.p.cash == 100, "nonsense buys nothing")
@@ -1745,6 +1772,238 @@ func test_windows_break() -> void:
 	_over(v)
 
 
+## Four people, four doors, and one car that only the first of them drives.
+func test_every_door_has_its_seat() -> void:
+	var v := _visit()
+	v.put(_road())
+	var car := _give_car(v, CarDB.HERON)
+	var along := _city_lane(400).pts[4] - _road()
+	car.st.face(atan2(-along.x, -along.z))
+	v.wait(0.1)
+	v.put(_road() + Vector3(0, 0, 14.0))
+	var all: Array[ServerPlayer] = []
+	for seat: int in [3, 1, 2, 0]:
+		var p := v.p if seat == 0 else _another(v, 20 + seat, _door(car, seat))
+		if seat == 0:
+			v.put(_door(car, 0))
+		v.game._use(p)
+		check(p.body.car == car and p.body.st.seat == seat, "the door of seat %d leads to seat %d" % [seat, p.body.st.seat])
+		all.append(p)
+	var late := _another(v, 30, _door(car, 1))
+	v.game._use(late)
+	check(late.body.car == null, "a full car takes nobody")
+	var from := car.pos
+	v.wait(2.0)
+	check(car.pos.distance_to(from) < 0.1, "nobody drives off yet")
+	for k in 120:
+		v.step(0, 127)
+	check(car.pos.distance_to(from) > 8.0, "but whoever has the wheel does: %.1f m" % car.pos.distance_to(from))
+	for p in all:
+		check(p.body.car == car and p.body.pos.distance_to(car.pos) < 0.1, "with all of them in it")
+	for k in 120:
+		v.step(InputCmd.JUMP)
+	v.tap(InputCmd.USE)
+	check(v.p.body.car == null and all[1].body.car == car, "one may leave, and the others stay")
+	v.game._move_over(all[1])
+	check(all[1].body.st.seat == 0 and car.riders[0] == all[1].body and car.riders[1] == null, "and another takes the wheel")
+	v.game._move_over(all[0])
+	check(all[0].body.st.seat == 3, "of which there is only one")
+	v.wait(1.0)
+	var left := all[0].body
+	v.game._use(all[0])
+	check(left.car == null and left.st.pos.distance_to(_door(car, 3)) < 1.2, "who sat in the back gets out there: %.1f m off" % left.st.pos.distance_to(_door(car, 3)))
+	# Ahead of a car it is the wheel one is after.
+	check(CarMotor.seat_from(car.st, car.st.pos + car.st.forward() * (CarDB.HALF_LONG[car.st.model] + 0.6), 15) == 0, "from the front one gets the wheel")
+	check(CarMotor.seat_from(car.st, _door(car, 0), 14) == 2, "and with that taken the door behind it")
+	_over(v)
+
+
+## Weapons one strikes with, throws, and those that send something off.
+func test_weapons() -> void:
+	for list: Array in [WeaponDB.NAMES, WeaponDB.HOW, WeaponDB.DAMAGE, WeaponDB.PELLETS, WeaponDB.WAIT, WeaponDB.WIND, WeaponDB.SPREAD, WeaponDB.REACH, WeaponDB.MAGAZINE, WeaponDB.RELOAD,
+			WeaponDB.SINGLY, WeaponDB.HOLDS, WeaponDB.AMMO_PACK, WeaponDB.KICK, WeaponDB.STRENGTH, Sfx.SHOTS, GunKit.LEAN, GunKit.HELP, GunKit.FRONT, GunKit.MUZZLE, GunKit.PORT, GunKit.GRAB, GunKit.TRAVEL, GunHold.STOCK]:
+		check(list.size() == WeaponDB.COUNT, "every weapon has its column: %d" % list.size())
+	var found := {}
+	for k in WeaponDB.KINDS.size():
+		for w: int in WeaponDB.OF_KIND[k]:
+			found[w] = true
+			check(WeaponDB.kind_of(w) == k, "%s are found in the wheel" % WeaponDB.NAMES[w])
+	check(found.size() == WeaponDB.COUNT and WeaponDB.KINDS.size() == 8, "eight kinds hold all of them")
+	check(WeaponWheel.kind_at(Vector2(0, -1)) == 0 and WeaponWheel.kind_at(Vector2(1, 0)) == 2 and WeaponWheel.kind_at(Vector2(0, 1)) == 4 and WeaponWheel.kind_at(Vector2(-1, -1)) == 7, "clockwise from the top")
+	var owned := 1 | 1 << WeaponDB.PISTOL | 1 << WeaponDB.REVOLVER | 1 << WeaponDB.BAT
+	check(WeaponDB.beside(owned, WeaponDB.FISTS, 1) == WeaponDB.BAT and WeaponDB.beside(owned, WeaponDB.PISTOL, 1) == WeaponDB.REVOLVER and WeaponDB.beside(owned, WeaponDB.FISTS, -1) == WeaponDB.REVOLVER, "the next one goes by the wheel")
+
+	# Loading, one tick after the other.
+	var st := ActorState.new()
+	st.grounded = true
+	st.owned = (1 << WeaponDB.COUNT) - 1
+	for w in WeaponDB.COUNT:
+		st.spare[w] = 7 if WeaponDB.eats(w) else 0
+	var shots := {}
+	var give := func(w: int, buttons: int, ticks: int) -> void:
+		for t in ticks:
+			var c := InputCmd.new()
+			c.buttons = (InputCmd.PICK * (w + 1) if t == 0 else 0) | buttons
+			var s := PlayerSim._weapon(st, c, NetConfig.TICK_DT)
+			st.held = c.buttons
+			if s != null:
+				shots[s.weapon] = shots.get(s.weapon, 0) + 1
+	give.call(WeaponDB.SHOTGUN, 0, 150)
+	check(st.mag[WeaponDB.SHOTGUN] == 3, "shells go in one by one: %d" % st.mag[WeaponDB.SHOTGUN])
+	give.call(WeaponDB.SHOTGUN, InputCmd.FIRE, 1)
+	give.call(WeaponDB.SHOTGUN, 0, 20)
+	give.call(WeaponDB.SHOTGUN, InputCmd.FIRE, 1)
+	check(shots.get(WeaponDB.SHOTGUN, 0) == 1 and st.reload_left == 0.0, "and one may fire before all are in")
+	give.call(WeaponDB.CARBINE, 0, 200)
+	check(st.mag[WeaponDB.CARBINE] == 7 and st.spare[WeaponDB.CARBINE] == 0, "an empty magazine is changed without being told")
+	give.call(WeaponDB.CARBINE, InputCmd.FIRE, 120)
+	check(shots[WeaponDB.CARBINE] == 7, "a rifle fires on until that is empty: %d" % shots[WeaponDB.CARBINE])
+	give.call(WeaponDB.BAT, 0, 40)
+	give.call(WeaponDB.BAT, InputCmd.FIRE, 1)
+	give.call(WeaponDB.BAT, 0, 8)
+	check(not shots.has(WeaponDB.BAT) and st.wind > 0.0, "a bat takes a moment")
+	give.call(WeaponDB.BAT, 0, 20)
+	check(shots.get(WeaponDB.BAT, 0) == 1, "and then it strikes")
+	st.spare[WeaponDB.GRENADE] = 2
+	st.mag[WeaponDB.GRENADE] = 0
+	for k in 4:
+		give.call(WeaponDB.GRENADE, 0, 60)
+		give.call(WeaponDB.GRENADE, InputCmd.FIRE, 1)
+	give.call(-1, 0, 60)
+	check(shots.get(WeaponDB.GRENADE, 0) == 2 and st.owned & (1 << WeaponDB.GRENADE) == 0 and st.slot == WeaponDB.FISTS, "two grenades are two throws, and then there are none: %d" % shots.get(WeaponDB.GRENADE, 0))
+
+	# Over the wire and back.
+	var w := StreamPeerBuffer.new()
+	st.snap()
+	st.write(w)
+	w.seek(0)
+	var again := ActorState.read(w)
+	for k in WeaponDB.COUNT:
+		if st.owned & (1 << k) and WeaponDB.eats(k):
+			check(again.mag[k] == st.mag[k] and again.spare[k] == st.spare[k], "%s arrives" % WeaponDB.NAMES[k])
+	check(not again.differs(st) or st.owned & (1 << WeaponDB.GRENADE) == 0 and again.owned == st.owned, "and so does the rest")
+
+
+func test_grenades_and_rockets() -> void:
+	var v := _visit()
+	v.p.protect_until = 0
+	v.put(_road())
+	var along := (_city_lane(400).pts[4] - _road()).normalized()
+	var far := _another(v, 40, _road() + along * 13.0)
+	var close := _another(v, 41, _road() + along * 40.0)
+	var f := Flyer.start(WeaponDB.GRENADE, PlayerSim.eye(v.p.body.st, null), atan2(-along.x, -along.z), 0.0, Vector3.ZERO, _plan)
+	var twin := Flyer.start(WeaponDB.GRENADE, PlayerSim.eye(v.p.body.st, null), atan2(-along.x, -along.z), 0.0, Vector3.ZERO, _plan)
+	var ticks := 0
+	var bounces := 0
+	while not f.step(_plan, NetConfig.TICK_DT) and ticks < 400:
+		twin.step(_plan, NetConfig.TICK_DT)
+		ticks += 1
+		bounces += int(f.hit)
+	check(absf(ticks * NetConfig.TICK_DT - Flyer.FUSE) < 0.1, "a grenade goes off after its time: %.1f s" % (ticks * NetConfig.TICK_DT))
+	check(bounces >= 2 and absf(f.pos.y - _plan.ground(f.pos.x, f.pos.z, f.pos.y + 1.0).x) < 0.3, "it bounces %d times and lies on the ground" % bounces)
+	var went := Vector2(f.pos.x - v.p.body.pos.x, f.pos.z - v.p.body.pos.z).length()
+	check(went > 12.0 and went < 45.0, "%.0f m away" % went)
+	check(twin.pos.distance_to(f.pos) < 0.5, "everybody works out the same way for it")
+	var r := Flyer.start(WeaponDB.ROCKET, PlayerSim.eye(v.p.body.st, null), atan2(-along.x, -along.z), 0.0, Vector3.ZERO, _plan)
+	r.num = 1
+	r.who = v.p.body.eid
+	v.game.flyers.append(r)
+	v.wait(0.6)
+	check(v.game.flyers.is_empty() and not far.body.st.alive, "a rocket meets who is in its way")
+	check(close.body.st.alive and close.body.st.health > 60 and v.p.body.st.alive, "and nobody far from there")
+	# A blast by itself: near, further, and behind a wall.
+	var car := _give_car(v)
+	v.put(_road() - along * 60.0)
+	v.wait(0.2)
+	var hp := car.health
+	v.game._blast(car.pos + along * 3.0, Flyer.SMALL, 0, null)
+	check(car.health < hp and car.st.vel.length() > 0.5, "a blast dents a car and pushes it: %.0f of %.0f, %.1f m/s" % [car.health, hp, car.st.vel.length()])
+	_over(v)
+
+
+## Players and what drives into them.
+func test_cars_run_people_over() -> void:
+	var v := _visit()
+	v.p.protect_until = 0
+	v.put(_road())
+	var car := _give_car(v)
+	var along := (_city_lane(400).pts[4] - _road()).normalized()
+	for how: float in [2.0, 9.0, 31.0]:
+		v.p.body.st.health = 100
+		v.p.body.run_over = -100
+		car.st.pos = _road() - along * 20.0
+		car.st.vel = Vector3.ZERO
+		car.pos = car.st.pos
+		v.wait(0.3)
+		v.put(_road())
+		car.st.pos = _road() - along * (CarDB.HALF_LONG[car.st.model] + 0.5 + how * 0.3)
+		car.st.face(atan2(-along.x, -along.z))
+		car.st.vel = along * how
+		car.st.turn = Vector3.ZERO
+		car.pos = car.st.pos
+		v.game._stir(car)
+		var most := 0.0
+		for k in 45:
+			v.step()
+			most = maxf(most, v.p.body.st.vel.length())
+		var st := v.p.body.st
+		var inside := CarMotor.off_from(car.st, st.pos)
+		if how < CarMotor.KNOCK:
+			check(st.health == 100 and most > 0.5, "one that creeps up only pushes: %.1f m/s" % most)
+			check(inside > 0.0, "and nobody ends up in it: %.2f m" % inside)
+		elif how < 12.0:
+			check(st.alive and st.health < 90 and most > how * 0.6, "a faster one throws one down the road: %d health, %.1f m/s" % [st.health, most])
+			check(st.down > 0.0, "off their feet: %.1f s to go" % st.down)
+			var lay := st.pos
+			for k in 12:
+				v.step(0, 127)
+			check(Remote.Sample.read(Protocol.reader(v.p.body.blob), 0).down and Vector2(st.vel.x, st.vel.z).normalized().dot(Vector2(along.x, along.z)) > 0.9, "where nobody walks, and everybody is told")
+			car.st.vel = Vector3.ZERO
+			v.wait(FootMotor.DOWN + 0.5)
+			check(st.down == 0.0 and st.pos.distance_to(lay) > 0.2, "and up again")
+		else:
+			check(not st.alive, "and at 69 mph it is over: %d" % st.health)
+	_over(v)
+
+
+## A body nobody holds up falls down, keeps its bones, and lies still in the end.
+func test_ragdoll() -> void:
+	var plan := Island.get_it()
+	var up := Vector3(0, 0.02, 0)
+	for how: float in [1.5, 6.0, 20.0]:
+		var at := _road() + up
+		var d := Ragdoll.new(Transform3D(Basis(Vector3.UP, how), at), 1.0, Vector3.ZERO)
+		check(Ragdoll.awake == 1, "one moves")
+		d.push(Vector3(how, 1.0, 0.0), 0.7)
+		var t := 0.0
+		while not d.rests and t < 9.5:
+			d.step(plan, 1.0 / 60.0)
+			t += 1.0 / 60.0
+		var worst := 0.0
+		for tie in Ragdoll.TIES:
+			if tie[2] == tie[3]:
+				worst = maxf(worst, absf(d._p[tie[0]].distance_to(d._p[tie[1]]) / tie[2] - 1.0))
+		var high := d.middle.y - plan.ground(d.middle.x, d.middle.z, d.middle.y + 0.5).x
+		check(d.rests and t < 6.0, "it comes to rest after %.1f s" % t)
+		check(high < 0.35 and high > 0.05, "lying on the ground: %.2f m" % high)
+		check(worst < 0.06, "in one piece: %.0f %%" % (worst * 100.0))
+		var off := Vector2(d.middle.x - at.x, d.middle.z - at.z).length()
+		check(off > how * 0.2 and off < how * 2.5 + 1.0, "and not just anywhere: %.1f m" % off)
+		check(Ragdoll.awake == 0, "then nobody has to look after it")
+		d.get_up(Transform3D(Basis.IDENTITY, at), 1.0)
+		check(d.node_at.origin.distance_to(at) < 0.01, "who gets up stands where the server has them")
+		d.let_go()
+	# What the shader makes of the last number of a hand is what went into it.
+	var a := Vector3(0.1, 1.4, 0)
+	var b := Vector3(0.3, 1.0, -0.2)
+	var o := Vector3(0.2, -0.1, 0.4)
+	var limb := Ragdoll.with_angle(a, b, o, Vector3.BACK)
+	var dir := (b - a).normalized()
+	var u := (Vector3.BACK - dir * dir.z).normalized()
+	var back := u * cos(limb.w) + dir.cross(u) * sin(limb.w)
+	check(back.angle_to(o - dir * o.dot(dir)) < 0.001, "elbows point where they should")
+
+
 ## Cars that stand still are left out of nearly everything. Nobody may notice.
 func test_resting_cars_still_tell() -> void:
 	var v := _visit()
@@ -1781,7 +2040,7 @@ func test_resting_cars_still_tell() -> void:
 	check(car.pos.distance_to(stood) > 0.3, "a knock moves it: %.2f m" % car.pos.distance_to(stood))
 	v.wait(6.0)
 	check(not car.awake() and not v.game._moving.has(car), "until it stands again")
-	v.p.body.st.pos = car.pos + Vector3(2.0, 0.0, 0.0)
+	v.p.body.st.pos = _door(car, 0)
 	v.tap(InputCmd.USE)
 	check(v.p.body.car != null and v.game._moving.has(v.p.body.car), "and whoever gets in can drive off")
 	_over(v)
@@ -2247,8 +2506,13 @@ func test_controller_plays() -> void:
 	_press(JOY_BUTTON_Y)
 	await _ticks(2)
 	_press(JOY_BUTTON_Y, false)
-	await _ticks(40)
-	check(client.state.car != 0 and client.state.seat == 0, "Y gets in")
+	await _ticks(100)
+	check(client.state.car != 0 and client.state.seat == 1, "Y gets in, by the door one stands at: seat %d" % client.state.seat)
+	_press(JOY_BUTTON_A)
+	await _ticks(2)
+	_press(JOY_BUTTON_A, false)
+	await _ticks(60)
+	check(client.state.seat == 0, "and A goes over to the wheel")
 	var mine: Car = body.car
 	var was_lit := mine.lit()
 	_press(JOY_BUTTON_DPAD_RIGHT)

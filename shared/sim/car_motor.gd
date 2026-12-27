@@ -461,10 +461,34 @@ static func half_wide(c: CarState) -> float:
 	return lerpf(CarDB.HIGH[c.model] * 0.5, CarDB.HALF_WIDE[c.model], absf(up.y))
 
 
-## Nobody walks through a car. For cars that stand still or nearly.
+## The seat behind the door somebody at `at` stands next to, out of those that are free, a
+## bit each; or -1. Ahead of the car or behind it, it is the wheel they are after.
+static func seat_from(c: CarState, at: Vector3, free: int) -> int:
+	var here := Basis(Vector3.UP, -c.yaw) * (at - foot(c))
+	if free & 1 and absf(here.z) > CarDB.HALF_LONG[c.model] - 0.1 and absf(here.x) < CarDB.HALF_WIDE[c.model] + 0.2:
+		return 0
+	var best := -1
+	var least := 1e9
+	for k in CarDB.SEATS[c.model]:
+		if free & (1 << k) == 0:
+			continue
+		var side := 1.0 if k % 2 == 1 else -1.0
+		var span := CarKit.door_of(c.model, k)
+		var d := Vector2(here.x - side * CarDB.HALF_WIDE[c.model], here.z - (span.x + span.y) * 0.5).length() + k * 0.05
+		if d < least:
+			least = d
+			best = k
+	return best
+
+
+## Nobody walks through a car. One that moves shoves them along, and from KNOCK on, in m/s,
+## knocks them off their feet: then `bump` says how hard.
+const KNOCK := 3.5
+const TOPPLE := 5.0 ## and from here on they do not land on them again
+
 static func keep_out(st: ActorState, c: CarState) -> void:
 	var d := st.pos - c.pos
-	if d.x * d.x + d.z * d.z > 36.0 or c.vel.length_squared() > 9.0:
+	if d.x * d.x + d.z * d.z > 36.0:
 		return
 	d = st.pos - foot(c)
 	if d.y > 1.2 or d.y < -1.6:
@@ -477,10 +501,34 @@ static func keep_out(st: ActorState, c: CarState) -> void:
 	var over_b := half_wide(c) + r - absf(b)
 	if over_a <= 0.0 or over_b <= 0.0:
 		return
+	var n := fwd * (1.0 if a >= 0.0 else -1.0)
 	if over_a < over_b:
-		st.pos += fwd * over_a * (1.0 if a >= 0.0 else -1.0)
+		st.pos += n * over_a
 	else:
-		st.pos += Vector3(-fwd.z, 0.0, fwd.x) * over_b * (1.0 if b >= 0.0 else -1.0)
+		n = Vector3(-fwd.z, 0.0, fwd.x) * (1.0 if b >= 0.0 else -1.0)
+		st.pos += n * over_b
+	var comes := c.vel.x * n.x + c.vel.z * n.z
+	if comes <= 0.0:
+		return
+	var into := comes - st.vel.x * n.x - st.vel.z * n.z
+	if comes > KNOCK and into > KNOCK: # off their feet
+		st.vel = Vector3(c.vel.x, 0.0, c.vel.z) * 0.95 + n * 0.6 + Vector3(0, 2.2 + minf(into, 20.0) * 0.12, 0)
+		st.grounded = false
+		if into > TOPPLE:
+			fall_over(st)
+		if into > st.bump:
+			st.bump = into
+			st.bump_by = c
+	elif into > 0.0: # shoved along
+		st.vel += n * into
+
+
+## Down one goes, and drops what one was about to do.
+static func fall_over(st: ActorState) -> void:
+	st.down = FootMotor.DOWN
+	st.grounded = false
+	st.reload_left = 0.0
+	st.wind = 0.0
 
 
 ## How far somebody is from a car, measured to the line down its middle. Closer than

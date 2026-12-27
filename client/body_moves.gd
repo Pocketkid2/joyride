@@ -65,6 +65,11 @@ var foot_r := Vector4.ZERO
 var hips := Vector4.ZERO
 var chest := Vector4.ZERO
 var fists := Vector2.ZERO
+var turn_l := Vector4.ZERO
+var turn_r := Vector4.ZERO
+var gun := Vector4.ZERO
+
+var hold := GunHold.new()
 
 var car: Remote = null ## the one they sit in, or get in or out of
 var seat := 0
@@ -105,6 +110,9 @@ func on_foot(delta: float, stands: float, guards: bool, flies: bool) -> void:
 	hips = Vector4.ZERO
 	chest = Vector4.ZERO
 	fists = Vector2.ZERO
+	turn_l = Vector4.ZERO
+	turn_r = Vector4.ZERO
+	gun = Vector4.ZERO
 	if _blow >= 0.0 or guards or _guard > 0.0:
 		_box(delta, stands, guards)
 	if flies:
@@ -265,6 +273,24 @@ func get_in(in_it: Remote, seat_: int, from: Pose, taken: bool, over: bool) -> v
 		_go(sits, 0.32)
 	else:
 		_go(sits, _IN[5])
+	_t = 0.0
+
+
+## Across to another seat of the same car.
+func slide(seat_: int) -> void:
+	var from := sitting(car.model, seat)
+	var to := sitting(car.model, seat_)
+	seat = seat_
+	_door = -1
+	_keys = [from]
+	_times = [0.0]
+	var between := from.to(to, 0.5)
+	between.at.y += 0.12
+	between.chest.x = 0.45
+	between.left = 0.4
+	between.right = 0.4
+	_go(between, 0.24)
+	_go(to, 0.26)
 	_t = 0.0
 
 

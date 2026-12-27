@@ -1,10 +1,10 @@
 # Where these recordings come from
 
-All of them are recordings of the real thing that their makers gave to the public domain
-([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)) on freesound.org. They
-were cut to a loop or to single sounds, brought to the same loudness and saved as
-32 kHz mono. Nobody has to
-be named for them, but they deserve it:
+All of them are recordings of the real thing that their makers gave to the public domain.
+They were cut to a loop or to single sounds, brought to the same loudness and saved as
+32 kHz mono. Nobody has to be named for them, but they deserve it.
+
+These are from freesound.org, under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/):
 
 | File | What it is | Made by |
 |---|---|---|
@@ -26,5 +26,20 @@ be named for them, but they deserve it:
 | `step_concrete_1.wav` to `_6` | Steps on concrete and asphalt | [audioninja001](https://freesound.org/people/audioninja001/sounds/455056/) |
 | `step_asphalt_1.wav` to `_6` | Shoes on a hard road | [kyles](https://freesound.org/people/kyles/sounds/637556/) |
 | `step_grass_1.wav` to `_6` | Running on wet grass | [saangosu](https://freesound.org/people/saangosu/sounds/781080/) |
+
+Guns, blasts and what hands do to a gun are from Open Fire, another game by the same
+author, where `tools/make_sfx.py` holds every step of how they were cut and mixed
+([its credits](https://github.com/Pocketkid2/open-fire/blob/main/CREDITS.md)):
+
+| File | What it is | Where it is from |
+|---|---|---|
+| `shot_pistol`, `shot_smg`, `shot_shotgun`, `shot_revolver`, `shot_rifle`, `shot_hunting`, `shot_machine` | A Walther PPQ, a Carl Gustav M45, a Benelli Nova, a Smith & Wesson 642, an AR-15, a Tikka T3 and an AK-47 | Still North Media: [The Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library), CC0 1.0 |
+| `shot_rocket` | An M203 grenade launcher | U.S. Army video by Staff Sgt. Teddy Wade, DOD_100056492, public domain. The appearance of U.S. Department of Defense visual information does not imply or constitute DoD endorsement |
+| `blast`, `blast_far` | Grenades and explosions, near and far | USC Cinema and/or Sunset Editorial Collection: [SSE Library: EXPLOSIONS](https://archive.org/details/SSE_Library_EXPLOSIONS), CC0 1.0 |
+| `mag_out_heavy.wav`, `mag_in_heavy.wav`, `bolt_heavy.wav` | A big rifle worked by hand | The same collection: [SSE Library: GUNS](https://archive.org/details/SSE_Library_GUNS), CC0 1.0 |
+| `thud` | Boots that land | The same collection: [Red Library: Footsteps 2](https://archive.org/details/Red_Library_Footsteps_2) and [4](https://archive.org/details/Red_Library_Footsteps_4), CC0 1.0 |
+| `mag_out.wav`, `mag_in.wav`, `rack.wav` | A handgun being loaded | zer0_sol: [Handgun Reload Sound Effect](https://opengameart.org/content/handgun-reload-sound-effect), CC0 1.0 |
+| `pump.wav`, `shell.wav`, `rounds.wav`, `cylinder.wav` | A shotgun being loaded | zer0_sol: [Shotgun Reload Sound Effects](https://opengameart.org/content/shotgun-reload-sound-effects), CC0 1.0 |
+| `bounce` | Something hard that lands | rubberduck: [75 CC0 breaking / falling / hit sfx](https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx), CC0 1.0 |
 
 Everything else one hears is worked out in code, see `client/sfx.gd`.

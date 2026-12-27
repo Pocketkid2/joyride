@@ -9,13 +9,23 @@ const NAMES := {Rooms.GUNS: "Gun store", Rooms.DINER: "Diner", Rooms.BURGERS: "B
 const HINTS := {Rooms.GUNS: "see what the gun store sells", Rooms.DINER: "see the menu", Rooms.BURGERS: "see the menu", Rooms.PETROL: "see what the gas station sells"}
 
 ## Name, price, the weapon it is (-1 for none), ammunition, and health it gives back. What
-## is no weapon but has ammunition is ammunition for all the weapons one has.
+## is no weapon but has ammunition is ammunition for all the weapons one has, but for
+## grenades and rockets.
 const GOODS := {
 	Rooms.GUNS: [
+		["Ammunition for all you have", 90, -1, 1, 0],
+		["Baseball bat", 40, WeaponDB.BAT, 0, 0],
+		["Knife", 30, WeaponDB.KNIFE, 0, 0],
 		["Pistol", 200, WeaponDB.PISTOL, 36, 0],
+		["Revolver", 450, WeaponDB.REVOLVER, 24, 0],
 		["Submachine gun", 900, WeaponDB.SMG, 96, 0],
 		["Shotgun", 1300, WeaponDB.SHOTGUN, 24, 0],
-		["Ammunition for all you have", 90, -1, 1, 0],
+		["Assault rifle", 2200, WeaponDB.CARBINE, 90, 0],
+		["Hunting rifle", 2600, WeaponDB.HUNTING, 20, 0],
+		["3 grenades", 180, WeaponDB.GRENADE, 3, 0],
+		["Rocket launcher, 2 rockets", 7500, WeaponDB.ROCKET, 2, 0],
+		["2 rockets", 900, WeaponDB.ROCKET, 2, 0],
+		["Machine gun", 5000, WeaponDB.MACHINE_GUN, 200, 0],
 	],
 	Rooms.DINER: [
 		["Coffee and pie", 8, -1, 0, 25],
@@ -33,6 +43,10 @@ const GOODS := {
 		["Bandages", 15, -1, 0, 20],
 	],
 }
+
+
+## Rockets alone are only for those who can fire them.
+const ROCKETS := 11
 
 
 ## A store and one of its goods in one number, for the wire.

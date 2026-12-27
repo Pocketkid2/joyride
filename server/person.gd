@@ -15,6 +15,9 @@ var run_over := -100 ## when a car last hit them
 var out_of := 0 ## the car they have just got out of, and until when they are busy with that
 var out_until := 0
 var out_seat := 0
+var shoved := Vector3.ZERO ## what hit them last: how fast that throws a body, how high up it hit, and when
+var shoved_high := 0.5
+var shoved_at := -100
 
 # --- a walker's way along the pavements, see RoadGraph.walks
 enum { ALONG, OVER, AWAY }
@@ -42,6 +45,13 @@ func _init() -> void:
 	kind = Protocol.PERSON
 
 
+## Several pellets in one tick add up.
+func shove(tick: int, how: Vector3, high: float) -> void:
+	shoved = shoved + how if tick == shoved_at else how
+	shoved_high = high
+	shoved_at = tick
+
+
 func describe() -> void:
 	var w := StreamPeerBuffer.new()
 	w.put_u8(role)
@@ -66,12 +76,14 @@ func pack(w: StreamPeerBuffer) -> void:
 	var flags := Protocol.PERSON
 	if st.alive:
 		flags |= Protocol.P_ALIVE
-	if st.held & (InputCmd.AIM | InputCmd.FIRE):
+	if st.held & (InputCmd.AIM | InputCmd.FIRE) or st.wind > 0.0:
 		flags |= Protocol.P_AIMS
 	if st.swims:
 		flags |= Protocol.P_SWIMS
 	if car != null:
 		flags |= Protocol.P_IN_CAR
+	if st.reload_left > 0.0:
+		flags |= Protocol.P_LOADS
 	w.put_u16(eid)
 	w.put_u8(flags)
 	w.put_u8(st.slot | (st.spawns & 15) << 4)
@@ -81,6 +93,6 @@ func pack(w: StreamPeerBuffer) -> void:
 		return
 	Protocol.put_pos(w, st.pos)
 	w.put_u8(int(wrapf(st.yaw, 0.0, TAU) / TAU * 256.0) & 255)
-	w.put_8(clampi(roundi(st.pitch * 80.0), -127, 127))
+	w.put_8(clampi(roundi(st.pitch * 80.0), -127, 127) if st.down <= FootMotor.GETS_UP else Protocol.LIES)
 	w.put_8(clampi(roundi(st.vel.x * 10.0), -127, 127))
 	w.put_8(clampi(roundi(st.vel.z * 10.0), -127, 127))

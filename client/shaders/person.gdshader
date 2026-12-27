@@ -11,8 +11,11 @@ instance uniform vec3 skin : source_color, instance_index(0) = vec3(0.7, 0.5, 0.
 instance uniform vec3 coat : source_color, instance_index(1) = vec3(0.3);
 instance uniform vec3 legs : source_color, instance_index(2) = vec3(0.15);
 instance uniform vec3 hair : source_color, instance_index(3) = vec3(0.1);
-instance uniform vec4 gait : instance_index(4); // strides so far, metres of one (0 stands), 0 walking .. 1 running, weapon + 0.99 aiming
+instance uniform vec4 gait : instance_index(4); // strides so far, metres of one (0 stands), 0 walking .. 1 running, something in hand
 instance uniform vec4 pose : instance_index(5); // fallen (below 0 on the face), swimming, looking up, legs turned away from the chest
+// If the first of those is 3, nobody holds this body up, see Ragdoll. Then hips are where
+// the whole mesh is, turn_l and turn_r say how chest and head are turned, and the last
+// number of each hand and foot which way its elbow or knee points.
 instance uniform vec4 hand_l : instance_index(6); // where the wrist is, and how much that counts
 instance uniform vec4 hand_r : instance_index(7);
 instance uniform vec4 foot_l : instance_index(8); // where the ankle is, and how much that counts
@@ -20,6 +23,11 @@ instance uniform vec4 foot_r : instance_index(9);
 instance uniform vec4 hips : instance_index(10); // how far they are moved, and turned
 instance uniform vec4 chest : instance_index(11); // leans forward, turned to the left, to the side, nods
 instance uniform vec4 more : instance_index(12); // how the ground rises ahead, how far each fist is closed, a number of their own
+// How each whole hand is turned, as a quaternion, or nothing if it only goes on from the
+// arm. Where such a hand is goes by the chest, and not by the ground: see GunHold.
+instance uniform vec4 turn_l : instance_index(13);
+instance uniform vec4 turn_r : instance_index(14);
+instance uniform vec4 gun : instance_index(15); // how far the magazine is from its place, and how far back the bolt
 
 #include "lamps.gdshaderinc"
 #include "beams.gdshaderinc"
@@ -58,6 +66,14 @@ mat3 about_z(float a) {
 	return mat3(vec3(c, s, 0.0), vec3(-s, c, 0.0), vec3(0.0, 0.0, 1.0));
 }
 
+mat3 turned_by(vec4 q) {
+	vec3 a = q.xyz * 2.0;
+	vec3 b = q.xyz * a;
+	vec3 c = vec3(q.x * a.y, q.x * a.z, q.y * a.z);
+	vec3 w = q.w * a;
+	return mat3(vec3(1.0 - b.y - b.z, c.x + w.z, c.y - w.y), vec3(c.x - w.z, 1.0 - b.x - b.z, c.z + w.x), vec3(c.y + w.y, c.z - w.x, 1.0 - b.x - b.y));
+}
+
 // Two bones that reach from `from` for `to` and give way towards `pole`. `sign_` is 1 for
 // a knee, which goes forward, and -1 for an elbow, which goes back.
 void reach(vec3 from, inout vec3 to, vec3 pole, float l1, float l2, float sign_, out mat3 one, out mat3 two, out vec3 mid) {
@@ -73,6 +89,13 @@ void reach(vec3 from, inout vec3 to, vec3 pole, float l1, float l2, float sign_,
 	one = mat3(x, y, cross(x, y));
 	y = (mid - to) / l2;
 	two = mat3(x, y, cross(x, y));
+}
+
+// Which way a joint points, said as an angle about the line from `a` to `b`.
+vec3 pole_of(vec3 a, vec4 b, vec3 begins) {
+	vec3 d = normalize(b.xyz - a);
+	vec3 u = normalize(begins - d * dot(begins, d));
+	return u * cos(b.w) + cross(d, u) * sin(b.w);
 }
 
 // Where an ankle is, `u` of the way through a stride: how far ahead, how high, and how
@@ -120,14 +143,14 @@ void vertex() {
 	float run = gait.z;
 	float moving = smoothstep(0.0, 0.45, stride);
 	float beat = gait.x * TAU;
-	float weapon = floor(gait.w);
-	float aims = fract(gait.w) / 0.99;
-	float fallen = abs(pose.x);
+	float held = gait.w;
+	bool limp = pose.x > 2.5;
+	float fallen = limp ? 0.0 : abs(pose.x);
 	float swims = pose.y;
-	float busy = max(foot_l.w, foot_r.w); // something else than walking
+	float busy = limp ? 1.0 : max(foot_l.w, foot_r.w); // something else than walking
 	moving *= 1.0 - busy;
 	float still = 1.0 - max(moving, busy);
-	float breath = sin(TIME * 1.7 + more.w * 40.0);
+	float breath = limp ? 0.0 : sin(TIME * 1.7 + more.w * 40.0);
 	float sway = sin(TIME * 0.45 + more.w * 90.0) * still;
 
 	// The hips go up and down, from one foot to the other, and turn with the legs.
@@ -138,10 +161,13 @@ void vertex() {
 	float turned = hips.w + pose.w * 0.75 * moving - cos(beat) * mix(0.09, 0.14, run) * moving;
 	float lean = chest.x + moving * mix(0.03, 0.16 + 0.012 * stride, run);
 	mat3 low = about_y(turned) * about_x(-lean * 0.45) * about_z(sin(beat) * 0.045 * moving - sway * 0.03);
-	mat3 high = about_y(chest.y + cos(beat) * mix(0.09, 0.20, run) * moving) * about_x(-lean) * about_z(chest.z + sway * 0.02);
-	// Whoever aims a long gun stands sideways to it.
-	float side_on = aims * step(1.5, weapon);
-	high = about_y(-0.55 * side_on) * high;
+	// With both hands on something the shoulders hardly swing.
+	float steady = dot(turn_l, turn_l) * hand_l.w;
+	mat3 high = about_y(chest.y + cos(beat) * mix(0.09, 0.20, run) * moving * (1.0 - steady)) * about_x(-lean) * about_z(chest.z + sway * 0.02 * (1.0 - steady));
+	if (limp) {
+		low = mat3(1.0);
+		high = turned_by(turn_l);
+	}
 	vec3 at_waist = at_hips + low * (WAIST - PELVIS);
 
 	if (limb == 4 || limb == 5) {
@@ -161,11 +187,16 @@ void vertex() {
 		toes = mix(toes, -0.5, fallen);
 		out_ = mix(out_, -side * 0.5, fallen);
 		vec3 from = at_hips + low * (vec3(side * HIP.x, HIP.y, 0.0) - PELVIS);
+		vec3 pole = about_y(out_ * 0.8) * vec3(side * 0.06, 0.12, -1.0);
+		if (limp) {
+			ankle = set.xyz;
+			pole = pole_of(from, set, vec3(0.0, 0.0, -1.0));
+		}
 		mat3 one;
 		mat3 two;
 		vec3 mid;
-		reach(from, ankle, about_y(out_ * 0.8) * vec3(side * 0.06, 0.12, -1.0), THIGH, SHIN, 1.0, one, two, mid);
-		mat3 three = about_y(out_) * about_x(toes);
+		reach(from, ankle, pole, THIGH, SHIN, 1.0, one, two, mid);
+		mat3 three = limp ? two * about_x(-0.55) : about_y(out_) * about_x(toes);
 		vec3 rest = vec3(side * HIP.x, 0.0, 0.0);
 		vec3 a = one * (p - rest - vec3(0.0, 0.93, 0.0)) + from;
 		vec3 b = two * (p - rest - vec3(0.0, 0.49, 0.0)) + mid;
@@ -185,63 +216,45 @@ void vertex() {
 		vec3 pumps = mix(vec3(side * 0.055, -0.33, 0.13), vec3(-side * 0.055, -0.10, -0.32), s * 0.5 + 0.5);
 		vec3 wrist = from + high * mix(loose, pumps, run * moving);
 		vec3 pole = high * vec3(side * 0.45, -0.25, 0.85);
-		mat3 sight = about_x(pose.z);
-		vec3 eye = at_waist + high * (vec3(0.0, 1.43, 0.0) - WAIST);
-		mat3 barrel = mat3(1.0);
-		vec3 grip = vec3(0.0);
-		float held = 0.0;
-		if (weapon > 1.5) {
-			// A long gun lies across the body until it is raised to the shoulder.
-			float long_ = weapon > 2.5 ? 1.0 : 0.0;
-			mat3 ready = high * about_y(0.75) * about_x(-0.62);
-			barrel = ready;
-			barrel[0] = normalize(mix(ready[0], sight[0], aims));
-			barrel[2] = normalize(mix(ready[2], sight[2], aims));
-			barrel[1] = normalize(cross(barrel[2], barrel[0]));
-			barrel[0] = cross(barrel[1], barrel[2]);
-			grip = mix(from * 0.0 + at_waist + high * vec3(0.13, 0.10, -0.20), eye + sight * vec3(0.085, -0.045, mix(-0.26, -0.30, long_)), aims);
-			vec3 front = grip + barrel * vec3(0.0, 0.015, mix(-0.20, -0.31, long_));
-			vec3 on_it = limb == 2 ? front + barrel * vec3(-0.03, -0.045, 0.05) : grip + barrel * vec3(0.012, -0.03, 0.075);
-			wrist = on_it;
-			pole = high * vec3(side * 0.7, -0.8, 0.25);
-			held = 1.0;
-		} else if (weapon > 0.5) {
-			vec3 on_it = eye + sight * (limb == 2 ? vec3(-0.035, -0.055, -0.43) : vec3(0.035, -0.020, -0.455));
-			wrist = mix(wrist, on_it, aims);
-			pole = mix(pole, vec3(side * 0.7, -0.8, 0.0), aims);
-			held = limb == 2 ? aims : 1.0;
-		}
 		vec4 set = limb == 2 ? hand_l : hand_r;
-		wrist = mix(wrist, set.xyz, set.w);
-		pole = mix(pole, vec3(side * 0.55, -0.75, 0.35), set.w);
+		vec4 turn = limb == 2 ? turn_l : turn_r;
+		float whole = limp ? 0.0 : step(0.25, dot(turn, turn));
+		wrist = mix(wrist, mix(set.xyz, at_waist + high * (set.xyz - WAIST), whole), set.w);
+		pole = mix(pole, mix(vec3(side * 0.55, -0.75, 0.35), high * vec3(side * 0.62, -0.85, 0.18), whole), set.w);
 		// Crawl: one arm after the other round and round.
 		float round_ = beat * 1.0 + (limb == 2 ? 0.0 : PI);
 		wrist = mix(wrist, from + vec3(side * 0.10, cos(round_) * 0.5, -sin(round_) * 0.42), swims);
 		pole = mix(pole, vec3(side, 0.0, 0.3), swims);
 		wrist = mix(wrist, from + vec3(side * (limb == 2 ? 0.42 : 0.30), limb == 2 ? 0.10 : -0.36, 0.05), fallen);
+		if (limp) {
+			wrist = set.xyz;
+			pole = pole_of(from, set, vec3(0.0, 0.0, 1.0));
+		}
 		mat3 one;
 		mat3 two;
 		vec3 mid;
 		reach(from, wrist, pole, UPPER, FORE, -1.0, one, two, mid);
 		vec3 rest = vec3(side * SHOULDER.x, 0.0, 0.0);
+		mat3 palm = two;
+		if (whole * set.w > 0.0) {
+			mat3 as_said = high * turned_by(turn);
+			palm[1] = normalize(mix(two[1], as_said[1], set.w));
+			palm[2] = mix(two[2], as_said[2], set.w);
+			palm[0] = normalize(cross(palm[1], palm[2]));
+			palm[2] = cross(palm[0], palm[1]);
+		}
 		if (limb == 6) {
-			// Hanging down, a pistol points where the arm does.
-			vec3 fist = wrist - two[1] * 0.085;
-			mat3 hangs = mat3(two[0], -two[2], two[1]);
-			if (weapon < 1.5) {
-				barrel = mat3(1.0);
-				barrel[0] = normalize(mix(hangs[0], sight[0], aims));
-				barrel[2] = normalize(mix(hangs[2], sight[2], aims));
-				barrel[1] = normalize(cross(barrel[2], barrel[0]));
-				barrel[0] = cross(barrel[1], barrel[2]);
-				grip = fist;
-			}
-			bool shown = weapon > 0.5 && abs(UV2.y - weapon) < 0.5 && set.w < 0.5;
-			p = shown ? grip + barrel * p : at_hips;
-			n = barrel * n;
+			// What is in the fist goes with it. Parts of it move: the magazine wherever the
+			// other hand takes it, the bolt straight back.
+			int part = int(UV.y + 0.5);
+			p += part == 1 ? gun.xyz : part == 2 ? vec3(0.0, cos(COLOR.a), sin(COLOR.a)) * gun.w : vec3(0.0);
+			bool shown = held > 0.5 && (part != 1 || gun.y > -5.0);
+			p = shown ? wrist + palm * p : at_hips;
+			n = palm * n;
+			COLOR.a = 1.0;
 		} else {
 			// Fingers curl towards the palm, first at the knuckles.
-			float fist = clamp(max(mix(0.28, 0.42, run * moving), max(held * 0.8, limb == 2 ? more.y : more.z)), 0.0, 1.0) * min(UV2.y * 3.0, 1.0);
+			float fist = clamp(max(mix(0.28, 0.42, run * moving), limb == 2 ? more.y : more.z), 0.0, 1.0) * min(UV2.y * 3.0, 1.0);
 			if (UV2.y > 0.0) {
 				mat3 curl = about_z(-side * fist * 1.45 * smoothstep(0.0, 0.5, UV2.y));
 				mat3 tip = about_z(-side * fist * 1.7 * smoothstep(0.4, 1.0, UV2.y));
@@ -253,8 +266,10 @@ void vertex() {
 			}
 			vec3 a = one * (p - rest - vec3(0.0, 1.44, 0.0)) + from;
 			vec3 b = two * (p - rest - vec3(0.0, 1.155, 0.0)) + mid;
-			p = mix(a, b, UV.y);
-			n = mix(one * n, two * n, UV.y);
+			vec3 c = palm * (p - rest - vec3(0.0, 0.895, 0.0)) + wrist;
+			float end = 1.0 - smoothstep(0.880, 0.925, spot.y);
+			p = mix(mix(a, b, UV.y), c, end);
+			n = mix(mix(one * n, two * n, UV.y), palm * n, end);
 		}
 	} else {
 		float up = limb == 1 ? 1.0 : smoothstep(0.97, 1.24, p.y);
@@ -267,7 +282,10 @@ void vertex() {
 		vec3 m = mix(low * n, high * n, up);
 		if (limb == 1) {
 			// The head looks where they look and does not go along with the shoulders.
-			mat3 look = about_y(chest.y * 0.35 + sway * 0.25) * about_x(pose.z * 0.55 * (1.0 - swims) - chest.x * 0.35 - chest.w + swims * 0.5) * about_z(chest.z * 0.4 + side_on * 0.12);
+			mat3 look = about_y(chest.y * 0.35 + sway * 0.25) * about_x(pose.z * 0.55 * (1.0 - swims) - chest.x * 0.35 - chest.w + swims * 0.5) * about_z(chest.z * 0.4);
+			if (limp) {
+				look = turned_by(turn_r);
+			}
 			q = mix(q, neck + look * (p - NECK), UV.y);
 			m = mix(m, look * n, UV.y);
 		}
@@ -275,7 +293,7 @@ void vertex() {
 		n = m;
 	}
 	// Swimming one lies flat in the water.
-	if (swims > 0.0) {
+	if (swims > 0.0 && !limp) {
 		mat3 lies = about_x(-1.36 * swims);
 		p = PELVIS + lies * (p - PELVIS);
 		n = lies * n;

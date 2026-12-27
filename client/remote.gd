@@ -23,6 +23,7 @@ class Sample:
 	var vel := Vector3.ZERO
 	var yaw := 0.0
 	var pitch := 0.0
+	var down := false ## knocked over
 	var steer := 0.0
 	var rot := Quaternion.IDENTITY
 	var lies := false ## `rot` says how it lies; otherwise it stands as the road does
@@ -52,7 +53,9 @@ class Sample:
 				else:
 					s.pos = Protocol.get_pos(r)
 					s.yaw = r.get_u8() / 256.0 * TAU
-					s.pitch = r.get_8() / 80.0
+					var up := r.get_8()
+					s.down = up == Protocol.LIES
+					s.pitch = up / 80.0 if not s.down else 0.0
 					var vx := r.get_8() / 10.0
 					s.vel = Vector3(vx, 0, r.get_8() / 10.0)
 			Protocol.CAR:
@@ -112,8 +115,16 @@ var _way := 0.0 ## where the legs go, seen from the chest
 var _rise := 0.0 ## of the ground ahead
 var _was := Vector3.INF
 var _aloft := 0.0
-var _aims := 0.0
+var doll: Ragdoll ## while nobody holds them up
 var _fallen := 0.0
+var _stood_there := false ## and was seen doing so
+var _went := Vector3.ZERO ## how fast, before that happened
+var _push := Vector3.ZERO ## what knocked them over, how high up, and when one heard of it
+var _push_high := 0.5
+var _push_at := -10000
+var _rises := 0.0
+var _doll_of := 0
+var _pushed := false
 var _swims := 0.0
 var _left := -10000 ## when the driver of a car lost it
 var _in := -1 ## the car they were in when last drawn
@@ -129,6 +140,9 @@ var _plain := false
 var smoke_due := 0.0
 var glass := 0 ## the windows that are broken, as far as one has seen it happen
 var folk := 0 ## which seats are taken
+var loads := -1.0 ## how far they are with loading their weapon, or below 0
+var empty := false ## there was nothing left in it when they began
+var _shown := 0 ## the weapon in the mesh
 var wears := Color.WHITE
 var skin := Color.WHITE
 
@@ -273,6 +287,7 @@ func _tell(what: StringName, value: Variant) -> void:
 
 
 func free_node() -> void:
+	_no_doll()
 	if node != null:
 		node.queue_free()
 		node = null
@@ -307,17 +322,91 @@ func draw(plan: Island, delta: float, from: Vector3) -> void:
 		node.layers = WorldView.FAR_LAYER if far_sun else WorldView.NEAR_LAYER
 	match kind:
 		Protocol.PERSON:
-			_draw_person(delta, from)
+			_draw_person(plan, delta, from)
 		Protocol.CAR:
 			_draw_car(plan, delta, from)
 		_:
 			node.position = last.pos
 
 
-func _draw_person(delta: float, from: Vector3) -> void:
+## What has knocked them over, dead or alive.
+func fell(how: Vector3, high: float) -> void:
+	_push = how
+	_push_high = high
+	_push_at = Time.get_ticks_msec()
+	if doll != null and doll.age < 0.3 and not _pushed:
+		_pushed = true
+		doll.push(how, high)
+
+
+func _no_doll() -> void:
+	if doll != null:
+		doll.let_go()
+		doll = null
+		moves.on_foot(0.0, 1.0, false, false)
+		_tell_moves()
+
+
+## Draws them as they lie there, or get up again. False if they stand, or are too far off
+## for anybody to see how they fall.
+func _lies(plan: Island, delta: float, off: float) -> bool:
+	var up := alive()
+	var is_down := not up or last.down
+	if doll != null and (last.spawns != _doll_of or _swims > 0.0 and up):
+		_no_doll()
+	if is_down and doll == null and _fallen == 0.0 and _stood_there:
+		if off > 80.0 or Ragdoll.awake >= Ragdoll.MOST[Settings.detail]:
+			return false
+		var now := Time.get_ticks_msec()
+		_pushed = now - _push_at < 400
+		if up and not _pushed: # the same as one sees it
+			var thrown := vel if eid == 0 else last.vel + Vector3(0, 2.5, 0)
+			_push = thrown - _went
+			_push_high = 0.3
+			_pushed = true
+		var stride := (1.16 + 0.357 * _pace) / _tall if _pace > 1.0 else 0.0
+		doll = Ragdoll.new(Transform3D(Basis(Vector3.UP, yaw), pos), _tall, _went, stride, _phase)
+		if moves.hand_l.w > 0.6:
+			doll.put(Ragdoll.HAND_L, node.transform * Vector3(moves.hand_l.x, moves.hand_l.y, moves.hand_l.z))
+		if moves.hand_r.w > 0.6:
+			doll.put(Ragdoll.HAND_R, node.transform * Vector3(moves.hand_r.x, moves.hand_r.y, moves.hand_r.z))
+		if _pushed:
+			doll.push(_push, _push_high)
+		_doll_of = last.spawns
+		_rises = 0.0
+	if doll == null:
+		return false
+	if is_down:
+		_rises = 0.0
+		doll.step(plan, delta, pos if up else Vector3.INF)
+	else:
+		_rises += delta / FootMotor.GETS_UP
+		if _rises >= 1.0:
+			_no_doll()
+			_was = Vector3.INF
+			return false
+		doll.get_up(Transform3D(Basis(Vector3.UP, yaw), pos), _rises)
+	_shape(off)
+	node.transform = doll.node_at
+	_tell(&"pose", Vector4(3.0, 0, 0, 0))
+	_tell(&"gait", Vector4.ZERO)
+	_tell(&"hips", Vector4.ZERO)
+	_tell(&"chest", Vector4.ZERO)
+	_tell(&"hand_l", doll.hand_l)
+	_tell(&"hand_r", doll.hand_r)
+	_tell(&"foot_l", doll.foot_l)
+	_tell(&"foot_r", doll.foot_r)
+	_tell(&"turn_l", doll.chest)
+	_tell(&"turn_r", doll.head)
+	return true
+
+
+func _draw_person(plan: Island, delta: float, from: Vector3) -> void:
 	var up := alive()
 	if last.car != _in or last.car != 0 and moves.car == null:
 		_change_over(up)
+	elif moves.car != null and not moves._leaves and moves.seat != last.seat:
+		moves.slide(last.seat)
 	_in = last.car
 	_in_seat = last.seat
 	if moves.car != null:
@@ -326,8 +415,18 @@ func _draw_person(delta: float, from: Vector3) -> void:
 		moves.car = null
 	node.visible = last.car == 0
 	if not node.visible:
+		_no_doll()
 		return
-	_shape(pos.distance_to(from))
+	if _lies(plan, delta, pos.distance_to(from)):
+		_stood_there = up
+		return
+	if up and not last.down:
+		_stood_there = true
+		_went = vel
+	elif not _stood_there: # they have been lying there for a while
+		_fallen = 1.0
+	up = up and not last.down
+	_shape(pos.distance_to(from), moves.hold.weapon if up and _swims < 0.5 and not moves.hold.hidden() else WeaponDB.FISTS)
 	var flat := Vector2(vel.x, vel.z)
 	var speed := flat.length() if up else 0.0
 	_pace = move_toward(_pace, speed, delta * 22.0)
@@ -340,10 +439,19 @@ func _draw_person(delta: float, from: Vector3) -> void:
 	_way = lerpf(_way, clampf(way, -1.3, 1.3), 1.0 - exp(-12.0 * delta))
 	_climb(delta, speed, back)
 	_swims = move_toward(_swims, 1.0 if last.flags & Protocol.P_SWIMS else 0.0, delta * 3.0)
-	_aims = move_toward(_aims, 1.0 if up and last.flags & Protocol.P_AIMS and last.slot > 0 else 0.0, delta * 8.0)
 	_fallen = move_toward(_fallen, 0.0 if up else 1.0, delta * (1.9 if not up else 100.0))
-	if up and (not moves.idle() or flies or _aloft > 0.0 or last.flags & Protocol.P_AIMS and last.slot == 0):
-		moves.on_foot(delta, 1.0 - smoothstep(0.3, 1.6, _pace), last.slot == 0 and last.flags & Protocol.P_AIMS != 0 and _swims == 0.0, (flies or _aloft > 0.0) and _swims == 0.0)
+	var dry := up and last.flags & Protocol.P_SWIMS == 0 and _swims == 0.0
+	var has := last.slot if dry else WeaponDB.FISTS
+	var aims := dry and last.flags & Protocol.P_AIMS != 0
+	var holds := has != WeaponDB.FISTS or not moves.hold.idle()
+	if up and (not moves.idle() or flies or _aloft > 0.0 or aims or holds):
+		var in_air := (flies or _aloft > 0.0) and dry
+		var stands := 1.0 - smoothstep(0.3, 1.6, _pace)
+		moves.on_foot(delta, stands, aims and not holds, in_air)
+		if holds:
+			if eid != 0:
+				_guess_loading(delta)
+			moves.hold.step(moves, delta, has, aims, pitch, loads if dry else -1.0, empty, 0.0 if in_air else stands, smoothstep(2.3, 3.6, _pace))
 		_tell_moves()
 	elif moves.hips != Vector4.ZERO or moves.hand_l != Vector4.ZERO or moves.foot_l != Vector4.ZERO or moves.hand_r != Vector4.ZERO:
 		moves.on_foot(0.0, 1.0, false, false)
@@ -354,12 +462,30 @@ func _draw_person(delta: float, from: Vector3) -> void:
 	_tell(&"pose", Vector4(_fallen * (1.0 if (eid + last.spawns) % 3 > 0 else -1.0), _swims, pitch, _way))
 
 
-## The mesh for near by, or the plain one.
-func _shape(off: float) -> void:
+## All one is told of others is that they load. How far they are goes by the clock.
+func _guess_loading(delta: float) -> void:
+	if last.flags & Protocol.P_LOADS == 0 or WeaponDB.RELOAD[last.slot] == 0.0:
+		loads = -1.0
+		return
+	loads = maxf(loads, 0.0) + delta / WeaponDB.RELOAD[last.slot]
+	loads = fmod(loads, 1.0) if WeaponDB.SINGLY[last.slot] else minf(loads, 0.999)
+
+
+## Where the barrel of what they hold ends.
+func muzzle() -> Vector3:
+	if node == null or not node.visible or moves.hold.weapon == WeaponDB.FISTS:
+		return pos + Vector3(0, FootMotor.EYE - 0.15, 0) + Vector3.FORWARD.rotated(Vector3.UP, yaw) * 0.6
+	return node.transform * moves.hold.muzzle
+
+
+## The mesh for near by, or the plain one, with what is in their hand.
+func _shape(off: float, weapon := WeaponDB.FISTS) -> void:
 	var far: float = PLAIN_FROM[Settings.detail]
-	if _plain != (off > far * (0.9 if _plain else 1.0)):
-		_plain = not _plain
-		node.mesh = BodyKit.mesh(_body, _plain)
+	var plain := off > far * (0.9 if _plain else 1.0)
+	if plain != _plain or weapon != _shown:
+		_plain = plain
+		_shown = weapon
+		node.mesh = BodyKit.mesh(_body, _plain, _shown)
 
 
 ## How far a stride goes at a speed: the faster the longer. The foot on the ground stays
@@ -376,7 +502,7 @@ func _walk(delta: float, speed: float, sign_ := 1.0) -> void:
 		steps += 1
 	if absf(_phase) > 512.0:
 		_phase = fposmod(_phase, 1.0)
-	_tell(&"gait", Vector4(fposmod(_phase, 1.0), stride, run, last.slot + 0.99 * _aims if _fallen == 0.0 and _swims < 0.5 else 0.0))
+	_tell(&"gait", Vector4(fposmod(_phase, 1.0), stride, run, 1.0 if _shown != WeaponDB.FISTS else 0.0))
 
 
 ## How the ground rises, from where they have been; and whether they are in the air.
@@ -402,6 +528,9 @@ func _tell_moves() -> void:
 	_tell(&"foot_r", moves.foot_r)
 	_tell(&"hips", moves.hips)
 	_tell(&"chest", moves.chest)
+	_tell(&"turn_l", moves.turn_l)
+	_tell(&"turn_r", moves.turn_r)
+	_tell(&"gun", moves.gun)
 	_tell(&"more", Vector4(snappedf(_rise, 0.01), moves.fists.x, moves.fists.y, fmod(look * 0.618, 1.0)))
 
 
@@ -456,12 +585,8 @@ func _ride(delta: float, from: Vector3) -> bool:
 	_was = Vector3.INF
 	_rise = 0.0
 	_way = 0.0
-	_aims = 0.0
 	_swims = 0.0
-	var slot := last.slot
-	last.slot = 0
 	_walk(delta, moves.walks)
-	last.slot = slot
 	_tell(&"pose", Vector4.ZERO)
 	return true
 

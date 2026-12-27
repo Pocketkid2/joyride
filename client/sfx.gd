@@ -1,8 +1,8 @@
 class_name Sfx
 extends Node3D
-## Every sound. Most are worked out in code when the game starts; horns, sirens, tyres,
-## crashes, steps and glass are recordings of the real thing, all given to the public domain
-## (see client/sounds/CREDITS.md).
+## Every sound. A few are worked out in code when the game starts; guns, blasts, horns,
+## sirens, tyres, crashes, steps and glass are recordings of the real thing, all given to
+## the public domain (see client/sounds/CREDITS.md).
 
 const RATE := 22050
 const SIRENS: Array[String] = ["siren_1", "siren_2"]
@@ -14,6 +14,15 @@ const BIG := 1.6
 ## Crashes from light to heavy, and from how many m/s on each is heard: 8, 18 and 34 mph.
 const CRASHES: Array[String] = ["crash_1", "crash_2", "crash_3"]
 const CRASH_FROM: Array[float] = [3.5, 8.0, 15.0]
+## What each weapon sounds like. One of them at a time, never the same twice in a row.
+const SHOTS: Array[Array] = [["punch"], ["shot_pistol_1", "shot_pistol_2", "shot_pistol_3"], ["shot_smg_1", "shot_smg_2", "shot_smg_3"], ["shot_shotgun_1", "shot_shotgun_2"],
+		["swish"], ["swish"], ["shot_revolver_1", "shot_revolver_2"], ["shot_rifle_1", "shot_rifle_2"], ["shot_hunting_1", "shot_hunting_2"],
+		["swish"], ["shot_rocket_1", "shot_rocket_2"], ["shot_machine_1", "shot_machine_2", "shot_machine_3"]]
+const BLASTS: Array[String] = ["blast_1", "blast_2", "blast_3"]
+const FAR_BLASTS: Array[String] = ["blast_far_1", "blast_far_2"]
+const BOUNCES: Array[String] = ["bounce_1", "bounce_2", "bounce_3"]
+const THUDS: Array[String] = ["thud_1", "thud_2", "thud_3"] ## a body comes down
+const HANDS: Array[String] = ["mag_out", "mag_in", "rack", "pump", "cylinder", "rounds", "shell", "mag_out_heavy", "mag_in_heavy", "bolt_heavy"] ## what loading sounds like
 const STEPS: Array[String] = ["step_asphalt", "step_concrete", "step_grass"] ## each has several, numbered
 ## What the menus call the choices. The first is a mix, and what the game comes with.
 const SIREN_NAMES: Array[String] = ["Both, by car", "Wail", "Lower wail"]
@@ -42,11 +51,16 @@ var _rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
 	_rng.seed = 3
-	_make("tern", 0.32, func(t: float) -> float: return _noise() * exp(-t * 26.0) * 0.9 + sin(TAU * 95.0 * t * exp(-t * 5.0)) * exp(-t * 17.0) * 0.8)
-	_make("rook", 0.2, func(t: float) -> float: return _noise() * exp(-t * 38.0) * 0.8 + sin(TAU * 125.0 * t * exp(-t * 6.0)) * exp(-t * 26.0) * 0.6)
-	_make("breaker", 0.6, func(t: float) -> float: return _noise() * exp(-t * 11.0) * 0.95 + sin(TAU * 62.0 * t * exp(-t * 4.0)) * exp(-t * 9.0))
+	_make("swish", 0.24, func(t: float) -> float: return _low(0.10 + 0.5 * sin(PI * t / 0.24)) * pow(sin(PI * t / 0.24), 2.0) * 0.8)
+	_make("shells", 0.5, func(t: float) -> float:
+		var s := 0.0
+		for k in 6: # brass on the ground
+			var from := 0.02 + k * 0.045 + (k % 3) * 0.017
+			if t > from:
+				s += sin(TAU * (3900.0 + 640.0 * (k * 7 % 5)) * (t - from)) * exp(-(t - from) * 60.0) * 0.22
+		return s)
+	_make("empty", 0.05, func(t: float) -> float: return (_noise() * 0.3 + sin(TAU * 2100.0 * t)) * exp(-t * 130.0) * 0.5)
 	_make("punch", 0.14, func(t: float) -> float: return (_noise() * 0.4 + sin(TAU * 110.0 * t)) * exp(-t * 34.0) * 0.8)
-	_make("boom", 2.0, func(t: float) -> float: return _low(0.12) * exp(-t * 2.2) * 2.6 + sin(TAU * 42.0 * t * exp(-t * 0.8)) * exp(-t * 3.0) * 0.8)
 	_make("door", 0.2, func(t: float) -> float: return (_noise() * 0.35 + sin(TAU * 88.0 * t)) * exp(-t * 30.0) * 0.8)
 	_make("click", 0.05, func(t: float) -> float: return sin(TAU * 1500.0 * t) * exp(-t * 90.0) * 0.5)
 	_make("hit", 0.07, func(t: float) -> float: return sin(TAU * 880.0 * t) * exp(-t * 55.0) * 0.5)
@@ -54,8 +68,10 @@ func _ready() -> void:
 	_make("bad", 0.6, func(t: float) -> float: return (sin(TAU * 220.0 * t) * exp(-t * 6.0) + (sin(TAU * 174.6 * (t - 0.14)) * exp(-(t - 0.14) * 5.0) if t > 0.14 else 0.0)) * 0.32)
 	for n: int in [1, 2, 3]:
 		_sounds["glass_%d" % n] = recorded("glass_%d" % n)
-	for file in CRASHES:
-		_sounds[file] = recorded(file)
+	for list: Array in SHOTS + [CRASHES, BLASTS, FAR_BLASTS, BOUNCES, THUDS, HANDS]:
+		for file: String in list:
+			if not _sounds.has(file):
+				_sounds[file] = recorded(file)
 	for kind in STEPS:
 		_steps[kind] = steps_of(kind)
 		for file: String in _steps[kind]:
@@ -66,10 +82,9 @@ func _ready() -> void:
 			s += sin(TAU * 44.0 * h * t + h * h * 0.7) / h * (1.0 if h % 2 == 0 else 0.6)
 		return s * 0.4 + _low(0.3) * 0.12, true)
 	_make("rain", 1.5, func(_t: float) -> float: return _low(0.5) * 0.35, true)
-	for k in 20:
+	for k in 32:
 		var p := AudioStreamPlayer3D.new()
 		p.unit_size = 9.0
-		p.max_distance = 260.0
 		add_child(p)
 		_pool.append(p)
 	for k in 5:
@@ -130,14 +145,47 @@ func _far_one(size: float, reach: float) -> AudioStreamPlayer3D:
 	return p
 
 
-func at(called: String, where: Vector3, db := 0.0, pitch := 1.0) -> void:
+## `far` makes it carry so many times further than what is heard across a street.
+func at(called: String, where: Vector3, db := 0.0, pitch := 1.0, far := 1.0) -> void:
 	var p := _pool[_next]
 	_next = (_next + 1) % _pool.size()
 	p.stream = _sounds[called]
 	p.position = where
 	p.volume_db = db
+	p.unit_size = 9.0 * far
+	p.max_distance = 260.0 * far
 	p.pitch_scale = pitch * randf_range(0.95, 1.05)
 	p.play()
+
+
+## A weapon goes off, or cuts the air.
+func shot(weapon: int, where: Vector3, db := 0.0) -> void:
+	var how := WeaponDB.HOW[weapon]
+	if how == WeaponDB.BULLET or how == WeaponDB.LAUNCHED:
+		at(_another(SHOTS[weapon]), where, db - 1.0, 1.0, 1.7)
+	else:
+		at(SHOTS[weapon][0], where, db - 6.0, 0.8 if weapon == WeaponDB.BAT else 1.2 if weapon == WeaponDB.KNIFE else 1.0)
+
+
+## Something goes off. From far away one hears a rumble, and later.
+func blast(where: Vector3, big: bool, off: float) -> void:
+	if off > 140.0:
+		get_tree().create_timer(minf(off / 340.0, 2.0)).timeout.connect(func() -> void: at(_another(FAR_BLASTS), where, 2.0, 0.92 if big else 1.0, 5.0))
+	else:
+		at(_another(BLASTS), where, 7.0 if big else 4.0, 0.88 if big else 1.0, 2.5)
+
+
+## What is heard of a hand at work, of something that bounces, or of a body that comes down.
+func handle(what: String, where: Vector3, mine: bool) -> void:
+	at(what, where, -9.0 if mine else -12.0)
+
+
+func bounce(where: Vector3, how: float) -> void:
+	at(_another(BOUNCES), where, clampf(remap(how, 1.0, 12.0, -18.0, -2.0), -18.0, -2.0))
+
+
+func thud(where: Vector3, how: float) -> void:
+	at(_another(THUDS), where, clampf(remap(how, 1.5, 9.0, -16.0, 0.0), -16.0, 0.0))
 
 
 ## All the recordings there are of one kind of step.
@@ -149,7 +197,7 @@ static func steps_of(kind: String) -> Array[String]:
 
 
 ## Any of them but the one before: the same twice in a row sounds like a machine.
-func _another(of: Array[String]) -> String:
+func _another(of: Array) -> String:
 	var k := randi() % of.size()
 	if of[k] == _last_one:
 		k = (k + 1) % of.size()

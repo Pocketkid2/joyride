@@ -23,6 +23,8 @@ var last_hit_by: ServerPlayer = null
 var touched := false ## a player has driven it
 
 var _was_glass := 0
+var _past_vel := PackedVector3Array() ## see Ent.seen_at
+var _seen := CarState.new()
 var _was_health := 100.0
 
 # --- in traffic
@@ -45,6 +47,7 @@ var cmd: InputCmd = null
 func _init() -> void:
 	super()
 	kind = Protocol.CAR
+	_past_vel.resize(PAST)
 
 
 func describe() -> void:
@@ -71,6 +74,31 @@ func rests(turn: int) -> bool:
 	return same > 3 and (turn + eid) % 16 != 0
 
 
+func refresh(tick: int, scratch: StreamPeerBuffer) -> void:
+	super(tick, scratch)
+	_past_vel[(tick / NetConfig.SNAPSHOT_INTERVAL) % PAST] = st.vel
+
+
+## The car as somebody saw it who was drawing `tick`: for people on foot, who can only get
+## out of the way of what they see. The same one is given again and again.
+func as_seen(tick: float) -> CarState:
+	if tick < 0.0 or st.vel == Vector3.ZERO and same > PAST:
+		return st
+	var s := seen_at(tick)
+	_seen.model = st.model
+	_seen.dead = st.dead
+	_seen.pos = Vector3(s.x, s.y, s.z)
+	if mode == LANE:
+		_seen.face(s.w)
+	else:
+		_seen.lie(st.rot if absf(angle_difference(st.yaw, s.w)) < 0.02 else Quaternion(Vector3.UP, s.w))
+	var step := NetConfig.SNAPSHOT_INTERVAL
+	var i := int(tick) / step % PAST
+	_seen.vel = _past_vel[i].lerp(_past_vel[(i + 1) % PAST], fposmod(tick, step) / step)
+	_seen.vel.y = 0.0
+	return _seen
+
+
 ## In traffic a car only follows its lane. This sets it on its four wheels, to go on by itself.
 func stand_on(plan: Island) -> void:
 	st.lie(Quaternion(CarMotor.stand(plan, st.pos, st.yaw, st.model)))
@@ -88,11 +116,14 @@ func lit() -> bool:
 	return dark > 0.1 + 0.8 * fmod(eid * 0.618, 1.0) * float(mode == LANE) if lights == AUTO else lights == ON
 
 
-func free_seat() -> int:
-	for k in CarDB.SEATS[st.model]:
+## The seat somebody gets who stands there, or -1. Whoever sits at the wheel of a car in
+## traffic does not count: they get out.
+func seat_from(at: Vector3) -> int:
+	var free := 0
+	for k in 4:
 		if riders[k] == null:
-			return k
-	return -1
+			free |= 1 << k
+	return CarMotor.seat_from(st, at, free)
 
 
 func pack(w: StreamPeerBuffer) -> void:

@@ -19,6 +19,9 @@ const JUMP := 6.2
 const STEP := 0.5
 const CLIMB := 2.35 ## the highest edge one gets up to
 const FLOAT := 1.15 ## how deep the feet are when swimming
+const DOWN := 1.9 ## seconds one lies there after having been knocked over
+const GETS_UP := 0.8 ## and how many of them go into getting up
+const SLIDES := 8.0 ## how fast somebody who lies on the ground slows down, in m/s each second
 
 
 static func step(st: ActorState, cmd: InputCmd, plan: Island, dt: float) -> void:
@@ -26,7 +29,7 @@ static func step(st: ActorState, cmd: InputCmd, plan: Island, dt: float) -> void
 	if wish.length_squared() > 1.0:
 		wish = wish.normalized()
 	wish = wish.rotated(Vector3.UP, cmd.yaw)
-	var aims := cmd.buttons & (InputCmd.AIM | InputCmd.FIRE) != 0
+	var aims := cmd.buttons & (InputCmd.AIM | InputCmd.FIRE) != 0 or st.wind > 0.0
 	var speed := RUN
 	if st.swims:
 		speed = SWIM
@@ -36,7 +39,10 @@ static func step(st: ActorState, cmd: InputCmd, plan: Island, dt: float) -> void
 		speed = SPRINT
 	var goal := wish * speed
 	var flat := Vector3(st.vel.x, 0.0, st.vel.z)
-	flat = flat.move_toward(goal, (ACCEL if st.grounded else AIR_ACCEL) * dt)
+	var gives := ACCEL if st.grounded else AIR_ACCEL
+	if st.down > 0.0:
+		gives = SLIDES if st.grounded else 0.0
+	flat = flat.move_toward(goal, gives * dt)
 
 	st.pitch = cmd.pitch
 	if aims:
@@ -81,7 +87,7 @@ static func step(st: ActorState, cmd: InputCmd, plan: Island, dt: float) -> void
 			under = plan.ground(out.x, out.y, eye)
 	if absf(out.x - x) + absf(out.y - z) > 0.001:
 		flat = Vector3(out.x - st.pos.x, 0.0, out.y - st.pos.z) / dt
-		if flat.length() > speed:
+		if flat.length() > speed and st.down <= 0.0:
 			flat = flat.normalized() * speed
 
 	var floor_y := maxf(under.x, plan.top_under(out.x, out.y, RADIUS * 0.8, st.pos.y + STEP))

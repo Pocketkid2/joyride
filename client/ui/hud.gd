@@ -11,6 +11,7 @@ var _menu: PauseMenu
 var _shop: PanelContainer
 var _shop_list: VBoxContainer
 var _line: LineEdit
+var wheel: WeaponWheel
 var _notes: Array = [] ## [text, colour, seconds left]
 var _chat: Array = []
 var _hit := 0.0
@@ -66,6 +67,9 @@ func start() -> void:
 			client.say(text)
 		_stop_typing())
 	_face.add_child(_line)
+	wheel = WeaponWheel.new()
+	wheel.client = client
+	_face.add_child(wheel)
 	add_child(_menu) # over everything else
 
 
@@ -85,12 +89,21 @@ func _fill_shop(kind: int) -> void:
 		c.queue_free()
 	_shop_list.add_child(UiKit.label(Stores.NAMES[kind], 24, UiKit.AMBER))
 	var list: Array = Stores.GOODS[kind]
+	var into: Container = _shop_list
+	if list.size() > 7:
+		into = GridContainer.new()
+		(into as GridContainer).columns = 2
+		into.add_theme_constant_override("h_separation", 7)
+		into.add_theme_constant_override("v_separation", 7)
+		_shop_list.add_child(into)
 	for k in list.size():
 		var g: Array = list[k]
 		var words := "%s   —   %s" % [g[0], Money.text(g[1])]
 		if g[4] > 0:
 			words += "   +%d health" % g[4]
-		_shop_list.add_child(UiKit.button(words, func() -> void: client.buy(Stores.code(kind, k))))
+		var b := UiKit.button(words, func() -> void: client.buy(Stores.code(kind, k)))
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		into.add_child(b)
 	_shop_list.add_child(UiKit.button("Done", toggle_shop))
 
 
@@ -159,6 +172,8 @@ func _start_typing() -> void:
 
 
 func _pad(event: InputEventJoypadButton) -> void:
+	if wheel.visible:
+		return
 	if _menu.visible:
 		if _menu.press(event):
 			get_viewport().set_input_as_handled()
@@ -222,9 +237,10 @@ func _input(event: InputEvent) -> void:
 			if not client.paused:
 				_start_typing()
 				get_viewport().set_input_as_handled()
-		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5:
-			if _shop.visible:
-				client.buy(key.physical_keycode - KEY_1)
+		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9:
+			var k := key.physical_keycode - KEY_1
+			if _shop.visible and shop_near() >= 0 and k < Stores.GOODS[shop_near()].size():
+				client.buy(Stores.code(shop_near(), k))
 
 
 # ------------------------------------------------------------ what the client reports
@@ -292,6 +308,9 @@ func _draw_face() -> void:
 		return
 	var st := client.state
 	var mid := size * 0.5
+	_map.visible = not client.scoped
+	if client.scoped:
+		_draw_scope(size, mid)
 	if _red > 0.0:
 		for k in 5:
 			_face.draw_rect(Rect2(Vector2.ONE * k * 14.0, size - Vector2.ONE * k * 28.0), Color(0.75, 0.12, 0.08, _red * (0.4 - k * 0.07)), false, 14.0)
@@ -309,8 +328,8 @@ func _draw_face() -> void:
 	var share := st.health / 100.0
 	_face.draw_rect(Rect2(32, y + 34, 246 * share, 9), Color("7fc4a4") if share > 0.35 else UiKit.RED)
 	_text(Vector2(32, y + 24), WeaponDB.NAMES[st.slot] if st.car == 0 or st.seat != 0 else CarDB.NAMES[client.car.model] if client.car != null else "", 18, UiKit.PAPER)
-	if st.slot != WeaponDB.FISTS and (st.car == 0 or st.seat != 0):
-		var ammo := "reloading" if st.reload_left > 0.0 else "%d / %d" % [st.mag[st.slot], st.spare[st.slot]]
+	if WeaponDB.eats(st.slot) and (st.car == 0 or st.seat != 0):
+		var ammo := "reloading" if st.reload_left > 0.0 and not WeaponDB.SINGLY[st.slot] and st.slot != WeaponDB.GRENADE else WeaponWheel._rounds(st, st.slot)
 		_text(Vector2(32, y + 24), ammo, 18, UiKit.AMBER, HORIZONTAL_ALIGNMENT_RIGHT, 246)
 
 	# The job. All that stands at the top makes room for the stats bar.
@@ -336,11 +355,8 @@ func _draw_face() -> void:
 		_text(Vector2(size.x - 320, y2 + 47.0), ("+" if _change > 0 else "−") + Money.text(absi(_change)), 18, Color(Color("a9dba0") if _change > 0 else UiKit.RED, minf(_change_left, 1.0)), HORIZONTAL_ALIGNMENT_RIGHT, 300)
 
 	# The crosshair.
-	if (st.car == 0 or st.seat != 0) and st.alive and st.slot != WeaponDB.FISTS:
-		var gap := 5.0 if st.held & InputCmd.AIM else 11.0
-		for d: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
-			_face.draw_line(mid + d * gap, mid + d * (gap + 7.0), Color(0, 0, 0, 0.5), 4.0)
-			_face.draw_line(mid + d * gap, mid + d * (gap + 7.0), Color(1, 1, 1, 0.9), 2.0)
+	if not client.scoped and (st.car == 0 or st.seat != 0) and st.alive and WeaponDB.HOW[st.slot] != WeaponDB.BLOW and not wheel.visible:
+		_draw_cross(mid, st)
 	if _hit > 0.0:
 		for d: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
 			_face.draw_line(mid + d * 9.0, mid + d * 17.0, UiKit.RED if _hit_over else Color.WHITE, 2.5)
@@ -358,8 +374,53 @@ func _draw_face() -> void:
 		_draw_hint(Vector2(mid.x, size.y - 110), Pad.key(hint[0]), hint[1])
 	if not st.alive:
 		_text(Vector2(0, mid.y - 20), "Somebody fetches you from the hospital …", 28, UiKit.PAPER, HORIZONTAL_ALIGNMENT_CENTER, size.x)
-	if (Input.is_physical_key_pressed(KEY_TAB) or Pad.down(JOY_BUTTON_DPAD_UP)) and not client.typing:
+	if (Input.is_physical_key_pressed(KEY_Z) or Pad.down(JOY_BUTTON_DPAD_UP)) and not client.typing and not client.paused:
 		_draw_board(mid)
+
+
+## Where shots go. For a grenade it is a ring, for buckshot a wider one.
+func _draw_cross(mid: Vector2, st: ActorState) -> void:
+	var aims := st.held & InputCmd.AIM != 0
+	match st.slot:
+		WeaponDB.GRENADE, WeaponDB.SHOTGUN:
+			var r := 7.0 if st.slot == WeaponDB.GRENADE else 21.0 if aims else 36.0
+			_face.draw_arc(mid, r, 0, TAU, 40, Color(0, 0, 0, 0.5), 4.0, true)
+			_face.draw_arc(mid, r, 0, TAU, 40, Color(1, 1, 1, 0.9), 2.0, true)
+			_face.draw_circle(mid, 1.6, Color(1, 1, 1, 0.9))
+			return
+		WeaponDB.ROCKET:
+			for d: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
+				var at := mid + d * 20.0
+				for layer in 2:
+					var col := Color(0, 0, 0, 0.5) if layer == 0 else Color(1, 1, 1, 0.9)
+					_face.draw_polyline(PackedVector2Array([at - Vector2(d.x * 9.0, 0), at, at - Vector2(0, d.y * 9.0)]), col, 4.0 - layer * 2.0)
+			_face.draw_circle(mid, 1.8, Color(1, 1, 1, 0.9))
+			return
+	var gap := 5.0 if aims else 11.0
+	for d: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+		_face.draw_line(mid + d * gap, mid + d * (gap + 7.0), Color(0, 0, 0, 0.5), 4.0)
+		_face.draw_line(mid + d * gap, mid + d * (gap + 7.0), Color(1, 1, 1, 0.9), 2.0)
+
+
+## Through the scope of a hunting rifle.
+func _draw_scope(size: Vector2, mid: Vector2) -> void:
+	var r := size.y * 0.44
+	var black := Color(0.01, 0.012, 0.014)
+	var ring := PackedVector2Array()
+	const N := 72
+	for half: float in [1.0, -1.0]: # what is round it, one half and the other
+		ring.clear()
+		for k in N + 1:
+			ring.append(mid + Vector2(sin(PI * k / N) * half, -cos(PI * k / N)) * r)
+		var x := mid.x + half * size.x
+		ring.append_array([Vector2(mid.x, size.y + 9.0), Vector2(x, size.y + 9.0), Vector2(x, -9.0), Vector2(mid.x, -9.0)])
+		_face.draw_colored_polygon(ring, black)
+	for k in 5:
+		_face.draw_arc(mid, r - k * 3.0, 0, TAU, 96, Color(black, 0.5 - k * 0.1), 4.0, true)
+	for d: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+		_face.draw_line(mid + d * 5.0, mid + d * r, Color(black, 0.9), 1.4, true)
+		_face.draw_line(mid + d * r * 0.42, mid + d * r, black, 4.0)
+
 
 ## The next bend of the way one is shown, over the small map.
 func _draw_bend(size: Vector2) -> void:
@@ -477,6 +538,8 @@ func _hint() -> Array:
 	if st.car != 0:
 		if st.seat == 0 and client.car != null and client.car.tipped() and not client.car.dead:
 			return ["steer", "steer left or right to roll it back over"]
+		if st.seat != 0 and client.my_car != null and client.my_car.last.flags & (Protocol.V_DRIVEN | Protocol.V_DEAD) == 0:
+			return ["wheel", "take the wheel"]
 		return []
 	if client.has_job:
 		pass
@@ -497,7 +560,20 @@ func _hint() -> Array:
 				best = r
 	if best == null or best.last.flags & (Protocol.V_DEAD | Protocol.V_SIREN) != 0 or best.vel.length() > 6.0:
 		return []
-	return ["use", "%s the %s" % ["take" if best.last.flags & Protocol.V_DRIVEN else "get into", CarDB.NAMES[best.model]]]
+	var free := 15
+	for r: Remote in client.remotes.values(): # players keep their seats, all others get out
+		if r.in_car() and r.last.car == best.eid:
+			free &= ~(1 << r.last.seat)
+	var seat := CarMotor.seat_from(best.cs, st.pos, free)
+	if seat < 0:
+		return []
+	if seat != 0:
+		return ["use", "%s of the %s" % [SEATS[seat], CarDB.NAMES[best.model]]]
+	return ["use", "%s the %s" % ["take" if best.last.flags & Protocol.V_DRIVEN else "drive", CarDB.NAMES[best.model]]]
+
+
+## What gets one into each of them.
+const SEATS: Array[String] = ["", "ride in the front", "ride in the back", "ride in the back"]
 
 
 func _draw_board(mid: Vector2) -> void:

@@ -51,7 +51,7 @@ func _run(dt: float) -> InputCmd:
 	_goal = goal
 	var off := st.pos.distance_to(goal)
 	if st.car != 0 and st.seat != 0:
-		_use(cmd)
+		cmd.move_y = 127 # over to the wheel
 		return cmd
 	if st.car != 0 and client.car != null:
 		driver.goal = goal
@@ -118,7 +118,7 @@ func _use(cmd: InputCmd) -> void:
 func _shoot() -> InputCmd:
 	var cmd := InputCmd.new()
 	var st := client.state
-	cmd.buttons = InputCmd.SLOT_0 << WeaponDB.PISTOL
+	cmd.buttons = InputCmd.PICK * (WeaponDB.PISTOL + 1)
 	if st.spare[WeaponDB.PISTOL] == 0 and st.mag[WeaponDB.PISTOL] == 0:
 		return cmd
 	var eye := PlayerSim.eye(st, null)

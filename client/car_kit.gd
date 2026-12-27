@@ -723,6 +723,26 @@ static func hip_of(m: int) -> float:
 	return clampf(roof - 0.97, 0.36, belt_of(m) + 0.02)
 
 
+## How high a car is, so far along it: 0 the front bumper, 1 the back.
+static func top_at(m: int, t: float) -> float:
+	var body := BODIES[m]
+	var high: float = body[-1][1]
+	for i in body.size() - 1:
+		if body[i + 1][0] >= t:
+			high = lerpf(body[i][1], body[i + 1][1], (t - body[i][0]) / maxf(body[i + 1][0] - body[i][0], 0.001))
+			break
+	if m == CarDB.TERN:
+		return high
+	var c := CarGlass.CABINS[m]
+	var end: float = c[3] if m not in [CarDB.BARROW, CarDB.AMBULANCE] else 1.0 # and the box behind it
+	if t <= c[0] or t >= end:
+		return high
+	var roof := CarGlass.roof_of(m)
+	if t < c[1]:
+		return maxf(high, lerpf(high, roof, (t - c[0]) / (c[1] - c[0])))
+	return roof if t < c[2] or end == 1.0 else maxf(high, lerpf(roof, high, (t - c[2]) / (c[3] - c[2])))
+
+
 ## How high the doors go, and where the floor is.
 static func belt_of(m: int) -> float:
 	var t: float = CarGlass.CABINS[m][0] if m != CarDB.TERN else 0.4

@@ -21,11 +21,12 @@ func load_into(p: ServerPlayer) -> bool:
 	if not (row is Dictionary):
 		return false
 	p.cash = clampi(int(row.get("cash", 0)), 0, 100000000)
-	p.body.st.owned = int(row.get("owned", 1)) & 15 | 1
+	p.body.st.owned = int(row.get("owned", 1)) & (1 << WeaponDB.COUNT) - 1 | 1
 	var ammo: Variant = row.get("ammo", [])
-	if ammo is Array and ammo.size() == WeaponDB.COUNT:
-		for k in WeaponDB.COUNT:
-			p.body.st.spare[k] = clampi(int(ammo[k]), 0, 999)
+	if ammo is Array: # what was stored before there were more weapons is shorter
+		for k in mini(ammo.size(), WeaponDB.COUNT):
+			if p.body.st.owned & (1 << k) and WeaponDB.eats(k):
+				p.body.st.spare[k] = clampi(int(ammo[k]), 0, 999)
 	return true
 
 

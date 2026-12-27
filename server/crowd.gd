@@ -23,7 +23,12 @@ func _init(p_game: GameServer) -> void:
 
 func step(dt: float) -> void:
 	for p in walkers:
-		if p.st.alive and not p.gone:
+		if not p.st.alive or p.gone:
+			continue
+		if p.st.down > 0.0:
+			if game.tumble(p, dt) and p.way != Person.AWAY: # and from wherever that was to the next corner
+				_go(p, p.to_corner ^ 3, p.to_corner)
+		else:
 			_walk(p, dt)
 	for k in range(walkers.size() - 1, -1, -1):
 		if walkers[k].gone:

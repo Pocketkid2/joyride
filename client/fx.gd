@@ -16,15 +16,17 @@ var _shard: ArrayMesh
 var _next := 0
 var _ball: ArrayMesh
 var _beam: BoxMesh
+var _brass: BoxMesh
 var _flash: OmniLight3D
 
 
 func _ready() -> void:
 	var k := MeshKit.new()
-	for band in 3: # a rough ball
-		var a := PI * band / 3.0
-		var b := PI * (band + 1) / 3.0
-		k.column(Transform3D(Basis.IDENTITY, Vector3(0, -cos(a), 0)), maxf(sin(a), 0.02), maxf(sin(b), 0.02), cos(a) - cos(b), 7, Color.WHITE, false)
+	k.tag1 = Vector2(1, 0)
+	for band in 5: # a rough ball
+		var a := PI * band / 5.0
+		var b := PI * (band + 1) / 5.0
+		k.column(Transform3D(Basis.IDENTITY, Vector3(0, -cos(a), 0)), maxf(sin(a), 0.02), maxf(sin(b), 0.02), cos(a) - cos(b), 9, Color.WHITE, false)
 	_ball = MeshKit.to_mesh(k.arrays(), Looks.material("fx"))
 	k = MeshKit.new()
 	k.tri(Vector3(-0.5, -0.4, 0), Vector3(0.5, -0.2, 0), Vector3(0.1, 0.6, 0), Color.WHITE)
@@ -33,6 +35,9 @@ func _ready() -> void:
 	_beam = BoxMesh.new()
 	_beam.size = Vector3(0.03, 0.03, 1.0)
 	_beam.material = Looks.material("fx")
+	_brass = BoxMesh.new()
+	_brass.size = Vector3(0.012, 0.028, 0.012)
+	_brass.material = Looks.material("fx")
 	for m in MOST:
 		var n := MeshInstance3D.new()
 		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -90,7 +95,7 @@ func _process(delta: float) -> void:
 
 
 func puff(at: Vector3, size: float, col: Color, span: float, grow: float, vel := Vector3.ZERO) -> void:
-	_put(_ball, Transform3D(Basis(Vector3.UP, randf() * TAU).scaled(Vector3.ONE * size), at), col, span, grow, vel)
+	_put(_ball, Transform3D(Basis(Vector3(randf(), randf(), randf()).normalized(), randf() * TAU).scaled(Vector3.ONE * size * 1.25), at), col, span, grow * 1.25, vel)
 
 
 func tracer(from: Vector3, to: Vector3) -> void:
@@ -101,8 +106,9 @@ func tracer(from: Vector3, to: Vector3) -> void:
 		_put(_beam, Transform3D(b.scaled_local(Vector3(1, 1, len)), (from + to) * 0.5), Color(1.0, 0.86, 0.55, 0.5), 0.07)
 
 
-func shot(from: Vector3, light := true) -> void:
-	puff(from, 0.09, Color(1.0, 0.8, 0.4, 0.95), 0.05, 1.5)
+func shot(from: Vector3, light := true, size := 1.0) -> void:
+	puff(from, 0.10 * size, Color(1.0, 0.85, 0.5, 1.0), 0.05, 1.6 * size)
+	puff(from, 0.06 * size, Color(0.75, 0.75, 0.74, 0.34), 0.5, 0.4 * size, Vector3(0, 0.5, 0))
 	if light:
 		_flash.position = from
 		_flash.light_energy = 2.4
@@ -110,6 +116,17 @@ func shot(from: Vector3, light := true) -> void:
 
 func hit(at: Vector3) -> void:
 	puff(at, 0.07, Color(0.72, 0.7, 0.65, 0.75), 0.35, 0.6, Vector3(0, 0.7, 0))
+
+
+## The empty case of a round, thrown out to the side.
+func case(at: Vector3, vel: Vector3, red := false) -> void:
+	_put(_brass, Transform3D(Basis(Vector3(randf(), randf(), randf()).normalized(), randf() * TAU).scaled_local(Vector3(1, 1, 1) * (1.7 if red else 1.0)), at), Color(0.55, 0.1, 0.08) if red else Color(0.80, 0.62, 0.28), 0.8, 0.0, vel, 9.8)
+
+
+## What a rocket leaves behind it.
+func trail(at: Vector3, vel: Vector3) -> void:
+	puff(at, 0.11, Color(1.0, 0.72, 0.3, 0.9), 0.07, 0.6)
+	puff(at, 0.16, Color(0.8, 0.8, 0.79, 0.6), 1.1, 0.6, vel * -0.02 + Vector3(randfn(0, 0.2), 0.25, randfn(0, 0.2)))
 
 
 ## A window that bursts: `p` are its four corners.
@@ -124,12 +141,18 @@ func glass(p: PackedVector3Array, vel := Vector3.ZERO) -> void:
 		_put(_shard, Transform3D(b, at), Color(0.75, 0.88, 0.92, 0.75), randf_range(0.5, 0.95), 0.0, vel * 0.7 + out * randf_range(-1.6, 1.6) + Vector3(randfn(0, 0.5), randf_range(-0.3, 1.2), randfn(0, 0.5)), 9.8)
 
 
-func boom(at: Vector3) -> void:
+func boom(at: Vector3, small := false) -> void:
 	_flash.position = at + Vector3(0, 1, 0)
 	_flash.light_energy = 11.0
-	for k in 9:
+	if small: # earth and stones fly
+		for k in 12:
+			var d := Vector3(randf_range(-1, 1), randf_range(0.6, 1.6), randf_range(-1, 1))
+			_put(_shard, Transform3D(Basis(Vector3.UP, randf() * TAU).scaled_local(Vector3.ONE * randf_range(0.05, 0.12)), at + d * 0.2), Color(0.16, 0.14, 0.12, 0.95), randf_range(0.7, 1.2), 0.0, d * randf_range(3.0, 7.0), 9.8)
+	for k in 3:
+		puff(at + Vector3(randf_range(-0.4, 0.4), 0.4 + k * 0.3, randf_range(-0.4, 0.4)), 1.0, Color(1.0, 0.93, 0.62, 1.0), randf_range(0.16, 0.3), 6.0)
+	for k in 9 if not small else 6:
 		var d := Vector3(randf_range(-1, 1), randf_range(0.1, 1.2), randf_range(-1, 1))
 		puff(at + d * 0.6, randf_range(0.6, 1.1), Color(1.0, randf_range(0.42, 0.75), 0.18, 0.95), randf_range(0.3, 0.6), 4.5, d * 4.0)
-	for k in 10:
+	for k in 10 if not small else 7:
 		var d := Vector3(randf_range(-1, 1), randf_range(0.4, 1.4), randf_range(-1, 1))
 		puff(at + d, randf_range(0.7, 1.3), Color(0.12, 0.12, 0.12, 0.7), randf_range(1.2, 2.6), 1.6, d * 2.2)

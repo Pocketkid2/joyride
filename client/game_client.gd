@@ -28,6 +28,7 @@ var signals: Signals
 var guide: Guide
 var fx: Fx
 var sfx: Sfx
+var flights: Flights
 var hud: Hud
 var cam: Camera3D
 var things: Node3D
@@ -106,6 +107,7 @@ var _lights: CarLights
 var _cam_dist := 4.0
 var _pivot := Vector3.ZERO ## what the camera turns about, and how far that is off just after a change
 var _glide := Vector3.ZERO
+var _lies_t := 0.0 ## how far it has gone from where I stood to where I lie
 var _rode := false
 var _steps := 0
 var _shake := 0.0
@@ -114,6 +116,12 @@ var _gas := 0.0 ## for the sound of the engine
 var _runs := false ## the controller's stick was pressed: until one stands
 var _full_tilt := 0.0 ## for how long the right stick has been all the way out
 var _help := AimHelp.new()
+var _pick := -1 ## the weapon asked for since the last tick
+var _last_weapon := 0 ## the one before that in hand
+var _wheel_for := -1.0 ## for how long the key of the weapon wheel has been down
+var _wheel_pad := false ## and whether that is the controller's
+var scoped := false ## one looks through the scope
+var _scope_t := 0.0
 
 
 func _ready() -> void:
@@ -183,7 +191,15 @@ func _physics_process(delta: float) -> void:
 	prev.copy_from(state)
 	if car != null and state.seat == 0:
 		prev_car = car.clone()
+	var winds := state.wind
+	var had := state.slot
 	var shot := _step(cmd)
+	if state.slot != had:
+		_last_weapon = had
+	if state.wind > winds:
+		me.moves.hold.blow()
+		sfx.shot(state.slot, me.pos + Vector3(0, 1.4, 0))
+	flights.step(DT)
 	_pending.append(cmd)
 	if _pending.size() > 120:
 		_pending.pop_front()
@@ -214,7 +230,9 @@ func _step(cmd: InputCmd, ago := 0) -> PlayerSim.Shot:
 	for r: Remote in remotes.values():
 		if r.kind == Protocol.CAR and r != my_car and r.pos.distance_squared_to(state.pos) < 40.0:
 			near.append(r)
-			if r.last.flags & Protocol.V_DRIVEN == 0 and r.pos.distance_squared_to(state.pos) < 16.0:
+			if state.car == 0 and r.pos.distance_squared_to(state.pos) < 36.0:
+				if r.last.flags & Protocol.V_DRIVEN: # where it was for this command
+					r.sample(_time_for(r, server_time - NetConfig.INTERP_TICKS) - ago)
 				around.append(r.cs)
 	if state.car != 0 and state.seat != 0 and my_car != null:
 		car = my_car.cs
@@ -317,7 +335,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	var motion := event as InputEventMouseMotion
 	if motion != null and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		var k := 0.0024 * Settings.sensitivity * lerpf(1.0, 0.6, _aim_t)
+		if hud.wheel.visible:
+			hud.wheel.point(motion.relative)
+			return
+		var k := 0.0024 * Settings.sensitivity * lerpf(1.0, 0.6, _aim_t) * (0.3 if scoped else 1.0)
 		_yaw = wrapf(_yaw - motion.relative.x * k, -PI, PI)
 		_pitch = clampf(_pitch - motion.relative.y * k, -1.25, 1.0)
 		_look_idle = 0.0
@@ -328,7 +349,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if button != null and button.pressed:
 		match button.button_index:
 			MOUSE_BUTTON_LEFT:
-				_presses |= InputCmd.FIRE
+				if not hud.wheel.visible:
+					_presses |= InputCmd.FIRE
 			MOUSE_BUTTON_WHEEL_UP:
 				_next_weapon(-1)
 			MOUSE_BUTTON_WHEEL_DOWN:
@@ -348,6 +370,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			_zoom = (_zoom + 1) % 3
 		KEY_L:
 			_switch_lights()
+		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8:
+			if not hud.shop_open():
+				_pick_kind(key.physical_keycode - KEY_1)
 
 
 func _pad_button(button: JoyButton) -> void:
@@ -358,16 +383,20 @@ func _pad_button(button: JoyButton) -> void:
 			_presses |= InputCmd.RELOAD
 		JOY_BUTTON_B:
 			_take_or_shop()
-		JOY_BUTTON_LEFT_SHOULDER:
-			_next_weapon(-1)
-		JOY_BUTTON_RIGHT_SHOULDER:
+		JOY_BUTTON_RIGHT_SHOULDER: # the left one is for the weapon wheel too, see there
 			_next_weapon(1)
 		JOY_BUTTON_LEFT_STICK:
 			_runs = not _runs
 		JOY_BUTTON_DPAD_DOWN:
 			_zoom = (_zoom + 1) % 3
+		JOY_BUTTON_DPAD_LEFT:
+			if hud.wheel.visible:
+				hud.wheel.turn(-1)
 		JOY_BUTTON_DPAD_RIGHT:
-			_switch_lights()
+			if hud.wheel.visible:
+				hud.wheel.turn(1)
+			else:
+				_switch_lights()
 
 
 func _switch_lights() -> void:
@@ -376,20 +405,49 @@ func _switch_lights() -> void:
 		sfx.flat("click", -6.0)
 
 
-## The next one of those one has, round and round.
+## Nobody changes weapons at the wheel.
+func _hands_free() -> bool:
+	return state.alive and not (state.car != 0 and state.seat == 0)
+
+
+## The next one of those one has, round and round. With the weapon wheel open, only of
+## the kind it points at.
 func _next_weapon(by: int) -> void:
-	if state.car != 0 and state.seat == 0:
+	if hud.wheel.visible:
+		hud.wheel.turn(by)
+	elif _hands_free():
+		_pick = WeaponDB.beside(state.owned, _pick if _pick >= 0 else state.slot, by)
+
+
+## One of a kind, or the next one of it if such a one is in hand already.
+func _pick_kind(kind: int) -> void:
+	var had := WeaponDB.had(state.owned, kind)
+	if had.is_empty() or not _hands_free():
 		return
-	var slot := state.slot
-	for k in WeaponDB.COUNT:
-		if _presses & (InputCmd.SLOT_0 << k): # two clicks within one tick
-			slot = k
-			_presses &= ~(InputCmd.SLOT_0 << k)
-	for k in WeaponDB.COUNT:
-		slot = posmod(slot + by, WeaponDB.COUNT)
-		if state.owned & (1 << slot):
-			break
-	_presses |= InputCmd.SLOT_0 << slot
+	_pick = had[(had.find(state.slot) + 1) % had.size()]
+
+
+## The weapon wheel is there while its key is held. A short press takes the last weapon
+## in hand again, or on the controller the one before.
+func _hold_wheel(delta: float) -> void:
+	var by_key := Input.is_physical_key_pressed(KEY_TAB)
+	var by_pad := Pad.down(JOY_BUTTON_LEFT_SHOULDER)
+	if (by_key or by_pad) and _hands_free() and not paused and not typing and autopilot == null:
+		_wheel_for = maxf(_wheel_for, 0.0) + delta
+		_wheel_pad = by_pad
+		if _wheel_for > 0.16 and not hud.wheel.visible:
+			hud.wheel.open()
+	elif _wheel_for >= 0.0:
+		if hud.wheel.visible:
+			if hud.wheel.choice() >= 0 and not paused:
+				_pick = hud.wheel.choice()
+			hud.wheel.visible = false
+		elif _hands_free() and not paused:
+			if _wheel_pad:
+				_next_weapon(-1)
+			elif state.owned & (1 << _last_weapon):
+				_pick = _last_weapon
+		_wheel_for = -1.0
 
 
 func _take_or_shop() -> void:
@@ -405,12 +463,15 @@ func _read_keys() -> InputCmd:
 	cmd.pitch = _pitch
 	var pressed := _presses
 	_presses = 0
+	if _pick >= 0:
+		cmd.buttons |= InputCmd.PICK * (_pick + 1)
+		_pick = -1
 	if paused or typing:
 		return cmd
 	var k := func(code: Key) -> bool: return Input.is_physical_key_pressed(code)
 	var move := Vector2(float(k.call(KEY_D)) - float(k.call(KEY_A)), float(k.call(KEY_W)) - float(k.call(KEY_S)))
 	var drives := state.car != 0 and state.seat == 0
-	var mouse := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	var mouse := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not hud.wheel.visible
 	if mouse and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		cmd.buttons |= InputCmd.FIRE
 	if mouse and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
@@ -427,11 +488,8 @@ func _read_keys() -> InputCmd:
 		cmd.lean = roundi((float(k.call(KEY_SHIFT)) - float(k.call(KEY_CTRL))) * 127.0)
 	if not Pad.menu:
 		move += _read_pad(cmd, drives)
-	for n in WeaponDB.COUNT:
-		if k.call(KEY_1 + n) and not hud.shop_open():
-			cmd.buttons |= InputCmd.SLOT_0 << n
 	cmd.buttons |= pressed
-	if cmd.buttons & (InputCmd.AIM | InputCmd.FIRE) and not drives:
+	if (cmd.buttons & (InputCmd.AIM | InputCmd.FIRE) or state.wind > 0.0) and not drives:
 		# The crosshair belongs to the camera, the gun to the shoulder: aim the one
 		# at what the other points at, and keep walking the way the camera looks.
 		var to := _aim_point() - PlayerSim.eye(state, car)
@@ -460,6 +518,8 @@ func _read_pad(cmd: InputCmd, drives: bool) -> Vector2:
 		cmd.lean = clampi(cmd.lean - roundi(stick.y * 127.0), -127, 127)
 		# Fine near the middle, for a long bend at speed.
 		return Vector2(signf(stick.x) * pow(absf(stick.x), 1.5), right - left)
+	if hud.wheel.visible:
+		return Vector2(stick.x, -stick.y)
 	if right > 0.35:
 		cmd.buttons |= InputCmd.FIRE
 	if left > 0.35:
@@ -477,16 +537,19 @@ func _pad_look(delta: float) -> void:
 	if not Pad.active or Pad.menu or paused or autopilot != null or not state.alive:
 		return
 	var stick := Pad.stick(false)
+	if hud.wheel.visible:
+		hud.wheel.lean(stick)
+		return
 	var drives := state.car != 0 and state.seat == 0
 	var aims := state.held & InputCmd.AIM != 0 and not drives
 	var out := stick.length()
 	_full_tilt = _full_tilt + delta if out > 0.95 and not aims else 0.0
 	var speed := Vector2(3.0, 2.0) * Settings.stick_speed * lerpf(1.0, 0.5, _aim_t)
 	speed.x *= 1.0 + 0.7 * smoothstep(0.25, 0.6, _full_tilt) # all the way round
-	var turn := -stick * pow(out, 0.8) * speed * delta
+	var turn := -stick * pow(out, 0.8) * speed * delta * (0.3 if scoped else 1.0)
 	if Settings.invert_look:
 		turn.y = -turn.y
-	if not drives and state.slot != WeaponDB.FISTS and Settings.aim_help:
+	if not drives and WeaponDB.HOW[state.slot] == WeaponDB.BULLET and Settings.aim_help:
 		var help := _help.step(cam.global_transform, _in_sight(), aims, out > 0.0 or Pad.stick(true) != Vector2.ZERO, delta)
 		turn *= help.z
 		_help.turned(turn)
@@ -578,6 +641,9 @@ func _process(delta: float) -> void:
 		r.sample(then)
 		r.draw(plan, delta, cam.global_position)
 	_draw_me(delta, f)
+	flights.follow(f, delta)
+	_hands()
+	_hold_wheel(delta)
 	_pad_look(delta)
 	_place_camera(delta, f)
 	world.follow(cam.global_position)
@@ -632,10 +698,18 @@ func _watch_glass(r: Remote) -> void:
 
 func _draw_me(delta: float, f: float) -> void:
 	me.last.flags = Protocol.PERSON | (Protocol.P_ALIVE if state.alive else 0) | (Protocol.P_SWIMS if state.swims else 0)
-	if state.held & (InputCmd.AIM | InputCmd.FIRE):
+	if state.held & (InputCmd.AIM | InputCmd.FIRE) or state.wind > 0.0:
 		me.last.flags |= Protocol.P_AIMS
 	me.last.slot = state.slot
+	var takes := WeaponDB.RELOAD[state.slot]
+	if state.reload_left <= 0.0 or takes == 0.0:
+		me.loads = -1.0
+		me.empty = WeaponDB.eats(state.slot) and state.mag[state.slot] == 0
+	else:
+		me.loads = clampf(1.0 - state.reload_left / takes, 0.0, 0.999)
 	me.last.car = state.car
+	me.last.down = state.alive and state.down > FootMotor.GETS_UP
+	me.last.spawns = state.spawns
 	me.pos = prev.pos.lerp(state.pos, f) + _offset
 	me.vel = state.vel
 	me.yaw = lerp_angle(prev.yaw, state.yaw, f)
@@ -663,10 +737,20 @@ func _place_camera(delta: float, _f: float) -> void:
 			_pitch = lerpf(_pitch, -0.16, 1.0 - exp(-2.0 * delta))
 	else:
 		pivot = me.pos + Vector3(0, 1.62, 0)
+		if me.doll != null: # along with the body
+			_lies_t = move_toward(_lies_t, 0.0 if state.alive and state.down <= FootMotor.GETS_UP else 1.0, delta * 2.6)
+			pivot = pivot.lerp(me.doll.middle + Vector3(0, 0.7, 0), smoothstep(0.0, 1.0, _lies_t))
+		else:
+			_lies_t = 0.0
 		dist = lerpf([2.6, 3.9, 6.0][_zoom], 1.9, _aim_t)
 		side = lerpf(0.38, 0.55, _aim_t)
 		if autopilot != null:
 			_yaw = lerp_angle(_yaw, state.yaw, 1.0 - exp(-3.0 * delta))
+	_scope_t = move_toward(_scope_t, 1.0 if aims and state.slot == WeaponDB.HUNTING and state.reload_left <= 0.0 and me.moves.hold.weapon == WeaponDB.HUNTING else 0.0, delta * 5.0)
+	scoped = _scope_t >= 1.0 and not hud.wheel.visible
+	if scoped:
+		pivot = me.pos + Vector3(0, FootMotor.EYE, 0)
+		side = 0.0
 	var b := Basis.from_euler(Vector3(_pitch, _yaw, 0))
 	if state.car != 0 and state.seat == 0 and my_car != null and not typing and (Pad.down(JOY_BUTTON_RIGHT_STICK) or Input.is_physical_key_pressed(KEY_V)):
 		b = Basis.from_euler(Vector3(-0.14, my_car.yaw + PI, 0))
@@ -682,12 +766,16 @@ func _place_camera(delta: float, _f: float) -> void:
 		pivot += b.x * minf(side, maxf(plan.ray(pivot, b.x, side + 0.3) - 0.3, 0.0))
 	var room := maxf(plan.ray(pivot, b.z, dist + 0.35) - 0.35, 0.25)
 	_cam_dist = minf(room, lerpf(_cam_dist, dist, 1.0 - exp(-8.0 * delta)))
+	if scoped:
+		_cam_dist = 0.0
 	var at := pivot + b.z * _cam_dist
 	at.y = maxf(at.y, maxf(plan.ground(at.x, at.z, at.y + 0.5).x, Island.WATER_Y) + 0.3)
 	_shake = maxf(_shake - delta * 1.6, 0.0)
 	at += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * _shake * _shake * 0.35
 	cam.global_transform = Transform3D(b, at)
 	cam.fov = lerpf(Settings.fov, Settings.fov * 0.74, _aim_t) + (minf(my_car.vel.length(), 50.0) * 0.18 if state.car != 0 and my_car != null else 0.0)
+	if scoped:
+		cam.fov = 13.0
 	me.node.visible = me.node.visible and _cam_dist > 0.7
 
 
@@ -719,6 +807,35 @@ func _smoke(delta: float) -> void:
 				fx.puff(r.pos + r.shown_basis.z * CarDB.BASE[r.model] * 0.5 + r.shown_basis.x * s * 0.7 + Vector3(0, 0.2, 0), 0.16, col, 0.7, 1.1, Vector3(0, 0.5, 0))
 
 
+## Everybody who lies about, or is on the way down.
+func _dolls() -> Array[Remote]:
+	var out: Array[Remote] = []
+	for r: Remote in remotes.values():
+		if r.doll != null:
+			out.append(r)
+	if me.doll != null:
+		out.append(me)
+	return out
+
+
+## What hands do that load a weapon, as far as it can be heard.
+func _hands() -> void:
+	for eid: int in names:
+		if remotes.has(eid):
+			_heard_of(remotes[eid], false)
+	_heard_of(me, true)
+
+
+func _heard_of(r: Remote, mine: bool) -> void:
+	var cues := r.moves.hold.cues
+	if cues.is_empty():
+		return
+	if r.pos.distance_squared_to(cam.global_position) < 1600.0:
+		for cue: String in cues:
+			sfx.handle(cue, r.pos + Vector3(0, 1.2, 0), mine)
+	cues.clear()
+
+
 ## Doors of cars, wherever somebody opens or shuts one.
 func _door(at: Vector3, shuts: bool) -> void:
 	sfx.at("door", at, 0.0 if shuts else -9.0, randf_range(0.95, 1.05) if shuts else 1.5)
@@ -726,6 +843,10 @@ func _door(at: Vector3, shuts: bool) -> void:
 
 func _sounds(delta: float) -> void:
 	sfx.rain(world.rain)
+	for r in _dolls():
+		for hard in r.doll.thuds:
+			sfx.thud(r.doll.middle, hard)
+		r.doll.thuds.clear()
 	for r: Remote in [me]:
 		var speed := Vector2(r.vel.x, r.vel.z).length()
 		if r.steps != _steps:
@@ -848,12 +969,30 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 			sfx.flat("punch")
 		Protocol.S_BOOM:
 			var at := Protocol.get_v3(r)
-			fx.boom(at)
-			sfx.at("boom", at, 8.0)
-			var near := clampf(1.0 - at.distance_to(state.pos) / 60.0, 0.0, 1.0)
-			_shake = maxf(_shake, near)
-			if near > 0.0:
-				Pad.rumble(near, near, 0.55)
+			var big := r.get_u8()
+			if flights.ends(r.get_u16(), at):
+				_boom(at, big)
+		Protocol.S_FLY:
+			var f := Flyer.read(r)
+			if flights.told(f, my_eid) and f.weapon != WeaponDB.GRENADE:
+				sfx.shot(f.weapon, f.pos)
+				fx.shot(f.pos, false, 1.8)
+				if remotes.has(f.who):
+					remotes[f.who].moves.hold.shot()
+		Protocol.S_FALL:
+			var who := r.get_u16()
+			var how := Protocol.get_dir(r) * 40.0
+			var high := r.get_u8() / 255.0
+			if who == my_eid:
+				me.fell(how, high)
+			elif remotes.has(who):
+				remotes[who].fell(how, high)
+		Protocol.S_SWING:
+			var who := r.get_u16()
+			var weapon := r.get_u8()
+			if remotes.has(who):
+				remotes[who].moves.hold.blow()
+				sfx.shot(weapon % WeaponDB.COUNT, remotes[who].pos + Vector3(0, 1.4, 0), -3.0)
 		Protocol.S_NOTE:
 			var tone := r.get_u8()
 			var text := Protocol.get_text(r)
@@ -890,6 +1029,19 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 				if eid == state.car:
 					_shake = maxf(_shake, clampf(how / 16.0, 0.0, 0.7))
 					Pad.rumble(clampf(how / 12.0, 0.1, 0.7), clampf(how / 14.0, 0.0, 1.0), clampf(how / 30.0, 0.12, 0.4))
+
+
+func _boom(at: Vector3, size: int) -> void:
+	fx.boom(at, size == Flyer.SMALL)
+	for r in _dolls():
+		if r.doll.age > 0.3: # those it kills are thrown anyway
+			r.doll.blast(at, 8.0 if size != Flyer.SMALL else 6.0)
+	var off := at.distance_to(cam.global_position)
+	sfx.blast(at, size != Flyer.SMALL, off)
+	var near := clampf(1.0 - at.distance_to(state.pos) / (60.0 if size != Flyer.SMALL else 40.0), 0.0, 1.0)
+	_shake = maxf(_shake, near)
+	if near > 0.0:
+		Pad.rumble(near, near, 0.55)
 
 
 ## Windows of buildings: some broke, or have been mended.
@@ -942,6 +1094,12 @@ func _welcome(r: StreamPeerBuffer) -> void:
 	cam.make_current()
 	_lights = CarLights.new()
 	add_child(_lights)
+	flights = Flights.new()
+	flights.plan = plan
+	flights.fx = fx
+	flights.sfx = sfx
+	flights.burst.connect(_boom)
+	add_child(flights)
 	Remote.all = remotes
 	Remote.heard = _door
 	me = Remote.new()
@@ -1018,25 +1176,47 @@ func _snapshot(r: StreamPeerBuffer, size: int) -> void:
 
 # ------------------------------------------------------------ shots
 
-const _SOUND: Array[String] = ["punch", "tern", "rook", "breaker"]
+## How bright the flash is that each weapon makes.
+const _FLASH: Array[float] = [0, 1.0, 0.8, 1.7, 0, 0, 1.3, 1.1, 1.4, 0, 1.8, 1.2]
 
 
 func _my_shot(shot: PlayerSim.Shot) -> void:
 	stat_shots += 1
 	var eye := PlayerSim.eye(state, car)
 	var dir := Vector3.FORWARD.rotated(Vector3.RIGHT, shot.pitch).rotated(Vector3.UP, shot.yaw)
-	sfx.at(_SOUND[shot.weapon], eye)
-	if shot.weapon == WeaponDB.FISTS:
-		me.punch()
+	if WeaponDB.HOW[shot.weapon] == WeaponDB.BLOW:
+		if shot.weapon == WeaponDB.FISTS:
+			sfx.shot(shot.weapon, eye, 6.0)
+			me.punch()
+		elif plan.ray(eye, dir, WeaponDB.REACH[shot.weapon]) < WeaponDB.REACH[shot.weapon]:
+			sfx.bounce(eye + dir, 9.0 if shot.weapon == WeaponDB.BAT else 5.0)
+			_shake = maxf(_shake, 0.15)
+			Pad.rumble(0.3, 0.4, 0.1)
 		return
+	if WeaponDB.HOW[shot.weapon] == WeaponDB.THROWN:
+		flights.let_go(Flyer.start(shot.weapon, eye, shot.yaw, shot.pitch, state.vel, plan))
+		return
+	sfx.shot(shot.weapon, eye)
 	var right := dir.cross(Vector3.UP).normalized()
 	var muzzle := eye + dir * 0.75 + right * 0.18 - Vector3(0, 0.16, 0)
-	fx.shot(muzzle)
-	var kick: float = [0.0, 0.012, 0.007, 0.03][shot.weapon]
+	if scoped:
+		muzzle = eye + dir * 16.0 - Vector3(0, 0.3, 0)
+	elif me.node.visible and me.moves.hold.weapon == shot.weapon and state.car == 0:
+		muzzle = me.muzzle()
+	if not scoped:
+		fx.shot(muzzle, true, _FLASH[shot.weapon])
+		_case(me, shot.weapon)
+	me.moves.hold.shot()
+	var kick := WeaponDB.KICK[shot.weapon] * (0.5 if scoped else 1.0)
 	_pitch = minf(_pitch + kick, 1.0)
+	_yaw = wrapf(_yaw + randfn(0, kick * 0.2), -PI, PI)
 	_help.turned(Vector2(0, kick))
-	Pad.rumble([0.0, 0.3, 0.35, 0.8][shot.weapon], [0.0, 0.25, 0.1, 0.9][shot.weapon], [0.0, 0.09, 0.07, 0.18][shot.weapon])
-	_shake = maxf(_shake, 0.12)
+	var hard := clampf(WeaponDB.KICK[shot.weapon] * 28.0, 0.25, 0.9)
+	Pad.rumble(hard, hard * 0.8, 0.07 + hard * 0.12)
+	_shake = maxf(_shake, 0.10 + hard * 0.08)
+	if WeaponDB.HOW[shot.weapon] == WeaponDB.LAUNCHED:
+		flights.let_go(Flyer.start(shot.weapon, eye, shot.yaw, shot.pitch, state.vel, plan))
+		return
 	for k in WeaponDB.PELLETS[shot.weapon]:
 		var spread := WeaponDB.SPREAD[shot.weapon] * (1.0 if shot.aimed else 2.0) * 0.6
 		var d := (dir + Vector3(randfn(0, spread), randfn(0, spread), randfn(0, spread))).normalized()
@@ -1046,22 +1226,40 @@ func _my_shot(shot: PlayerSim.Shot) -> void:
 			fx.hit(eye + d * far)
 
 
+## What is left of a round flies out of the weapon to the right.
+func _case(r: Remote, weapon: int) -> void:
+	if GunKit.PORT[weapon] == Vector3.INF or r.node == null or not r.node.visible or r.pos.distance_squared_to(cam.global_position) > 900.0:
+		return
+	var b := r.node.transform.basis
+	fx.case(r.muzzle() - b * Vector3(0, 0, -0.35 if weapon != WeaponDB.PISTOL else -0.12), b * Vector3(randf_range(1.6, 2.6), randf_range(1.2, 2.2), randf_range(-0.2, 0.7)) + r.vel, weapon == WeaponDB.SHOTGUN)
+
+
 func _their_shot(r: StreamPeerBuffer) -> void:
 	var eid := r.get_u16()
-	var weapon := r.get_u8()
+	var weapon := r.get_u8() % WeaponDB.COUNT
 	var from := Protocol.get_v3(r)
 	var n := r.get_u8()
-	sfx.at(_SOUND[weapon % 4], from, 3.0 if weapon > 0 else -4.0)
-	if weapon == WeaponDB.FISTS:
-		if remotes.has(eid):
-			remotes[eid].punch()
+	var them: Remote = remotes.get(eid)
+	if WeaponDB.HOW[weapon] == WeaponDB.BLOW:
+		if weapon == WeaponDB.FISTS:
+			sfx.shot(weapon, from, 2.0)
+			if them != null:
+				them.punch()
 		return
+	sfx.shot(weapon, from)
+	var muzzle := Vector3.INF
+	if them != null and not them.in_car():
+		them.moves.hold.shot()
+		if them.moves.hold.weapon == weapon and them.node != null and them.node.visible:
+			muzzle = them.muzzle()
+			_case(them, weapon)
 	for k in n:
 		var d := Protocol.get_dir(r).normalized()
 		var far := r.get_u8() * 2.0
+		var begins := muzzle if muzzle != Vector3.INF else from + d * 0.8 - Vector3(0, 0.15, 0)
 		if k == 0:
-			fx.shot(from + d * 0.8 - Vector3(0, 0.15, 0), false)
-		fx.tracer(from + d * 0.8 - Vector3(0, 0.15, 0), from + d * far)
+			fx.shot(begins, false, _FLASH[weapon])
+		fx.tracer(begins, from + d * far)
 		fx.hit(from + d * far)
 
 

@@ -12,7 +12,8 @@ const RELOAD := 16
 const USE := 32 ## get in, get out
 const TAKE := 64 ## pick cargo up, put it down
 const HORN := 128
-const SLOT_0 := 256 ## and the three above it: what to have in hand
+const PICK := 256 ## this bit and the three above it, as a number: which weapon to take in hand, plus one
+const PICK_ANY := PICK * 15
 const LIGHTS := 4096 ## headlights on or off
 
 const WIRE_SIZE := 18
@@ -36,8 +37,13 @@ func idle(drives: bool) -> InputCmd:
 	c.yaw = yaw
 	c.pitch = pitch
 	c.render_tick = render_tick
-	c.buttons = (JUMP if drives else 0) | buttons & SLOT_0 * 15
+	c.buttons = (JUMP if drives else 0) | buttons & PICK_ANY
 	return c
+
+
+## Which weapon to take in hand, or -1.
+func pick() -> int:
+	return (buttons & PICK_ANY) / PICK - 1
 
 
 func write(w: StreamPeerBuffer) -> void:

@@ -137,6 +137,9 @@ func _officer(o: Person, dt: float) -> void:
 				o.car.officer = null
 			game.remove(o)
 		return
+	if o.st.down > 0.0:
+		game.tumble(o, dt)
+		return
 	var t := o.target
 	var over := t == null or not game.players.has(t.peer) or t.level() == 0 or not t.body.st.alive
 	var goal := o.beat.pos if o.beat != null and not o.beat.gone else o.pos

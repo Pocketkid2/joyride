@@ -21,13 +21,17 @@ const S_BOARD := 22 ## u8 how long the server works on a tick in tenths of a ms,
 const S_SHOT := 23 ## u16 who, u8 weapon, v3 from, u8 n, n x (direction, u8 metres / 2)
 const S_HIT := 24 ## to the shooter: u16 whom, u8 damage, u8 1 if that was the end
 const S_HURT := 25 ## u8 damage, v3 from where
-const S_BOOM := 26 ## v3
+const S_BOOM := 26 ## v3, u8 how big, see Flyer, u16 the grenade or rocket that was, or 0
 const S_NOTE := 27 ## u8 tone, string
 const S_CHAT := 28 ## string who, string what
 const S_DROPS := 29 ## u8 n, n x (u16 id, v3, u16 pay, u8 1 if the tide brought it)
 const S_JOB := 30 ## u8 1 if you have cargo, v3 where to, u16 seconds, u16 pay
 const S_BUMP := 31 ## u16 car, u8 how hard
 const S_PANES := 32 ## u8 1 if they break now, 2 if they were broken before, 0 if there are new ones, then a u16 for each: windows of buildings
+const S_FLY := 33 ## a grenade or a rocket, at its start or knocked off its way, see Flyer
+const S_SWING := 34 ## u16 who, u8 weapon: begins to strike or to throw
+const S_FALL := 35 ## u16 who has died or been knocked over, direction and strength of what hit them, u8 how high up of 255
+const LIES := -128 ## sent as how far somebody looks up who lies on the ground, but will get up again
 
 enum { PERSON, CAR, CRATE } ## kinds of entity: the lowest two bits of their flags
 enum { NOTE_PLAIN, NOTE_GOOD, NOTE_BAD }
@@ -38,6 +42,7 @@ const P_AIMS := 8
 const P_IN_CAR := 16
 const P_SWIMS := 32
 const P_FIRED := 64
+const P_LOADS := 128
 # and of a car
 const V_BRAKES := 4
 const V_SIREN := 8
