@@ -6,6 +6,8 @@ extends RefCounted
 
 const I := preload("res://shared/world/island.gd")
 
+const ROOM := 4.0 ## so far behind a crossing on the ground those of a ramp begin, for cars that turn in there
+
 var isl: I
 var _on := {} ## end of a road (twice its number, one more for its end) -> which way the one goes on that takes over there
 
@@ -81,7 +83,9 @@ func outside(e: int, p: Vector2, y: float) -> float:
 			continue
 		var t := clampf((p - a).dot(d) * isl._sinv[s], 0.0, 1.0)
 		if absf(isl._sy[s] + isl._sdy[s] * t - y) < 2.5:
-			best = minf(best, p.distance_to(a + d * t) - off(isl.edge_cls[isl.seg_edge[s]]))
+			var cls := isl.edge_cls[isl.seg_edge[s]]
+			var room := ROOM if isl.edge_cls[e] == I.RAMP and cls > I.RAMP and isl._sdeck[s] == 0 else 0.0
+			best = minf(best, p.distance_to(a + d * t) - off(cls) - room)
 	return best
 
 

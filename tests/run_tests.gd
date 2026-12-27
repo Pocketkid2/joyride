@@ -774,19 +774,50 @@ func test_crossings_are_drawn_as_they_are() -> void:
 		if g.ways_at(n) > 2:
 			many += 1
 			var s := TileBuilder.SIZE[TileBuilder.NEAR]
-			keys.get_or_add(Vector2i(int((_plan.node_x[n] + Island.HALF) / s), int((_plan.node_z[n] + Island.HALF) / s)), []).append(n)
-	var found: Array[Vector3] = []
-	found.resize(keys.size())
-	WorkerThreadPool.wait_for_group_task_completion(WorkerThreadPool.add_group_task(func(k: int) -> void: found[k] = _crossing_right(keys.keys()[k], keys.values()[k]), keys.size()))
-	var sum := Vector3.ZERO
-	for f in found:
-		sum += f
+			keys.get_or_add(Vector2i(int((_plan.node_x[n] + Island.HALF) / s), int((_plan.node_z[n] + Island.HALF) / s)), []).append(Vector2(_plan.node_x[n], _plan.node_z[n]))
+	var sum := _drawn_right(keys)
 	check(many > 60 and sum.x > 20000.0 and sum.y < sum.x * 0.0001 and sum.z < sum.x * 0.0002, "%d crossings, %.0f m²: %.1f m² drawn as something else, %.1f m² in the colour of another road" % [many, sum.x, sum.y, sum.z])
 
 
-## How much was looked at round these crossings, how much of it is the wrong kind of ground
+## Between a ramp and its freeway the ground begins right behind the painted triangle.
+func test_nothing_joins_a_ramp_to_its_freeway() -> void:
+	WorldView.prepare()
+	var gores := Streets.get_it().gores
+	var keys := {}
+	for g in range(0, gores.size(), 3):
+		var at := Vector2(gores[g].tip.x, gores[g].tip.z) + gores[g].way * 20.0
+		var s := TileBuilder.SIZE[TileBuilder.NEAR]
+		keys.get_or_add(Vector2i(((at + Vector2(Island.HALF, Island.HALF)) / s).floor()), []).append(at)
+	var sum := _drawn_right(keys)
+	check(gores.size() > 40 and sum.x > 5000.0 and sum.y < 4.0, "%d ramps, %.0f m²: %.1f m² drawn as something else" % [gores.size(), sum.x, sum.y])
+
+
+## A road stays what it is until the next crossing.
+func test_roads_keep_their_kind() -> void:
+	var g := RoadGraph.new(_plan)
+	var bad := 0
+	for n in _plan.node_x.size():
+		var ways := g.edges_at(n)
+		if g.ways_at(n) == 2 and ways.size() == 2:
+			var a := _plan.edge_cls[ways[0]]
+			var b := _plan.edge_cls[ways[1]]
+			bad += int(a != b and a != Island.PIER and b != Island.PIER)
+	check(bad == 0, "%d places where one kind of road turns into another without a crossing" % bad)
+
+
+func _drawn_right(keys: Dictionary) -> Vector3:
+	var found: Array[Vector3] = []
+	found.resize(keys.size())
+	WorkerThreadPool.wait_for_group_task_completion(WorkerThreadPool.add_group_task(func(k: int) -> void: found[k] = _square_right(keys.keys()[k], keys.values()[k]), keys.size()))
+	var sum := Vector3.ZERO
+	for f in found:
+		sum += f
+	return sum
+
+
+## How much was looked at round these places, how much of it is the wrong kind of ground
 ## and how much the wrong kind of road, in m².
-func _crossing_right(tile: Vector2i, nodes: Array) -> Vector3:
+func _square_right(tile: Vector2i, spots: Array) -> Vector3:
 	const D := 0.5
 	var b := TileBuilder.new()
 	b.isl = _plan
@@ -817,12 +848,11 @@ func _crossing_right(tile: Vector2i, nodes: Array) -> Vector3:
 				var w2 := ((q.x - p.x) * (z - p.z) - (x - p.x) * (q.z - p.z)) / det
 				if w1 < 0.0 or w2 < 0.0 or w1 + w2 > 1.0:
 					continue
-				var n := -1
-				for m: int in nodes:
-					if Vector2(x - _plan.node_x[m], z - _plan.node_z[m]).length() < 22.0:
-						n = m
+				var near := false
+				for at: Vector2 in spots:
+					near = near or at.distance_to(Vector2(x, z)) < 22.0
 				var c := TileBuilder._square_at(x, z)
-				if n < 0 or _plan._has_deck[c] == 1:
+				if not near or _plan._has_deck[c] == 1:
 					continue
 				b._probe(x, z, c, p.y)
 				var is_ := 0 if b.p_d0 < -0.2 else (1 if b.p_d0 > 0.2 and b.p_d1 < -0.2 else (2 if b.p_d1 > 0.2 and b.p_d0 > 0.2 else -1))
@@ -990,6 +1020,8 @@ func _on_a_roadway(w: Vector3) -> bool:
 		var t := (px * _plan._sdx[s] + pz * _plan._sdz[s]) * _plan._sinv[s]
 		if _plan.edge_cls[_plan.seg_edge[s]] == Island.PIER and t != clampf(t, 0.0, 1.0):
 			continue # its planks have a straight end
+		if _plan._sflat[s] != 0 and _plan.past_end(s, w.x, w.z) > 0.0:
+			continue # nor has a side street a round one
 		t = clampf(t, 0.0, 1.0)
 		var over := w.y - _plan._sy[s] - _plan._sdy[s] * t
 		if over > -0.03 and over < 2.5 and Vector2(px - _plan._sdx[s] * t, pz - _plan._sdz[s] * t).length() < _plan._shalf[s] - 0.3:

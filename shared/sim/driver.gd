@@ -136,7 +136,9 @@ func _keep_track(car: CarState) -> void:
 			break
 		_at += 1
 		_s = 0.0
-	if car.pos.distance_to(graph.lane_of(_way[_at]).place(_s)) > 45.0:
+	# An exit is a road of its own only from where its lane has opened, a good way behind the
+	# place where it leaves the freeway: until then its beginning lies far ahead.
+	if car.pos.distance_to(graph.lane_of(_way[_at]).place(_s)) > (45.0 if _s > 0.0 else 45.0 + Gore.TAPER):
 		forget()
 
 

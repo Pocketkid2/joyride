@@ -145,7 +145,7 @@ func _init(p_land: Land, p_seed: int) -> void:
 	net.tidy(42.0)
 	net.finish_ends()
 	net.mend()
-	net.join_up()
+	net.one_kind()
 	_say("done")
 
 

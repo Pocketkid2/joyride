@@ -452,6 +452,9 @@ func _cell(q: int, hard: bool) -> void:
 	if least1 >= 0.0 and least0 >= 0.0:
 		_open(q, 1, hard)
 		return
+	if level != FAR and level_ground and _two_roads(q, b, c, d):
+		_finely(q, hard)
+		return
 	if level == NEAR and level_ground and not whole and not (_past_a_crossing(q) and _past_a_crossing(c) and _past_a_crossing(b) and _past_a_crossing(d)):
 		# If the edges in it are straight its middle is as far from them as its corners are.
 		var x := _x[q] + G * 0.5
@@ -463,6 +466,24 @@ func _cell(q: int, hard: bool) -> void:
 			_finely(q, hard)
 			return
 	_piece(PackedInt32Array([q, b, c, d]), hard)
+
+
+## Whether corners of a square lie on two roads (or their pavements) that run beside each
+## other here, so that what is between them would be lost: an exit and its freeway, say. Where
+## they meet all of it is road.
+func _two_roads(q: int, b: int, c: int, d: int) -> bool:
+	var one := -1
+	for p: int in [q, b, c, d]:
+		if minf(_d0[p], _d1[p]) >= 0.0 or _road[p] < 0:
+			continue
+		if one < 0:
+			one = _road[p]
+		elif _road[p] != one:
+			var x := _x[q] + G * 0.5
+			var z := _z[q] + G * 0.5
+			_probe(x, z, _square_at(x, z), _y[q])
+			return p_d0 > -1.6
+	return false
 
 
 ## Any piece of ground, cut along the edges of the road and of its pavement.
@@ -477,6 +498,12 @@ func _piece(ring: PackedInt32Array, hard: bool) -> void:
 	if most0 < 0.0:
 		_face(ring, 0, hard)
 		return
+	if least0 < 0.0:
+		var halves := _apart(ring, _d0, true)
+		if not halves.is_empty():
+			_piece(halves[0], hard)
+			_piece(halves[1], hard)
+			return
 	var out := ring
 	if least0 < 0.0:
 		var parts := _cut(ring, _d0, true)
@@ -485,11 +512,46 @@ func _piece(ring: PackedInt32Array, hard: bool) -> void:
 	if out.size() < 3:
 		return
 	if least1 < 0.0 and _walks(out):
-		var parts := _cut(out, _d1, false)
-		_face(parts[0], 1, hard)
-		out = parts[1]
-	if out.size() > 2:
+		_beside(out, hard)
+	elif out.size() > 2:
 		_face(out, 2, hard)
+
+
+## A piece beside the road, cut along the far side of the pavement.
+func _beside(ring: PackedInt32Array, hard: bool) -> void:
+	var halves := _apart(ring, _d1, false)
+	if not halves.is_empty():
+		_beside(halves[0], hard)
+		_beside(halves[1], hard)
+		return
+	var parts := _cut(ring, _d1, false)
+	_face(parts[0], 1, hard)
+	if parts[1].size() > 2:
+		_face(parts[1], 2, hard)
+
+
+## Where two roads run beside each other, opposite corners of a piece may lie on one each
+## and the ground between them on the other two. One cut would lay a strip of asphalt from
+## road to road there, so it is halved first, the way that keeps apart what is apart. Empty
+## if one cut is enough.
+func _apart(ring: PackedInt32Array, by: PackedFloat32Array, kerb: bool) -> Array[PackedInt32Array]:
+	var n := ring.size()
+	var starts := PackedInt32Array() # where each run of corners on the same side begins
+	for m in n:
+		if (by[ring[m]] < 0.0) != (by[ring[(m + n - 1) % n]] < 0.0):
+			starts.append(m)
+	if starts.size() < 4:
+		return []
+	var x := 0.0
+	var z := 0.0
+	for q in ring:
+		x += _x[q] / n
+		z += _z[q] / n
+	_probe(x, z, _square_at(x, z), _y[ring[0]])
+	var first := 0 if (by[ring[starts[0]]] < 0.0) == ((p_d0 if kerb else p_d1) < 0.0) else 1
+	var a := mini(starts[first], starts[first + 2])
+	var b := maxi(starts[first], starts[first + 2])
+	return [ring.slice(a, b + 1), ring.slice(b) + ring.slice(0, a + 1)]
 
 
 ## A square with more in it than two roads that go straight on: looked at every metre.

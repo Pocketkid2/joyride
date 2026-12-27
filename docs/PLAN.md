@@ -89,9 +89,11 @@ to the other is a slow fade. What stands in the way of a beam is worked out besi
 
 **The corners of a crossing are worked out once.** `Streets.corners_of` says where the
 curbs of two roads meet, and asphalt, concrete, sidewalks, crosswalks and stop lines all
-take their ends from there, so they line up. Barriers are planned for the whole island at
-once when the map is built (`tools/world/rails.gd`): where a ramp leaves a freeway, the two
-run into each other. The tests look at every barrier and at a part of the crossings and trees.
+take their ends from there, so they line up. A road stays of one kind until the next
+crossing (`one_kind` in `tools/world/net.gd`), so nothing changes in a bend. Barriers are
+planned for the whole island at once when the map is built (`tools/world/rails.gd`): where a
+ramp leaves a freeway, the two run into each other. The tests look at every barrier and at a
+part of the crossings, exits and trees.
 
 **People are one mesh each, bent by their shader.** It is told where hands and feet are to
 be and finds out how elbows and knees bend for that (`person.gdshader`). Walking and
@@ -117,7 +119,7 @@ consistent, and it does not age.
 tick on a fast machine. If measurements on slow servers ask for it, `Island.push_out`,
 `Island.look` and `CarMotor.step` move to C++ first: they are small, and have tests.
 
-## What works (0.8.0)
+## What works (0.8.1)
 
 - The island: a city, seven towns, farms, forest and mountains; 500 km of roads
 - Playgrounds and trees in the greens of the suburbs, bushes everywhere by what the land is

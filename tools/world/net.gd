@@ -458,6 +458,108 @@ func join_up() -> void:
 		add_edge(a, b, e.cls, p).region = e.region
 
 
+## A road stays of one kind until the next crossing, for an avenue that turns into a lane in
+## a bend has no good shape. Where two kinds meet and nothing else, the avenue gives way to
+## the smaller road, and of two others the shorter one becomes what the longer one is. Two
+## that double back on each other there lead nowhere one could not go before, and are taken
+## away.
+func one_kind() -> void:
+	var changed := 0
+	var gone := 0
+	for turn in 8:
+		var some := false
+		for n in nodes.size():
+			if at_node[n].size() != 2:
+				continue
+			var e := edges[at_node[n][0]]
+			var f := edges[at_node[n][1]]
+			if e.cls == f.cls or e.free or f.free or HIGHWAY in [e.cls, f.cls] or PIER in [e.cls, f.cls]:
+				continue
+			some = true
+			var bend := absf(angle_difference(leaves(n, e).angle(), leaves(n, f).angle()))
+			if RAMP not in [e.cls, f.cls] and bend < 1.15 and _way_round(e, f):
+				remove(e)
+				remove(f)
+				gone += 1
+				continue
+			var mine := e
+			var other := f
+			if RAMP in [e.cls, f.cls]:
+				if e.cls == RAMP:
+					mine = f
+					other = e
+			elif f.cls == AVENUE or e.cls != AVENUE and f.length() < e.length():
+				mine = f
+				other = e
+			changed += 1
+			remove(mine)
+			var a := mine.a
+			var b := mine.b
+			var pts := mine.pts
+			if other.cls == RAMP and (other.b == n) != (a == n): # one goes on the way the ramp does
+				pts.reverse()
+				a = mine.b
+				b = mine.a
+			add_edge(a, b, other.cls, pts).region = mine.region
+			if other.cls == RAMP:
+				_one_ramp(n)
+		join_up()
+		if not some:
+			break
+	print("  %d roads made one kind up to the next crossing, %d pairs that doubled back taken away" % [changed, gone])
+
+
+## Whether one can still get from the far end of the one road to that of the other when both
+## are gone, or one of them leads nowhere else.
+func _way_round(e: Edge, f: Edge) -> bool:
+	var n := e.a if e.a == f.a or e.a == f.b else e.b
+	var from := e.a + e.b - n
+	var to := f.a + f.b - n
+	if at_node[from].size() == 1 or at_node[to].size() == 1:
+		return true
+	var seen := {from: true}
+	var open: Array[int] = [from]
+	while not open.is_empty() and seen.size() < 4000:
+		var m: int = open.pop_front()
+		if m == to:
+			return true
+		for id in at_node[m]:
+			if id == e.id or id == f.id:
+				continue
+			for o: int in [edges[id].a, edges[id].b]:
+				if not seen.has(o):
+					seen[o] = true
+					open.append(o)
+	return false
+
+
+## Two ramps that go on in each other are one, and it goes round in a curve there.
+func _one_ramp(n: int) -> void:
+	var e := edges[at_node[n][0]]
+	var f := edges[at_node[n][1]]
+	if e.b != n:
+		var swap := e
+		e = f
+		f = swap
+	var p := e.pts.duplicate()
+	var q := f.pts.duplicate()
+	while p.size() > 2 and p[-1].distance_to(nodes[n]) < 16.0:
+		p.resize(p.size() - 1)
+	while q.size() > 2 and q[0].distance_to(nodes[n]) < 16.0:
+		q = q.slice(1)
+	if q.size() == 2 and q[0].distance_to(nodes[n]) < 1.0 and q[0].distance_to(q[1]) > 24.0:
+		q[0] = q[0].move_toward(q[1], 14.0)
+	var from := p[-1]
+	var to := q[0]
+	for k in range(1, 4): # between the two, drawn towards the corner
+		var t := k / 4.0
+		p.append(from.lerp(nodes[n], t).lerp(nodes[n].lerp(to, t), t))
+	p.append_array(q)
+	remove(e)
+	remove(f)
+	add_edge(e.a, f.b, RAMP, p)
+
+
 ## A road that ends right beside another one is led into it, or taken away if it is no
 ## more than a stub.
 func finish_ends() -> void:
