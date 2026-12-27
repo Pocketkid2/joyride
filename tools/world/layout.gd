@@ -106,6 +106,7 @@ var ring_long := 0.0
 var region := PackedInt32Array() ## 640 x 640: which district a place is in, -1 for none
 var districts: Array[Array] = []
 var exits: Array[Dictionary] = []
+var rounds: Array[Array] = [] ## what the loops of ramps lie round: a line from the first place to the second, and how far beside it they are
 var pier_ends: Array[Vector2] = []
 var _rng := RandomNumberGenerator.new()
 var _bend := FastNoiseLite.new()
@@ -218,30 +219,23 @@ func _highway() -> void:
 					found.append({"s": ring_at[k] + ring[k].distance_to(x), "at": x, "wide": e.cls == Net.AVENUE})
 	found.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.s < b.s)
 	for f in found:
-		if exits.is_empty() or f.s - exits[-1].s > 560.0 and f.s - exits[0].s < ring_long - 560.0:
+		if exits.is_empty() or f.s - exits[-1].s > 700.0 and f.s - exits[0].s < ring_long - 700.0:
 			exits.append(f)
 	print("  %d roads cross the highway, %d have an exit" % [found.size(), exits.size()])
 	var cuts := [[], []] # metres along the ring and the node, for each way round
+	var loops := 0
 	for x in exits:
+		# Where land is dear both ramps of a side share one of its two corners, one of them in
+		# a loop, and houses can stand right beside the freeway in the other.
+		x.loops = x.wide and raised(x.s) == 1.0 and Land.city(x.at.x, x.at.y) == 1.0 and absf(x.at.x) < 3300.0
+		loops += int(x.loops)
 		for way: int in [0, 1]:
 			var sign := 1.0 if way == 0 else -1.0
-			var j := _crossing_beside(x.s, sign * 57.0)
-			if j < 0:
-				continue
-			var mid := ring_near(net.nodes[j]) # not quite the crossing if that is a slanting one
-			var out := net.add_node(_side(mid - sign * 215.0, sign * 8.0))
-			var into := net.add_node(_side(mid + sign * 215.0, sign * 8.0))
-			cuts[way].append([fposmod(mid - sign * 215.0, ring_long), out])
-			cuts[way].append([fposmod(mid + sign * 215.0, ring_long), into])
-			var off := (net.nodes[j] - ring_place(mid)).dot(right(ring_way(mid))) * sign
-			for part in 2:
-				var pts := PackedVector2Array()
-				for k in 23:
-					var u := 215.0 * (1.0 - k / 22.0)
-					pts.append(_side(mid - sign * (1.0 if part == 0 else -1.0) * u, sign * lerpf(8.0, off, smoothstep(196.0, 52.0, u))))
-				if part == 1:
-					pts.reverse()
-				net.add_edge(out if part == 0 else j, j if part == 0 else into, Net.RAMP, pts)
+			if x.loops:
+				_with_loop(x, sign, cuts[way])
+			else:
+				_plain_exit(x, sign, cuts[way])
+	print("  %d of them with loops" % loops)
 	for way: int in [0, 1]:
 		var sign := 1.0 if way == 0 else -1.0
 		# It also changes from the ground to pillars at a node.
@@ -266,6 +260,87 @@ func _highway() -> void:
 			if way == 1:
 				pts.reverse()
 			net.add_edge(a[1] if way == 0 else b[1], b[1] if way == 0 else a[1], Net.HIGHWAY, pts, raised(a[0] + long * 0.5) > 0.5)
+
+
+const STRAIGHT := 30.0 ## metres a ramp runs straight before it meets a street
+const CURL := 25.0 ## the radius of a loop
+const ENDS := 7.5 ## and so far further out than the lane beside the highway it ends
+
+## A place beside one half of the highway: `u` metres on in the direction one drives there,
+## and `off` to the right of its middle.
+func _by(s: float, sign: float, u: float, off: float) -> Vector2:
+	return _side(s + sign * u, sign * (8.0 + off))
+
+
+## Off before the street, and on again behind it. Both ramps meet it in one crossing.
+func _plain_exit(x: Dictionary, sign: float, cuts: Array) -> void:
+	var j := _crossing_beside(x.s, sign * 45.0)
+	if j < 0:
+		return
+	var mid := ring_near(net.nodes[j]) # not quite the crossing if that is a slanting one
+	var far := 330.0
+	var off := (net.nodes[j] - ring_place(mid)).dot(right(ring_way(mid))) * sign - 8.0
+	for part: float in [-1.0, 1.0]:
+		_lay_ramp(mid, sign, part, far, off, j, cuts)
+
+
+## A ramp between the highway, `far` metres before (part -1) or behind (1) the crossing `j`
+## with a street, and that crossing.
+func _lay_ramp(mid: float, sign: float, part: float, far: float, off: float, j: int, cuts: Array) -> void:
+	var pts := PackedVector2Array()
+	var veers := Gore.TAPER + Gore.ALONG
+	var u := 0.0
+	while u < far - 2.0:
+		var o := Gore.opens(u) + (off - Gore.BESIDE) * Gore.eased((u - veers) / (far - STRAIGHT - veers))
+		pts.append(_by(mid, sign, part * (far - u), o))
+		u += 5.0
+	var n := net.add_node(_by(mid, sign, part * far, 0.0))
+	pts.append(net.nodes[j])
+	cuts.append([fposmod(mid + sign * part * far, ring_long), n])
+	if part > 0.0:
+		pts.reverse()
+	net.add_edge(n if part < 0.0 else j, j if part < 0.0 else n, Net.RAMP, pts)
+
+
+## Half a clover leaf: both ramps lie before the street. The one that leaves goes round the
+## outside, and the one that joins turns about in a loop and passes over the street.
+func _with_loop(x: Dictionary, sign: float, cuts: Array) -> void:
+	var inner := Gore.BESIDE + ENDS + CURL * 2.0
+	var a := _crossing_beside(x.s, sign * (8.0 + inner))
+	var b := _crossing_beside(x.s, sign * (8.0 + inner + 30.0))
+	if a < 0 or b < 0 or a == b:
+		_plain_exit(x, sign, cuts)
+		return
+	var mid := ring_near(net.nodes[b])
+	_lay_ramp(mid, sign, -1.0, 365.0, (net.nodes[b] - ring_place(mid)).dot(right(ring_way(mid))) * sign - 8.0, b, cuts)
+	mid = ring_near(net.nodes[a])
+	var off := (net.nodes[a] - ring_place(mid)).dot(right(ring_way(mid))) * sign - 8.0
+	var curl := (off - Gore.BESIDE - ENDS) * 0.5
+	var pts := PackedVector2Array([net.nodes[a]])
+	rounds.append([_by(mid, sign, -STRAIGHT - 4.0, off - curl), _by(mid, sign, -6.0, off - curl), curl])
+	var u := -8.0
+	while u > -STRAIGHT - 4.0:
+		pts.append(_by(mid, sign, u, off))
+		u -= 5.0
+	for k in range(1, 21): # round to the right
+		var t := PI * k / 20.0
+		pts.append(_by(mid, sign, -STRAIGHT - 4.0 - curl * sin(t), off - curl + curl * cos(t)))
+	u = 5.0
+	const MEETS := 62.0
+	var far := MEETS + Gore.ALONG + Gore.TAPER
+	while u < far - 2.0:
+		var o := Gore.opens(far - u) + ENDS * (1.0 - Gore.eased(u / MEETS))
+		pts.append(_by(mid, sign, -STRAIGHT - 4.0 + u, o))
+		u += 5.0
+	var n := net.add_node(_by(mid, sign, -STRAIGHT - 4.0 + far, 0.0))
+	pts.append(net.nodes[n])
+	cuts.append([fposmod(mid + sign * (far - STRAIGHT - 4.0), ring_long), n])
+	net.add_edge(a, n, Net.RAMP, pts)
+	# In the other corner a street along the freeway, across from the loop.
+	pts = PackedVector2Array([net.nodes[a]])
+	for k in range(1, 28):
+		pts.append(_by(mid, sign, k * 14.0, off))
+	net.lay(pts, Net.STREET, 90.0, 30.0, a)
 
 
 ## The crossing on the road that passes the highway, so far to its side.

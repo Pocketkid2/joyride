@@ -31,6 +31,7 @@ var seen_tick := 0
 ## The cargo they carry.
 var cargo: Crate = null
 var cargo_until := 0
+var wore_at := -1000 ## when they last bought something to wear
 var said_at := 0 ## when they last wrote something
 
 # --- whom they are told about

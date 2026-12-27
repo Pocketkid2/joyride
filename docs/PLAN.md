@@ -49,6 +49,13 @@ the uphill side is cut away, and the downhill side stands on a foundation. The f
 goes evenly from the door to the street, so nobody climbs a foundation to come home. Where
 that cannot be done, nobody builds (`_bed` and `_dig` in `tools/world/build.gd`).
 
+**Freeway exits are built like real ones.** A ramp begins as one more lane beside the
+others, runs along with them behind short dashes, and parts from them at a painted triangle,
+the gore, with a cushion and a sign at its tip (`shared/world/gore.gd`; the measures follow
+the American manual for road markings). In the city, where land is dear, one ramp of each
+pair goes round in a loop to the far side of the crossing, and houses stand where the other
+kind of ramp would have been.
+
 **Nothing floats and nothing is cut off.** Every home has a way to its street, worked out
 by the same code for the walls one bumps into and for what is drawn (`FrontWalk`): a path,
 steps, a flight along the front, or a driveway. Railings, highway walls and hedges run along
@@ -81,6 +88,15 @@ running it works out by itself from how far they have come, so a foot on the gro
 where it is. For everything else (punches, jumps, the way through a car door to the seat)
 `BodyMoves` names the places. A crowd costs little more than people who only slide along.
 
+**Whoever falls, falls by themselves.** The server only says who was hit, from where and how
+hard. Each client drops the body with a small ragdoll of its own (`client/ragdoll.gd`:
+points held together by rods, no engine physics), so what one sees may differ a little from
+what the others see, and costs nobody any data.
+
+**What somebody wears is one number.** Passers-by get their looks from the number they have
+anyway. Who buys clothes or a haircut gets a second one that packs all of it into 34 bits
+(`shared/sim/outfit.gd`), and any number is something one can wear.
+
 **A flat, bright look without textures.** It is quick to draw, one person can keep it
 consistent, and it does not age.
 
@@ -88,15 +104,18 @@ consistent, and it does not age.
 tick on a fast machine. If measurements on slow servers ask for it, `Island.push_out`,
 `Island.look` and `CarMotor.step` move to C++ first: they are small, and have tests.
 
-## What works (0.6.1)
+## What works (0.7.0)
 
 - The island: a city, seven towns, farms, forest and mountains; 500 km of roads
 - Playgrounds and trees in the greens of the suburbs, bushes everywhere by what the land is
 - Day and night, rain, 16 models of car, traffic with headlights, crowds
-- Gun stores, diners, burger bars and gas stations one can go into, each with goods of its own
+- Gun stores, diners, burger bars, gas stations, clothing stores and hair salons one can go
+  into, most of the places to eat on the sidewalks of the city
 - Glass in their windows and in those of the cars: any bullet, a fist or a crash breaks it
-- On foot: run, jump, climb, swim, three guns and four kinds of punches. In cars: drive, ride
-  along, get in and out by the doors, and pull out whoever sits there
+- On foot: run, jump, climb, swim, twelve weapons of eight kinds on a wheel, loaded by hand.
+  In cars: drive, ride along in any seat, get in and out by the door one stands at, and pull
+  out whoever sits there
+- Moving cars knock people over or kill them, and bodies fall as they were hit
 - Cars that are moved by their four tires: springs, weight and how high it sits by model,
   leaning, drifting, tipping over and rolling back, and tilting in the air
   (`shared/sim/car_motor.gd`; the
@@ -123,7 +142,7 @@ Each step is a version that can be played, and is done when its last line is tru
    people at the wheel. Damage one can see, tire marks, motorbikes and a lorry, boats for
    the harbour and the coast, recorded engines.
    *Done when people drive around for no reason.*
-3. **Places.** Stores of four kinds are open. Next the hospital, the police station, a bar,
+3. **Places.** Stores of six kinds are open. Next the hospital, the police station, a bar,
    one's own flat and garage. A dozen landmarks made by hand.
    *Done when players say where to meet without the map.*
 4. **Work.** Jobs for one to four players: hijack, escort, burglary, getaway, races.
@@ -134,7 +153,7 @@ Each step is a version that can be played, and is done when its last line is tru
    *Done when strangers can play together without an admin online.*
 6. **A story.** A few hours with characters, for one player or two together, in the
    same place and on the same rules.
-7. **1.0** Clothes, radio with free music, languages, accessibility, stable saves.
+7. **1.0** Radio with free music, languages, accessibility, stable saves.
 
 ## What it will not be
 

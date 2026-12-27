@@ -96,7 +96,7 @@ func _init() -> void:
 
 
 ## Which crossings have traffic lights: those of streets with an avenue, and of busy
-## streets downtown.
+## streets downtown. Where a ramp only leads away nobody has to wait for it.
 static func lights(isl: RefCounted) -> PackedByteArray:
 	var ways := PackedInt32Array()
 	var big := PackedInt32Array()
@@ -108,7 +108,7 @@ static func lights(isl: RefCounted) -> PackedByteArray:
 	small.resize(isl.node_x.size())
 	for e: int in isl.edge_a.size():
 		for n: int in [isl.edge_a[e], isl.edge_b[e]]:
-			ways[n] += 1
+			ways[n] += int(isl.edge_cls[e] != 1 or n == isl.edge_b[e])
 			big[n] += int(isl.edge_cls[e] == 2)
 			small[n] += int(isl.edge_cls[e] in [4, 6])
 	var out := PackedByteArray()

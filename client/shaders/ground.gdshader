@@ -3,7 +3,8 @@ shader_type spatial;
 // needs no textures: UV is metres across and along the road, UV2 its class plus one
 // and the distance to the nearest crossing. COLOR.a says what lies here: 1 road, 0.7
 // a track, 0.5 pavement, 0.45 a bare edge of stone, 0.2 a field, 0 whatever grows; there
-// UV.x is how much of it is hidden by bushes.
+// UV.x is how much of it is hidden by bushes. Class 8 is the freeway together with a ramp
+// beside it: UV.x counts from the freeway's middle, and UV2.y is how far off the ramp's is.
 
 global uniform float night;
 global uniform float wet;
@@ -18,6 +19,9 @@ varying float lamp;
 const float HALF_WIDE[9] = float[](0.0, 5.4, 3.3, 8.5, 5.6, 4.7, 4.3, 3.0, 13.0);
 
 void vertex() {
+	if (UV2.x > 8.5 && COLOR.a > 0.9) { // it lies on the two of them: a little nearer, but in the same place in the picture
+		VERTEX = mix(VERTEX, (inverse(MODEL_MATRIX) * vec4(CAMERA_POSITION_WORLD, 1.0)).xyz, 0.0015);
+	}
 	where = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	lamp = CUSTOM0.r;
 }
@@ -50,14 +54,33 @@ void fragment() {
 		col *= 0.9 + 0.13 * grain;
 		float soft = 0.02 + blur.x * 0.8;
 		int cls = int(UV2.x + 0.5) - 1;
-		float half_road = HALF_WIDE[cls + 1];
+		float half_road = HALF_WIDE[min(cls + 1, 8)];
 		float x = UV.x;
 		float ax = abs(x);
 		float white = 0.0;
 		float yellow = 0.0;
 		float dash = smoothstep(0.0, 0.12, sin(UV.y * TAU / 12.0) - 0.1); // 12 m from one to the next
 		float dots = smoothstep(0.0, 0.12, sin(UV.y * TAU / 6.0) - 0.1);
-		if (cls >= 0 && UV2.y > 4.4) {
+		if (cls == 8) {
+			float off = UV2.y;
+			float edge = max(4.35, off + 2.6);
+			float ramp = off - 2.6; // the line to its left
+			yellow = band(x, -4.35, 0.08, soft);
+			white = max(band(x, 0.0, 0.07, soft) * dash, band(x, edge, 0.08, soft));
+			// Short dashes between the lanes, a third of the way painted, then the gore.
+			float thirds = smoothstep(0.0, 0.12, sin(UV.y * TAU / 4.0) - 0.45);
+			float apart = smoothstep(7.02, 7.12, off);
+			white = max(white, band(x, 4.35, 0.12, soft) * smoothstep(4.6, 5.2, off) * mix(thirds, 1.0, apart));
+			white = max(white, band(x, max(ramp, 4.35), 0.12, soft) * apart);
+			float mid = (4.35 + ramp) * 0.5;
+			float inside = smoothstep(0.0, soft, x - 4.35) * smoothstep(0.0, soft, ramp - x) * step(5.0, ramp);
+			float stripe = abs(fract((UV.y - abs(x - mid)) / 3.0) - 0.5) * 3.0;
+			float soft_y = 0.02 + blur.y * 0.8;
+			white = max(white, inside * (1.0 - smoothstep(0.3 - soft_y, 0.3 + soft_y, stripe)));
+			float to_ramp = abs(x - off);
+			float wear = band(ax, 1.05, 0.35, 0.5) + band(ax, 2.7, 0.35, 0.5) + step(3.4, x) * band(to_ramp, 0.85, 0.35, 0.5) * smoothstep(3.0, 6.0, off);
+			col *= 1.0 - 0.07 * clamp(wear, 0.0, 1.0);
+		} else if (cls >= 0 && UV2.y > 4.4) {
 			// Tyres wear the lanes darker.
 			float wear = 0.0;
 			if (cls == 0) { // half of the highway
@@ -103,8 +126,8 @@ void fragment() {
 			float patches = smoothstep(0.62, 0.66, noise(floor(where.xz * vec2(0.22, 0.31)) * 3.7)) * step(0.6, noise(where.xz * 0.05 + 3.0));
 			col *= 1.0 - 0.045 * patches;
 		}
-		float worn = (0.6 + 0.4 * noise(where.xz * 3.0)) * exp(-far * 0.0022);
-		col = mix(col, vec3(0.64, 0.63, 0.58), white * 0.85 * worn);
+		float worn = (0.7 + 0.3 * noise(where.xz * 3.0)) * exp(-far * 0.0022);
+		col = mix(col, vec3(0.7, 0.69, 0.65), white * 0.9 * worn);
 		col = mix(col, vec3(0.62, 0.4, 0.06), yellow * 0.9 * worn);
 		puddle = smoothstep(0.52, 0.72, noise(where.xz * 0.21 + 7.0)) * wet;
 	} else if (track > 0.5) {

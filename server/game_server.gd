@@ -1468,6 +1468,9 @@ func _on_packet(peer: int, data: PackedByteArray) -> void:
 		Protocol.C_BUY:
 			if data.size() >= 2:
 				_buy(p, r.get_u8())
+		Protocol.C_WEAR:
+			if data.size() >= 9:
+				_wear(p, r.get_u64())
 		Protocol.C_CHAT:
 			if data.size() < 600 and tick - p.said_at > RATE / 2:
 				p.said_at = tick
@@ -1550,6 +1553,8 @@ func _hello(peer: int, r: StreamPeerBuffer) -> void:
 	w.put_u32(plan.fingerprint())
 	w.put_u32(tick)
 	transport.send(peer, w.data_array, true)
+	if p.body.chosen != 0: # everybody else hears of it when they see them
+		transport.send(peer, _wears(p), true)
 	_tell_all(_roster(), true)
 	transport.send(peer, _drops_packet(), true)
 	if not panes.is_empty():
@@ -1582,6 +1587,35 @@ func _commands(p: ServerPlayer, r: StreamPeerBuffer, size: int) -> void:
 		if p.inputs.size() < 20:
 			p.inputs.append(fresh[k])
 	p.newest_seq = maxi(p.newest_seq, seq)
+
+
+func _wears(p: ServerPlayer) -> PackedByteArray:
+	var w := Protocol.writer(Protocol.S_WEARS)
+	w.put_u16(p.body.eid)
+	w.put_u64(p.body.chosen)
+	return w.data_array
+
+
+## New clothes or another haircut. One picks all of it at once, and pays for what is new.
+func _wear(p: ServerPlayer, what: int) -> void:
+	var kind := plan.store_at(p.body.pos, 6.0)
+	if not p.body.st.alive or kind not in [Rooms.CLOTHES, Rooms.HAIR] or tick - p.wore_at < RATE / 4:
+		return
+	var now := Outfit.of(Person.PLAYER, p.body.look, p.body.chosen)
+	var then := Outfit.of(Person.PLAYER, p.body.look, what | 1)
+	var costs := then.price(now, kind)
+	if costs < 0 or then.pack() == now.pack():
+		return
+	if p.cash < costs:
+		note(p, Protocol.NOTE_BAD, "That is %s more than you have." % Money.text(costs - p.cash))
+		return
+	p.wore_at = tick
+	p.cash -= costs
+	p.body.chosen = then.pack()
+	p.body.describe()
+	_tell_all(_wears(p), true)
+	if costs > 0:
+		note(p, Protocol.NOTE_GOOD, "%s: %s." % ["New clothes" if kind == Rooms.CLOTHES else "New haircut", Money.text(costs)])
 
 
 func _buy(p: ServerPlayer, what: int) -> void:

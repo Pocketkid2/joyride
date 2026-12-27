@@ -1,7 +1,7 @@
 class_name BodyKit
 extends RefCounted
-## What people look like. Everybody is one of PEOPLE, who differ in their bodies, hair
-## and clothes; the colours come on top, see Looks.dress. Each of them is one mesh in two
+## What people look like, see Outfit for who wears what; most colours come on top, see
+## Looks.dress. Each of them is one mesh in two
 ## shapes, one for near by and a plain one for further off, and each stands upright with
 ## hanging arms. person.gdshader bends them.
 ##
@@ -12,30 +12,6 @@ extends RefCounted
 ## bent like cloth and not like a hinge.
 enum { TORSO, HEAD, ARM_L, ARM_R, LEG_L, LEG_R, GUN }
 
-enum { MAN, WOMAN }
-enum { JACKET, TEE, SHIRT, HOODIE, SUIT, UNIFORM }
-enum { TROUSERS, SHORTS }
-enum { SHORT, SHAVED, LONG, TAIL, BUN, CURLS, CAP, BEANIE, PEAKED }
-
-## Whether man or woman, how stout, what they wear above and below, hair, and a beard.
-const PEOPLE: Array[Array] = [
-	[MAN, 0.0, JACKET, TROUSERS, SHORT, false],
-	[MAN, 0.15, TEE, TROUSERS, SHORT, true],
-	[MAN, 1.0, SHIRT, TROUSERS, SHAVED, true],
-	[MAN, 0.0, HOODIE, TROUSERS, CAP, false],
-	[MAN, 0.35, TEE, SHORTS, CURLS, false],
-	[MAN, 0.2, SUIT, TROUSERS, SHORT, false],
-	[WOMAN, 0.0, TEE, TROUSERS, LONG, false],
-	[WOMAN, 0.1, JACKET, TROUSERS, TAIL, false],
-	[WOMAN, 0.2, SUIT, TROUSERS, BUN, false],
-	[WOMAN, 0.0, TEE, SHORTS, CURLS, false],
-	[WOMAN, 0.6, HOODIE, TROUSERS, LONG, false],
-	[MAN, 0.1, JACKET, TROUSERS, BEANIE, true],
-	[MAN, 0.15, UNIFORM, TROUSERS, PEAKED, false],
-	[WOMAN, 0.05, UNIFORM, TROUSERS, PEAKED, false],
-]
-const OFFICERS := 2 ## the last ones
-
 # Where the joints are on somebody who stands upright; person.gdshader has the same.
 const HIP := Vector3(0.092, 0.93, 0.0)
 const SHOULDER := Vector3(0.185, 1.44, 0.0)
@@ -44,8 +20,6 @@ const ANKLE := 0.09
 const ELBOW := 1.155
 const WRIST := 0.895
 const KNUCKLES := 0.8
-
-const _SHOES: Array[Color] = [Color("1c1917"), Color("d9d6cf"), Color("3a2a1e"), Color("2b2f36"), Color("8c2f28"), Color("e4e1da"), Color("4a4d52")]
 
 ## Height, half the width, and how far it goes forward and back.
 const _HEAD: Array[Vector4] = [
@@ -111,15 +85,15 @@ static func forget() -> void:
 
 ## Somebody with that in their hand, see WeaponDB. Each is made when first seen.
 static func mesh(who: int, plain := false, weapon := 0) -> ArrayMesh:
-	return mesh_of(PEOPLE[who], shoes_of(who), plain, weapon)
+	return mesh_of(Outfit.like(who), plain, weapon)
 
 
-static func mesh_of(like: Array, shoes: int, plain := false, weapon := 0) -> ArrayMesh:
-	var key := int(like[0]) | roundi(like[1] * 20.0) << 1 | int(like[2]) << 6 | int(like[3]) << 9 | int(like[4]) << 11 | int(like[5]) << 15 | shoes << 16 | int(plain) << 20
-	var armed := key | weapon << 21
+static func mesh_of(o: Outfit, plain := false, weapon := 0) -> ArrayMesh:
+	var key := o.sex | roundi(o.stout * 20.0) << 1 | o.above << 6 | o.below << 9 | o.hair << 11 | int(o.beard) << 15 | o.shoes << 16 | int(plain) << 20 | o.hat << 21 | (o.hat_tint if o.hat != Outfit.NO_HAT else 0) << 23
+	var armed := key | weapon << 28
 	if not _meshes.has(armed):
 		if not _bodies.has(key):
-			_bodies[key] = BodyKit.new().build(like, shoes, plain)
+			_bodies[key] = BodyKit.new().build(o, plain)
 		var a: Array = _bodies[key]
 		if weapon != WeaponDB.FISTS:
 			a = _with(a, GunKit.in_hand(weapon), GunKit.LEAN[weapon])
@@ -150,18 +124,6 @@ static func _with(body: Array, thing: Array, lean: float) -> Array:
 	return out
 
 
-static func shoes_of(who_: int) -> int:
-	return who_ % _SHOES.size() if PEOPLE[who_][2] != UNIFORM and PEOPLE[who_][2] != SUIT else 0
-
-
-## Which of PEOPLE somebody with this number is.
-static func who(role: int, look: int) -> int:
-	var h := hash(look * 13 + 5)
-	if role == Person.OFFICER:
-		return PEOPLE.size() - OFFICERS + h % OFFICERS
-	return h % (PEOPLE.size() - OFFICERS)
-
-
 ## Somebody who sits in a car, for the cars nobody plays in: the plain shape without what
 ## no window shows, bent once and for all.
 static func seated(who_: int, drives: bool) -> Array:
@@ -169,7 +131,7 @@ static func seated(who_: int, drives: bool) -> Array:
 	if not _seated.has(key):
 		var kit := BodyKit.new()
 		kit._hidden = true
-		var a := kit.build(PEOPLE[who_], shoes_of(who_), true)
+		var a := kit.build(Outfit.like(who_), true)
 		var seat := 0 if drives else 1
 		var pose := BodyMoves.sitting(CarDB.PLOVER, seat)
 		_bend(a, pose)
@@ -244,15 +206,15 @@ static func _reach(from: Vector3, to: Vector3, pole: Vector3, l1: float, l2: flo
 	return [from, Basis(x, y1, x.cross(y1)), Basis(x, y2, x.cross(y2)), mid]
 
 
-func build(p: Array, shoes: int, plain: bool) -> Array:
+func build(o: Outfit, plain: bool) -> Array:
 	_fine = not plain
 	_round = 8 if plain else 16
 	_limb = 6 if plain else 10
-	_woman = p[0] == WOMAN
-	_trunk(p[1], p[2])
-	_legs(p[3], _SHOES[shoes])
-	_arms(p[2])
-	_head(p[4], p[5], p[2])
+	_woman = o.sex == Outfit.WOMAN
+	_trunk(o.stout, o.above)
+	_legs(o.below, Outfit.SHOES[o.shoes][1])
+	_arms(o.above)
+	_head(o)
 	return k.arrays()
 
 
@@ -333,8 +295,8 @@ static func _ease(from: float, to: float, x: float) -> float:
 
 func _trunk(stout: float, wears: int) -> void:
 	var rows := _rows(_WOMAN if _woman else _MAN)
-	var hem: float = {TEE: 0.93, JACKET: 0.905, SHIRT: 0.92, HOODIE: 0.92, SUIT: 0.84, UNIFORM: 0.97}[wears]
-	var loose: float = {TEE: 0.004, JACKET: 0.012, SHIRT: 0.004, HOODIE: 0.014, SUIT: 0.010, UNIFORM: 0.0}[wears]
+	var hem: float = {Outfit.TEE: 0.93, Outfit.VEST: 0.93, Outfit.JACKET: 0.905, Outfit.SHIRT: 0.92, Outfit.HOODIE: 0.92, Outfit.SUIT: 0.84, Outfit.UNIFORM: 0.97}[wears]
+	var loose: float = {Outfit.TEE: 0.004, Outfit.VEST: 0.002, Outfit.JACKET: 0.012, Outfit.SHIRT: 0.004, Outfit.HOODIE: 0.014, Outfit.SUIT: 0.010, Outfit.UNIFORM: 0.0}[wears]
 	var rings: Array[PackedVector3Array] = []
 	var tone := Color(wears / 8.0, 0, 0, 1)
 	var first := true
@@ -342,7 +304,7 @@ func _trunk(stout: float, wears: int) -> void:
 		if r.x < hem - 0.03:
 			continue
 		var y := maxf(r.x, hem)
-		if first and wears == SUIT:
+		if first and wears == Outfit.SUIT:
 			rings.append(_wide(0.80, Vector4(0.80, 0.186, 0.126, 0.142), stout, loose + 0.004))
 			rings.append(_wide(0.86, Vector4(0.86, 0.182, 0.122, 0.139), stout, loose))
 		if first:
@@ -357,12 +319,12 @@ func _trunk(stout: float, wears: int) -> void:
 		rings.append(_wide(r.x, Vector4(r.x, r.y * wider, r.z, r.w * wider), stout * 0.8, 0.0))
 	if not _hidden:
 		_skin(rings, TORSO, Looks.LEGS)
-	if wears in [JACKET, SHIRT, SUIT, UNIFORM]: # a collar
+	if wears in [Outfit.JACKET, Outfit.SHIRT, Outfit.SUIT, Outfit.UNIFORM]: # a collar
 		var thin := 0.92 if _woman else 1.0
 		_skin([_ring(1.474, 0.112 * thin, 0.064, 0.078), _ring(1.488, 0.094 * thin, 0.076 * thin, 0.083), _ring(1.508, 0.080 * thin, 0.074 * thin, 0.080), _ring(1.528, 0.071 * thin, 0.068, 0.075), _ring(1.522, 0.062 * thin, 0.058, 0.066), _ring(1.48, 0.06, 0.055, 0.06)], TORSO, Looks.COAT, Color(wears / 8.0, 1, 0, 1))
-	elif wears == HOODIE: # the hood lies on the shoulders
+	elif wears == Outfit.HOODIE: # the hood lies on the shoulders
 		_skin([_ring(1.415, 0.05, 0.03, 0.045, Vector2(0, 0.10)), _ring(1.44, 0.10, 0.055, 0.075, Vector2(0, 0.075)), _ring(1.48, 0.112, 0.095, 0.092, Vector2(0, 0.045)), _ring(1.515, 0.096, 0.082, 0.085, Vector2(0, 0.035)), _ring(1.52, 0.075, 0.06, 0.06, Vector2(0, 0.02)), _ring(1.48, 0.06, 0.05, 0.05, Vector2(0, 0.01))], TORSO, Looks.COAT, Color(wears / 8.0, 1, 0, 1))
-	if wears == UNIFORM:
+	if wears == Outfit.UNIFORM:
 		var black := Color("15161a")
 		_skin([_wide(0.965, Vector4(0, 0.170, 0.108, 0.125), stout, 0.004), _wide(0.968, Vector4(0, 0.176, 0.114, 0.131), stout, 0.004), _wide(1.008, Vector4(0, 0.172, 0.114, 0.124), stout, 0.004), _wide(1.012, Vector4(0, 0.166, 0.108, 0.118), stout, 0.004)], TORSO, Looks.OTHER, black)
 		k.tag1 = Vector2(TORSO, 0)
@@ -400,17 +362,17 @@ func _legs(wears: int, shoe: Color) -> void:
 			var last := 1.0 - _ease(0.07, 0.16, r.x)
 			if _hidden and r.x < 0.4:
 				break
-			if wears == TROUSERS or r.x > 0.5:
-				var wide := 1.0 + (0.10 * _ease(0.75, 0.52, r.x) if wears == SHORTS else 0.0)
+			if wears == Outfit.TROUSERS or r.x > 0.5:
+				var wide := 1.0 + (0.10 * _ease(0.75, 0.52, r.x) if wears == Outfit.SHORTS else 0.0)
 				rings.append(_ring(r.x, r.y * slim * wide, r.z * slim * wide, r.w * slim * wide, Vector2(x, 0.0), _limb))
 				lower.append(bend)
 				foot.append(last)
-			if wears == SHORTS and r.x < 0.7:
+			if wears == Outfit.SHORTS and r.x < 0.7:
 				var thin := (0.86 if r.x > 0.15 else 0.76) * slim
 				bare.append(_ring(r.x, r.y * thin, r.z * thin, r.w * thin, Vector2(x, 0.0), _limb))
 				bare_lower.append(bend)
 				bare_foot.append(last)
-		if wears == SHORTS:
+		if wears == Outfit.SHORTS:
 			var end := rings[-1]
 			rings.append(_ring(end[0].y + 0.004, 0.05, 0.055, 0.052, Vector2(s * 0.091, 0.0), _limb))
 			lower.append(lower[-1])
@@ -447,14 +409,15 @@ func _arms(wears: int) -> void:
 	for s: float in [-1.0, 1.0]:
 		var limb := ARM_L if s < 0.0 else ARM_R
 		var x := s * (SHOULDER.x - narrow)
-		var short := wears == TEE
-		var loose: float = {TEE: 0.002, JACKET: 0.006, SHIRT: 0.0, HOODIE: 0.007, SUIT: 0.004, UNIFORM: 0.0}[wears]
+		var short := wears == Outfit.TEE or wears == Outfit.VEST
+		var ends := 1.32 if wears == Outfit.TEE else 1.38 # how far down the sleeve goes
+		var loose: float = {Outfit.TEE: 0.002, Outfit.VEST: 0.0, Outfit.JACKET: 0.006, Outfit.SHIRT: 0.0, Outfit.HOODIE: 0.007, Outfit.SUIT: 0.004, Outfit.UNIFORM: 0.0}[wears]
 		# Narrow shoulders, but the hands are where everybody has them: so they fit what is held.
 		var place := func(y: float) -> Vector2: return Vector2(x + s * narrow * (1.0 - _ease(1.12, 1.40, y)), 0.0)
 		var rings: Array[PackedVector3Array] = []
 		var lower := PackedFloat32Array()
 		for r in _rows(_SLEEVE):
-			if short and r.x < 1.32:
+			if short and r.x < ends:
 				break
 			var more := loose * (1.0 - _ease(1.42, 1.475, r.x))
 			# The top leans in towards the neck, as shoulders do.
@@ -462,17 +425,24 @@ func _arms(wears: int) -> void:
 			rings.append(_ring(r.x - up * 0.08, r.y * slim + more, r.z * slim + more, r.w * slim + more, place.call(r.x) - Vector2(s * up * 0.62, 0.0), _limb))
 			lower.append(1.0 - _ease(1.095, 1.215, r.x))
 		if short:
-			rings.append(_ring(1.265, 0.056 * slim, 0.059 * slim, 0.060 * slim, place.call(1.265), _limb))
-			rings.append(_ring(1.262, 0.040 * slim, 0.042 * slim, 0.043 * slim, place.call(1.262), _limb))
-			lower.append(0.0)
-			lower.append(0.0)
 			var arm: Array[PackedVector3Array] = []
 			var bend := PackedFloat32Array()
+			if wears == Outfit.TEE:
+				rings.append(_ring(1.265, 0.056 * slim, 0.059 * slim, 0.060 * slim, place.call(1.265), _limb))
+				rings.append(_ring(1.262, 0.040 * slim, 0.042 * slim, 0.043 * slim, place.call(1.262), _limb))
+				lower.append(0.0)
+				lower.append(0.0)
+			else: # the shoulder is bare as well
+				arm = rings
+				bend = lower
 			for r in _rows(_BARE):
+				if wears == Outfit.VEST and r.x > 1.30:
+					continue
 				arm.append(_ring(r.x, r.y * slim, r.z * slim, r.w * slim, place.call(r.x), _limb))
 				bend.append(1.0 - _ease(1.095, 1.215, r.x))
 			_skin(arm, limb, Looks.SKIN, Color.WHITE, bend)
-		_skin(rings, limb, Looks.COAT, Color(wears / 8.0, 0.5, 0, 1), lower)
+		if wears != Outfit.VEST:
+			_skin(rings, limb, Looks.COAT, Color(wears / 8.0, 0.5, 0, 1), lower)
 		_hand(limb, s, s * SHOULDER.x, 0.9 if _woman else 1.0)
 
 
@@ -516,7 +486,9 @@ func _skull(y: float, a: float, thick := 0.0) -> Vector3:
 	return p
 
 
-func _head(hair: int, beard: bool, wears: int) -> void:
+func _head(o: Outfit) -> void:
+	var hair := o.hair
+	var beard := o.beard
 	# How much of it turns with the head and not with the shoulders.
 	var bend := func(rings: Array[PackedVector3Array]) -> PackedFloat32Array:
 		var out := PackedFloat32Array()
@@ -544,30 +516,49 @@ func _head(hair: int, beard: bool, wears: int) -> void:
 	var small := 0.85 if _woman else 1.0
 	if _fine:
 		_skin([_ring(1.672, 0.004, 0.004, 0.02, Vector2(0, -0.083), 8), _ring(1.655, 0.007 * small, 0.012, 0.02, Vector2(0, -0.085), 8), _ring(1.636, 0.010 * small, 0.021 * small, 0.02, Vector2(0, -0.086), 8), _ring(1.624, 0.0145 * small, 0.027 * small, 0.02, Vector2(0, -0.087), 8), _ring(1.614, 0.0145 * small, 0.022 * small, 0.02, Vector2(0, -0.087), 8), _ring(1.609, 0.007, 0.009, 0.02, Vector2(0, -0.087), 8)], HEAD, Looks.SKIN, Color(1, 0, 0, 1), one)
-		if hair != LONG and hair != CURLS:
+		if hair not in [Outfit.LONG, Outfit.CURLS, Outfit.AFRO, Outfit.BOB]:
 			for s: float in [-1.0, 1.0]:
 				_skin([_ring(1.675, 0.002, 0.006, 0.006, Vector2(s * 0.074, 0.016), 6), _ring(1.668, 0.008, 0.014, 0.016, Vector2(s * 0.078, 0.016), 6), _ring(1.648, 0.008, 0.014, 0.016, Vector2(s * 0.076, 0.013), 6), _ring(1.624, 0.006, 0.009, 0.010, Vector2(s * 0.071, 0.008), 6), _ring(1.616, 0.002, 0.003, 0.003, Vector2(s * 0.068, 0.006), 6)], HEAD, Looks.SKIN, Color(1, 0, 0, 0.92), one)
 	else:
 		_skin([_ring(1.66, 0.004, 0.006, 0.02, Vector2(0, -0.085), 4), _ring(1.622, 0.014 * small, 0.027 * small, 0.02, Vector2(0, -0.087), 4), _ring(1.607, 0.008, 0.008, 0.02, Vector2(0, -0.087), 4)], HEAD, Looks.SKIN, Color(1, 0, 0, 1), one)
-	match hair:
-		SHORT:
-			_crop(0.013, Vector3(1.733, 1.640, 1.572), 0.010)
-		SHAVED:
-			_crop(0.0025, Vector3(1.738, 1.645, 1.580), 0.0)
-		CURLS:
-			_crop(0.027, Vector3(1.728, 1.640, 1.565), 0.012, 0.22)
-		LONG:
-			_crop(0.015, Vector3(1.728, 1.60, 1.56), 0.012)
-			_skin([_ring(1.71, 0.070, 0.004, 0.085, Vector2(0, 0.022), sides), _ring(1.66, 0.088, 0.012, 0.096, Vector2(0, 0.022), sides), _ring(1.60, 0.090, 0.018, 0.094, Vector2(0, 0.022), sides), _ring(1.53, 0.088, 0.014, 0.090, Vector2(0, 0.028), sides), _ring(1.46, 0.084, 0.010, 0.072, Vector2(0, 0.045), sides), _ring(1.405, 0.066, 0.008, 0.050, Vector2(0, 0.066), sides), _ring(1.395, 0.03, 0.005, 0.02, Vector2(0, 0.075), sides)], HEAD, Looks.HAIR, Color(1, 1, 1, 1), PackedFloat32Array([1, 1, 1, 0.85, 0.6, 0.45, 0.45]))
-		TAIL:
-			_crop(0.010, Vector3(1.735, 1.650, 1.585), 0.008)
-			_skin([_ring(1.725, 0.010, 0.02, 0.012, Vector2(0, 0.112), 8), _ring(1.712, 0.020, 0.024, 0.022, Vector2(0, 0.128), 8), _ring(1.67, 0.026, 0.022, 0.024, Vector2(0, 0.143), 8), _ring(1.60, 0.029, 0.022, 0.022, Vector2(0, 0.145), 8), _ring(1.53, 0.024, 0.018, 0.018, Vector2(0, 0.137), 8), _ring(1.46, 0.013, 0.010, 0.010, Vector2(0, 0.127), 8), _ring(1.435, 0.002, 0.002, 0.002, Vector2(0, 0.123), 8)], HEAD, Looks.HAIR, Color.WHITE, PackedFloat32Array([1, 1, 1, 1, 0.9, 0.8, 0.8]))
-		BUN:
-			_crop(0.010, Vector3(1.735, 1.650, 1.585), 0.008)
-			_skin([_ring(1.708, 0.012, 0.012, 0.012, Vector2(0, 0.118), 8), _ring(1.718, 0.034, 0.030, 0.030, Vector2(0, 0.119), 8), _ring(1.742, 0.042, 0.038, 0.036, Vector2(0, 0.118), 8), _ring(1.766, 0.033, 0.030, 0.028, Vector2(0, 0.112), 8), _ring(1.776, 0.008, 0.008, 0.008, Vector2(0, 0.110), 8)], HEAD, Looks.HAIR, Color.WHITE, one)
-		CAP, BEANIE, PEAKED:
+	if o.hat != Outfit.NO_HAT: # hair lies flat under a hat
+		if hair != Outfit.BALD:
 			_crop(0.007, Vector3(1.735, 1.640, 1.575), 0.0)
-			_hat(hair)
+		_hat(o)
+	var bare := o.hat == Outfit.NO_HAT
+	match hair:
+		Outfit.SHORT:
+			if bare:
+				_crop(0.013, Vector3(1.733, 1.640, 1.572), 0.010)
+		Outfit.SHAVED:
+			if bare:
+				_crop(0.0055, Vector3(1.738, 1.645, 1.580), 0.004)
+		Outfit.CURLS:
+			if bare:
+				_crop(0.027, Vector3(1.728, 1.640, 1.565), 0.012, 0.22)
+		Outfit.LONG:
+			if bare:
+				_crop(0.015, Vector3(1.728, 1.60, 1.56), 0.012)
+			_skin([_ring(1.71, 0.070, 0.004, 0.085, Vector2(0, 0.022), sides), _ring(1.66, 0.088, 0.012, 0.096, Vector2(0, 0.022), sides), _ring(1.60, 0.090, 0.018, 0.094, Vector2(0, 0.022), sides), _ring(1.53, 0.088, 0.014, 0.090, Vector2(0, 0.028), sides), _ring(1.46, 0.084, 0.010, 0.072, Vector2(0, 0.045), sides), _ring(1.405, 0.066, 0.008, 0.050, Vector2(0, 0.066), sides), _ring(1.395, 0.03, 0.005, 0.02, Vector2(0, 0.075), sides)], HEAD, Looks.HAIR, Color(1, 1, 1, 1), PackedFloat32Array([1, 1, 1, 0.85, 0.6, 0.45, 0.45]))
+		Outfit.TAIL:
+			if bare:
+				_crop(0.010, Vector3(1.735, 1.650, 1.585), 0.008)
+			_skin([_ring(1.725, 0.010, 0.02, 0.012, Vector2(0, 0.112), 8), _ring(1.712, 0.020, 0.024, 0.022, Vector2(0, 0.128), 8), _ring(1.67, 0.026, 0.022, 0.024, Vector2(0, 0.143), 8), _ring(1.60, 0.029, 0.022, 0.022, Vector2(0, 0.145), 8), _ring(1.53, 0.024, 0.018, 0.018, Vector2(0, 0.137), 8), _ring(1.46, 0.013, 0.010, 0.010, Vector2(0, 0.127), 8), _ring(1.435, 0.002, 0.002, 0.002, Vector2(0, 0.123), 8)], HEAD, Looks.HAIR, Color.WHITE, PackedFloat32Array([1, 1, 1, 1, 0.9, 0.8, 0.8]))
+		Outfit.BUN:
+			if bare:
+				_crop(0.010, Vector3(1.735, 1.650, 1.585), 0.008)
+				_skin([_ring(1.708, 0.012, 0.012, 0.012, Vector2(0, 0.118), 8), _ring(1.718, 0.034, 0.030, 0.030, Vector2(0, 0.119), 8), _ring(1.742, 0.042, 0.038, 0.036, Vector2(0, 0.118), 8), _ring(1.766, 0.033, 0.030, 0.028, Vector2(0, 0.112), 8), _ring(1.776, 0.008, 0.008, 0.008, Vector2(0, 0.110), 8)], HEAD, Looks.HAIR, Color.WHITE, one)
+		Outfit.AFRO:
+			if bare:
+				_crop(0.062, Vector3(1.730, 1.628, 1.545), 0.030, 0.10)
+		Outfit.MOHAWK:
+			if bare:
+				_crop(0.0055, Vector3(1.738, 1.645, 1.580), 0.004)
+				_crest()
+		Outfit.BOB:
+			if bare:
+				_crop(0.016, Vector3(1.728, 1.60, 1.56), 0.012)
+			_skin([_ring(1.71, 0.070, 0.004, 0.085, Vector2(0, 0.022), sides), _ring(1.66, 0.090, 0.014, 0.098, Vector2(0, 0.022), sides), _ring(1.60, 0.096, 0.030, 0.098, Vector2(0, 0.020), sides), _ring(1.555, 0.094, 0.034, 0.088, Vector2(0, 0.018), sides), _ring(1.548, 0.05, 0.010, 0.05, Vector2(0, 0.02), sides)], HEAD, Looks.HAIR, Color.WHITE, one)
 
 
 ## Hair, from a line that is given in front, over the ears and at the back up to the
@@ -586,9 +577,9 @@ func _crop(thick: float, line: Vector3, crest: float, rough := 0.0) -> void:
 			var y := lerpf(low, 1.785, 1.0 - pow(1.0 - t, 1.5))
 			var fat := 0.0 if j == 0 else thick * (0.55 + 0.45 * smoothstep(0.0, 0.35, t))
 			if rough > 0.0 and j > 0:
-				fat *= 1.0 + rough * sin(a * 5.0 + t * 11.0) * cos(t * 7.0 + a * 2.0)
+				fat *= 1.0 + rough * sin(a * 5.0 + t * 11.0) * cos(t * 7.0 + a * 2.0) * (1.0 - _ease(0.6, 0.9, t))
 			if rough > 0.0 and j > 0: # curls stand off in tufts
-				fat *= 1.0 + rough * 0.6 * float((m + j) % 2)
+				fat *= 1.0 + rough * 0.6 * float((m + j) % 2) * (1.0 - _ease(0.6, 0.9, t))
 			var p := _skull(minf(y, 1.7845), a, fat * (1.0 - _ease(0.75, 1.0, t) * 0.85))
 			p.y += (crest + fat * 0.9) * _ease(0.35, 1.0, t)
 			ring.append(p)
@@ -599,7 +590,25 @@ func _crop(thick: float, line: Vector3, crest: float, rough := 0.0) -> void:
 	_skin(rings, HEAD, Looks.HAIR, Color.WHITE, one)
 
 
-func _hat(kind: int) -> void:
+## What is left of a mohawk: a comb from the brow over the crown to the neck.
+func _crest() -> void:
+	var rings: Array[PackedVector3Array] = []
+	var many := 14 if _fine else 7
+	for j in many + 1:
+		var t := float(j) / many
+		var a := lerpf(-0.62, PI * 0.5 + 0.85, t) # round the skull, seen from its side; 0 is straight up
+		var from := Vector3(0, 1.69 + cos(a) * 0.094, _BACK + sin(a) * 0.097)
+		var out := Vector3(0, cos(a), sin(a))
+		var high := (0.052 if j % 2 == 0 else 0.066) * sin(PI * clampf(t * 0.86 + 0.1, 0.0, 1.0)) + 0.004
+		var w := 0.013 if j > 0 and j < many else 0.004
+		rings.append(PackedVector3Array([from + Vector3(-w, 0, 0) - out * 0.008, from + Vector3(-w * 0.55, 0, 0) + out * high * 0.75, from + out * high, from + Vector3(w * 0.55, 0, 0) + out * high * 0.75, from + Vector3(w, 0, 0) - out * 0.008]))
+	var one := PackedFloat32Array()
+	one.resize(rings.size())
+	one.fill(1.0)
+	_skin(rings, HEAD, Looks.HAIR, Color.WHITE, one)
+
+
+func _hat(o: Outfit) -> void:
 	var sides := 20 if _fine else 8
 	var ring := func(y: float, thick: float, flat := 0.0) -> PackedVector3Array:
 		var out := PackedVector3Array()
@@ -609,14 +618,14 @@ func _hat(kind: int) -> void:
 			out.append(p)
 		return out
 	var one := PackedFloat32Array([1, 1, 1, 1, 1, 1, 1, 1])
-	var cloth := Color(0.5, 1, 1, 1)
-	match kind:
-		CAP:
+	var cloth: Color = Outfit.HAT_CLOTH[o.hat_tint][1]
+	match o.hat:
+		Outfit.CAP:
 			_skin([ring.call(1.705, 0.004), ring.call(1.706, 0.013), ring.call(1.74, 0.014), ring.call(1.765, 0.013, 0.004), ring.call(1.779, 0.010, 0.010), ring.call(1.7845, 0.002, 0.013)], HEAD, Looks.HAT, cloth, one)
 			_brim(1.712, 0.072, 0.082, cloth, Looks.HAT)
-		BEANIE:
+		Outfit.BEANIE:
 			_skin([ring.call(1.690, 0.004), ring.call(1.689, 0.014), ring.call(1.722, 0.016), ring.call(1.724, 0.011), ring.call(1.757, 0.013, 0.004), ring.call(1.776, 0.011, 0.014), ring.call(1.7845, 0.002, 0.026)], HEAD, Looks.HAT, cloth, one)
-		PEAKED:
+		Outfit.PEAKED:
 			var navy := Color("141d31")
 			var top := func(y: float, x: float, front: float, back: float) -> PackedVector3Array: return _ring(y, x, front, back, Vector2(0, _BACK), sides)
 			_skin([ring.call(1.700, 0.003), ring.call(1.700, 0.009), ring.call(1.738, 0.011), top.call(1.765, 0.108, 0.128, 0.122), top.call(1.782, 0.118, 0.142, 0.128), top.call(1.797, 0.108, 0.130, 0.118), top.call(1.802, 0.03, 0.04, 0.04), top.call(1.802, 0.001, 0.001, 0.001)], HEAD, Looks.OTHER, navy, one)

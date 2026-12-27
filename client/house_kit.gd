@@ -44,6 +44,7 @@ var k := MeshKit.new()
 ## Plain boxes a little smaller than the buildings, for finding what stands behind them.
 var solid := PackedVector3Array()
 var solid_idx := PackedInt32Array()
+var _in_town := false ## the store being drawn lies at the foot of a taller house
 var brush: Array[PackedFloat32Array] = [] ## what is planted round the houses, by shape, see BrushKit
 
 # The building at hand.
@@ -70,7 +71,7 @@ static func prepare() -> void:
 		for hex in list:
 			all[hex] = MeshKit.hex(hex)
 	for hex: String in ["7b4d3d", "8b9090", "3d4244", "9a9890", "b9b6ab", "6b5a48", "8d7358", "f4f1e8", "2a2d2f", "c9c4b6", "4a5558", "2f7f9a", "d7d0bf", "c9622f", "2f7f86", "ff5a36", "ffe2a0", "2c3436", "1f6d74", "b33a2c",
-			"40666a", "9da3a4", "7a5b41", "a9a79d", "5f6a6c", "8a3a2c", "e8e4d8", "9b9a94", "b0b4b4", "54616a", "c43a2e", "7f8b8f", "6d5a45", "cfc9b8", "4b4038", "1c2022", "ffffff", "d9c08a", "b5533c", "a57d63", "5b4632", "2b2f33"]:
+			"40666a", "9da3a4", "7a5b41", "a9a79d", "5f6a6c", "8a3a2c", "e8e4d8", "9b9a94", "b0b4b4", "f4f4ee", "86c04a", "b9cdd2", "2f5fb0", "0f6b3f", "e9b51c", "54616a", "c43a2e", "7f8b8f", "6d5a45", "cfc9b8", "4b4038", "1c2022", "ffffff", "d9c08a", "b5533c", "a57d63", "5b4632", "2b2f33"]:
 		all[hex] = MeshKit.hex(hex)
 	_colours = all
 
@@ -109,6 +110,7 @@ func tile(x0: float, z0: float, size: float) -> void:
 ## From here on everything is measured in the directions of this box.
 func _begin(o: int) -> void:
 	var look := isl.ob_look[o]
+	_in_town = false
 	_t = Transform3D(Basis(Vector3(isl.ob_c[o], 0, isl.ob_s[o]), Vector3.UP, Vector3(-isl.ob_s[o], 0, isl.ob_c[o])), Vector3(isl.ob_x[o], 0, isl.ob_z[o]))
 	_id = 0.02 + (hash(o) & 1023) / 1050.0
 	_style = look & 15
@@ -128,7 +130,7 @@ func add(o: int) -> void:
 	if kind == Island.OB_STEPS or y1 < isl.land_y(isl.ob_x[o], isl.ob_z[o]) - 20.0: # drawn with its house; or taken out of the way
 		return
 	if level == 2:
-		if kind == Island.OB_BANK or kind == Island.OB_HEDGE or kind == Island.OB_PLAY or kind == Island.OB_RAIL or kind == Island.OB_WALL or kind == Island.OB_SIGN and look & 15 != 8 or kind == Island.OB_CRANE:
+		if kind == Island.OB_BANK or kind == Island.OB_HEDGE or kind == Island.OB_PLAY or kind == Island.OB_RAIL or kind == Island.OB_WALL or kind == Island.OB_CUSHION or kind == Island.OB_SIGN and look & 15 != 8 or kind == Island.OB_CRANE:
 			return
 		y0 -= 4.0
 	_begin(o)
@@ -182,6 +184,8 @@ func add(o: int) -> void:
 			_hedge(hx, hz, y0, y1, floors * 0.1)
 		Island.OB_PLAY:
 			_play(hx, hz, y0, y1)
+		Island.OB_CUSHION:
+			_cushion(hx, hz, y0, y1)
 		Island.OB_BANK:
 			_bank(hx, hz, y0, isl.line_of(o), look >> 4 & 63)
 
@@ -1740,6 +1744,9 @@ func _shop(hx: float, hz: float, y0: float, y1: float, floors: int, hollow := fa
 	var col := _of(STUCCO, _pal >> 1)
 	col.a = 0.2
 	var stuff := PLASTER
+	if _in_town:
+		_town_front(hx, hz, y0, y1, floor_y, hollow)
+		return
 	match _style:
 		0: # a row of shops under one long roof
 			_shop_front(hx, hz, y0, y1, floor_y, col, stuff)
@@ -1815,6 +1822,16 @@ func _shop(hx: float, hz: float, y0: float, y1: float, floors: int, hollow := fa
 				_box(Vector3(0, y1 + 0.5, -hz - 0.1), Vector3(hx * 0.62, 0.8, 0.12), _c("b33a2c"))
 				_mat(GLOW)
 				_long_gun(Vector3(0, y1 + 0.5, -hz - 0.24), 2.6, 0.03, _c("ffffff"))
+		Rooms.CLOTHES, Rooms.HAIR:
+			if not hollow:
+				_shop_front(hx, hz, y0, y1, floor_y, _of(PASTEL, _pal >> 1) if _style == Rooms.CLOTHES else _c("e8e4d8"), PLASTER)
+			_parapet(hx, hz, y1, 0.8, sign_col, _c("9b9a94"))
+			if level < 2:
+				_mat(PLASTER)
+				k.tag.y = 0.0
+				_box(Vector3(0, y1 + 0.45, -hz - 0.1), Vector3(hx * 0.62, 0.75, 0.12), sign_col.darkened(0.45))
+				_mat(GLOW)
+				_emblem(Vector3(0, y1 + 0.45, -hz - 0.24), 0.6)
 		5: # a motel: a gallery with a row of doors on both floors
 			var each := 2.9
 			_storeys(hx, hz, y0, y1, floor_y, each, PLASTER, SASH, _of(PASTEL, _pal), true)
@@ -1862,6 +1879,7 @@ func room(r: int) -> void:
 	var y := isl.room_y[r]
 	var top := isl.room_top[r]
 	_begin(o)
+	_in_town = Rooms.in_town(isl.ob_look[o])
 	if level < 2:
 		_apron(hx, hz, y)
 	if level > 0:
@@ -1869,7 +1887,16 @@ func room(r: int) -> void:
 		return
 	_shop(hx, hz, isl.room_low[r], top, 1, true)
 	var stuff := BRICK if _style == Rooms.GUNS or _style == Rooms.BURGERS and _chance & 1 else PLASTER
-	var out: Color = _c("a9a79d") if _style == Rooms.GUNS else [_c("cfc9b8"), _c("cfc9b8"), _c("cfc9b8"), _of(STUCCO, _pal >> 1), _c("e8e4d8")][_style]
+	var out := _c("cfc9b8")
+	match _style:
+		Rooms.GUNS:
+			out = _c("a9a79d")
+		Rooms.BURGERS:
+			out = _of(STUCCO, _pal >> 1)
+		Rooms.PETROL, Rooms.HAIR:
+			out = _c("e8e4d8")
+		Rooms.CLOTHES:
+			out = _of(PASTEL, _pal >> 1)
 	var paint := [_c("f4f1e8"), _of(PASTEL, _pal), _c("e8e4d8"), _of(PASTEL, _pal + 3)][_chance % 4] as Color
 	var sign_col := _of(SIGNS, _pal)
 	_mat(CONCRETE)
@@ -1941,12 +1968,94 @@ func room(r: int) -> void:
 			Rooms.BIN:
 				_mat(PLASTER, INDOORS)
 				_box(at, p.half, _c("4a5558"))
+			Rooms.HANGERS:
+				_hangers(at, p.half, y)
+			Rooms.MIRROR:
+				_mat(PLASTER, INDOORS)
+				_box(at, p.half, _c("8d7358") if _style == Rooms.CLOTHES else _c("9da3a4"))
+				_mat(GLOW)
+				_quad(at + Vector3(p.half.x - 0.05, -p.half.y + 0.05, -p.half.z - 0.01), at + Vector3(-p.half.x + 0.05, -p.half.y + 0.05, -p.half.z - 0.01), at + Vector3(-p.half.x + 0.05, p.half.y - 0.05, -p.half.z - 0.01), at + Vector3(p.half.x - 0.05, p.half.y - 0.05, -p.half.z - 0.01), _c("b9cdd2"))
+			Rooms.CHAIR:
+				_barber_chair(Vector3(at.x, y, at.z), sign_col)
+			Rooms.DUMMY:
+				_dummy(Vector3(at.x, y, at.z), hash([r, at.x]))
+	if _style == Rooms.HAIR: # what every barber has beside the door
+		var pole := Vector3(plan.door + (Rooms.DOOR + 0.42) * (1.0 if _chance & 1 else -1.0), y + 1.55, -hz - 0.2)
+		_mat(PLASTER)
+		k.tag.y = 0.0
+		for s: float in [-1.0, 1.0]:
+			_box(pole + Vector3(0, s * 0.56, 0), Vector3(0.12, 0.06, 0.12), _c("9da3a4"))
+		_mat(GLOW)
+		for m in 8:
+			k.column(_t * Transform3D(Basis.IDENTITY, pole + Vector3(0, -0.5 + m * 0.125, 0)), 0.09, 0.09, 0.125, 8, [_c("c43a2e"), _c("ffffff"), _c("2f5fb0"), _c("ffffff")][m % 4], false)
 	# A lit word over the door, and a mat in front of it.
 	_mat(GLOW)
 	_box(Vector3(plan.door, y + Rooms.HEAD + 0.2, -hz - 0.02), Vector3(0.62, 0.12, 0.03), _c("ff5a36"))
 	_mat(PLASTER)
 	k.tag.y = 0.0
 	_box(Vector3(plan.door, y + 0.01, -hz + 0.8), Vector3(0.75, 0.012, 0.5), _c("2c3436"))
+
+
+## A rail on two posts, and clothes on hangers all along it.
+func _hangers(at: Vector3, half: Vector3, y: float) -> void:
+	_mat(PLASTER, INDOORS)
+	var iron := _c("9da3a4")
+	for s: float in [-1.0, 1.0]:
+		_box(Vector3(at.x + s * (half.x - 0.03), y + half.y, at.z), Vector3(0.02, half.y, 0.02), iron, false)
+		_box(Vector3(at.x + s * (half.x - 0.03), y + 0.03, at.z), Vector3(0.03, 0.03, half.z), iron)
+	_box(Vector3(at.x, y + half.y * 2.0 - 0.02, at.z), Vector3(half.x, 0.02, 0.02), iron)
+	var many := int((half.x * 2.0 - 0.2) / 0.11)
+	for m in many:
+		var r := hash([_id, at.x, at.z, m / 3]) # three of a kind side by side
+		var long := 0.36 + (r >> 8 & 3) * 0.06
+		var col: Color = Outfit.CLOTH[r % Outfit.CLOTH.size()][1]
+		var x := at.x - half.x + 0.15 + m * 0.11
+		if hash([_id, at.z, m]) % 9 == 0: # one is gone
+			continue
+		var top := y + half.y * 2.0 - 0.1
+		# Shoulders that slope, and what hangs from them.
+		_quad(Vector3(x - 0.035, top - long * 2.0, at.z + 0.2), Vector3(x - 0.035, top - long * 2.0, at.z - 0.2), Vector3(x - 0.035, top - 0.1, at.z - 0.22), Vector3(x - 0.035, top - 0.1, at.z + 0.22), col)
+		_quad(Vector3(x + 0.035, top - long * 2.0, at.z - 0.2), Vector3(x + 0.035, top - long * 2.0, at.z + 0.2), Vector3(x + 0.035, top - 0.1, at.z + 0.22), Vector3(x + 0.035, top - 0.1, at.z - 0.22), col.darkened(0.12))
+		for s: float in [-1.0, 1.0]:
+			var a := Vector3(x - 0.035 * s, top - long * 2.0, at.z + 0.2 * s)
+			_quad(a, a + Vector3(0.07 * s, 0, 0), a + Vector3(0.07 * s, long * 2.0 - 0.1, 0.02 * s), a + Vector3(0, long * 2.0 - 0.1, 0.02 * s), col.darkened(0.06))
+			var b := Vector3(x - 0.035 * s, top - 0.1, at.z + 0.22 * s)
+			_quad(b, b + Vector3(0.07 * s, 0, 0), Vector3(x + 0.035 * s, top, at.z + 0.05 * s), Vector3(x - 0.035 * s, top, at.z + 0.05 * s), col.lightened(0.06))
+
+
+func _barber_chair(at: Vector3, col: Color) -> void:
+	_mat(PLASTER, INDOORS)
+	var iron := _c("9da3a4")
+	k.column(_t * Transform3D(Basis.IDENTITY, at), 0.27, 0.25, 0.05, 10, iron)
+	k.column(_t * Transform3D(Basis.IDENTITY, at + Vector3(0, 0.05, 0)), 0.06, 0.06, 0.36, 8, iron, false)
+	col = col.darkened(0.35)
+	_slab(at + Vector3(0, 0.47, -0.02), Vector3(0.27, 0.07, 0.27), col)
+	# One sits looking at the mirror, with the back to the door.
+	_slab(at + Vector3(0, 0.82, -0.3), Vector3(0.25, 0.28, 0.05), col)
+	_slab(at + Vector3(0, 1.2, -0.31), Vector3(0.12, 0.07, 0.04), col)
+	for s: float in [-1.0, 1.0]:
+		_slab(at + Vector3(s * 0.31, 0.68, -0.04), Vector3(0.035, 0.025, 0.22), iron)
+		_box(at + Vector3(s * 0.31, 0.57, -0.2), Vector3(0.02, 0.1, 0.02), iron, false)
+	_slab(at + Vector3(0, 0.2, 0.36), Vector3(0.2, 0.02, 0.09), iron)
+
+
+## Somebody of plaster who shows what is in fashion.
+func _dummy(at: Vector3, r: int) -> void:
+	_mat(PLASTER, INDOORS)
+	var skin := _c("e8e4d8")
+	var coat: Color = Outfit.CLOTH[r % Outfit.CLOTH.size()][1]
+	var legs: Color = Outfit.PANTS_CLOTH[(r >> 8) % Outfit.PANTS_CLOTH.size()][1]
+	var stand := _t * Transform3D(Basis.IDENTITY, at)
+	k.column(stand, 0.2, 0.19, 0.03, 10, _c("5f6a6c"))
+	for s: float in [-1.0, 1.0]:
+		k.column(stand.translated_local(Vector3(s * 0.085, 0.08, 0)), 0.05, 0.085, 0.82, 7, legs, false)
+		var arm := Transform3D(Basis(Vector3.BACK, s * 0.13), Vector3(s * 0.25, 0.84, 0.0))
+		k.column(stand * arm, 0.036, 0.055, 0.56, 6, coat, false)
+		k.column(stand * arm.translated_local(Vector3(0, -0.1, 0)), 0.02, 0.034, 0.1, 6, skin, false)
+	for part: Array in [[0.86, 0.165, 0.150, 0.18], [1.04, 0.150, 0.185, 0.27], [1.31, 0.185, 0.120, 0.12]]: # hips, chest and shoulders
+		k.column(stand * Transform3D(Basis.from_scale(Vector3(1.0, 1.0, 0.66)), Vector3(0, part[0], 0)), part[1], part[2], part[3], 10, coat, part[0] > 1.3)
+	k.column(stand.translated_local(Vector3(0, 1.42, 0)), 0.05, 0.045, 0.11, 7, skin, false)
+	_round(stand.translated_local(Vector3(0, 1.51, 0)), 0.055, 0.085, 0.13, 9, skin)
 
 
 ## A rifle seen from the side, its barrel towards +x.
@@ -1993,8 +2102,8 @@ func _till(from: Vector3, at: Vector3, half: Vector3) -> void:
 ## It lies on the ground as that is, which is level here.
 func _apron(hx: float, hz: float, y: float) -> void:
 	var petrol := _style == Rooms.PETROL
-	var wide := 18.0 if petrol else hx + 3.0
-	var from := -26.6 if petrol else -14.6
+	var wide := 18.0 if petrol else (hx if _in_town else hx + 3.0)
+	var from := -26.6 if petrol else (-hz - 0.95 if _in_town else -14.6)
 	var to := hz + 1.4
 	var nx := 12 if level == 0 else 4
 	var nz := 11 if level == 0 else 4
@@ -2015,7 +2124,7 @@ func _apron(hx: float, hz: float, y: float) -> void:
 			var c := j * (nx + 1) + i
 			_quad(Vector3(x0, high[c + nx + 1], z1), Vector3(x1, high[c + nx + 2], z1), Vector3(x1, high[c + 1], z0), Vector3(x0, high[c], z0), col,
 					Vector2(x0, z1), Vector2(x1, z1), Vector2(x1, z0), Vector2(x0, z0))
-	if level > 0:
+	if level > 0 or _in_town:
 		return
 	_mat(PLASTER)
 	k.tag.y = 0.0
@@ -2047,6 +2156,76 @@ func _flat_strip(x0: float, x1: float, z0: float, z1: float, y: float, col: Colo
 			else:
 				_quad(Vector3(lerpf(x0, x1, v), was.x, z1), Vector3(lerpf(x0, x1, u), now.x, z1), Vector3(lerpf(x0, x1, u), now.y, z0), Vector3(lerpf(x0, x1, v), was.y, z0), col)
 		was = now
+
+
+## The ground floor of a house in the city: a band with the store's sign above its windows,
+## and an awning over the sidewalk.
+func _town_front(hx: float, hz: float, y0: float, y1: float, floor_y: float, hollow: bool) -> void:
+	var col := _of(SIGNS, _pal) if _style != Rooms.GUNS else _c("b33a2c")
+	if not hollow:
+		_shop_front(hx, hz, y0, y1, floor_y, _c("cfc9b8"), PLASTER)
+	if level == 2:
+		return
+	_mat(PLASTER)
+	k.tag.y = 0.0
+	_box(Vector3(0, y1 - 0.62, -hz - 0.06), Vector3(hx - 0.1, 0.5, 0.08), col.darkened(0.3))
+	_mat(GLOW)
+	_emblem(Vector3(0, y1 - 0.62, -hz - 0.16), 0.4)
+	if level > 0:
+		return
+	for s: float in [-1.0, 1.0]: # a line of light to both sides of it
+		_box(Vector3(s * hx * 0.62, y1 - 0.62, -hz - 0.15), Vector3(hx * 0.24, 0.05, 0.02), _c("ffe2a0"))
+	_mat(PLASTER)
+	k.tag.y = 0.0
+	var n := int(hx * 2.0 / 0.5)
+	for m in n:
+		var x := -hx + (m + 0.5) * hx * 2.0 / n
+		var w := hx / n
+		var c := col if m % 2 == 0 else _c("f4f1e8")
+		var low := y1 - 1.75
+		_quad(Vector3(x + w, low, -hz - 1.1), Vector3(x - w, low, -hz - 1.1), Vector3(x - w, y1 - 1.2, -hz), Vector3(x + w, y1 - 1.2, -hz), c)
+		_quad(Vector3(x - w, low, -hz - 1.1), Vector3(x + w, low, -hz - 1.1), Vector3(x + w, y1 - 1.2, -hz), Vector3(x - w, y1 - 1.2, -hz), c.darkened(0.3))
+		_quad(Vector3(x + w, low - 0.16, -hz - 1.1), Vector3(x - w, low - 0.16, -hz - 1.1), Vector3(x - w, low, -hz - 1.1), Vector3(x + w, low, -hz - 1.1), c)
+
+
+## What a store has on its sign, about `r` metres to each side of its middle, for those who
+## look along +z.
+func _emblem(at: Vector3, r: float) -> void:
+	var white := _c("ffffff")
+	var stroke := func(a: Vector2, b: Vector2, thick: float, col := white) -> void:
+		var d := (b - a).normalized()
+		var n := Vector2(-d.y, d.x) * thick
+		var on := func(p: Vector2) -> Vector3: return at + Vector3(-p.x * r, p.y * r, 0)
+		_quad(on.call(a - n), on.call(b - n), on.call(b + n), on.call(a + n), col)
+	match _style:
+		Rooms.CLOTHES: # a shirt
+			stroke.call(Vector2(0, -0.9), Vector2(0, 0.7), 0.5)
+			stroke.call(Vector2(-0.35, 0.6), Vector2(-0.95, 0.05), 0.24)
+			stroke.call(Vector2(0.35, 0.6), Vector2(0.95, 0.05), 0.24)
+		Rooms.HAIR: # scissors
+			stroke.call(Vector2(-0.55, -0.35), Vector2(0.5, 0.95), 0.09)
+			stroke.call(Vector2(0.55, -0.35), Vector2(-0.5, 0.95), 0.09)
+			for s: float in [-1.0, 1.0]:
+				for m in 8:
+					var a := Vector2.from_angle(m * TAU / 8.0) * 0.27
+					var b := Vector2.from_angle((m + 1.0) * TAU / 8.0) * 0.27
+					stroke.call(Vector2(s * 0.62, -0.6) + a, Vector2(s * 0.62, -0.6) + b, 0.08)
+		Rooms.GUNS:
+			_long_gun(at + Vector3(0, 0, -0.01), r * 3.0, 0.02, white)
+		Rooms.BURGERS: # a burger
+			var bun := _c("ffe2a0")
+			stroke.call(Vector2(-0.9, 0.45), Vector2(0.9, 0.45), 0.2, bun)
+			stroke.call(Vector2(-0.65, 0.72), Vector2(0.65, 0.72), 0.14, bun)
+			stroke.call(Vector2(-1.0, 0.1), Vector2(1.0, 0.1), 0.1, _c("86c04a"))
+			stroke.call(Vector2(-0.95, -0.2), Vector2(0.95, -0.2), 0.16, _c("ff5a36"))
+			stroke.call(Vector2(-0.85, -0.6), Vector2(0.85, -0.6), 0.2, bun)
+		_: # a cup, and steam above it
+			stroke.call(Vector2(0, -0.8), Vector2(0, 0.25), 0.55)
+			stroke.call(Vector2(0.5, 0.05), Vector2(0.95, 0.05), 0.09)
+			stroke.call(Vector2(0.9, 0.1), Vector2(0.9, -0.5), 0.09)
+			stroke.call(Vector2(0.95, -0.45), Vector2(0.5, -0.45), 0.09)
+			for s: float in [-0.3, 0.0, 0.3]:
+				stroke.call(Vector2(s, 0.45), Vector2(s + 0.1, 0.9), 0.06)
 
 
 func _shop_front(hx: float, hz: float, y0: float, y1: float, floor_y: float, col: Color, stuff: int) -> void:
@@ -2102,6 +2281,9 @@ func _sign(y0: float, y1: float) -> void:
 				_box(Vector3(1.2, y1 - 3.1, z), Vector3(1.9, 0.16, 0.03), c.darkened(0.3))
 		_t = flip
 		return
+	if _style == 15: # at an exit from the freeway, for those who come along it
+		_exit_sign(y0, y1)
+		return
 	# A board on a pole.
 	var wide := 1.7 if _style != 2 else 2.4
 	_post(Vector3(0, y0, 0), 0.16, y1 - y0 - 1.0, _c("5f6a6c"), 6 if level == 0 else 4)
@@ -2119,9 +2301,76 @@ func _sign(y0: float, y1: float) -> void:
 				_long_gun(Vector3(0, y1 - 0.75, s * 0.27), 1.3, 0.02, _c("ffffff"))
 				_t = flat
 				_mat(PLASTER)
+		elif level < 2 and (_style == Rooms.CLOTHES or _style == Rooms.HAIR):
+			var flat := _t
+			_t = _t * Transform3D(Basis(Vector3.UP, PI * 0.5 * s), Vector3.ZERO)
+			_mat(PLASTER)
+			_box(Vector3(0, y1 - 0.75, -0.265), Vector3(wide - 0.12, 0.75, 0.01), col.darkened(0.5))
+			_mat(GLOW)
+			_emblem(Vector3(0, y1 - 0.75, -0.29), 0.62)
+			_t = flat
 		elif level < 2:
 			_box(Vector3(s * 0.27, y1 - 0.7, 0), Vector3(0.02, 0.2, wide * 0.62), _c("ffffff"))
 			_box(Vector3(s * 0.27, y1 - 1.18, 0), Vector3(0.02, 0.09, wide * 0.42), _c("ffe2a0"))
+
+
+## White on green: the word, and an arrow that points up along the ramp.
+func _exit_sign(y0: float, y1: float) -> void:
+	for s: float in [-0.7, 0.7]:
+		_post(Vector3(0.05, y0, s), 0.05, y1 - y0 - 0.2, _c("9da3a4"))
+	_mat(PLASTER)
+	k.tag.y = 0.0
+	var y := y1 - 0.8
+	var white := _c("f4f4ee")
+	_slab(Vector3(0, y, 0), Vector3(0.03, 0.8, 1.05), _c("9da3a4"))
+	var stroke := func(a: Vector2, b: Vector2, thick: float) -> void:
+		var d := (b - a).normalized()
+		var n := Vector2(-d.y, d.x) * thick
+		var on := func(p: Vector2, out: float) -> Vector3: return Vector3(-0.034 - out, y + p.y, p.x)
+		_quad(on.call(a - n, 0.004), on.call(b - n, 0.004), on.call(b + n, 0.004), on.call(a + n, 0.004), white)
+	# White all round the edge.
+	_quad(Vector3(-0.032, y - 0.77, -1.02), Vector3(-0.032, y - 0.77, 1.02), Vector3(-0.032, y + 0.77, 1.02), Vector3(-0.032, y + 0.77, -1.02), white)
+	_quad(Vector3(-0.034, y - 0.73, -0.98), Vector3(-0.034, y - 0.73, 0.98), Vector3(-0.034, y + 0.73, 0.98), Vector3(-0.034, y + 0.73, -0.98), _c("0f6b3f"))
+	if level > 0:
+		return
+	# E, X, I and T, each half a metre high.
+	var x := -0.72
+	stroke.call(Vector2(x, 0.1), Vector2(x, 0.62), 0.045)
+	for h: float in [0.145, 0.36, 0.575]:
+		stroke.call(Vector2(x, h), Vector2(x + (0.3 if h != 0.36 else 0.25), h), 0.045)
+	x = -0.27
+	stroke.call(Vector2(x, 0.1), Vector2(x + 0.36, 0.62), 0.05)
+	stroke.call(Vector2(x, 0.62), Vector2(x + 0.36, 0.1), 0.05)
+	stroke.call(Vector2(0.27, 0.1), Vector2(0.27, 0.62), 0.045)
+	stroke.call(Vector2(0.62, 0.1), Vector2(0.62, 0.62), 0.045)
+	stroke.call(Vector2(0.44, 0.575), Vector2(0.8, 0.575), 0.045)
+	stroke.call(Vector2(-0.22, -0.6), Vector2(0.17, -0.21), 0.055)
+	stroke.call(Vector2(-0.1, -0.12), Vector2(0.255, -0.12), 0.05)
+	stroke.call(Vector2(0.21, -0.45), Vector2(0.21, -0.12), 0.05)
+
+
+## Before the end of a barrier: sections of steel that fold up when somebody runs into
+## them, and a face with black and yellow stripes. Its x looks along the road.
+func _cushion(hx: float, hz: float, y0: float, y1: float) -> void:
+	_mat(PLASTER)
+	k.tag.y = 0.0
+	var steel := _c("9da3a4")
+	var y := (y0 + y1) * 0.5
+	var high := (y1 - y0) * 0.5
+	_box(Vector3(0.2, y, 0), Vector3(hx - 0.2, high - 0.06, hz - 0.08), steel.darkened(0.25))
+	_box(Vector3(-hx + 0.2, y, 0), Vector3(0.2, high, hz), _c("e9b51c"))
+	if level > 0:
+		return
+	for s: float in [-1.0, 1.0]:
+		for h: float in [0.2, 0.62]:
+			_box(Vector3(0.2, y1 - h, s * (hz - 0.05)), Vector3(hx - 0.2, 0.13, 0.05), steel)
+	for m in 4:
+		_box(Vector3(-hx + 0.85 + m * 0.78, y, 0), Vector3(0.04, high + 0.02, hz + 0.02), steel.darkened(0.12))
+	for m in 4: # the stripes slope down to the ramp's side as well as to the other
+		for s: float in [-1.0, 1.0]:
+			var h := y1 - 0.08 - m * 0.26
+			_quad(Vector3(-hx - 0.004, h - 0.13 - 0.3 * maxf(-s, 0.0), minf(s, 0.0) * hz), Vector3(-hx - 0.004, h - 0.13 - 0.3 * maxf(s, 0.0), maxf(s, 0.0) * hz),
+					Vector3(-hx - 0.004, h - 0.3 * maxf(s, 0.0), maxf(s, 0.0) * hz), Vector3(-hx - 0.004, h - 0.3 * maxf(-s, 0.0), minf(s, 0.0) * hz), _c("1c2022"))
 
 
 # ------------------------------------------------------------ work and country

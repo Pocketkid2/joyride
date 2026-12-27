@@ -3,10 +3,10 @@ extends RefCounted
 ## What one can buy, and where. Every kind of store is a kind of building one can go
 ## into, see Rooms, and one buys at its till.
 
-const KINDS: Array[int] = [Rooms.GUNS, Rooms.DINER, Rooms.BURGERS, Rooms.PETROL]
+const KINDS: Array[int] = [Rooms.GUNS, Rooms.DINER, Rooms.BURGERS, Rooms.PETROL, Rooms.CLOTHES, Rooms.HAIR]
 
-const NAMES := {Rooms.GUNS: "Gun store", Rooms.DINER: "Diner", Rooms.BURGERS: "Burger bar", Rooms.PETROL: "Gas station"}
-const HINTS := {Rooms.GUNS: "see what the gun store sells", Rooms.DINER: "see the menu", Rooms.BURGERS: "see the menu", Rooms.PETROL: "see what the gas station sells"}
+const NAMES := {Rooms.GUNS: "Gun store", Rooms.DINER: "Diner", Rooms.BURGERS: "Burger bar", Rooms.PETROL: "Gas station", Rooms.CLOTHES: "Clothing store", Rooms.HAIR: "Hair salon"}
+const HINTS := {Rooms.GUNS: "see what the gun store sells", Rooms.DINER: "see the menu", Rooms.BURGERS: "see the menu", Rooms.PETROL: "see what the gas station sells", Rooms.CLOTHES: "try on some clothes", Rooms.HAIR: "get a haircut"}
 
 ## Name, price, the weapon it is (-1 for none), ammunition, and health it gives back. What
 ## is no weapon but has ammunition is ammunition for all the weapons one has, but for
@@ -42,6 +42,8 @@ const GOODS := {
 		["Chips and a soda", 6, -1, 0, 10],
 		["Bandages", 15, -1, 0, 20],
 	],
+	Rooms.CLOTHES: [], # what one wears is not picked from a list, see Outfit
+	Rooms.HAIR: [],
 }
 
 

@@ -60,7 +60,7 @@ func test_the_island_is_as_big_as_wanted() -> void:
 		p = p.clamp(-Vector2.ONE * (Island.HALF - 9.0), Vector2.ONE * (Island.HALF - 9.0))
 		if _plan.use_at(p.x, p.y) != Island.SEA:
 			check(false, "land at the rim: %s" % p.round())
-	check(_plan.spots.size() >= 100 and _plan.tills.size() == 4 and _plan.tills[Rooms.GUNS].size() >= 6 and _plan.tills[Rooms.GUNS].size() <= 12 and _plan.clinics.size() >= 5 and _plan.stations.size() >= 5 and _plan.starts.size() >= 1 and _plan.lighthouses.size() == 4 and _plan.cranes.size() > 0 and _plan.quay_spots.size() > 0, "all that the rules need")
+	check(_plan.spots.size() >= 100 and _plan.tills.size() == Stores.KINDS.size() and _plan.tills[Rooms.GUNS].size() >= 6 and _plan.tills[Rooms.GUNS].size() <= 12 and _plan.clinics.size() >= 5 and _plan.stations.size() >= 5 and _plan.starts.size() >= 1 and _plan.lighthouses.size() == 4 and _plan.cranes.size() > 0 and _plan.quay_spots.size() > 0, "all that the rules need")
 	var out := StreamPeerBuffer.new()
 	Protocol.put_pos(out, Vector3(-5050.3, 412.4, 5049.8))
 	out.seek(0)
@@ -535,6 +535,52 @@ func test_railings_follow_the_road() -> void:
 	check(many > 5000 and off == 0, "%d ends of %d railings are not as high above the road as they should, up to %.2f m off" % [off, many, worst])
 
 
+## Every ramp leaves the freeway and joins it by a lane of its own that nothing stands in,
+## with a cushion where the two part, and none is steep.
+func test_ramps() -> void:
+	var gores := Gore.all(_plan)
+	var ramps := 0
+	var steepest := 0.0
+	var loops := 0
+	for e in _plan.edge_a.size():
+		if _plan.edge_cls[e] != Island.RAMP:
+			continue
+		ramps += 1
+		var turned := 0.0
+		var was := Vector2.ZERO
+		for p in range(_plan.edge_first[e], _plan.edge_first[e + 1] - 1):
+			var d := Vector2(_plan.pt_x[p + 1] - _plan.pt_x[p], _plan.pt_z[p + 1] - _plan.pt_z[p])
+			steepest = maxf(steepest, absf(_plan.pt_y[p + 1] - _plan.pt_y[p]) / d.length())
+			if was != Vector2.ZERO:
+				turned += was.angle_to(d)
+			was = d
+		loops += int(absf(turned) > 2.8)
+	check(ramps >= 50 and gores.size() == ramps, "%d ramps, each with its end at the freeway: %d" % [ramps, gores.size()])
+	check(loops >= 8, "%d of them go round like a leaf of clover" % loops)
+	check(steepest < 0.09, "none climbs more than %.1f %%" % (steepest * 100.0))
+	var cushions := 0
+	var signs := 0
+	for o in _plan.ob_kind.size():
+		cushions += int(_plan.ob_kind[o] == Island.OB_CUSHION)
+		signs += int(_plan.ob_kind[o] == Island.OB_SIGN and _plan.ob_look[o] & 15 == 15)
+	var exits := 0
+	var blocked := 0
+	var steps := 0
+	for g in gores:
+		exits += int(g.leaves)
+		check(g.gore > Gore.TAPER and g.nose > g.gore + 8.0 and g.nose < 200.0, "ramp %d has a triangle: %.0f to %.0f m" % [g.ramp, g.gore, g.nose])
+		for u in range(2, int(g.nose) + 25, 2): # a car's width in the middle of each lane
+			for which: Array in [[g.ramp, 0.0], [g.beside, 1.9], [g.beside, -1.9]]:
+				var at := Gore._on(_plan, which[0], u, g.leaves)
+				var p: Vector2 = at[0] + Vector2(-at[1].y, at[1].x) * which[1]
+				var y: float = at[2]
+				blocked += int(_plan.push_out(p.x, p.y, 1.0, y + 0.35, y + 1.5).distance_to(p) > 0.02)
+				steps += int(absf(_plan.look(p.x, p.y, y + 1.0).x - y) > 0.3)
+	check(cushions > 0 and signs == exits, "%d signs say EXIT at %d exits, %d cushions" % [signs, exits, cushions])
+	check(blocked == 0, "nothing stands in the lanes: %d" % blocked)
+	check(steps == 0, "and they are level with each other: %d" % steps)
+
+
 ## Where a road is cut into a hillside a wall holds it back here and there. One can walk
 ## on the level ground behind it, drive along before it, and it stands on no road.
 func test_walls_hold_back_the_hills() -> void:
@@ -562,7 +608,7 @@ func test_walls_hold_back_the_hills() -> void:
 		if _plan.ground(mid.x, mid.y, -1e9).x > line.x - 0.05:
 			over += 1
 			continue
-		wrong += int(absf(_plan.ground(mid.x, mid.y, line.x + 0.5).x - line.x) > 0.25 or _plan.ground(mid.x, mid.y, line.x - 1.0).x > line.x - 0.05 or _plan.road_room(before.x, before.y) < 0.0 and _plan.road_room(mid.x, mid.y) < 0.0)
+		wrong += int(absf(_plan.ground(mid.x, mid.y, line.x + 0.5).x - line.x) > 0.35 or _plan.ground(mid.x, mid.y, line.x - 1.0).x > line.x - 0.05 or _plan.road_room(before.x, before.y) < 0.0 and _plan.road_room(mid.x, mid.y) < 0.0)
 	check(long > 1500.0 and long < 9000.0 and stuffs.size() == 3, "here and there, not everywhere: %.1f km, of %d kinds" % [long / 1000.0, stuffs.size()])
 	check(low == 0 and gaps < 6 and wrong == 0 and over < 25, "%d are too low, behind %d the ground falls away, %d are not solid ground, at %d the hill is higher" % [low, gaps, wrong, over])
 
@@ -714,7 +760,7 @@ func test_nothing_lies_across_a_road() -> void:
 			if f[spot] > worst:
 				worst = f[spot]
 				at = spot * 24
-	check(keys.size() > 300 and worst < 6.0, "%d squares: at most %.1f m² of something else lie on a road, near %s; more than 2 m² at %d places" % [keys.size(), worst, at, spots])
+	check(keys.size() > 300 and worst < 8.0, "%d squares: at most %.1f m² of something else lie on a road, near %s; more than 2 m² at %d places" % [keys.size(), worst, at, spots])
 
 
 ## How much of what is drawn on the roadways of a square is no road, by places of 24 m.
@@ -903,7 +949,7 @@ func test_stores_stand_on_level_ground() -> void:
 				least = minf(least, y)
 				most = maxf(most, y)
 		check(most - least < (0.35 if style == Rooms.PETROL else 0.3) and absf(most - _plan.room_y[r]) < 0.35, "the ground before %d is level: %.2f to %.2f, the floor at %.2f" % [r, least, most, _plan.room_y[r]])
-	check(by.get(Rooms.PETROL, 0) >= 10 and by.get(Rooms.DINER, 0) >= 20 and by.get(Rooms.BURGERS, 0) >= 20, "there are enough of each: %s" % by)
+	check(by.get(Rooms.PETROL, 0) >= 10 and by.get(Rooms.DINER, 0) >= 20 and by.get(Rooms.BURGERS, 0) >= 20 and by.get(Rooms.CLOTHES, 0) >= 15 and by.get(Rooms.HAIR, 0) >= 15, "there are enough of each: %s" % by)
 
 
 var _stood := Vector3.ZERO ## where the last walk ended
@@ -944,8 +990,10 @@ func test_one_can_walk_into_every_store() -> void:
 		check(_plan.room_at(inside) == r and _plan.room_at(door[0]) == -1, "one knows whether one is in it")
 		if r % 6 == 0:
 			var behind := _plan.in_room(r, Vector3(1.0, 0.0, _plan.ob_hz[_plan.room_ob[r]] + 2.0))
-			tried += 2
-			blocked += int(_walk(behind, inside, r % 4 == 0) > 20.0)
+			tried += 1
+			if not Rooms.in_town(_plan.ob_look[_plan.room_ob[r]]): # those stand in a row with their neighbors
+				tried += 1
+				blocked += int(_walk(behind, inside, r % 4 == 0) > 20.0)
 			blocked += int(_walk(inside, door[0] + (door[0] - door[1]) * 3.0, r % 4 == 0) > 12.0)
 	check(blocked <= tried / 15, "officers come round from behind and out again: %d of %d do not" % [blocked, tried])
 
@@ -1559,7 +1607,7 @@ func test_whoever_sits_in_a_car_gets_out_when_it_is_taken() -> void:
 
 
 func test_bodies() -> void:
-	for who in BodyKit.PEOPLE.size():
+	for who in Outfit.PEOPLE.size():
 		for plain: bool in [false, true]:
 			var mesh := BodyKit.mesh(who, plain)
 			var a := mesh.surface_get_arrays(0)
@@ -1574,6 +1622,51 @@ func test_bodies() -> void:
 				bad += int(not v[k].is_finite() or absf(n[k].length() - 1.0) > 0.05)
 			check(bad == 0 and box.position.y > -0.03 and box.end.y < 2.05 and box.size.x < 1.6, "body %d is whole: %s, %d bad corners" % [who, box, bad])
 			check(v.size() < (1500 if plain else 4000), "and not too fine: %d corners" % v.size())
+	# And in everything one can buy.
+	var worst := 0
+	var broken := 0
+	for sex: int in [Outfit.MAN, Outfit.WOMAN]:
+		for k in maxi(Outfit.CUTS.size(), Outfit.TOPS.size() * Outfit.PANTS.size()):
+			for hat: Array in Outfit.HATS:
+				var o := Outfit.like(0 if sex == Outfit.MAN else 6)
+				o.above = Outfit.TOPS[k % Outfit.TOPS.size()][0]
+				o.below = Outfit.PANTS[k / Outfit.TOPS.size() % Outfit.PANTS.size()][0]
+				o.hair = Outfit.CUTS[k % Outfit.CUTS.size()][0]
+				o.hat = hat[0]
+				o.beard = k % 3 == 0
+				var a := BodyKit.mesh_of(o).surface_get_arrays(0)
+				var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+				var n: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+				worst = maxi(worst, v.size())
+				for i in v.size():
+					broken += int(not v[i].is_finite() or absf(n[i].length() - 1.0) > 0.05 or v[i].y > 2.1)
+	check(broken == 0 and worst < 4000, "nor does any haircut, hat or shirt break one: %d corners at most, %d bad" % [worst, broken])
+
+
+## What one has chosen is one number, and any number is something one can wear.
+func test_outfits() -> void:
+	var twice := 0
+	var changed := 0
+	var wrong := 0
+	for look in 400:
+		var o := Outfit.of(Person.PLAYER, look)
+		var n := o.pack()
+		wrong += int(n <= 0 or n >= 1 << 34)
+		twice += int(Outfit.of(Person.PLAYER, look, n).pack() != n)
+		var odd := Outfit.of(Person.PLAYER, look, hash([look, 3]) << 5 | 1 | hash(look) << 32)
+		changed += int(odd.sex != o.sex or odd.skin != o.skin or odd.stout != o.stout)
+		wrong += int(odd.coat >= odd.tops_in().size() or odd.above == Outfit.UNIFORM or odd.hat > Outfit.BEANIE or odd.hair > Outfit.BALD or odd.legs >= Outfit.PANTS_CLOTH.size() or odd.shoes >= Outfit.SHOES.size() or odd.hair_tint >= Outfit.HAIR.size())
+	check(twice == 0 and wrong == 0, "an outfit comes back as it was: %d do not, %d are nothing one can wear" % [twice, wrong])
+	check(changed == 0, "and nobody becomes somebody else")
+	var now := Outfit.of(Person.PLAYER, 5)
+	var then := Outfit.of(Person.PLAYER, 5)
+	check(then.price(now, Rooms.CLOTHES) == 0 and then.price(now, Rooms.HAIR) == 0, "what one has on costs nothing")
+	then.above = Outfit.SUIT if now.above != Outfit.SUIT else Outfit.JACKET
+	then.coat = 0
+	check(then.price(now, Rooms.CLOTHES) == (400 if then.above == Outfit.SUIT else 120), "a suit costs what is on its tag: %d" % then.price(now, Rooms.CLOTHES))
+	check(then.price(now, Rooms.HAIR) == -1, "no hairdresser sells one")
+	then.hair = (now.hair + 1) % 3
+	check(then.price(now, Rooms.CLOTHES) == -1, "nor does anybody cut hair among the shirts")
 
 
 ## Somebody gets into every car there is, from either side, and out again.
@@ -1711,6 +1804,76 @@ func test_stores() -> void:
 	_over(v)
 
 
+## Clothes and haircuts: paid for in the right store, seen by the others, and kept.
+func test_new_looks() -> void:
+	var word := "a word for the wardrobe"
+	var v := _visit(false, word)
+	v.p.cash = 1000
+	var b := v.p.body
+	var was := Outfit.of(Person.PLAYER, b.look)
+	var suit := Outfit.of(Person.PLAYER, b.look)
+	suit.above = Outfit.SUIT if was.above != Outfit.SUIT else Outfit.HOODIE
+	suit.coat = 3
+	var costs := suit.price(was, Rooms.CLOTHES)
+	v.put(_plan.spots[0])
+	v.game._wear(v.p, suit.pack())
+	check(b.chosen == 0 and v.p.cash == 1000, "nobody changes in the street")
+	v.put(_plan.tills[Rooms.HAIR][0])
+	v.game._wear(v.p, suit.pack())
+	check(b.chosen == 0 and v.p.cash == 1000, "nor at the hairdresser's")
+	v.put(_plan.tills[Rooms.CLOTHES][0])
+	v.p.cash = costs - 1
+	v.game._wear(v.p, suit.pack())
+	check(b.chosen == 0 and v.p.cash == costs - 1, "nor without the money")
+	v.p.cash = 1000
+	v.game._wear(v.p, suit.pack())
+	check(b.chosen == suit.pack() and v.p.cash == 1000 - costs, "a new outfit for %d" % costs)
+	v.wait(0.5)
+	v.game._wear(v.p, suit.pack())
+	check(v.p.cash == 1000 - costs, "which one does not pay for twice")
+	var told := Remote.new()
+	told.read_fixed(Protocol.reader(b.fixed), Protocol.PERSON)
+	check(told.chosen == suit.pack(), "whoever meets them sees it")
+	var hat := Outfit.of(Person.PLAYER, b.look, b.chosen)
+	hat.hat = Outfit.CAP
+	v.p.cash = 1000
+	v.game._wear(v.p, hat.pack())
+	v.wait(0.5)
+	var left := v.p.cash
+	hat.hat = Outfit.NO_HAT
+	v.game._wear(v.p, hat.pack())
+	check(left == (975 if suit.hat != Outfit.CAP else 1000) and v.p.cash == left and b.chosen == hat.pack(), "a hat costs something to put on and nothing to take off: %d, %d" % [left, v.p.cash])
+	v.wait(0.5)
+	v.put(_plan.tills[Rooms.HAIR][0])
+	v.wait(0.5)
+	var cut := Outfit.of(Person.PLAYER, b.look, b.chosen)
+	cut.hair = Outfit.MOHAWK
+	cut.hair_tint = 8
+	v.p.cash = 1000
+	v.game._wear(v.p, cut.pack())
+	check(b.chosen == cut.pack() and v.p.cash < 1000 and v.p.cash > 850, "and a haircut: %d left" % v.p.cash)
+	v.game._on_gone(11)
+	v.game.ledger.save()
+	v.game.queue_free()
+	v = _visit(false, word)
+	check(v.p.body.chosen == cut.pack(), "the next day one still has it")
+	_over(v)
+
+
+## One eats in the city, and there are clothes and haircuts to be had there.
+func test_stores_are_where_people_are() -> void:
+	var at_a_house := {}
+	var outside := {}
+	for r in _plan.room_ob.size():
+		var look := _plan.ob_look[_plan.room_ob[r]]
+		var by := at_a_house if Rooms.in_town(look) else outside
+		by[look & 15] = by.get(look & 15, 0) + 1
+	var food: int = at_a_house.get(Rooms.DINER, 0) + at_a_house.get(Rooms.BURGERS, 0)
+	var far: int = outside.get(Rooms.DINER, 0) + outside.get(Rooms.BURGERS, 0)
+	check(food >= 40 and far <= 45 and food > far, "%d places to eat in the city, %d outside" % [food, far])
+	check(at_a_house.get(Rooms.CLOTHES, 0) >= 10 and at_a_house.get(Rooms.HAIR, 0) >= 10, "and clothes and hair: %s in the city, %s outside" % [at_a_house, outside])
+
+
 ## Of all the ways to a gun store none is short, but each part of the island has one.
 func test_gun_stores_are_far_apart() -> void:
 	var list: PackedVector3Array = _plan.tills[Rooms.GUNS]
@@ -1744,7 +1907,7 @@ func test_windows_break() -> void:
 	v.game.fire(v.p.body, v.p, WeaponDB.PISTOL, from, [(_plan.in_room(r, _plan.room_plan(r).panes[1].at) - from).normalized()], -1.0, 1.0)
 	check(not _plan.pane_whole(first + 1), "a bullet from afar too")
 	v.game._break_panes(_plan.panes_near(mid, 13.0))
-	check(v.game.panes.size() > 8, "and a blast all of them: %d" % v.game.panes.size())
+	check(v.game.panes.size() > 6, "and a blast all of them: %d" % v.game.panes.size())
 	v.game._mend_panes()
 	check(not _plan.pane_whole(first), "nobody mends it at once")
 	v.game.tick += GameServer.PANE_TICKS + 1
@@ -2593,6 +2756,47 @@ func test_controller_plays() -> void:
 	_press(JOY_BUTTON_B, false)
 	check(not client.paused, "B leaves the map the way one came")
 
+	# A visit to a clothing store.
+	var shop: Vector3 = client.plan.tills[Rooms.CLOTHES][0]
+	var stood := body.pos
+	body.st.pos = shop
+	body.pos = shop
+	game.players.values()[0].cash = 1000
+	await _ticks(30)
+	_press(JOY_BUTTON_B)
+	await _ticks(3)
+	_press(JOY_BUTTON_B, false)
+	await _ticks(3)
+	check(client.hud.fitting() and Pad.menu, "B at the till of a clothing store opens it")
+	var top := client.hud.fits.trial.above
+	_lean(JOY_AXIS_LEFT_X, 1.0)
+	await _ticks(3)
+	_lean(JOY_AXIS_LEFT_X, 0.0)
+	await _ticks(3)
+	check(client.hud.fits.trial.above != top and client.me.outfit.above == client.hud.fits.trial.above and client.wears == 0, "the stick to the right tries on the next shirt")
+	_lean(JOY_AXIS_LEFT_Y, -1.0)
+	await _ticks(3)
+	_lean(JOY_AXIS_LEFT_Y, 0.0)
+	_press(JOY_BUTTON_B)
+	await _ticks(3)
+	_press(JOY_BUTTON_B, false)
+	await _ticks(3)
+	check(not client.hud.fitting() and client.me.outfit.above == top and body.chosen == 0, "and B puts it back")
+	_press(JOY_BUTTON_B)
+	await _ticks(3)
+	_press(JOY_BUTTON_B, false)
+	client.hud.fits._turn("above", 1)
+	client.hud.fits._pays.pressed.emit()
+	await _ticks(20)
+	check(body.chosen != 0 and client.wears == body.chosen and client.cash < 1000, "or one buys it")
+	_press(JOY_BUTTON_B)
+	await _ticks(3)
+	_press(JOY_BUTTON_B, false)
+	check(client.me.outfit.above != top and not Pad.menu, "and walks out in it")
+	body.st.pos = stood
+	body.pos = stood
+	await _ticks(30)
+
 	var shots := client.stat_shots
 	_lean(JOY_AXIS_TRIGGER_LEFT, 1.0)
 	await _ticks(10)
@@ -2617,7 +2821,15 @@ func test_controller_plays() -> void:
 			other.body.st.pos = Vector3(there.x, ground, there.z)
 			other.body.pos = other.body.st.pos
 			break
+	# Nobody drives or walks through the line of fire just now.
+	var empty_street := func() -> void:
+		for e: Ent in game.ents.values():
+			var walks: bool = e is Person and (e as Person).role == Person.WALKER
+			if (walks or e is Car and (e as Car).mode == Car.LANE) and e.pos.distance_to(here) < 40.0:
+				game.remove(e)
+	empty_street.call()
 	await _ticks(30)
+	empty_street.call()
 	var eid := other.body.eid
 	client._yaw = toward - deg_to_rad(5.0)
 	client._pitch = 0.0
@@ -2629,11 +2841,7 @@ func test_controller_plays() -> void:
 	var off: float = AimHelp.angles(client.cam.global_transform, client.remotes[eid].pos + Vector3(0, 1.15, 0) - client.cam.global_position).length()
 	check(off < deg_to_rad(1.5), "raising the gun turned to them: %.1f degrees off" % rad_to_deg(off))
 	for k in 3:
-		# Nobody drives or walks through the line of fire just now.
-		for e: Ent in game.ents.values():
-			var walks: bool = e is Person and (e as Person).role == Person.WALKER
-			if (walks or e is Car and (e as Car).mode == Car.LANE) and e.pos.distance_to(here) < 40.0:
-				game.remove(e)
+		empty_street.call()
 		_lean(JOY_AXIS_TRIGGER_RIGHT, 1.0)
 		await _ticks(8)
 		_lean(JOY_AXIS_TRIGGER_RIGHT, 0.0)

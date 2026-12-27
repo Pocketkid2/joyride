@@ -1,7 +1,7 @@
 class_name Rooms
 extends RefCounted
-## Buildings one can go into: gas stations, diners, burger bars and gun stores. What they
-## sell is in Stores.
+## Buildings one can go into: gas stations, diners, burger bars, gun stores, clothing
+## stores and hair salons. What they sell is in Stores.
 ##
 ## The island keeps only where each stands and how large it is. What it is made of
 ## follows from that, here, for whoever asks: the island gets boxes to walk on and to
@@ -11,13 +11,15 @@ extends RefCounted
 ## are measured from its floor.
 
 ## What a part is.
-enum { FLOOR, WALL, LINTEL, ROOF, COUNTER, SHELF, COOLER, TABLE, BENCH, STOOL, KITCHEN, BIN, RACK }
+enum { FLOOR, WALL, LINTEL, ROOF, COUNTER, SHELF, COOLER, TABLE, BENCH, STOOL, KITCHEN, BIN, RACK, HANGERS, MIRROR, CHAIR, DUMMY }
 
 ## Styles, as in tools/world/build.gd.
 const DINER := 1
 const BURGERS := 3
 const PETROL := 4
 const GUNS := 9
+const CLOTHES := 10
+const HAIR := 11
 
 const W := 0.09 ## half as thick as a wall
 const HIGH := 3.0 ## to the ceiling
@@ -58,6 +60,12 @@ class Plan:
 static var _made := {}
 
 
+## Whether it lies at the foot of a taller house, right on the sidewalk, and not behind
+## parking spaces of its own. `look` is that of the building.
+static func in_town(look: int) -> bool:
+	return look >> 4 & 63 == 2 and look & 15 != 5
+
+
 ## The plan for one of these. Only for a single thread; `of` is for all.
 static func plan(style: int, hx: float, hz: float, chance: int) -> Plan:
 	var key := [style, hx, hz, chance & 3]
@@ -90,6 +98,10 @@ static func of(style: int, hx: float, hz: float, chance: int) -> Plan:
 		_guns(p, hx, hz, side)
 	elif style == PETROL:
 		_store(p, hx, hz, side)
+	elif style == CLOTHES:
+		_clothes(p, hx, hz, side)
+	elif style == HAIR:
+		_salon(p, hx, hz, side)
 	else:
 		_diner(p, hx, hz, side, style)
 	return p
@@ -156,6 +168,42 @@ static func _guns(p: Plan, hx: float, hz: float, side: float) -> void:
 		_add(p, SHELF, s * (hx - W * 2.0), s * (hx - W * 2.0 - 0.4), 0.0, 1.9, -hz + 1.9, z - 1.5)
 	# And one in the middle of the half without the door.
 	_add(p, SHELF, -side * 1.2, -side * (hx - 2.1), 0.0, 1.3, -hz + 2.3, -hz + 2.95)
+
+
+## Racks with clothes on hangers, folded ones on shelves, dummies in the window and a
+## tall mirror.
+static func _clothes(p: Plan, hx: float, hz: float, side: float) -> void:
+	var back := hz - W * 2.0
+	_add(p, COUNTER, p.door - 1.1, p.door + 1.1, 0.0, 1.02, back - 1.55, back - 1.0)
+	p.till = Vector2(p.door, back - 2.3)
+	_add(p, MIRROR, -side * (hx - 0.9), -side * (hx - 2.1), 0.12, 2.15, back - 0.06, back)
+	_add(p, SHELF, -side * (hx - 2.5), p.door - side * 1.5, 0.0, 1.9, back - 0.42, back)
+	var from := p.door - side * 1.5
+	var to := -side * (hx - 1.0)
+	for z: float in [-hz + 2.7, -hz + 4.6]:
+		if z < back - 2.6: # nothing stands between the door and the till
+			_add(p, HANGERS, from, lerpf(from, to, 0.5) + side * 0.45, 0.0, 1.5, z - 0.24, z + 0.24)
+			_add(p, HANGERS, lerpf(from, to, 0.5) - side * 0.45, to, 0.0, 1.5, z - 0.24, z + 0.24)
+			_add(p, HANGERS, p.door + side * 1.5, side * (hx - 0.8), 0.0, 1.5, z - 0.24, z + 0.24)
+	var x := -hx + 1.2
+	while x < hx - 1.0:
+		if absf(x - p.door) > 1.7:
+			_add(p, DUMMY, x - 0.22, x + 0.22, 0.0, 1.75, -hz + 0.55, -hz + 0.95)
+		x += 1.9
+
+
+## Chairs in a row before their mirrors, and a bench for those who wait.
+static func _salon(p: Plan, hx: float, hz: float, side: float) -> void:
+	var back := hz - W * 2.0
+	var many := maxi(int((hx * 2.0 - 1.6) / 1.9), 2)
+	for k in many:
+		var x := (k + 0.5 - many * 0.5) * 1.9
+		_add(p, CHAIR, x - 0.32, x + 0.32, 0.0, 1.05, back - 1.75, back - 1.05)
+		_add(p, MIRROR, x - 0.55, x + 0.55, 0.95, 2.2, back - 0.06, back)
+		_add(p, SHELF, x - 0.6, x + 0.6, 0.0, 0.85, back - 0.35, back)
+	_add(p, COUNTER, -side * (hx - 0.9), -side * (hx - 2.6), 0.0, 1.02, -hz + 2.1, -hz + 2.65)
+	p.till = Vector2(p.door * 0.5, back - 2.5)
+	_add(p, BENCH, p.door + side * 1.5, side * (hx - 0.5), 0.0, 0.48, -hz + 0.4, -hz + 0.9)
 
 
 ## A long counter with stools or a menu above it, and tables by the windows.

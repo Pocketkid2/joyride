@@ -16,6 +16,7 @@ const TURNED := 1 << 25 ## its ridge runs away from the street
 const FLIP := 1 << 26
 
 const GUN_STORES := 9
+const FOOD: Array[int] = [Rooms.DINER, Rooms.BURGERS]
 const PARKS: Array[Array] = [ ## x, z, radius
 	[330, 1830, 185], [-1020, 1880, 0], [1130, 2700, 95], [-2350, 2130, 105], [2020, 2060, 150], [-150, 3060, 80], [3050, 2080, 130], [-3150, 2130, 120], [1900, 3150, 70], [2600, -350, 80], [560, -3480, 70]]
 
@@ -76,6 +77,10 @@ func f(a: float, b: float) -> float:
 	return _rng.randf_range(a, b)
 
 
+func _in_the_city(p: Vector2) -> bool:
+	return zone_at(p.x, p.y) in [Layout.DOWNTOWN, Layout.MIDTOWN, Layout.OLDTOWN, Layout.STEEP]
+
+
 func zone_at(x: float, z: float) -> int:
 	var d := lay.region[lay.cell(Vector2(x, z))]
 	if d < 0:
@@ -132,8 +137,18 @@ func _use_land() -> void:
 			for p in PARKS:
 				if Vector2(x - p[0], z - p[1]).length() < p[2] and what != I.SEA:
 					what = I.PARK
+			if _in_a_loop(Vector2(x, z), 0.0):
+				what = I.DRY
 			u[j * I.M + i] = what
 	isl.use = u
+
+
+## The ground that a ramp goes round belongs to nobody but a few trees.
+func _in_a_loop(p: Vector2, room: float) -> bool:
+	for r in lay.rounds:
+		if Geometry2D.get_closest_point_to_segment(p, r[0], r[1]).distance_to(p) < r[2] + room:
+			return true
+	return false
 
 
 ## Which way is up, and how steeply.
@@ -188,7 +203,7 @@ static func _rim(x: float, z: float, hx: float, hz: float, ax: Vector2) -> Packe
 
 
 func fits(x: float, z: float, hx: float, hz: float, ax: Vector2, room: float, off_road := 0.8, but := -1) -> bool:
-	if absf(x) > 5000.0 or absf(z) > 5000.0:
+	if absf(x) > 5000.0 or absf(z) > 5000.0 or _in_a_loop(Vector2(x, z), 3.0):
 		return false
 	for p in _rim(x, z, hx + off_road, hz + off_road, ax):
 		if isl.road_room(p.x, p.y) < 0.05 or isl.land_y(p.x, p.y) < I.WATER_Y + 1.1:
@@ -490,6 +505,10 @@ func _home(edge: Vector2, n: Vector2, t: Vector2, styles: Array, steepest: float
 
 
 func _row(edge: Vector2, n: Vector2, t: Vector2, cls: int, steep: bool) -> float:
+	if _rng.randf() < (0.15 if cls == I.AVENUE else 0.045):
+		var store := _corner_store(edge, n, t, 3)
+		if store > 0.0:
+			return store
 	var hx := f(3.4, 5.6)
 	if cls == I.AVENUE or _rng.randf() < 0.25:
 		hx = f(5.5, 9.0)
@@ -511,7 +530,30 @@ func _row(edge: Vector2, n: Vector2, t: Vector2, cls: int, steep: bool) -> float
 	return step
 
 
+## A store at the foot of a house in the city, right on the sidewalk. How much of the street
+## it takes, or 0 if there is no room for one.
+func _corner_store(edge: Vector2, n: Vector2, t: Vector2, tallest: int) -> float:
+	var hx := roundf(f(5.0, 7.0) * 4.0) / 4.0
+	var odds := _rng.randf()
+	var style := FOOD[_rng.randi() % 2] if odds < 0.68 else (Rooms.CLOTHES if odds < 0.84 else Rooms.HAIR)
+	var here := edge + t * hx
+	for r in _rooms: # one sees enough of them without two side by side
+		var off := here.distance_to(Vector2(isl.ob_x[r[0]], isl.ob_z[r[0]]))
+		if off < 70.0 or off < 280.0 and isl.ob_look[r[0]] & 15 == style:
+			return 0.0
+	var o := _room(edge, n, t, hx + 0.3, 4.9, hx, 4.6, 4.4, style, hx + 0.3, true)
+	if o < 0:
+		return 0.0
+	var floors := _rng.randi_range(1, tallest)
+	add(I.OB_BLOCK, isl.ob_x[o], isl.ob_z[o], hx, 4.6, Vector2(isl.ob_c[o], isl.ob_s[o]), isl.ob_y1[o] - 0.1, isl.ob_y1[o] + floors * 3.4 + 1.3, look_of([0, 1, 4, 5][_rng.randi() % 4], floors, _rng.randi(), _rng.randi()) | PART)
+	return hx * 2.0 + 0.6
+
+
 func _block(edge: Vector2, n: Vector2, t: Vector2, cls: int) -> float:
+	if _rng.randf() < 0.13 and _in_the_city(edge):
+		var store := _corner_store(edge, n, t, 5)
+		if store > 0.0:
+			return store
 	var hx := f(7.5, 14.0)
 	var hz := f(8.0, 12.0)
 	var step := hx * 2.0 + (0.3 if _rng.randf() < 0.6 else f(3.0, 7.0))
@@ -540,6 +582,10 @@ func _block(edge: Vector2, n: Vector2, t: Vector2, cls: int) -> float:
 
 
 func _tower(edge: Vector2, n: Vector2, t: Vector2) -> float:
+	if _rng.randf() < 0.16:
+		var store := _corner_store(edge, n, t, 6)
+		if store > 0.0:
+			return store
 	var by := minf(edge.distance_to(Vector2(60, 2560)), edge.distance_to(Vector2(260, 3160)) * 1.05)
 	var core := clampf(1.15 - by / 780.0, 0.0, 1.0)
 	if _rng.randf() > 0.25 + core * 0.7:
@@ -615,25 +661,26 @@ func _industry(edge: Vector2, n: Vector2, t: Vector2) -> float:
 
 func _shops(edge: Vector2, n: Vector2, t: Vector2) -> float:
 	var odds := _rng.randf()
-	if odds < 0.34: # a row of shops behind its car park
+	if odds < 0.42: # a row of shops behind its car park
 		var hx := f(16.0, 30.0)
 		if put(I.OB_SHOP, edge + t * hx + n * 27.0, n, hx, 7.0, 1, 5.2, 0, 3.0, 4.0) >= 0:
 			_sign(edge + t * 3.0 + n * 1.6, n, 6.5, 0)
 			return hx * 2.0 + 8.0
-	elif odds < 0.46: # one very large one
+	elif odds < 0.55: # one very large one
 		var hx := f(24.0, 34.0)
 		if put(I.OB_SHOP, edge + t * hx + n * 48.0, n, hx, 18.0, 1, 8.5, 2, 3.0, 5.0) >= 0:
 			_sign(edge + t * 3.0 + n * 1.6, n, 9.0, 2)
 			return hx * 2.0 + 10.0
-	elif odds < 0.6: # petrol
+	elif odds < 0.69: # petrol
 		if _petrol(edge, n, t):
 			return 42.0
-	elif odds < 0.8: # something to eat
+	elif odds < 0.78: # something to eat, to wear, or a haircut
 		var hx := f(6.0, 9.0)
-		if _room(edge, n, t, hx + 5.0, 15.0, roundf(hx * 4.0) / 4.0, 5.0, 4.4, Rooms.DINER if odds < 0.7 else Rooms.BURGERS, hx + 3.0) >= 0:
-			_sign(edge + t * 2.0 + n * 1.6, n, 8.0, 1)
+		var style := FOOD[_rng.randi() % 2] if odds < 0.75 else (Rooms.CLOTHES if odds < 0.767 else Rooms.HAIR)
+		if _room(edge, n, t, hx + 5.0, 15.0, roundf(hx * 4.0) / 4.0, 5.0, 4.4, style, hx + 3.0) >= 0:
+			_sign(edge + t * 2.0 + n * 1.6, n, 8.0, 1 if style in FOOD else style)
 			return hx * 2.0 + 14.0
-	elif odds < 0.88: # a motel round its yard
+	elif odds < 0.87: # a motel round its yard
 		var o := put(I.OB_SHOP, edge + t * 19.0 + n * 30.0, n, 18.0, 4.0, 2, 6.4, 5, 3.0, 4.0)
 		if o >= 0:
 			beside(o, -16.0, -13.0, 3.6, 9.0, I.OB_SHOP, isl.ob_y1[o], TURNED)
@@ -646,30 +693,36 @@ func _shops(edge: Vector2, n: Vector2, t: Vector2) -> float:
 
 ## A building one can go into. The ground is made level first, from the pavement to a
 ## little behind it. -1 if there is no room, or if that would be too much of a slope.
-func _room(edge: Vector2, n: Vector2, t: Vector2, along: float, back: float, hx: float, hz: float, tall: float, style: int, wide: float) -> int:
+func _room(edge: Vector2, n: Vector2, t: Vector2, along: float, back: float, hx: float, hz: float, tall: float, style: int, wide: float, in_town := false) -> int:
 	var p := edge + t * along + n * back
 	var ax := Vector2(n.y, -n.x)
-	if not fits(p.x, p.y, hx, hz, ax, 3.0):
+	if not fits(p.x, p.y, hx, hz, ax, 0.05 if in_town else 3.0, 0.25 if in_town else 0.8):
 		return -1
 	var kerb := edge + t * along
 	var y := roundf(isl.look(kerb.x, kerb.y, -1e9).x * 32.0) / 32.0
+	if in_town: # its floor goes by the sidewalk, and that must not climb too much
+		var walk := isl.ground(kerb.x - n.x * 0.4, kerb.y - n.y * 0.4, -1e9).x
+		y = roundf(walk * 32.0) / 32.0
+		for s: float in [-0.9, 0.9]:
+			if absf(isl.ground(kerb.x + t.x * hx * s - n.x * 0.4, kerb.y + t.y * hx * s - n.y * 0.4, -1e9).x - y) > 0.3:
+				return -1
 	if style == Rooms.PETROL: # cars turn in all along its front
 		for s: float in [-0.9, 0.9]:
 			if absf(isl.look(kerb.x + t.x * hx * s, kerb.y + t.y * hx * s, -1e9).x - y) > 0.15:
 				return -1
 	var deep := (back + hz) * 0.5
-	if not _pave(edge + t * along + n * deep, ax, wide, deep, y):
+	if not _pave(edge + t * along + n * deep, ax, wide, deep, y, 0.8 if in_town else 1.6):
 		return -1
 	var l := lie(p.x, p.y, hx, hz, ax)
 	if l.y > y + 0.09 or l.x < y - 1.5:
 		return -1
-	var o := add(I.OB_SHOP, p.x, p.y, hx, hz, ax, l.x - 0.6, y + Rooms.STEP_UP + tall, look_of(style, 1, _rng.randi(), _rng.randi()))
+	var o := add(I.OB_SHOP, p.x, p.y, hx, hz, ax, l.x - 0.6, y + Rooms.STEP_UP + tall, look_of(style, 2 if in_town else 1, _rng.randi(), _rng.randi()))
 	_rooms.append([o, y + Rooms.STEP_UP, l.x - 0.6])
 	return o
 
 
 ## Levels the ground under a box and a little further. False if that is too much earth.
-func _pave(p: Vector2, ax: Vector2, hx: float, hz: float, y: float) -> bool:
+func _pave(p: Vector2, ax: Vector2, hx: float, hz: float, y: float, most := 1.6) -> bool:
 	var change := {}
 	var r := Vector2(hx, hz).length() + 14.0
 	for j in range(maxi(int((p.y - r + I.HALF) / I.STEP), 0), mini(int((p.y + r + I.HALF) / I.STEP) + 1, I.N - 1) + 1):
@@ -677,7 +730,7 @@ func _pave(p: Vector2, ax: Vector2, hx: float, hz: float, y: float) -> bool:
 			var d := Vector2(i * I.STEP - I.HALF, j * I.STEP - I.HALF) - p
 			# Every height that has a say in what lies under the box.
 			if absf(d.dot(ax)) < hx + 16.0 and absf(ax.cross(d)) < hz + 16.0:
-				if absf(isl.h[j * I.N + i] - y) > 1.6:
+				if absf(isl.h[j * I.N + i] - y) > most:
 					return false
 				if absf(_level.get(j * I.N + i, y) - y) > 0.1:
 					return false # the ground of a neighbour, who lies higher or lower
@@ -806,6 +859,16 @@ func _billboard(p: Vector2, t: Vector2) -> void:
 # ------------------------------------------------------------ bridges, harbour, landmarks
 
 func _rails() -> void:
+	var gores := Gore.all(isl)
+	var none := {} # side of a road -> where along it there is no barrier: the triangles beside ramps
+	for g in gores:
+		var ends := Vector2(g.gore, g.nose)
+		for way: Array in [[g.ramp, 0], [g.beside, 1]]:
+			var first := isl.edge_first[way[0]]
+			var long := 0.0
+			for p in range(first, isl.edge_first[way[0] + 1] - 1):
+				long += Vector2(isl.pt_x[p + 1] - isl.pt_x[p], isl.pt_z[p + 1] - isl.pt_z[p]).length()
+			none.get_or_add(way[0] * 2 + way[1], []).append(ends if g.leaves else Vector2(long - ends.y, long - ends.x))
 	for e in isl.edge_a.size():
 		var cls := isl.edge_cls[e]
 		var out: float = I.ROAD_HALF[cls] + I.ROAD_WALK[cls] + (0.15 if cls <= I.RAMP else -0.12)
@@ -813,6 +876,7 @@ func _rails() -> void:
 		var right := _edge_line(e, out)
 		var first := isl.edge_first[e]
 		var since := 0.0
+		var done := 0.0
 		for p in range(isl.edge_first[e], isl.edge_first[e + 1] - 1):
 			var a := Vector2(isl.pt_x[p], isl.pt_z[p])
 			var b := Vector2(isl.pt_x[p + 1], isl.pt_z[p + 1])
@@ -822,15 +886,37 @@ func _rails() -> void:
 			var n := Vector2(-t.y, t.x)
 			var mid := (a + b) * 0.5
 			var long := a.distance_to(b)
+			var s0 := done
+			done += long
 			if isl.pt_deck[p] == 0:
 				continue
 			for side: float in [-1.0, 1.0]:
-				var free := true
-				for q: float in [-0.5, 0.0, 0.5]:
-					free = free and not _other_road(e, mid + t * long * q + n * side * out, (ya + yb) * 0.5)
-				if free:
-					var from := (left if side < 0.0 else right)[p - first]
-					var to := (left if side < 0.0 else right)[p - first + 1]
+				var runs: Array[Vector2] = [] # where along this piece there is one
+				if cls <= I.RAMP: # to the half metre: other lanes run along with these
+					var many := ceili(long / 0.5)
+					var since_q := -1
+					for q in many + 1:
+						var s := (q + 0.5) / many
+						var free := q < many and not _other_road(e, a.lerp(b, s) + n * side * out, lerpf(ya, yb, s))
+						for r: Vector2 in none.get(e * 2 + int(side > 0.0), []):
+							free = free and (s0 + s * long < r.x or s0 + s * long > r.y)
+						if free and since_q < 0:
+							since_q = q
+						elif not free and since_q >= 0:
+							if q - since_q > 1:
+								runs.append(Vector2(since_q, q) / many)
+							since_q = -1
+				else:
+					var free := true
+					for q: float in [-0.5, 0.0, 0.5]:
+						free = free and not _other_road(e, mid + t * long * q + n * side * out, (ya + yb) * 0.5)
+					if free:
+						runs.append(Vector2(0.0, 1.0))
+				for run in runs:
+					var end_a := (left if side < 0.0 else right)[p - first]
+					var end_b := (left if side < 0.0 else right)[p - first + 1]
+					var from := end_a.lerp(end_b, run.x)
+					var to := end_a.lerp(end_b, run.y)
 					var r0 := Vector2(from.x, from.z)
 					var r1 := Vector2(to.x, to.z)
 					# Short where it is steep, for what one runs into is level.
@@ -843,11 +929,12 @@ func _rails() -> void:
 						y0 = y1
 			since += long
 			var ground := isl.land_y(b.x, b.y)
-			if since > 31.0 and yb - ground > 3.6 and cls != I.RAMP:
+			if since > 31.0 and yb - ground > 3.6 and not (cls == I.RAMP and _beside_freeway(e, done, gores)):
 				var thick := 1.1 if cls == I.HIGHWAY else 0.8
 				if isl.road_room(b.x, b.y) < 9.0 and _under_free(b, thick + 0.8, yb):
 					add(I.OB_LEG, b.x, b.y, thick, thick, t, ground - 3.0, yb - 1.1, 0)
 					since = 0.0
+	_noses(gores)
 	# Between the two halves of the highway.
 	var s := 0.0
 	while s < lay.ring_long - 8.0:
@@ -857,6 +944,38 @@ func _rails() -> void:
 			var to := lay.ring_place(s + 7.0)
 			_line(I.OB_WALL, (from + to) * 0.5, from.distance_to(to), 0.25, (to - from).normalized(), _between(from, lay.ring_way(s - 7.0)), _between(to, lay.ring_way(s + 7.0)), 1.5, 0.85, 0)
 		s += 14.0
+
+
+## Whether a ramp still lies on the freeway there, which has pillars of its own.
+func _beside_freeway(e: int, s: float, gores: Array[Gore]) -> bool:
+	for g in gores:
+		if g.ramp == e:
+			var long := 0.0
+			for p in range(isl.edge_first[e], isl.edge_first[e + 1] - 1):
+				long += Vector2(isl.pt_x[p + 1] - isl.pt_x[p], isl.pt_z[p + 1] - isl.pt_z[p]).length()
+			if (s if g.leaves else long - s) < Gore.TAPER:
+				return true
+	return false
+
+
+## Where a ramp has left the freeway: a cushion before the end of the two barriers, for
+## those who cannot make up their minds, and behind it the sign that says EXIT.
+func _noses(gores: Array[Gore]) -> void:
+	for g in gores:
+		if not g.leaves:
+			continue
+		var side := Vector2(-g.way.y, g.way.x)
+		var p := Vector2(g.tip.x, g.tip.z)
+		var deck := false
+		for o in isl.cells[I._cell(p.x, p.y)]:
+			deck = deck or isl.ob_kind[o] == I.OB_RAIL and Vector2(isl.ob_x[o] - p.x, isl.ob_z[o] - p.y).length() < 9.0
+		if deck:
+			var at := p - g.way * 1.6
+			add(I.OB_CUSHION, at.x, at.y, 1.75, 0.45, g.way, g.tip.y - 0.4, g.tip.y + 0.95)
+		var far := p + g.way * 9.0
+		var y := g.tip.y if deck else isl.ground(far.x, far.y, g.tip.y + 1.0).x
+		far += side * (g.off(g.nose) - Gore.NOSE + 0.6)
+		add(I.OB_SIGN, far.x, far.y, 0.12, 0.7, g.way, y - 1.0, y + 3.7, look_of(15, 0, 0, 0))
 
 
 ## The line that a railing takes along a road, `out` metres to the right of its middle: as
@@ -1880,6 +1999,10 @@ func _plant() -> void:
 		if _rng.randf() < 0.45:
 			var luck := _rng.randf()
 			_tree(p, I.T_PINE if l[6] == CABIN else (I.T_BROAD if luck < 0.25 else (I.T_PALM if luck < 0.5 else (I.T_BLOSSOM if luck < 0.68 else (I.T_CYPRESS if luck < 0.85 else I.T_OAK)))), 1.6)
+	for r in lay.rounds:
+		var kind: int = [I.T_PALM, I.T_GUM, I.T_OAK][hash(r[0]) % 3]
+		for m in 5:
+			_tree((r[0] as Vector2).lerp(r[1], f(0.0, 0.8)) + Vector2.from_angle(f(0.0, TAU)) * f(3.0, r[2] - 8.0), kind if m < 4 else I.T_BUSH, 4.0)
 	# Behind the closed rows of houses in the old quarters.
 	for k in I.M * I.M:
 		var h := hash([k, 21])
@@ -1906,7 +2029,7 @@ func _till(r: Array) -> Vector3:
 ## A few of the places to eat are gun stores instead, far enough from each other that a
 ## trip to one has to be planned.
 func _gun_stores() -> void:
-	var order := range(_rooms.size()).filter(func(k: int) -> bool: return isl.ob_look[_rooms[k][0]] & 15 != Rooms.PETROL)
+	var order := range(_rooms.size()).filter(func(k: int) -> bool: return isl.ob_look[_rooms[k][0]] & 15 in FOOD)
 	order.sort_custom(func(a: int, b: int) -> bool: return hash([a, 5]) < hash([b, 5]))
 	var list := PackedVector3Array()
 	var least := 3400.0
@@ -1923,7 +2046,9 @@ func _gun_stores() -> void:
 		least -= 250.0
 	var by := {}
 	for r in _rooms:
-		by[isl.ob_look[r[0]] & 15] = by.get(isl.ob_look[r[0]] & 15, 0) + 1
+		var city := " in the city" if _in_the_city(Vector2(isl.ob_x[r[0]], isl.ob_z[r[0]])) else ""
+		city += " at the foot of a house" if Rooms.in_town(isl.ob_look[r[0]]) else ""
+		by[str(isl.ob_look[r[0]] & 15) + city] = by.get(str(isl.ob_look[r[0]] & 15) + city, 0) + 1
 	print("  %d gun stores, none nearer than %.0f m to the next; by style %s; %s" % [list.size(), least + 250.0, by, list])
 
 

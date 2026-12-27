@@ -16,6 +16,8 @@ const LAMP_REACH := 17.0
 ## Metres that a bridge is drawn onto the solid road at its ends, by class of road.
 const DECK_OVER: Array[float] = [6.0, 6.0, 6.0, 6.0, 6.0, 6.0, 6.0, 1.5]
 const FAR_STEP := 32.0
+const HIGHWAY_HALF := 5.4
+const RAMP_HALF := 3.3
 
 
 ## What a worker hands back.
@@ -94,6 +96,8 @@ static func build(key: Vector3i) -> Built:
 		b._ground()
 		b._banks()
 	b._bridges()
+	if key.z != FAR:
+		b._gores()
 	if not b.k.is_empty():
 		out.ground = b.k.arrays()
 	var kit := HouseKit.new(b.isl, key.z)
@@ -846,6 +850,61 @@ func _across(e: int, p: int, d: Vector2) -> Vector2:
 		sum = Vector2(isl.pt_x[p + 1] - isl.pt_x[p], isl.pt_z[p + 1] - isl.pt_z[p]).normalized()
 	sum = sum.normalized()
 	return Vector2(-sum.y, sum.x) / maxf(sum.dot(d), 0.7)
+
+
+# ------------------------------------------------------------ ramps
+
+## Where a ramp runs along with the freeway both are one piece of road, from the place where
+## the ramp begins to the nose where their barriers part. It lies on top of the two, and the
+## shader draws the lines of both on it: UV2.y is how far apart they are.
+func _gores() -> void:
+	for g in st.gores:
+		if absf(g.tip.x - x0 - size * 0.5) > size * 0.5 + 220.0 or absf(g.tip.z - z0 - size * 0.5) > size * 0.5 + 220.0:
+			continue
+		var e := g.beside
+		var before := PackedVector3Array()
+		var last_across := PackedFloat32Array()
+		var last_s := 0.0
+		var last_off := 0.0
+		var n := ceili(g.nose / (4.0 if level == NEAR else 8.0))
+		for m in n + 1:
+			var u := g.nose * m / n
+			var s := u if g.leaves else st.long[e] - u
+			var at := st.on(e, s)
+			var p := Vector2(at[0].x, at[0].z)
+			var d: Vector2 = at[1]
+			var right := Vector2(-d.y, d.x)
+			var off := g.off(u)
+			var across := PackedFloat32Array([-HIGHWAY_HALF, HIGHWAY_HALF, maxf(off + RAMP_HALF, HIGHWAY_HALF)])
+			var row := PackedVector3Array()
+			for x in across:
+				var q := p + right * (x - signf(x) * 0.3)
+				var y := isl.look(q.x, q.y, at[0].y + 1.0).x
+				q = p + right * x
+				row.append(Vector3(q.x, (y if absf(y - at[0].y) < 0.6 else at[0].y) + 0.03, q.y))
+			if not before.is_empty():
+				var mid := (before[1] + row[1]) * 0.5
+				if mid.x >= x0 and mid.z >= z0 and mid.x < x0 + size and mid.z < z0 + size:
+					var lit := 0.55
+					if isl.pt_deck[at[2]] == 0:
+						lit = _lit[clampi(roundi((mid.z - z0) / G) + 1, 0, _w - 1) * _w + clampi(roundi((mid.x - x0) / G) + 1, 0, _w - 1)]
+					for c in 2:
+						var from := k.v.size()
+						# The way one drives is up here, whichever end was measured from.
+						var a := before if g.leaves else row
+						var b := row if g.leaves else before
+						var xa := last_across if g.leaves else across
+						var xb := across if g.leaves else last_across
+						var sa := _along(e, minf(last_s, s))
+						var sb := _along(e, maxf(last_s, s))
+						k.quad(a[c], a[c + 1], b[c + 1], b[c], _asphalt(Island.HIGHWAY), Vector2(xa[c], sa), Vector2(xa[c + 1], sa), Vector2(xb[c + 1], sb), Vector2(xb[c], sb))
+						for q in 4:
+							k.uv2[from + q] = Vector2(9.0, last_off if (q < 2) == g.leaves else off)
+						k.glow.append_array(PackedFloat32Array([lit, lit, lit, lit]))
+			before = row
+			last_across = across
+			last_s = s
+			last_off = off
 
 
 # ------------------------------------------------------------ what lies far off

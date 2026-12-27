@@ -437,6 +437,13 @@ func _setback(n: int, e: int) -> float:
 		for f in _at_node[n]:
 			if f == e:
 				continue
+			# Between the freeway and a ramp one changes lanes, and that takes a while.
+			if plan.edge_cls[e] == Island.RAMP and plan.edge_cls[f] == Island.HIGHWAY:
+				out = Gore.TAPER + 4.0
+				break
+			if plan.edge_cls[e] == Island.HIGHWAY and plan.edge_cls[f] == Island.RAMP:
+				out = maxf(out, 4.0)
+				continue
 			var d := leaves(n, f)
 			var c := mine.dot(d)
 			var s := absf(mine.cross(d))
@@ -661,7 +668,7 @@ func parking_in(c: Vector2i) -> Array:
 			if plan.ob_kind[o] == Island.OB_GARAGE:
 				places.append(mid + front * (plan.ob_hz[o] + 3.1))
 				chance = 45
-			elif plan.ob_kind[o] == Island.OB_SHOP and plan.ob_look[o] & 15 in [0, 1, 2, 3, 5]:
+			elif plan.ob_kind[o] == Island.OB_SHOP and plan.ob_look[o] & 15 in [0, 1, 2, 3, 5, Rooms.CLOTHES, Rooms.HAIR] and not Rooms.in_town(plan.ob_look[o]):
 				for row in (2 if plan.ob_look[o] & 15 != 2 else 3):
 					var x := -plan.ob_hx[o] + 2.0
 					while x < plan.ob_hx[o] - 1.0:

@@ -10,6 +10,7 @@ var _map: MapView
 var _menu: PauseMenu
 var _shop: PanelContainer
 var _shop_list: VBoxContainer
+var fits: Fitting ## the other kind of store
 var _line: LineEdit
 var wheel: WeaponWheel
 var _notes: Array = [] ## [text, colour, seconds left]
@@ -86,6 +87,9 @@ func _make_shop() -> void:
 	_shop_list.add_theme_constant_override("separation", 7)
 	_shop.add_child(_shop_list)
 	_centre(_shop)
+	fits = Fitting.new()
+	fits.client = client
+	_centre(fits, 0.5)
 
 
 ## What this kind of store sells.
@@ -113,9 +117,10 @@ func _fill_shop(kind: int) -> void:
 	_shop_list.add_child(UiKit.button("Done", toggle_shop))
 
 
-func _centre(panel: Control) -> void:
+func _centre(panel: Control, from := 0.0) -> void:
 	var c := CenterContainer.new()
 	c.set_anchors_preset(Control.PRESET_FULL_RECT)
+	c.anchor_left = from
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	c.add_child(panel)
 	_face.add_child(c)
@@ -125,8 +130,8 @@ func _centre(panel: Control) -> void:
 
 func set_paused(p: bool, into_map := false) -> void:
 	if p:
-		if _shop.visible:
-			_shop.visible = false
+		if shop_open():
+			toggle_shop()
 		client.paused = true
 		_menu.open(into_map)
 		_mouse()
@@ -135,11 +140,16 @@ func set_paused(p: bool, into_map := false) -> void:
 
 
 func wants_mouse() -> bool:
-	return _menu != null and _line != null and (_menu.visible or _shop.visible or _line.visible)
+	return _menu != null and _line != null and (_menu.visible or shop_open() or _line.visible)
 
 
 func shop_open() -> bool:
-	return _shop != null and _shop.visible
+	return _shop != null and (_shop.visible or fits.visible)
+
+
+## Whether one tries on clothes or sits at the hairdresser's, and looks at oneself.
+func fitting() -> bool:
+	return fits != null and fits.visible
 
 
 ## The kind of store one stands at the till of, or -1.
@@ -149,8 +159,17 @@ func shop_near() -> int:
 
 func toggle_shop() -> void:
 	var kind := shop_near()
-	_shop.visible = not _shop.visible and kind >= 0
-	if _shop.visible:
+	if shop_open():
+		if fits.visible: # whoever has not paid gives it back
+			client.me.dress(client.wears)
+		_shop.visible = false
+		fits.visible = false
+	elif kind in [Rooms.CLOTHES, Rooms.HAIR]:
+		client.face_me(kind)
+		fits.open(kind, toggle_shop)
+		UiKit.focus_first(fits)
+	elif kind >= 0:
+		_shop.visible = true
 		_fill_shop(kind)
 		UiKit.focus_first(_shop)
 	_mouse()
@@ -193,7 +212,7 @@ func _pad(event: InputEventJoypadButton) -> void:
 			set_paused(true, true)
 		JOY_BUTTON_B:
 			# Only if there was something to close: otherwise it is for the game.
-			if not _shop.visible:
+			if not shop_open():
 				return
 			toggle_shop()
 		JOY_BUTTON_DPAD_LEFT:
@@ -231,7 +250,7 @@ func _input(event: InputEvent) -> void:
 		return
 	match key.physical_keycode:
 		KEY_ESCAPE:
-			if _shop.visible:
+			if shop_open():
 				toggle_shop()
 			else:
 				set_paused(true)
@@ -289,7 +308,7 @@ func _process(delta: float) -> void:
 			list[k][-1] -= delta
 			if list[k][-1] <= 0.0:
 				list.remove_at(k)
-	if _shop != null and _shop.visible and shop_near() < 0:
+	if shop_open() and (shop_near() < 0 or not client.state.alive):
 		toggle_shop()
 	_face.queue_redraw()
 
@@ -311,7 +330,7 @@ func _draw_face() -> void:
 		return
 	var st := client.state
 	var mid := size * 0.5
-	_map.visible = not client.scoped
+	_map.visible = not client.scoped and not fitting()
 	if client.scoped:
 		_draw_scope(size, mid)
 	if _red > 0.0:
@@ -358,7 +377,7 @@ func _draw_face() -> void:
 		_text(Vector2(size.x - 320, y2 + 47.0), ("+" if _change > 0 else "−") + Money.text(absi(_change)), 18, Color(Color("a9dba0") if _change > 0 else UiKit.RED, minf(_change_left, 1.0)), HORIZONTAL_ALIGNMENT_RIGHT, 300)
 
 	# The crosshair.
-	if not client.scoped and (st.car == 0 or st.seat != 0) and st.alive and WeaponDB.HOW[st.slot] != WeaponDB.BLOW and not wheel.visible:
+	if not client.scoped and (st.car == 0 or st.seat != 0) and st.alive and WeaponDB.HOW[st.slot] != WeaponDB.BLOW and not wheel.visible and not fitting():
 		_draw_cross(mid, st)
 	if _hit > 0.0:
 		for d: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
@@ -370,7 +389,8 @@ func _draw_face() -> void:
 		_text(Vector2(size.x - 58, size.y - 222), "mph", 14, UiKit.MUTED)
 
 	_draw_bend(size)
-	_draw_marks()
+	if not fitting():
+		_draw_marks()
 	_draw_words(size, mid)
 	var hint := _hint()
 	if not hint.is_empty():
@@ -551,7 +571,7 @@ func _hint() -> Array:
 			if d.pos.distance_to(st.pos) < 4.0:
 				return ["take", "take the cargo, %s" % Money.text(d.pay)]
 		var store := shop_near()
-		if store >= 0 and not _shop.visible:
+		if store >= 0 and not shop_open():
 			return ["take", Stores.HINTS[store]]
 	var best: Remote = null
 	var least := CarMotor.GET_IN

@@ -6,7 +6,8 @@ enum { PLAYER, WALKER, OFFICER }
 
 var role := WALKER
 var st := ActorState.new()
-var look := 0 ## what they wear: a number everybody makes the same clothes of
+var look := 0 ## what they wear: a number everybody makes the same clothes of, see Outfit
+var chosen := 0 ## and what they have bought instead
 var fired_until := 0
 var car: Car = null
 var dead_since := 0
@@ -58,6 +59,7 @@ func describe() -> void:
 	w.put_u16(look & 0xFFFF)
 	w.put_u16(out_of)
 	w.put_u8(out_seat)
+	w.put_u64(chosen)
 	fixed = w.data_array
 
 

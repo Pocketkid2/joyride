@@ -112,6 +112,10 @@ var _lies_t := 0.0 ## how far it has gone from where I stood to where I lie
 var _rode := false
 var _steps := 0
 var _shake := 0.0
+var wears := 0 ## what one has bought to wear, see Outfit
+var _fit_t := 0.0 ## from looking over one's own shoulder to looking at oneself, while one tries something on
+var _fit_yaw := 0.0 ## where one looks from then, and how far one has turned around
+var _spun := 0.0
 var _presses := 0 ## buttons that went down since the last tick
 var _gas := 0.0 ## for the sound of the engine
 var _runs := false ## the controller's stick was pressed: until one stands
@@ -335,6 +339,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not in_game or paused:
 		return
 	var motion := event as InputEventMouseMotion
+	if motion != null and hud.fitting() and motion.button_mask & MOUSE_BUTTON_MASK_LEFT:
+		_spun += motion.relative.x * 0.012
 	if motion != null and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		if hud.wheel.visible:
 			hud.wheel.point(motion.relative)
@@ -467,7 +473,7 @@ func _read_keys() -> InputCmd:
 	if _pick >= 0:
 		cmd.buttons |= InputCmd.PICK * (_pick + 1)
 		_pick = -1
-	if paused or typing:
+	if paused or typing or hud.fitting():
 		return cmd
 	var k := func(code: Key) -> bool: return Input.is_physical_key_pressed(code)
 	var move := Vector2(float(k.call(KEY_D)) - float(k.call(KEY_A)), float(k.call(KEY_W)) - float(k.call(KEY_S)))
@@ -701,7 +707,7 @@ func _draw_me(delta: float, f: float) -> void:
 	me.last.flags = Protocol.PERSON | (Protocol.P_ALIVE if state.alive else 0) | (Protocol.P_SWIMS if state.swims else 0)
 	if state.held & (InputCmd.AIM | InputCmd.FIRE) or state.wind > 0.0:
 		me.last.flags |= Protocol.P_AIMS
-	me.last.slot = state.slot
+	me.last.slot = state.slot if not hud.fitting() else WeaponDB.FISTS
 	var takes := WeaponDB.RELOAD[state.slot]
 	if state.reload_left <= 0.0 or takes == 0.0:
 		me.loads = -1.0
@@ -714,7 +720,9 @@ func _draw_me(delta: float, f: float) -> void:
 	me.pos = prev.pos.lerp(state.pos, f) + _offset
 	me.vel = state.vel
 	me.yaw = lerp_angle(prev.yaw, state.yaw, f)
-	me.pitch = state.pitch
+	me.pitch = lerpf(state.pitch, 0.0, _fit_t)
+	if _fit_t > 0.0: # they look at whoever looks at them
+		me.yaw = lerp_angle(me.yaw, _fit_yaw + PI + _spun, smoothstep(0.0, 1.0, _fit_t))
 	me.flies = state.alive and state.car == 0 and not state.grounded and not state.swims
 	me.draw(plan, delta, cam.global_position)
 
@@ -745,8 +753,19 @@ func _place_camera(delta: float, _f: float) -> void:
 			_lies_t = 0.0
 		dist = lerpf([2.6, 3.9, 6.0][_zoom], 1.9, _aim_t)
 		side = lerpf(0.38, 0.55, _aim_t)
-		if autopilot != null:
+		if autopilot != null and not hud.fitting():
 			_yaw = lerp_angle(_yaw, state.yaw, 1.0 - exp(-3.0 * delta))
+		_fit_t = move_toward(_fit_t, 1.0 if hud.fitting() else 0.0, delta * 2.5)
+		if hud.fitting():
+			_spun += (float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)) + Pad.stick(false).x) * delta * 2.6
+			_yaw = lerp_angle(_yaw, _fit_yaw, 1.0 - exp(-6.0 * delta))
+			_pitch = lerpf(_pitch, -0.08, 1.0 - exp(-6.0 * delta))
+		if _fit_t > 0.0:
+			var t := smoothstep(0.0, 1.0, _fit_t)
+			var fit: Vector3 = _FIT[hud.fits.kind]
+			pivot = pivot.lerp(me.pos + Vector3(0, fit.x, 0), t)
+			dist = lerpf(dist, fit.y, t)
+			side = lerpf(side, fit.z, t)
 	_scope_t = move_toward(_scope_t, 1.0 if aims and state.slot == WeaponDB.HUNTING and state.reload_left <= 0.0 and me.moves.hold.weapon == WeaponDB.HUNTING else 0.0, delta * 5.0)
 	scoped = _scope_t >= 1.0 and not hud.wheel.visible
 	if scoped:
@@ -988,6 +1007,17 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 				me.fell(how, high)
 			elif remotes.has(who):
 				remotes[who].fell(how, high)
+		Protocol.S_WEARS:
+			var who := r.get_u16()
+			var what := r.get_u64()
+			if who == my_eid:
+				wears = what
+				if hud.fitting():
+					hud.fits.bought()
+				else:
+					me.dress(what)
+			elif remotes.has(who):
+				remotes[who].dress(what)
 		Protocol.S_SWING:
 			var who := r.get_u16()
 			var weapon := r.get_u8()
@@ -1270,10 +1300,42 @@ func buy(what: int) -> void:
 	transport.send(NetTransport.SERVER_PEER, PackedByteArray([Protocol.C_BUY, what]), true)
 
 
+func wear(o: Outfit) -> void:
+	var w := Protocol.writer(Protocol.C_WEAR)
+	w.put_u64(o.pack())
+	transport.send(NetTransport.SERVER_PEER, w.data_array, true)
+
+
 func say(text: String) -> void:
 	var w := Protocol.writer(Protocol.C_CHAT)
 	w.put_utf8_string(text)
 	transport.send(NetTransport.SERVER_PEER, w.data_array, true)
+
+
+## How high above the floor the camera looks at whoever tries something on, from how far,
+## and how far to their left it stands, for the panel is on the right.
+const _FIT := {Rooms.CLOTHES: Vector3(0.98, 2.75, 0.85), Rooms.HAIR: Vector3(1.58, 1.1, 0.36)}
+
+
+## From where one sees most of oneself in the store: the way that has the most room.
+func face_me(kind: int) -> void:
+	_spun = 0.0
+	var fit: Vector3 = _FIT[kind]
+	var from := me.pos + Vector3(0, fit.x, 0)
+	var most := -INF
+	for k in 32:
+		var yaw := _yaw + k * TAU / 32.0
+		var back := Vector3(sin(yaw), 0.0, cos(yaw))
+		var right := Vector3(cos(yaw), 0.0, -sin(yaw))
+		var aside := clampf(plan.ray(from, right, fit.z + 0.3) - 0.3, 0.0, fit.z)
+		var far := minf(plan.ray(from + right * aside, back, fit.y + 0.35) - 0.35, fit.y)
+		var room := far + aside * 2.0 - 0.1 * absf(angle_difference(yaw, _yaw))
+		for wide: float in [-0.35, 0.0, 0.35]: # nothing may stand between the two either
+			var to := right * (aside - wide) + back * far
+			room -= 1.5 * float(plan.ray(from + right * wide, to.normalized(), to.length()) < to.length() - 0.05)
+		if room > most:
+			most = room
+			_fit_yaw = yaw
 
 
 func look_yaw() -> float:

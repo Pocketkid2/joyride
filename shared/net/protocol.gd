@@ -9,6 +9,7 @@ const C_INPUT := 2 ## u32 newest snapshot received, u32 newest seq, u8 count, th
 const C_BUY := 3 ## u8 store and thing, see Stores.code
 const C_CHAT := 4 ## string
 const C_LEAVE := 5
+const C_WEAR := 6 ## u64 what one would like to look like, see Outfit: bought at the store one stands in
 
 # --- server to client
 const S_WELCOME := 16 ## u16 own entity, u32 the fingerprint of the island, u32 tick
@@ -30,6 +31,7 @@ const S_BUMP := 31 ## u16 car, u8 how hard
 const S_PANES := 32 ## u8 1 if they break now, 2 if they were broken before, 0 if there are new ones, then a u16 for each: windows of buildings
 const S_FLY := 33 ## a grenade or a rocket, at its start or knocked off its way, see Flyer
 const S_SWING := 34 ## u16 who, u8 weapon: begins to strike or to throw
+const S_WEARS := 36 ## u16 who, u64 what they have bought to wear, see Outfit
 const S_FALL := 35 ## u16 who has died or been knocked over, direction and strength of what hit them, u8 how high up of 255
 const LIES := -128 ## sent as how far somebody looks up who lies on the ground, but will get up again
 

@@ -27,13 +27,14 @@ func load_into(p: ServerPlayer) -> bool:
 		for k in mini(ammo.size(), WeaponDB.COUNT):
 			if p.body.st.owned & (1 << k) and WeaponDB.eats(k):
 				p.body.st.spare[k] = clampi(int(ammo[k]), 0, 999)
+	p.body.chosen = clampi(int(row.get("wears", 0)), 0, (1 << 34) - 1)
 	return true
 
 
 ## Whether they have earned, spent or bought something since they were last stored.
 func is_news(p: ServerPlayer) -> bool:
 	var row: Variant = _rows.get(p.token)
-	return p.token != "" and (row == null or int(row.get("cash", 0)) != p.cash or int(row.get("owned", 0)) != p.body.st.owned)
+	return p.token != "" and (row == null or int(row.get("cash", 0)) != p.cash or int(row.get("owned", 0)) != p.body.st.owned or int(row.get("wears", 0)) != p.body.chosen)
 
 
 func store(p: ServerPlayer) -> void:
@@ -42,7 +43,7 @@ func store(p: ServerPlayer) -> void:
 	var ammo: Array = []
 	for k in WeaponDB.COUNT:
 		ammo.append(p.body.st.spare[k] + p.body.st.mag[k])
-	_rows[p.token] = {"name": p.name, "cash": p.cash, "owned": p.body.st.owned, "ammo": ammo}
+	_rows[p.token] = {"name": p.name, "cash": p.cash, "owned": p.body.st.owned, "ammo": ammo, "wears": p.body.chosen}
 	_dirty = true
 
 

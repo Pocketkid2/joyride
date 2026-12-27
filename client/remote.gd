@@ -107,7 +107,8 @@ var steps := 0 ## how often a foot has come down
 var moves := BodyMoves.new()
 
 var _past: Array[Sample] = []
-var _body := 0 ## which of BodyKit.PEOPLE
+var chosen := 0 ## what they have picked to wear, see Outfit
+var outfit: Outfit
 var _tall := 1.0
 var _phase := 0.0 ## strides
 var _pace := 0.0 ## how fast they walk, as far as one sees it
@@ -161,13 +162,15 @@ func read_fixed(r: StreamPeerBuffer, p_kind: int) -> void:
 			look = r.get_u16()
 			out_of = r.get_u16()
 			_in_seat = r.get_u8()
+			chosen = r.get_u64()
 		Protocol.CAR:
 			model = r.get_u8()
 			paint = r.get_u16()
 			cs.model = model
 			var who := r.get_u16()
-			wears = Looks.coat(Person.WALKER, who) if model != CarDB.POLICE else Looks.UNIFORM
-			skin = Looks.SKINS[hash(who * 7 + Person.WALKER) % Looks.SKINS.size()]
+			var driver := Outfit.of(Person.WALKER, who)
+			wears = driver.coat_colour() if model != CarDB.POLICE else Outfit.UNIFORM_BLUE
+			skin = Outfit.SKINS[driver.skin]
 		_:
 			tide = r.get_u8() == 1
 
@@ -262,12 +265,10 @@ func make_node(parent: Node3D) -> void:
 	node = MeshInstance3D.new()
 	match kind:
 		Protocol.PERSON:
-			_body = BodyKit.who(role, look)
-			_tall = (0.94 if BodyKit.PEOPLE[_body][0] == BodyKit.WOMAN else 1.0) * (0.975 + (hash(look) >> 9 & 15) / 15.0 * 0.05)
 			_plain = true
-			node.mesh = BodyKit.mesh(_body, true)
+			dress(chosen)
+			_tall = (0.94 if outfit.sex == Outfit.WOMAN else 1.0) * (0.975 + (hash(look) >> 9 & 15) / 15.0 * 0.05)
 			node.scale = Vector3.ONE * _tall
-			Looks.dress(node, role, look)
 		Protocol.CAR:
 			node.mesh = CarKit.near(model)
 			node.set_instance_shader_parameter("paint", CarDB.PAINTS[paint % CarDB.PAINTS.size()])
@@ -277,6 +278,15 @@ func make_node(parent: Node3D) -> void:
 			if tide:
 				node.scale = Vector3.ONE * 1.5
 	parent.add_child(node)
+
+
+## Other clothes, or another haircut.
+func dress(what: int) -> void:
+	chosen = what
+	outfit = Outfit.of(role, look, chosen)
+	if node != null:
+		node.mesh = BodyKit.mesh_of(outfit, _plain, _shown)
+		Looks.dress(node, outfit)
 
 
 ## Tells the shader something about this one only if it is news.
@@ -485,7 +495,7 @@ func _shape(off: float, weapon := WeaponDB.FISTS) -> void:
 	if plain != _plain or weapon != _shown:
 		_plain = plain
 		_shown = weapon
-		node.mesh = BodyKit.mesh(_body, _plain, _shown)
+		node.mesh = BodyKit.mesh_of(outfit, _plain, _shown)
 
 
 ## How far a stride goes at a speed: the faster the longer. The foot on the ground stays

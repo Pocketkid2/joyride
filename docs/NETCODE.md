@@ -56,6 +56,14 @@ for a second the command of that player counts as an empty one (`ActorState.busy
 both sides know. What one sees of it, the way round the car, the door and who is pulled
 out, each client works out from who sits where.
 
+Who dies or is knocked over is in the snapshots as a flag. Beside that goes one message with
+the direction, the strength and the height of the blow, from which each client works out the
+fall by itself. Nobody waits for a body to come to rest: the server knows where one stands up
+again.
+
+What somebody is and wears is sent once, when a client first hears of them. If a player buys
+other clothes, everybody is told their new number.
+
 How a car lies is sent in 4 bytes. One in traffic stands as the road does, so for those
 the heading is enough and each client works out the rest.
 

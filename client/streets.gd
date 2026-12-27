@@ -19,6 +19,7 @@ var long := PackedFloat32Array()
 var back_a := PackedFloat32Array()
 var back_b := PackedFloat32Array()
 var paints := PackedColorArray()
+var gores: Array[Gore] = [] ## where ramps leave the freeway and join it
 ## The roadways at crossings on or next to a bridge, by the number of the crossing:
 ## of each piece its road, where it starts, which way it goes, how long and half how
 ## wide it is, and its height at both ends.
@@ -50,7 +51,8 @@ func _init(p_isl: Island) -> void:
 				back = graph._setback(n, e)
 				var others := false # a mere track or a driveway stops no line
 				for f in graph.edges_at(n):
-					others = others or f != e and isl.edge_cls[f] != Island.TRACK
+					# Nor do the lines on the freeway end at a ramp, see RoadPaint.
+					others = others or f != e and isl.edge_cls[f] != Island.TRACK and not (isl.edge_cls[e] <= Island.RAMP and isl.edge_cls[f] <= Island.RAMP)
 				if not others:
 					back = -99.0
 			(back_a if n == isl.edge_a[e] else back_b).append(back)
@@ -60,6 +62,7 @@ func _init(p_isl: Island) -> void:
 		if graph.ways_at(n) > 2:
 			_deck_at(graph, n)
 	_graph = graph
+	gores = Gore.all(isl)
 	for c in CarDB.PAINTS:
 		paints.append(c)
 
@@ -86,6 +89,25 @@ func _deck_at(graph: RoadGraph, n: int) -> void:
 				p += way
 	if any:
 		decked[n] = out
+
+
+## A place in the middle of a road, the way it goes there and the number of its last point
+## before that.
+func on(e: int, s: float) -> Array:
+	var a := isl.edge_first[e]
+	var p := a
+	var b := isl.edge_first[e + 1] - 2
+	while a < b:
+		p = (a + b + 1) / 2
+		if s_at[p] <= s:
+			a = p
+		else:
+			b = p - 1
+	p = a
+	var from := Vector3(isl.pt_x[p], isl.pt_y[p], isl.pt_z[p])
+	var to := Vector3(isl.pt_x[p + 1], isl.pt_y[p + 1], isl.pt_z[p + 1])
+	var d := Vector2(to.x - from.x, to.z - from.z)
+	return [from.lerp(to, clampf((s - s_at[p]) / maxf(d.length(), 0.01), 0.0, 1.0)), d.normalized(), p]
 
 
 ## See RoadGraph.parking_in.

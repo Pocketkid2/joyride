@@ -73,7 +73,7 @@ static func from_above(isl: RefCounted, path: String, mid: Vector2, size: Vector
 			if g.y != 4.0:
 				c *= clampf(0.95 + g2 * 0.05, 0.45, 1.3)
 			img.set_pixel(x, y, c)
-	var obs: Array[Color] = [Color("e8ecf2"), Color("d8b08a"), Color("c8553d"), Color("8a4a3c"), Color("e0c040"), Color("8898a8"), Color("3f7fbf"), Color("a02c20"), Color("d0d0d0"), Color("e8e8e8"), Color("d8e0d0"), Color("ffffff"), Color("f0f0ff"), Color("ff3020"), Color("ffff60"), Color("202020"), Color("ff40ff"), Color("ff8000"), Color("c0c0c0"), Color("80c0ff"), Color("1f4a1a"), Color("ff50a0"), Color("6080ff"), Color("b04a30")]
+	var obs: Array[Color] = [Color("e8ecf2"), Color("d8b08a"), Color("c8553d"), Color("8a4a3c"), Color("e0c040"), Color("8898a8"), Color("3f7fbf"), Color("a02c20"), Color("d0d0d0"), Color("e8e8e8"), Color("d8e0d0"), Color("ffffff"), Color("f0f0ff"), Color("ff3020"), Color("ffff60"), Color("202020"), Color("ff40ff"), Color("ff8000"), Color("c0c0c0"), Color("80c0ff"), Color("1f4a1a"), Color("ff50a0"), Color("6080ff"), Color("b04a30"), Color("ffcc00")]
 	for o: int in isl.ob_x.size():
 		var at := Vector2(isl.ob_x[o], isl.ob_z[o])
 		var r := Vector2(isl.ob_hx[o], isl.ob_hz[o]).length()

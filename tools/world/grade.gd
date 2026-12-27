@@ -12,9 +12,11 @@ const IN_CITY := 0.06 ## where the city lies on its plain
 const UPHILL := 0.2 ## for the roads from the city into the suburbs above it
 const LEVEL := 0.017 ## and on a crossing: that is nearly flat, whatever leads up to it
 const EVERY := 11.0 ## metres between the points of a road
+const OFTEN := 5.5 ## and of a ramp, which may turn about in a loop
 const RAISED := 7.4
 const OVER := 6.7 ## from one road to the one that crosses above it
 const BANK := 0.55 ## how steep the earth beside a road may be
+const CLEAR := 19.0 ## so far from the middle of the freeway a ramp has left it behind, see Gore.NOSE
 const DEEP := -4.0 ## where the sea bed is lower than this a street does not go on solid ground
 
 var land: Land
@@ -56,8 +58,9 @@ func _init(p_lay: Layout) -> void:
 
 
 ## Fast roads lean into their bends, all others are level from side to side. It begins
-## and ends some way from a crossing.
-static func _bank(e: Net.Edge) -> PackedFloat32Array:
+## and ends some way from a crossing, and the freeway is level as long as a ramp runs
+## along with it.
+func _bank(e: Net.Edge) -> PackedFloat32Array:
 	var n := e.pts.size()
 	var out := PackedFloat32Array()
 	out.resize(n)
@@ -76,7 +79,13 @@ static func _bank(e: Net.Edge) -> PackedFloat32Array:
 		var sum := 0.0
 		for m in range(-4, 5):
 			sum += raw[clampi(k + m, 0, n - 1)]
-		var lean := sum / 9.0 * (smoothstep(9.0, 15.0, minf(k, n - 1 - k)) if e.cls == Net.HIGHWAY else smoothstep(2.0, 6.0, minf(k, n - 1 - k)))
+		var lean := sum / 9.0
+		if e.cls == Net.HIGHWAY:
+			lean *= smoothstep(16.0, 22.0, minf(k, n - 1 - k))
+		elif e.cls == Net.RAMP:
+			lean *= smoothstep(3.0, 9.0, minf(k, n - 1 - k)) * float(_from_ring(e.pts[k]) > CLEAR)
+		else:
+			lean *= smoothstep(2.0, 6.0, minf(k, n - 1 - k))
 		out[k] = 0.0 if absf(lean) < 0.006 else roundf(lean * 1024.0) / 1024.0
 	return out
 
@@ -116,16 +125,17 @@ func _crossings() -> PackedFloat32Array:
 ## Points every so often, and one where each crossing ends.
 static func _even(e: Net.Edge, ra: float, rb: float) -> void:
 	var l := e.length()
+	var every := OFTEN if e.cls == Net.RAMP else EVERY
 	var marks := PackedFloat32Array([0.0])
 	if ra + rb + 6.0 < l:
 		var from := 0.0
 		for part: float in [ra, l - ra - rb, rb]:
-			var n := maxi(roundi(part / EVERY), 1) if part > 0.0 else 0
+			var n := maxi(roundi(part / every), 1) if part > 0.0 else 0
 			for m in range(1, n + 1):
 				marks.append(from + part * m / n)
 			from += part
 	else:
-		var n := maxi(roundi(l / EVERY), 1)
+		var n := maxi(roundi(l / every), 1)
 		for m in range(1, n + 1):
 			marks.append(l * m / n)
 	var out := PackedVector2Array([e.pts[0]])
@@ -227,6 +237,10 @@ func ring_height(p: Vector2) -> float:
 	return lerpf(_ring_y[k], _ring_y[q], clampf((s - lay.ring_at[k]) / lay.ring[k].distance_to(lay.ring[q]), 0.0, 1.0))
 
 
+func _from_ring(p: Vector2) -> float:
+	return p.distance_to(lay.ring_place(lay.ring_near(p)))
+
+
 # ------------------------------------------------------------ all the others
 
 func _solve() -> void:
@@ -269,14 +283,14 @@ func _solve() -> void:
 				fixed[v] = 1
 		elif edges[k].cls == Net.RAMP: # level with the highway until it is clear of it
 			for v in chains[k]:
-				if where[v].distance_to(lay.ring_place(lay.ring_near(where[v]))) < 8.0 + Net.HALF[Net.HIGHWAY] + Net.HALF[Net.RAMP] + 0.8:
+				if _from_ring(where[v]) < CLEAR:
 					y[v] = ring_height(where[v])
 					fixed[v] = 1
 	# Over or under the highway.
 	var crossings := 0
 	var high := {}
 	for k in edges.size():
-		if edges[k].cls != Net.HIGHWAY:
+		if edges[k].cls != Net.HIGHWAY and edges[k].cls != Net.RAMP:
 			continue
 		for m in edges[k].pts.size() - 1:
 			for c in Net._around(edges[k].pts[m], edges[k].pts[m + 1], 0.0):
@@ -292,11 +306,11 @@ func _solve() -> void:
 				for v: Vector2i in high.get(c, []):
 					var f := edges[v.x]
 					var x: Variant = Geometry2D.segment_intersects_segment(e.pts[m], e.pts[m + 1], f.pts[v.y], f.pts[v.y + 1])
-					if x == null:
-						continue
+					if x == null or f.cls == Net.RAMP and minf(f.pts[0].distance_to(x), f.pts[-1].distance_to(x)) < 14.0:
+						continue # or there a ramp begins or ends
 					crossings += 1
 					var h := ring_height(x)
-					var below := f.free or lay.raised(lay.ring_near(x)) > 0.9
+					var below := f.free or f.cls == Net.RAMP or lay.raised(lay.ring_near(x)) > 0.9
 					_bridge(v.x if below else k, x, 13.0 if below else 17.0)
 					for n in e.pts.size():
 						if e.pts[n].distance_to(x) < 19.0:
@@ -395,6 +409,8 @@ func _links(chains: Array[PackedInt32Array], where: PackedVector2Array) -> Array
 			continue
 		for k in range(1, chains[q].size() - 1):
 			var c := Vector2i((where[chains[q][k]] / 16.0).floor())
+			if edges[q].cls == Net.RAMP and _from_ring(where[chains[q][k]]) < 24.0:
+				continue # as high as the freeway, whatever passes below
 			if not here.has(c):
 				here[c] = PackedInt32Array()
 			here[c].append_array([q, chains[q][k]])

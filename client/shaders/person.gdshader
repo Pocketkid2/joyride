@@ -135,7 +135,7 @@ void vertex() {
 	stuff = int(UV2.x + 0.5);
 	kind = COLOR.rgb;
 	spot = VERTEX;
-	tint = stuff == 0 ? skin : stuff == 1 ? coat : stuff == 2 ? legs : stuff == 3 ? hair : stuff == 6 ? hair : COLOR.rgb;
+	tint = stuff == 0 ? skin : stuff == 1 ? coat : stuff == 2 ? legs : stuff == 3 ? hair : COLOR.rgb;
 	vec3 p = VERTEX;
 	vec3 n = NORMAL;
 
@@ -384,6 +384,8 @@ void fragment() {
 				col = mix(col, col * 0.6, ink(abs(x - gap - 0.030 * smoothstep(1.17, 1.30, spot.y)) - 0.0018, soft) * step(1.17, spot.y) * (1.0 - in_it) * near);
 				col = mix(col, vec3(0.06), ink(length(vec2(spot.x - 0.012, spot.y - 1.12)) - 0.006, soft));
 				col = mix(col, col * 0.6, ink(x - 0.0016, soft) * step(spot.y, 1.17) * near);
+			} else if (garb == 6) { // a wide neck
+				col = mix(col, col * 0.7, ink(abs(length(vec2(x, spot.y - 1.505)) - 0.098) - 0.003, soft) * 0.8);
 			} else { // a uniform: buttons, a dark tie, pockets
 				col = mix(col, vec3(0.02, 0.025, 0.04), ink(x - 0.013 - (1.46 - spot.y) * 0.03, soft) * step(1.14, spot.y));
 				col = mix(col, col * 0.65, near * ink(abs(max(abs(x - 0.078) - 0.036, abs(spot.y - 1.29) - 0.042)) - 0.0016, soft));

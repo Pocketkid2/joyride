@@ -1,0 +1,183 @@
+class_name Outfit
+extends RefCounted
+## What somebody looks like: their build, their clothes and their hair. Everybody has a
+## number that says all of this for them, so nothing has to be sent about passers-by. Who
+## buys clothes or has their hair done gets a second number with what they chose. How it is
+## all drawn is in BodyKit and Looks.
+
+enum { MAN, WOMAN }
+enum { JACKET, TEE, SHIRT, HOODIE, SUIT, UNIFORM, VEST } ## above
+enum { TROUSERS, SHORTS } ## below
+enum { SHORT, SHAVED, LONG, TAIL, BUN, CURLS, AFRO, MOHAWK, BOB, BALD } ## hair
+enum { NO_HAT, CAP, BEANIE, PEAKED }
+
+## Man or woman, how stout, what they wear above and below, hair, a beard, and a hat.
+const PEOPLE: Array[Array] = [
+	[MAN, 0.0, JACKET, TROUSERS, SHORT, false, NO_HAT],
+	[MAN, 0.15, TEE, TROUSERS, SHORT, true, NO_HAT],
+	[MAN, 1.0, SHIRT, TROUSERS, SHAVED, true, NO_HAT],
+	[MAN, 0.0, HOODIE, TROUSERS, SHORT, false, CAP],
+	[MAN, 0.35, TEE, SHORTS, CURLS, false, NO_HAT],
+	[MAN, 0.2, SUIT, TROUSERS, SHORT, false, NO_HAT],
+	[WOMAN, 0.0, TEE, TROUSERS, LONG, false, NO_HAT],
+	[WOMAN, 0.1, JACKET, TROUSERS, TAIL, false, NO_HAT],
+	[WOMAN, 0.2, SUIT, TROUSERS, BUN, false, NO_HAT],
+	[WOMAN, 0.0, TEE, SHORTS, CURLS, false, NO_HAT],
+	[WOMAN, 0.6, HOODIE, TROUSERS, LONG, false, NO_HAT],
+	[MAN, 0.1, JACKET, TROUSERS, SHORT, true, BEANIE],
+	[MAN, 0.15, UNIFORM, TROUSERS, SHORT, false, PEAKED],
+	[WOMAN, 0.05, UNIFORM, TROUSERS, SHORT, false, PEAKED],
+]
+const OFFICERS := 2 ## the last ones
+
+const SKINS: Array[Color] = [Color("f1c9a5"), Color("d9a47c"), Color("b5784f"), Color("8a5636"), Color("5b3823"), Color("e6b790")]
+const UNIFORM_BLUE := Color("263450")
+
+# What there is, as one reads it in a store. Passers-by wear the first few of each list of
+# colours, and nobody but those who bought them the rest.
+const TOPS: Array[Array] = [[TEE, "T-shirt", 20], [VEST, "Sleeveless shirt", 18], [SHIRT, "Shirt", 45], [HOODIE, "Hoodie", 55], [JACKET, "Jacket", 120], [SUIT, "Suit", 400]]
+const PANTS: Array[Array] = [[TROUSERS, "Pants", 40], [SHORTS, "Shorts", 25]]
+const HATS: Array[Array] = [[NO_HAT, "No hat", 0], [CAP, "Baseball cap", 25], [BEANIE, "Beanie", 20]]
+const SHOE_PRICE := 60
+const CUTS: Array[Array] = [[SHORT, "Short", 25], [SHAVED, "Buzz cut", 15], [BALD, "Shaved head", 15], [CURLS, "Curls", 35], [AFRO, "Afro", 45], [MOHAWK, "Mohawk", 40], [BOB, "Bob", 35], [LONG, "Long", 45], [TAIL, "Ponytail", 35], [BUN, "Bun", 35]]
+const DYE_PRICE := 40
+const BEARD_PRICE := 15
+
+const CLOTH: Array[Array] = [["Mustard", Color("c9a227")], ["Blue", Color("34506b")], ["Dark red", Color("7a3b36")], ["Green", Color("4a5b4c")], ["Beige", Color("8f8b80")], ["Charcoal", Color("2b2f33")], ["Rust", Color("a4654a")],
+	["Teal", Color("5f7f86")], ["Cream", Color("d0c7b4")], ["Plum", Color("6b4a63")], ["White", Color("e6e4de")], ["Black", Color("141517")], ["Red", Color("b5251f")], ["Orange", Color("d2691e")], ["Lime", Color("86a82f")], ["Sky blue", Color("6fa3cf")],
+	["Royal blue", Color("23479c")], ["Pink", Color("d27a98")], ["Purple", Color("57348a")]]
+const PASSERS_CLOTH := 10
+const SUIT_CLOTH: Array[Array] = [["Navy", Color("2a2f3a")], ["Gray", Color("3b3d42")], ["Brown", Color("4a4238")], ["Black", Color("23262b")], ["White", Color("dcd9d0")], ["Light gray", Color("85888c")], ["Burgundy", Color("4f1d24")], ["Royal blue", Color("233a78")]]
+const PASSERS_SUITS := 4
+const PANTS_CLOTH: Array[Array] = [["Navy", Color("2a3140")], ["Brown", Color("4b4438")], ["Black", Color("23282a")], ["Gray", Color("5d6266")], ["Green", Color("38483f")], ["Denim", Color("3c5578")], ["Light denim", Color("7690ad")], ["Khaki", Color("a08c66")], ["White", Color("d9d6cd")], ["Red", Color("8d2a26")]]
+const PASSERS_PANTS := 5
+const HAT_CLOTH := CLOTH
+const PASSERS_HATS := 4
+const SHOES: Array[Array] = [["Black", Color("1c1917")], ["White", Color("d9d6cf")], ["Brown", Color("3a2a1e")], ["Navy", Color("2b2f36")], ["Red", Color("8c2f28")], ["Cream", Color("e4e1da")], ["Gray", Color("4a4d52")]]
+const HAIR: Array[Array] = [["Black", Color("1d1714")], ["Dark brown", Color("4b2f1f")], ["Light brown", Color("8a6236")], ["Ash blond", Color("b7a68c")], ["Gray", Color("6d6a66")], ["Auburn", Color("7d3420")], ["Blond", Color("d8b56a")], ["Platinum", Color("e6dfcc")],
+	["Red", Color("b3261d")], ["Pink", Color("d6618f")], ["Purple", Color("6a3a9c")], ["Blue", Color("2f63b8")], ["Green", Color("3f9250")]]
+const PASSERS_HAIR := 6
+
+var sex := MAN
+var stout := 0.0
+var skin := 0
+var above := TEE
+var coat := 0 ## the colour of that, in CLOTH, or in SUIT_CLOTH for a suit
+var below := TROUSERS
+var legs := 0
+var shoes := 0
+var hat := NO_HAT
+var hat_tint := 0
+var hair := SHORT
+var hair_tint := 0
+var beard := false
+
+
+## Somebody by their number; `chosen` is what they have picked for themselves, 0 if nothing.
+static func of(role: int, look: int, chosen := 0) -> Outfit:
+	var h := hash(look * 7 + role)
+	var o := like(who(role, look))
+	o.skin = h % SKINS.size()
+	o.legs = (h >> 12) % PASSERS_PANTS
+	o.coat = (h >> 8) % (PASSERS_SUITS if o.above == SUIT else PASSERS_CLOTH)
+	o.hat_tint = (h >> 6) % PASSERS_HATS
+	o.hair_tint = (h >> 4) % PASSERS_HAIR
+	if chosen != 0 and role != Person.OFFICER:
+		o._choose(chosen)
+	return o
+
+
+## One of PEOPLE, in the first of all colours.
+static func like(row: int) -> Outfit:
+	var p := PEOPLE[row]
+	var o := Outfit.new()
+	o.sex = p[0]
+	o.stout = p[1]
+	o.above = p[2]
+	o.below = p[3]
+	o.hair = p[4]
+	o.beard = p[5]
+	o.hat = p[6]
+	o.shoes = row % SHOES.size() if o.above != UNIFORM and o.above != SUIT else 0
+	return o
+
+
+## Which of PEOPLE somebody with this number is.
+static func who(role: int, look: int) -> int:
+	var h := hash(look * 13 + 5)
+	if role == Person.OFFICER:
+		return PEOPLE.size() - OFFICERS + h % OFFICERS
+	return h % (PEOPLE.size() - OFFICERS)
+
+
+## All that one can choose, in one number that is never 0.
+func pack() -> int:
+	return 1 | above << 1 | coat << 4 | below << 9 | legs << 10 | shoes << 14 | hat << 18 | hat_tint << 20 | hair << 25 | hair_tint << 29 | int(beard) << 33
+
+
+func _choose(n: int) -> void:
+	above = n >> 1 & 7
+	coat = n >> 4 & 31
+	below = n >> 9 & 1
+	legs = n >> 10 & 15
+	shoes = n >> 14 & 15
+	hat = n >> 18 & 3
+	hat_tint = n >> 20 & 31
+	hair = n >> 25 & 15
+	hair_tint = n >> 29 & 15
+	beard = n >> 33 & 1 == 1
+	# Whatever comes over the wire is made into something that exists.
+	above = above if TOPS.any(func(t: Array) -> bool: return t[0] == above) else TEE
+	hat = mini(hat, BEANIE)
+	hair = mini(hair, BALD)
+	coat %= tops_in().size()
+	legs %= PANTS_CLOTH.size()
+	shoes %= SHOES.size()
+	hat_tint %= HAT_CLOTH.size()
+	hair_tint %= HAIR.size()
+
+
+## The colours there are of what they wear above.
+func tops_in() -> Array[Array]:
+	return SUIT_CLOTH if above == SUIT else CLOTH
+
+
+func coat_colour() -> Color:
+	return UNIFORM_BLUE if above == UNIFORM else tops_in()[coat][1]
+
+
+func legs_colour() -> Color:
+	return UNIFORM_BLUE.darkened(0.25) if above == UNIFORM else PANTS_CLOTH[legs][1]
+
+
+static func _price(of_: Array[Array], what: int) -> int:
+	for row in of_:
+		if row[0] == what:
+			return row[2]
+	return 0
+
+
+## What it costs to look like this in a store of that kind if one looks like `now`; -1 if
+## that is not what they do there. Another colour is another shirt.
+func price(now: Outfit, kind: int) -> int:
+	var clothes := 0
+	var cut := 0
+	if above != now.above or coat != now.coat:
+		clothes += _price(TOPS, above)
+	if below != now.below or legs != now.legs:
+		clothes += _price(PANTS, below)
+	if shoes != now.shoes:
+		clothes += SHOE_PRICE
+	if hat != now.hat or hat != NO_HAT and hat_tint != now.hat_tint:
+		clothes += _price(HATS, hat)
+	if hair != now.hair:
+		cut += _price(CUTS, hair)
+	if hair_tint != now.hair_tint:
+		cut += DYE_PRICE
+	if beard != now.beard:
+		cut += BEARD_PRICE
+	if kind == Rooms.CLOTHES and cut == 0:
+		return clothes
+	if kind == Rooms.HAIR and clothes == 0 and hat == now.hat:
+		return cut
+	return -1

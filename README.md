@@ -9,15 +9,19 @@ the police, and be on the shore when the tide leaves something worth fighting ov
 ![Night drive](docs/pictures/night.jpg)
 ![Getting into a car](docs/pictures/car.jpg)
 ![A diner](docs/pictures/store.jpg)
+![Trying on clothes](docs/pictures/clothes.jpg)
+![The weapon wheel](docs/pictures/wheel.jpg)
 
 The map is 10 by 10 km, two thirds of it land: a city with towers, a harbour, old
 quarters and, behind it, suburbs in the hills; seven towns, farms, and in the middle
 mountains of 520 m like those on the coast of California: brown, dry grass, with green
-oaks and brush in the canyons. A highway goes all the way round, and 500 km of roads lead
+oaks and brush in the canyons. A freeway goes all the way round, with exits as real ones
+have them, some with loops like the leaves of a clover, and 500 km of roads lead
 everywhere else. Houses are cut into gentle slopes and stand on foundations over steep
 ones, and every one has a path, a driveway or stairs to its street.
 More than two hundred stores have a door one can walk through and windows that break.
 
+![An exit of the freeway](docs/pictures/freeway.jpg)
 ![The map, with the way to a waypoint](docs/pictures/map.jpg)
 
 It runs on Windows, Mac and Linux, with keyboard and mouse or a controller, and is
@@ -72,9 +76,10 @@ processor, graphics, memory and network along the top.
 | Jump, climb | Space | A |
 | Aim, shoot | Right, left button | LT, RT |
 | Reload | R | X |
-| Next weapon | Wheel, or 1 to 4 | LB, RB |
+| Weapon wheel | Hold Tab | Hold LB |
+| Next weapon; the last one; one kind | Wheel; Tab; 1 to 8 | LB, RB |
 | Cargo; buy in a store | E | B |
-| Map; who is here | M; Tab | View; D-pad up |
+| Map; who is here | M; Z | View; D-pad up |
 | In the map: move | Drag, or W A S D | Left stick |
 | closer, further | Wheel, or E, Q | RT, LT or RB, LB |
 | set or clear a waypoint | Click, right click | A, X |
@@ -101,13 +106,22 @@ your cargo and a sixth of your money, but never more than $500.
 
 **Stores.** Each kind has its own sign on the map. A **gun store** is the only place for
 guns and ammunition, and there are nine on the whole island, so plan the trip. **Diners**
-and **burger bars** sell food, which heals; the better the meal, the more. **Gas stations**
-have bandages and snacks for a little of it. Without any of that, wounds heal by
-themselves only half way.
+and **burger bars**, most of them in the city, sell food, which heals; the better the meal,
+the more. **Gas stations** have bandages and snacks for a little of it. Without any of that,
+wounds heal by themselves only half way. In a **clothing store** you see yourself in what you
+try on, from the shirt to the color of the shoes, and pay for what you keep. A **hair salon**
+has ten haircuts in thirteen colors, and takes beards off or puts them on. The others see you
+as you look, and you still look like that the next day.
+
+**Weapons.** Eight kinds on one wheel: fists, bats and knives, handguns, submachine guns,
+shotguns, rifles, grenades, and heavy ones like the rocket launcher. Each is loaded the way
+the real one is, and you see and hear every step of it. Who is shot, or hit by a car, falls
+the way they were struck.
 
 **In and out of cars.** It takes a second to open the door and sit down, and a little
 longer if somebody has to be pulled out first. Until then the car stands, so get away
-before you are surrounded.
+before you are surrounded. The door you stand at decides where you sit: with four doors,
+four friends fit in one car. Only the one at the wheel drives, and the others can shoot.
 
 **Sounds.** Horns, sirens, tires, crashes, breaking glass and footsteps are recordings.
 The bigger a car, the lower its horn and its squeal, and police cars have one of two
