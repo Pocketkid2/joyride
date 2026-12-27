@@ -12,6 +12,9 @@ var car: Car = null
 var dead_since := 0
 var owner: ServerPlayer = null ## for a player's body
 var run_over := -100 ## when a car last hit them
+var out_of := 0 ## the car they have just got out of, and until when they are busy with that
+var out_until := 0
+var out_seat := 0
 
 # --- a walker's way along the pavements, see RoadGraph.walks
 enum { ALONG, OVER, AWAY }
@@ -43,7 +46,20 @@ func describe() -> void:
 	var w := StreamPeerBuffer.new()
 	w.put_u8(role)
 	w.put_u16(look & 0xFFFF)
+	w.put_u16(out_of)
+	w.put_u8(out_seat)
 	fixed = w.data_array
+
+
+## Whether they are still busy getting out of a car at that tick.
+func gets_out(tick: int) -> bool:
+	if out_of == 0:
+		return false
+	if tick < out_until:
+		return true
+	out_of = 0
+	describe()
+	return false
 
 
 func pack(w: StreamPeerBuffer) -> void:

@@ -1658,6 +1658,9 @@ func _stairs() -> void:
 				var t := pair
 				if both:
 					t = PackedFloat32Array([1.0, minf(t[1], part[1]), minf(t[2], part[2]), maxf(t[3], part[3]), maxf(t[4], part[4]), (t[5] + part[5]) * 0.5, minf(t[6], part[6])])
+					if t[5] - part[6] > FootMotor.STEP - 0.05 and (k + 1 >= w.parts.size() or w.parts[k + 1][5] - w.parts[k + 1][6] <= 0.28):
+						_solid_step(o, pair, ax) # the lowest, and too high for one stride
+						t = part
 				_solid_step(o, t, ax)
 				pair = PackedFloat32Array()
 				if both:

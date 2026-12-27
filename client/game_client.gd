@@ -104,6 +104,10 @@ var _sounds_due := 0.0
 var _since_light := 1.0
 var _lights: CarLights
 var _cam_dist := 4.0
+var _pivot := Vector3.ZERO ## what the camera turns about, and how far that is off just after a change
+var _glide := Vector3.ZERO
+var _rode := false
+var _steps := 0
 var _shake := 0.0
 var _presses := 0 ## buttons that went down since the last tick
 var _gas := 0.0 ## for the sound of the engine
@@ -140,6 +144,8 @@ func _say_hello() -> void:
 
 
 func _exit_tree() -> void:
+	Remote.all = {}
+	Remote.heard = Callable()
 	if graph != null:
 		graph.forget()
 	if plan != null:
@@ -272,7 +278,6 @@ func _reconcile() -> void:
 		_turn_offset = Quaternion.IDENTITY
 		if entered:
 			_look_idle = 9.0
-			sfx.at("door", state.pos)
 		if died:
 			sfx.flat("bad")
 			_shake = 0.6
@@ -544,8 +549,12 @@ func _process(delta: float) -> void:
 	for r in _glass_due:
 		_watch_glass(r)
 	_glass_due.clear()
+	var riders: Array[Remote] = [] # whoever is in a car is drawn once that has its place
 	for r: Remote in remotes.values():
 		if r == my_car and drives or r.rests(_seen_frames):
+			continue
+		if r.rides():
+			riders.append(r)
 			continue
 		r.exact = false
 		r.sample(_time_for(r, then))
@@ -565,6 +574,9 @@ func _process(delta: float) -> void:
 			my_car.last.flags = my_car.last.flags & ~Protocol.V_BRAKES | (Protocol.V_BRAKES if car.brakes else 0)
 			my_car.last.slides = car.slides
 		my_car.draw(plan, delta, cam.global_position)
+	for r in riders:
+		r.sample(then)
+		r.draw(plan, delta, cam.global_position)
 	_draw_me(delta, f)
 	_pad_look(delta)
 	_place_camera(delta, f)
@@ -628,6 +640,7 @@ func _draw_me(delta: float, f: float) -> void:
 	me.vel = state.vel
 	me.yaw = lerp_angle(prev.yaw, state.yaw, f)
 	me.pitch = state.pitch
+	me.flies = state.alive and state.car == 0 and not state.grounded and not state.swims
 	me.draw(plan, delta, cam.global_position)
 
 
@@ -657,6 +670,14 @@ func _place_camera(delta: float, _f: float) -> void:
 	var b := Basis.from_euler(Vector3(_pitch, _yaw, 0))
 	if state.car != 0 and state.seat == 0 and my_car != null and not typing and (Pad.down(JOY_BUTTON_RIGHT_STICK) or Input.is_physical_key_pressed(KEY_V)):
 		b = Basis.from_euler(Vector3(-0.14, my_car.yaw + PI, 0))
+	# Getting in or out, the camera goes along and does not jump.
+	if (state.car != 0) != _rode:
+		_rode = state.car != 0
+		if pivot.distance_squared_to(_pivot) < 100.0:
+			_glide = _pivot - pivot
+	_glide *= exp(-4.5 * delta)
+	pivot += _glide
+	_pivot = pivot
 	if side > 0.0:
 		pivot += b.x * minf(side, maxf(plan.ray(pivot, b.x, side + 0.3) - 0.3, 0.0))
 	var room := maxf(plan.ray(pivot, b.z, dist + 0.35) - 0.35, 0.25)
@@ -698,14 +719,18 @@ func _smoke(delta: float) -> void:
 				fx.puff(r.pos + r.shown_basis.z * CarDB.BASE[r.model] * 0.5 + r.shown_basis.x * s * 0.7 + Vector3(0, 0.2, 0), 0.16, col, 0.7, 1.1, Vector3(0, 0.5, 0))
 
 
+## Doors of cars, wherever somebody opens or shuts one.
+func _door(at: Vector3, shuts: bool) -> void:
+	sfx.at("door", at, 0.0 if shuts else -9.0, randf_range(0.95, 1.05) if shuts else 1.5)
+
+
 func _sounds(delta: float) -> void:
 	sfx.rain(world.rain)
 	for r: Remote in [me]:
 		var speed := Vector2(r.vel.x, r.vel.z).length()
-		if state.grounded and state.car == 0 and speed > 1.0:
-			r.step_due -= delta * speed
-			if r.step_due < 0.0:
-				r.step_due = 1.9 if speed > 5.0 else 1.5
+		if r.steps != _steps:
+			_steps = r.steps
+			if state.grounded and state.car == 0 and speed > 1.0:
 				sfx.step(r.pos, int(plan.look(r.pos.x, r.pos.z, r.pos.y + 1.0).y) if plan.room_at(r.pos) < 0 else Island.PAVING, speed > 5.0)
 	_sounds_due -= delta
 	if _sounds_due > 0.0:
@@ -917,6 +942,8 @@ func _welcome(r: StreamPeerBuffer) -> void:
 	cam.make_current()
 	_lights = CarLights.new()
 	add_child(_lights)
+	Remote.all = remotes
+	Remote.heard = _door
 	me = Remote.new()
 	me.kind = Protocol.PERSON
 	me.role = Person.PLAYER

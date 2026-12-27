@@ -34,6 +34,7 @@ const WHEEL_R: Array[float] = [0.31, 0.33, 0.35, 0.34, 0.39, 0.34, 0.38, 0.33, 0
 const SPOKES: Array[int] = [5, 10, 6, 5, 6, 8, 5, 7, 5, 4, 8, 6, 6, 9, 6, 12]
 
 static var _near: Array[ArrayMesh] = []
+static var _manned: Array[ArrayMesh] = [] ## the same with people on all seats
 static var _far: Array[ArrayMesh] = []
 static var _lamp_places := PackedVector3Array()
 static var _toys: Array[Array] = [] ## for each model: corners, normals, colours, parts, triangles
@@ -41,18 +42,27 @@ static var _toys: Array[Array] = [] ## for each model: corners, normals, colours
 
 static func forget() -> void:
 	_near.clear()
+	_manned.clear()
 	_far.clear()
 
 
-static func near(m: int) -> ArrayMesh:
+## Most cars near by stand parked, so those that somebody sits in have a mesh of their own.
+static func near(m: int, manned := false) -> ArrayMesh:
 	if _near.is_empty():
 		for n in CarDB.COUNT:
 			var kit := CarKit.new()
-			var mesh := MeshKit.to_mesh(kit._build(n, false), Looks.material("car"))
-			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, kit.g.arrays())
-			mesh.surface_set_material(1, Looks.material("glass"))
-			_near.append(mesh)
-	return _near[m]
+			kit._build(n, false)
+			var panes := kit.g.arrays()
+			panes[Mesh.ARRAY_CUSTOM0] = kit._hung
+			for people: bool in [false, true]:
+				if people:
+					for seat in CarDB.SEATS[n]:
+						kit._passenger(seat, n)
+				var mesh := MeshKit.to_mesh(kit.k.arrays(), Looks.material("car"))
+				mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, panes, [], {}, Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+				mesh.surface_set_material(1, Looks.material("glass"))
+				(_manned if people else _near).append(mesh)
+	return _manned[m] if manned else _near[m]
 
 
 static func far(m: int) -> ArrayMesh:
@@ -172,6 +182,8 @@ func _build(m: int, plain: bool) -> Array:
 		_face(m)
 		_flanks(m)
 	_extras(m, plain)
+	if not plain:
+		_doors(m)
 	_wheels(m, plain)
 	return k.arrays()
 
@@ -434,8 +446,8 @@ func _inside(m: int) -> void:
 	var z0 := _z(cab[0] if not open else 0.335)
 	var z1 := _z(cab[3] if not open else 0.74)
 	var belt := _top(cab[0] if not open else 0.4)
-	var hip := clampf(roof - 0.97, 0.36, belt + 0.02)
-	var ground := maxf(hip - 0.26, 0.3)
+	var hip := hip_of(m)
+	var ground := floor_of(m)
 	var w := _wide * 0.86
 	var cloth: Color = [MeshKit.hex("4a4b4d"), MeshKit.hex("6f655a"), MeshKit.hex("2c2d30"), MeshKit.hex("7d6248")][(m * 7) % 4] if not open else MeshKit.hex("b08a5c")
 	var lining := MeshKit.hex("2b2c2d")
@@ -474,7 +486,197 @@ func _inside(m: int) -> void:
 			k.box(Transform3D(Basis(Vector3.RIGHT, 0.2), at + Vector3(0, 0.24, 0.25)), Vector3(_wide * 0.24, 0.32, 0.06), cloth, Vector2(0.85, 1.0))
 			if hip + 0.75 < roof:
 				k.at_box(at + Vector3(0, 0.65, 0.33), Vector3(0.12, 0.08, 0.045), cloth)
-			_passenger(at, i * 2 + int(s > 0.0), belt)
+
+
+## Where the gaps before, between and behind the doors are, as shares of its length.
+static func seams_of(m: int) -> Array[float]:
+	var cab: Array = CarGlass.CABINS[m]
+	var from := lerpf(cab[0], cab[1], 0.35)
+	var to := lerpf(cab[2], cab[3], 0.3)
+	if m in [CarDB.DRAY, CarDB.BARROW, CarDB.AMBULANCE]:
+		return [from, lerpf(cab[1], cab[2], 0.24) if m == CarDB.DRAY else cab[2]]
+	if CarDB.SEATS[m] == 4:
+		return [from, (from + to) * 0.5, to]
+	return [from, lerpf(from, to, 0.82)]
+
+
+## Between where and where the door for a seat is, from the middle of the car: x is its
+## hinge, y the end with the handle.
+static func door_of(m: int, seat: int) -> Vector2:
+	var seams := seams_of(m)
+	var k_ := 1 if seat >= 2 and seams.size() > 2 else 0
+	return Vector2(seams[k_] - 0.5, seams[k_ + 1] - 0.5) * CarDB.HALF_LONG[m] * 2.0
+
+
+const SILL := 0.3 ## how high the lower edge of a door is
+
+
+## Cuts the doors out of the sides: whatever lies there gets the number of its door as
+## the second of its first pair, and the hinge as its second pair, and the shader turns it
+## about that. Behind it one sees into the car, and both it and the hole have edges.
+func _doors(m: int) -> void:
+	_which = m
+	var seams := seams_of(m)
+	var panes := CarGlass.panes(m)
+	var turns := PackedFloat32Array()
+	turns.resize(g.v.size() * 3)
+	var old := k.idx
+	k.idx = PackedInt32Array()
+	var sides: Array = [[], []] # the triangles of either side that may be cut
+	for i in range(0, old.size(), 3):
+		var a := k.v[old[i]]
+		var b := k.v[old[i + 1]]
+		var c := k.v[old[i + 2]]
+		var least := _wide * 0.72
+		var part := k.uv[old[i]].x
+		if part != FOLK and (a.x > least and b.x > least and c.x > least or a.x < -least and b.x < -least and c.x < -least) and maxf(a.y, maxf(b.y, c.y)) > SILL:
+			(sides[1 if a.x > 0.0 else 0] as Array).append(PackedInt32Array([old[i], old[i + 1], old[i + 2]]))
+		else:
+			k.idx.append_array(PackedInt32Array([old[i], old[i + 1], old[i + 2]]))
+	for s in 2:
+		var left: Array = sides[s]
+		for d in seams.size() - 1:
+			var z0 := _z(seams[d])
+			var z1 := _z(seams[d + 1])
+			var belt := maxf(_top(seams[d]), _top(seams[d + 1]))
+			var number := d * 2 + s + 1
+			var hinge := Vector2((_wide if s == 1 else -_wide) * 0.97, z0)
+			# What it covers, looked at from the side: a box, and the frame of its window above.
+			var fields: Array[PackedVector2Array] = [PackedVector2Array([Vector2(z0, SILL), Vector2(z1, SILL), Vector2(z1, belt), Vector2(z0, belt)])]
+			for i in range(3 - s, CarGlass.MOST, 2): # the windows on the right have even numbers
+				var pane: PackedVector3Array = panes[i]
+				if pane.is_empty():
+					continue
+				var mid := (pane[0] + pane[2]) * 0.5
+				if mid.z < z0 or mid.z > z1:
+					continue
+				var frame := PackedVector2Array()
+				for q in pane:
+					var off := Vector2(q.z - mid.z, q.y - mid.y)
+					frame.append(Vector2(mid.z, mid.y) + off + Vector2(signf(off.x) * 0.035, 0.035 if off.y > 0.0 else -0.12))
+				fields.append(frame)
+				for n in g.v.size():
+					if int(g.uv2[n].x + 0.5) == i:
+						turns[n * 3] = number
+						turns[n * 3 + 1] = hinge.x
+						turns[n * 3 + 2] = hinge.y
+			for field in fields:
+				if _area(field) < 0.0:
+					field.reverse()
+				left = _cut(left, field, number, hinge)
+			# The mirror goes along with the front door.
+			if d == 0:
+				var rest: Array = []
+				for t: PackedInt32Array in left:
+					var at := k.v[t[0]]
+					if at.z > z0 - 0.2 and at.z < z0 + 0.35 and at.y > belt + 0.02 and absf(at.x) > _wide * 0.99 - 0.03:
+						_turn(t, number, hinge)
+					else:
+						rest.append(t)
+				left = rest
+			_edges(s, z0, z1, _top(seams[d]) - 0.01, _top(seams[d + 1]) - 0.01, number, hinge)
+		for t: PackedInt32Array in left:
+			k.idx.append_array(t)
+	_hung = turns
+
+
+var _which := 0
+var _hung := PackedFloat32Array() ## for the windows: the door each corner belongs to, and its hinge
+
+
+static func _area(p: PackedVector2Array) -> float:
+	var sum := 0.0
+	for i in p.size():
+		sum += p[i].cross(p[(i + 1) % p.size()])
+	return sum
+
+
+## Gives three corners to a door.
+func _turn(t: PackedInt32Array, number: int, hinge: Vector2) -> void:
+	for i in t:
+		k.idx.append(k.v.size())
+		k.v.append(k.v[i])
+		k.n.append(k.n[i])
+		k.c.append(k.c[i])
+		k.uv.append(Vector2(k.uv[i].x, number))
+		k.uv2.append(hinge)
+
+
+## Cuts triangles along the edges of a field seen from the side. What is in it goes to the
+## door; what is not is given back.
+func _cut(all: Array, field: PackedVector2Array, number: int, hinge: Vector2) -> Array:
+	var out := []
+	var box := Rect2(field[0], Vector2.ZERO)
+	for q in field:
+		box = box.expand(q)
+	for t: PackedInt32Array in all:
+		var a := k.v[t[0]]
+		var b := k.v[t[1]]
+		var c := k.v[t[2]]
+		if minf(a.z, minf(b.z, c.z)) >= box.end.x or maxf(a.z, maxf(b.z, c.z)) <= box.position.x or minf(a.y, minf(b.y, c.y)) >= box.end.y or maxf(a.y, maxf(b.y, c.y)) <= box.position.y:
+			out.append(t)
+			continue
+		var inside := t # corners of what is still in, going round
+		for e in field.size():
+			if inside.is_empty():
+				break
+			var p := field[e]
+			var way := (field[(e + 1) % field.size()] - p).normalized()
+			var kept := PackedInt32Array()
+			var off := PackedInt32Array()
+			for i in inside.size():
+				var u := inside[i]
+				var w := inside[(i + 1) % inside.size()]
+				var du := way.cross(Vector2(k.v[u].z, k.v[u].y) - p)
+				var dw := way.cross(Vector2(k.v[w].z, k.v[w].y) - p)
+				(kept if du >= 0.0 else off).append(u)
+				if du >= 0.0 != (dw >= 0.0) and absf(du - dw) > 1e-7:
+					var f := du / (du - dw)
+					var n := k.v.size()
+					k.v.append(k.v[u].lerp(k.v[w], f))
+					k.n.append(k.n[u].lerp(k.n[w], f).normalized())
+					k.c.append(k.c[u].lerp(k.c[w], f))
+					k.uv.append(k.uv[u])
+					k.uv2.append(k.uv2[u])
+					kept.append(n)
+					off.append(n)
+			for i in range(1, off.size() - 1):
+				out.append(PackedInt32Array([off[0], off[i], off[i + 1]]))
+			inside = kept if kept.size() > 2 else PackedInt32Array()
+		for i in range(1, inside.size() - 1):
+			_turn(PackedInt32Array([inside[0], inside[i], inside[i + 1]]), number, hinge)
+	return out
+
+
+## The narrow sides of a door and of the hole it leaves.
+func _edges(s: int, z0: float, z1: float, top0: float, top1: float, number: int, hinge: Vector2) -> void:
+	var f := 1.0 if s == 1 else -1.0
+	var x0 := f * _wide * 0.86
+	var x1 := f * _wide * 0.985
+	var col := MeshKit.hex("232425")
+	# Over a wheel a door ends where its arch begins.
+	var m := _which
+	var half := CarDB.BASE[m] * 0.5
+	var r := WHEEL_R[m] + WELL
+	var low0 := maxf(_well(z0, m), SILL)
+	var low1 := maxf(_well(z1, m), SILL)
+	var a0 := -half + r if low0 > SILL else z0
+	var a1 := half - r if low1 > SILL else z1
+	var c := [Vector2(a0, SILL), Vector2(a1, SILL), Vector2(z1, low1), Vector2(z1, top1), Vector2(z0, top0), Vector2(z0, low0)]
+	for of_door: bool in [true, false]:
+		k.tag1 = Vector2(FIXED, number if of_door else 0)
+		k.tag = hinge if of_door else Vector2.ZERO
+		for e: Array in [[c[0], c[1]], [c[2], c[3]], [c[4], c[5]]]:
+			var p: Vector2 = e[0]
+			var q: Vector2 = e[1]
+			var a := Vector3(x0, p.y, p.x)
+			var b := Vector3(x1, p.y, p.x)
+			var d := Vector3(x1, q.y, q.x)
+			var h := Vector3(x0, q.y, q.x)
+			k.quad(a, b, d, h, col)
+			k.quad(b, a, h, d, col)
+	k.tag = Vector2.ZERO
+	_is(FIXED)
 
 
 ## Where people sit in a car: how far back their hips are.
@@ -491,33 +693,47 @@ static func seat_z(m: int, seat: int) -> float:
 	return first if seat < 2 else minf(first + 0.88, (cab[2] - 0.5) * long + 0.12)
 
 
-## Somebody who sits there. The shader only shows those who do.
-func _passenger(at: Vector3, seat: int, belt: float) -> void:
-	k.tag1 = Vector2(FOLK, seat)
-	var white := Color.WHITE
-	k.tag = Vector2(Looks.COAT, 0)
-	var back := Basis(Vector3.RIGHT, 0.16)
-	k.box(Transform3D(back, at + Vector3(0, 0.23, 0.1)), Vector3(0.15, 0.27, 0.105), white, Vector2(1.28, 1.0))
-	for s: float in [-1.0, 1.0]: # arms, the driver's to the wheel
-		var shoulder := at + Vector3(s * 0.21, 0.42, 0.1)
-		var hand := Vector3(at.x + s * 0.13, belt + 0.06, at.z - 0.43) if seat == 0 else at + Vector3(s * 0.12, 0.08, -0.26)
-		var way := hand - shoulder
-		var turned := Basis.looking_at(way.normalized(), Vector3.UP)
-		k.tag = Vector2(Looks.COAT, 0)
-		k.box(Transform3D(turned, shoulder + way * 0.45), Vector3(0.045, 0.045, way.length() * 0.45), white)
-		k.tag = Vector2(Looks.SKIN, 0)
-		k.box(Transform3D(turned, shoulder + way * 0.96), Vector3(0.04, 0.035, 0.05), white)
-		k.tag = Vector2(Looks.LEGS, 0)
-		k.at_box(at + Vector3(s * 0.09, 0.02, -0.2), Vector3(0.075, 0.075, 0.24), white)
-	k.tag = Vector2(Looks.SKIN, 0)
-	k.column(Transform3D(Basis.IDENTITY, at + Vector3(0, 0.49, 0.14)), 0.05, 0.055, 0.09, 6, white, false)
-	k.column(Transform3D(Basis.IDENTITY, at + Vector3(0, 0.56, 0.125)), 0.075, 0.1, 0.09, 8, white, false)
-	k.column(Transform3D(Basis.IDENTITY, at + Vector3(0, 0.65, 0.125)), 0.1, 0.095, 0.1, 8, white, false)
-	k.tag = Vector2(Looks.HAIR, 0)
-	k.column(Transform3D(Basis.IDENTITY, at + Vector3(0, 0.72, 0.14)), 0.108, 0.065, 0.1, 8, white)
-	k.at_box(at + Vector3(0, 0.67, 0.225), Vector3(0.085, 0.07, 0.03), white)
-	k.tag = Vector2.ZERO
-	_is(FIXED)
+## Where the hips of somebody are who sits there.
+static func seat_at(m: int, seat: int) -> Vector3:
+	return Vector3((-0.42 if seat % 2 == 0 else 0.42) * CarDB.HALF_WIDE[m], hip_of(m), seat_z(m, seat))
+
+
+static func hip_of(m: int) -> float:
+	var roof := CarGlass.roof_of(m) if m != CarDB.TERN else 1.42
+	return clampf(roof - 0.97, 0.36, belt_of(m) + 0.02)
+
+
+## How high the doors go, and where the floor is.
+static func belt_of(m: int) -> float:
+	var t: float = CarGlass.CABINS[m][0] if m != CarDB.TERN else 0.4
+	var body := BODIES[m]
+	for i in body.size() - 1:
+		if body[i + 1][0] >= t:
+			return lerpf(body[i][1], body[i + 1][1], (t - body[i][0]) / maxf(body[i + 1][0] - body[i][0], 0.001))
+	return body[-1][1]
+
+
+static func floor_of(m: int) -> float:
+	return maxf(hip_of(m) - 0.26, 0.3)
+
+
+## Somebody who sits there. The shader only shows those who do. In cars that somebody
+## plays in they are drawn as themselves, see BodyMoves.
+func _passenger(seat: int, m: int) -> void:
+	var at := seat_at(m, seat)
+	var a := BodyKit.seated(12 if m == CarDB.POLICE else [1, 6, 0, 7][seat], seat == 0)
+	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var uv2: PackedVector2Array = a[Mesh.ARRAY_TEX_UV2]
+	var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	var from := k.v.size()
+	for i in v.size():
+		k.v.append(v[i] + at)
+		k.uv.append(Vector2(FOLK, seat))
+		k.uv2.append(Vector2(uv2[i].x, 0))
+	k.n.append_array(a[Mesh.ARRAY_NORMAL])
+	k.c.append_array(a[Mesh.ARRAY_COLOR])
+	for i in idx:
+		k.idx.append(from + i)
 
 
 func _plain_lights() -> void:
@@ -625,16 +841,7 @@ func _face(m: int) -> void:
 func _flanks(m: int) -> void:
 	var cab: Array = CarGlass.CABINS[m]
 	_is(FIXED)
-	var seams: Array[float] = []
-	var from := lerpf(cab[0], cab[1], 0.35)
-	var to := lerpf(cab[2], cab[3], 0.3)
-	var four := CarDB.SEATS[m] == 4
-	if m in [CarDB.DRAY, CarDB.BARROW, CarDB.AMBULANCE]:
-		seams = [from, lerpf(cab[1], cab[2], 0.24) if m == CarDB.DRAY else cab[2]]
-	elif four:
-		seams = [from, (from + to) * 0.5, to]
-	else:
-		seams = [from, lerpf(from, to, 0.82)]
+	var seams := seams_of(m)
 	for t in seams:
 		var y := _top(t)
 		_pair(Vector3(_wide * _narrow(t) * 0.998, lerpf(0.32, y, 0.5), _z(t)), Vector3(0.006, (y - 0.4) * 0.5, 0.008), _black)

@@ -19,6 +19,10 @@ static func step(st: ActorState, car: CarState, cmd: InputCmd, plan: Island, dt:
 	if not st.alive:
 		st.held = cmd.buttons
 		return null
+	var pressed := cmd.buttons
+	if st.busy > 0.0:
+		st.busy = maxf(st.busy - dt, 0.0)
+		cmd = cmd.idle(st.car != 0 and st.seat == 0)
 	if st.car != 0:
 		if car != null:
 			if st.seat == 0:
@@ -36,7 +40,7 @@ static func step(st: ActorState, car: CarState, cmd: InputCmd, plan: Island, dt:
 			CarMotor.keep_out(st, c)
 	if not st.swims and (st.car == 0 or st.seat != 0):
 		shot = _weapon(st, cmd, dt)
-	st.held = cmd.buttons
+	st.held = pressed
 	st.snap()
 	return shot
 

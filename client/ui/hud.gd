@@ -472,7 +472,7 @@ func _draw_hint(at: Vector2, key: String, text: String) -> void:
 ## The action that would do something here, and what that is.
 func _hint() -> Array:
 	var st := client.state
-	if not st.alive or client.paused:
+	if not st.alive or client.paused or st.busy > 0.0:
 		return []
 	if st.car != 0:
 		if st.seat == 0 and client.car != null and client.car.tipped() and not client.car.dead:

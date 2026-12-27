@@ -33,7 +33,7 @@ func _ready() -> void:
 	add_child(word)
 	cam.add_child(_things)
 	_things.position = Vector3(0, 0, -9)
-	var meshes: Array[Mesh] = [Looks.person(), Looks.crate()]
+	var meshes: Array[Mesh] = [BodyKit.mesh(0), BodyKit.mesh(0, true), Looks.crate()]
 	for m in CarDB.COUNT:
 		meshes.append(CarKit.near(m))
 		meshes.append(CarKit.far(m))

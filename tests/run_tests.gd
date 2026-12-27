@@ -1483,6 +1483,9 @@ func test_cars_can_be_taken_and_left() -> void:
 	v.tap(InputCmd.USE)
 	check(v.p.body.car == car and v.p.body.st.seat == 0, "F gets one in")
 	var from := car.st.pos
+	for k in int(GameServer.GET_IN * NetConfig.TICK_RATE) - 3:
+		v.step(0, 127)
+	check(car.st.pos.distance_to(from) < 0.05, "it stands until its driver has sat down")
 	for k in 120:
 		v.step(0, 127)
 	check(car.st.pos.distance_to(from) > 8.0, "the car drives")
@@ -1494,7 +1497,108 @@ func test_cars_can_be_taken_and_left() -> void:
 	v.tap(InputCmd.USE)
 	check(v.p.body.car == null and car.riders[0] == null, "F gets one out again")
 	check(v.p.body.pos.distance_to(car.st.pos) < 4.0, "next to the car")
+	var stood := v.p.body.st.pos
+	for k in 30:
+		v.step(InputCmd.SLOT_0 << WeaponDB.PISTOL, 127)
+	check(v.p.body.st.pos.distance_to(stood) < 0.8, "where one shuts the door before one walks off: %.2f m" % v.p.body.st.pos.distance_to(stood))
+	check(v.p.body.st.slot == WeaponDB.PISTOL, "and can say what to have in hand: %d" % v.p.body.st.slot)
+	for k in 60:
+		v.step(0, 127)
+	check(v.p.body.st.pos.distance_to(stood) > 2.0, "and then goes where one likes")
 	_over(v)
+
+
+func test_whoever_sits_in_a_car_gets_out_when_it_is_taken() -> void:
+	var v := _visit()
+	v.put(_road())
+	for model: int in [1, 5, 0]:
+		var car := _give_car(v, model)
+		car.mode = Car.LANE
+		car.driver_look = 77
+		var sat := CarDB.company(car.eid, model)
+		var seats := 0
+		for k in 4:
+			seats += sat >> k & 1
+		v.game.crowd.bail_out(car, true)
+		var out := v.game.crowd.walkers.filter(func(p: Person) -> bool: return p.out_of == car.eid)
+		check(out.size() == seats and out[0].look == 77 and out[0].out_seat == 0, "%d of %d leave the %s, the driver as one saw them" % [out.size(), seats, CarDB.NAMES[model]])
+		var stood: Vector3 = out[0].pos
+		v.wait(0.7)
+		check(out[0].pos.distance_to(stood) < 0.01, "that takes them a moment")
+		v.wait(2.0)
+		check(out[0].out_of == 0 and out[0].pos.distance_to(stood) > 2.0, "then they run: %.1f m" % out[0].pos.distance_to(stood))
+		v.game.remove(car)
+	_over(v)
+
+
+func test_bodies() -> void:
+	for who in BodyKit.PEOPLE.size():
+		for plain: bool in [false, true]:
+			var mesh := BodyKit.mesh(who, plain)
+			var a := mesh.surface_get_arrays(0)
+			var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+			var n: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+			var limbs: PackedVector2Array = a[Mesh.ARRAY_TEX_UV]
+			var box := AABB(v[0], Vector3.ZERO)
+			var bad := 0
+			for k in v.size():
+				if int(limbs[k].x + 0.5) != BodyKit.GUN: # what they have in hand lies at their feet
+					box = box.expand(v[k])
+				bad += int(not v[k].is_finite() or absf(n[k].length() - 1.0) > 0.05)
+			check(bad == 0 and box.position.y > -0.03 and box.end.y < 2.05 and box.size.x < 1.6, "body %d is whole: %s, %d bad corners" % [who, box, bad])
+			check(v.size() < (1500 if plain else 4000), "and not too fine: %d corners" % v.size())
+
+
+## Somebody gets into every car there is, from either side, and out again.
+func test_getting_in_and_out() -> void:
+	for m in CarDB.COUNT:
+		var car := Remote.new()
+		car.kind = Protocol.CAR
+		car.model = m
+		car.node = MeshInstance3D.new()
+		root.add_child(car.node)
+		var wide := CarDB.HALF_WIDE[m]
+		var doors := {}
+		var near := CarKit.near(m).surface_get_arrays(0)
+		for uv: Vector2 in near[Mesh.ARRAY_TEX_UV]:
+			doors[int(uv.y)] = true
+		check(doors.size() == (CarKit.seams_of(m).size() - 1) * 2 + 1, "%s has all its doors: %s" % [CarDB.NAMES[m], doors.keys()])
+		for side: float in [-1.0, 1.0]:
+			var moves := BodyMoves.new()
+			var from := BodyMoves.Pose.new()
+			from.at = Vector3(side * (wide + 1.2), BodyMoves.HIPS, 0.8)
+			moves.get_in(car, 0, from, false, true)
+			var open := 0.0
+			var long := 0.0
+			var jump := 0.0
+			var was := Vector3.INF
+			var through := 0
+			while not moves.settled() and long < 4.0:
+				moves.with_car(DT, Vector3.ZERO, 0.0, 1.0)
+				long += DT
+				open = maxf(open, car._doors[0 if side < 0.0 else 1])
+				var hips := moves.place * Vector3(moves.hips.x, BodyMoves.HIPS + moves.hips.y, moves.hips.z)
+				if was != Vector3.INF:
+					jump = maxf(jump, hips.distance_to(was))
+				was = hips
+				# The head goes in below the edge of the roof.
+				var head := moves.place * (Vector3(0, BodyMoves.HIPS + moves.hips.y, 0) + (Basis(Vector3.RIGHT, -moves.chest.x) * Basis(Vector3.BACK, moves.chest.z)) * Vector3(0, 0.78, 0))
+				if m != CarDB.TERN and absf(head.x) < wide * 0.72 and head.y > CarGlass.roof_of(m) + 0.06:
+					through += 1
+			var sits := CarKit.seat_at(m, 0)
+			check(long < GameServer.GET_IN + 0.75 and open > 0.9 and car._doors == Vector4.ZERO, "%s from %s: %.2f s, the door goes to %.2f and is shut again" % [CarDB.NAMES[m], "the left" if side < 0.0 else "the right", long, open])
+			check(was.distance_to(sits) < 0.2 and jump < 0.22, "ends on the seat, %.2f m off, without a jump: %.2f m" % [was.distance_to(sits), jump])
+			check(through == 0, "and not through the roof: %d pictures" % through)
+			var hand := moves.place * Vector3(moves.hand_l.x, moves.hand_l.y, moves.hand_l.z)
+			check(moves.hand_l.w == 1.0 and hand.distance_to(sits) < 0.75 and hand.z < sits.z - 0.2, "the hands are at the wheel")
+			moves.get_out(car, 0, side)
+			var to := Vector3(side * (wide + 0.6), 0.0, 0.0)
+			long = 0.0
+			while moves.with_car(DT, to, 0.3, 1.0) and long < 4.0:
+				long += DT
+			var end := moves.place * Vector3.ZERO
+			check(moves.car == null and long < GameServer.GET_OUT + 0.45 and Vector2(end.x - to.x, end.z - to.z).length() < 0.15, "out again in %.2f s, %.2f m from where they are" % [long, end.distance_to(to)])
+		car.node.free()
 
 
 func _road() -> Vector3:

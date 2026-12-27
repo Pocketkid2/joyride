@@ -51,6 +51,7 @@ func describe() -> void:
 	var w := StreamPeerBuffer.new()
 	w.put_u8(st.model)
 	w.put_u16(paint)
+	w.put_u16(driver_look)
 	fixed = w.data_array
 
 

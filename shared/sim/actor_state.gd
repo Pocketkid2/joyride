@@ -20,6 +20,7 @@ var mag := PackedInt32Array([0, 0, 0, 0])
 var spare := PackedInt32Array([0, 0, 0, 0])
 var cooldown := 0.0
 var reload_left := 0.0
+var busy := 0.0 ## seconds left of getting in or out of a car, while one can do nothing else
 var held := 0 ## buttons of the last command
 var car := 0 ## entity number of the car they are in
 var seat := 0 ## 0 drives
@@ -47,6 +48,7 @@ func copy_from(o: ActorState) -> void:
 	spare = o.spare.duplicate()
 	cooldown = o.cooldown
 	reload_left = o.reload_left
+	busy = o.busy
 	held = o.held
 	car = o.car
 	seat = o.seat
@@ -54,11 +56,12 @@ func copy_from(o: ActorState) -> void:
 
 ## Round everything to what survives the wire, on both sides after every tick.
 func snap() -> void:
-	var f := PackedFloat32Array([yaw, pitch, cooldown, reload_left])
+	var f := PackedFloat32Array([yaw, pitch, cooldown, reload_left, busy])
 	yaw = f[0]
 	pitch = f[1]
 	cooldown = f[2]
 	reload_left = f[3]
+	busy = f[4]
 
 
 func write(w: StreamPeerBuffer) -> void:
@@ -76,6 +79,7 @@ func write(w: StreamPeerBuffer) -> void:
 		w.put_u16(spare[k])
 	w.put_float(cooldown)
 	w.put_float(reload_left)
+	w.put_float(busy)
 	w.put_u16(held)
 	w.put_u16(car)
 	w.put_u8(seat)
@@ -100,6 +104,7 @@ static func read(r: StreamPeerBuffer) -> ActorState:
 		s.spare[k] = r.get_u16()
 	s.cooldown = r.get_float()
 	s.reload_left = r.get_float()
+	s.busy = r.get_float()
 	s.held = r.get_u16()
 	s.car = r.get_u16()
 	s.seat = r.get_u8()
@@ -110,4 +115,4 @@ static func read(r: StreamPeerBuffer) -> ActorState:
 func differs(o: ActorState) -> bool:
 	# In a car one is where the car is, which is compared by itself.
 	return car == 0 and (pos.distance_squared_to(o.pos) > 0.0001 or vel.distance_squared_to(o.vel) > 0.01) or car != o.car or seat != o.seat \
-			or slot != o.slot or mag != o.mag or spare != o.spare or owned != o.owned or absf(reload_left - o.reload_left) > 0.01
+			or slot != o.slot or mag != o.mag or spare != o.spare or owned != o.owned or absf(reload_left - o.reload_left) > 0.01 or absf(busy - o.busy) > 0.01

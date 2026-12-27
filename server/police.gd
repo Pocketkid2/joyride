@@ -11,6 +11,7 @@ const UNITS: Array[int] = [0, 1, 2, 4, 6]
 const FORGET_AFTER := 12 * 60 ## ticks out of sight before the heat goes down: they need that long to come
 const FORGET := 5.0 ## and by how much a second
 const SIGHT := 95.0
+const GET_BACK_IN := 1.5 ## seconds an officer needs to sit down in the car again
 const LOST := 430.0 ## further off a car gives up, and a nearer one comes
 
 var game: GameServer
@@ -118,6 +119,9 @@ func _get_out(car: Car, t: ServerPlayer) -> void:
 	o.st.pos = game.beside(car, -1.0)
 	o.st.yaw = car.yaw
 	o.pos = o.st.pos
+	o.yaw = o.st.yaw
+	o.out_of = car.eid
+	o.out_until = game.tick + int(GameServer.GET_OUT * GameServer.RATE)
 	o.trigger = 1.0
 	car.officer = o
 	officers.append(o)
@@ -125,6 +129,14 @@ func _get_out(car: Car, t: ServerPlayer) -> void:
 
 
 func _officer(o: Person, dt: float) -> void:
+	if o.gets_out(game.tick):
+		return
+	if o.car != null: # gets in again
+		if game.tick >= o.out_until or o.car.gone or o.car.mode != Car.POLICE:
+			if o.car.officer == o:
+				o.car.officer = null
+			game.remove(o)
+		return
 	var t := o.target
 	var over := t == null or not game.players.has(t.peer) or t.level() == 0 or not t.body.st.alive
 	var goal := o.beat.pos if o.beat != null and not o.beat.gone else o.pos
@@ -141,6 +153,13 @@ func _officer(o: Person, dt: float) -> void:
 				t.seen_tick = game.tick
 			_act(o, t, off, sees, cmd, dt)
 	if over and o.beat != null and not o.beat.gone and o.pos.distance_to(goal) < 3.2 or over and (o.beat == null or o.beat.gone or o.beat.mode != Car.POLICE):
+		if o.beat != null and not o.beat.gone and o.beat.mode == Car.POLICE and not o.beat.st.dead:
+			o.car = o.beat
+			o.st.car = o.beat.eid
+			o.st.seat = 0
+			o.st.vel = Vector3.ZERO
+			o.out_until = game.tick + int(GET_BACK_IN * GameServer.RATE)
+			return
 		if o.beat != null:
 			o.beat.officer = null
 		if o.beat != null and o.beat.mode == Car.POLICE or game.nearest_player(o.pos) > 60.0:

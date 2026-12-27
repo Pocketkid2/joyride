@@ -35,6 +35,16 @@ const BASE: Array[float] = [2.4, 2.75, 3.1, 2.6, 3.3, 2.8, 2.85, 2.75, 2.8, 2.0,
 const RIM := 0.1 ## the wheels stand this far inside its sides
 
 const SEATS: Array[int] = [4, 4, 2, 2, 2, 4, 4, 4, 2, 2, 4, 2, 2, 2, 4, 4]
+
+
+## Which seats are taken in a car of the traffic, one bit each: always the driver's, and in
+## some there are passengers. It follows from the number of the car, so nobody has to be told.
+static func company(eid: int, model: int) -> int:
+	if model == POLICE:
+		return 1
+	if eid % 3 == 0:
+		return 3
+	return 13 if eid % 7 == 1 and SEATS[model] == 4 else 1
 const TOUGH: Array[float] = [1.0, 1.0, 0.7, 1.1, 0.7, 0.6, 0.75, 1.0, 0.95, 1.25, 1.0, 0.5, 0.6, 1.1, 0.8, 0.85] ## share of the damage it takes
 const COUNT := 16
 

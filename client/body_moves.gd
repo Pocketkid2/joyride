@@ -1,0 +1,486 @@
+class_name BodyMoves
+extends RefCounted
+## What people do besides walking: punch, jump, get into a car, sit there and get out.
+##
+## Everything is said as places: where the hips are, and where hands and feet are to be.
+## person.gdshader finds out how knees and elbows bend for that, and mixes it with the
+## walk it knows by itself. Punches are places as one sees them oneself; whatever has to
+## do with a car is said as the car has it, so that nobody is left behind if it rolls.
+
+const HIPS := 0.96 ## how high they are on somebody who stands upright
+
+## How long it takes: to open the door, step up to the seat, set a foot in, sit down,
+## pull the other foot in, and close the door. And the same the other way round.
+const _IN: Array[float] = [0.20, 0.17, 0.17, 0.16, 0.14, 0.20]
+const _OUT: Array[float] = [0.17, 0.16, 0.18, 0.16, 0.20]
+const WALK_UP := 0.45 ## at most this long to the door
+const DRAG: Array[float] = [0.16, 0.36] ## and that long to take hold of whoever sits there, and to pull them out
+
+
+## How somebody stands or sits.
+class Pose:
+	var at := Vector3(0, HIPS, 0) ## the middle of the hips
+	var yaw := 0.0
+	var chest := Vector4.ZERO ## leans forward, turned to the left, to the side, nods
+	var foot_l := Vector3(-0.1, 0.09, 0)
+	var foot_r := Vector3(0.1, 0.09, 0)
+	var hand_l := Vector3(-0.23, 0.92, 0)
+	var hand_r := Vector3(0.23, 0.92, 0)
+	var feet := 1.0 ## how much of that counts, and not what arms and legs do by themselves
+	var left := 0.0
+	var right := 0.0
+	var fist_l := 0.0
+	var fist_r := 0.0
+	var door := 0.0
+
+
+	func to(b: Pose, t: float) -> Pose:
+		var p := Pose.new()
+		p.at = at.lerp(b.at, t)
+		p.yaw = lerp_angle(yaw, b.yaw, t)
+		p.chest = chest.lerp(b.chest, t)
+		p.foot_l = _stride(foot_l, b.foot_l, t)
+		p.foot_r = _stride(foot_r, b.foot_r, t)
+		p.hand_l = hand_l.lerp(b.hand_l, t)
+		p.hand_r = hand_r.lerp(b.hand_r, t)
+		p.feet = lerpf(feet, b.feet, t)
+		p.left = lerpf(left, b.left, t)
+		p.right = lerpf(right, b.right, t)
+		p.fist_l = lerpf(fist_l, b.fist_l, t)
+		p.fist_r = lerpf(fist_r, b.fist_r, t)
+		p.door = lerpf(door, b.door, t)
+		return p
+
+
+	## A foot that goes somewhere is lifted on the way.
+	static func _stride(a: Vector3, b: Vector3, t: float) -> Vector3:
+		return a.lerp(b, t) + Vector3(0, sin(PI * t) * minf(a.distance_to(b) * 0.3, 0.11), 0)
+
+
+# What the shader is told, see person.gdshader.
+var hand_l := Vector4.ZERO
+var hand_r := Vector4.ZERO
+var foot_l := Vector4.ZERO
+var foot_r := Vector4.ZERO
+var hips := Vector4.ZERO
+var chest := Vector4.ZERO
+var fists := Vector2.ZERO
+
+var car: Remote = null ## the one they sit in, or get in or out of
+var seat := 0
+var place := Transform3D.IDENTITY ## where to draw them, as long as there is a car
+var walks := 0.0 ## how fast, on the way to the door
+
+var _keys: Array[Pose] = []
+var _times: Array[float] = []
+var _t := 0.0
+var _leaves := false
+var _dragged := false ## out of the car, by somebody at the same door
+var _door := 0
+var _side := -1.0
+
+var _blow := -1.0 ## seconds since the last punch, below 0 if there is none
+var _kind := 0
+var _blows := 0
+var _air := 0.0
+var _landed := 0.0
+var _flying := 0.0
+
+
+# ------------------------------------------------------------ fists, and in the air
+
+func punch() -> void:
+	# Left, right, a hook with the left, one from below with the right.
+	_kind = _blows % 4 if _blow >= 0.0 and _blow < 1.2 else 0
+	_blows = _kind + 1
+	_blow = 0.0
+
+
+## Everything done on foot. `guards` if the fists are up, `up` is how fast one flies.
+func on_foot(delta: float, stands: float, guards: bool, flies: bool) -> void:
+	hand_l = Vector4.ZERO
+	hand_r = Vector4.ZERO
+	foot_l = Vector4.ZERO
+	foot_r = Vector4.ZERO
+	hips = Vector4.ZERO
+	chest = Vector4.ZERO
+	fists = Vector2.ZERO
+	if _blow >= 0.0 or guards or _guard > 0.0:
+		_box(delta, stands, guards)
+	if flies:
+		_flying += delta
+	elif _flying > 0.0:
+		_landed = clampf(_flying * 0.6, 0.0, 0.5)
+		_flying = 0.0
+	_air = move_toward(_air, 1.0 if flies and _flying > 0.05 else 0.0, delta * 7.0)
+	_landed = maxf(_landed - delta * 1.6, 0.0)
+	if _air > 0.0:
+		foot_l = Vector4(-0.10, 0.36, -0.20, maxf(foot_l.w, _air))
+		foot_r = Vector4(0.11, 0.20, 0.16, maxf(foot_r.w, _air))
+		if hand_l.w == 0.0:
+			hand_l = Vector4(-0.46, 1.20, -0.16, _air * 0.75)
+			hand_r = Vector4(0.46, 1.14, -0.10, _air * 0.75)
+		chest.x += _air * 0.12
+	if _landed > 0.0:
+		hips.y -= _landed * 0.42
+		chest.x += _landed * 0.7
+
+
+var _guard := 0.0
+
+
+func _box(delta: float, stands: float, guards: bool) -> void:
+	if _blow >= 0.0:
+		_blow += delta
+		if _blow > 1.4:
+			_blow = -1.0
+	_guard = move_toward(_guard, 1.0 if guards or _blow >= 0.0 and _blow < 1.0 else 0.0, delta * (14.0 if _blow >= 0.0 and _blow < 0.2 else 4.0))
+	var g := _guard
+	var left := Vector3(-0.10, 1.40, -0.30)
+	var right := Vector3(0.12, 1.36, -0.21)
+	var twist := -0.25
+	var lean := 0.10
+	var turn := -0.15
+	var ahead := 0.0
+	if _blow >= 0.0:
+		# Out in a tenth of a second, back in twice that.
+		var out := smoothstep(0.0, 0.10, _blow) * (1.0 - smoothstep(0.15, 0.36, _blow))
+		match _kind:
+			0:
+				left = left.lerp(Vector3(-0.02, 1.47, -0.74), out)
+				twist = lerpf(twist, -0.62, out)
+				ahead = 0.06 * out
+			1:
+				right = right.lerp(Vector3(0.0, 1.46, -0.80), out)
+				twist = lerpf(twist, 0.72, out)
+				turn = lerpf(turn, 0.45, out)
+				ahead = 0.10 * out
+				lean += 0.10 * out
+			2: # round from the side
+				left = left.lerp(Vector3(-0.42, 1.42, -0.34), smoothstep(0.0, 0.05, _blow) * (1.0 - smoothstep(0.05, 0.11, _blow))).lerp(Vector3(0.10, 1.48, -0.52), smoothstep(0.05, 0.12, _blow) * (1.0 - smoothstep(0.17, 0.38, _blow)))
+				twist = lerpf(twist, -0.95, out)
+				turn = lerpf(turn, -0.5, out)
+			3: # up from below
+				right = right.lerp(Vector3(0.16, 1.05, -0.20), smoothstep(0.0, 0.05, _blow) * (1.0 - smoothstep(0.05, 0.11, _blow))).lerp(Vector3(0.02, 1.58, -0.46), smoothstep(0.05, 0.13, _blow) * (1.0 - smoothstep(0.17, 0.38, _blow)))
+				twist = lerpf(twist, 0.62, out)
+				turn = lerpf(turn, 0.35, out)
+				lean -= 0.16 * out
+	hand_l = Vector4(left.x, left.y, left.z, g)
+	hand_r = Vector4(right.x, right.y, right.z, g)
+	fists = Vector2(g, g)
+	chest = Vector4(lean, twist, 0.0, 0.05) * g
+	hips = Vector4(0.0, -0.045 * g * stands, -ahead * g, turn * g * stands)
+	# One foot ahead of the other, as long as one stands.
+	var w := g * stands
+	foot_l = Vector4(-0.13, 0.09, -0.22, w)
+	foot_r = Vector4(0.15, 0.10 + 0.05 * absf(ahead) * 10.0, 0.20, w)
+
+
+func idle() -> bool:
+	return _guard == 0.0 and _blow < 0.0 and _air == 0.0 and _landed == 0.0 and _flying == 0.0 and car == null
+
+
+# ------------------------------------------------------------ in and out of a car
+
+## How somebody sits in a car, the hands at the wheel or on their knees.
+static func sitting(m: int, seat_: int) -> Pose:
+	var at := CarKit.seat_at(m, seat_)
+	var low := CarKit.floor_of(m) + 0.09
+	var p := Pose.new()
+	p.at = at + Vector3(0, 0.10, 0.02)
+	p.chest = Vector4(-0.20, 0.0, 0.0, 0.08)
+	p.foot_l = Vector3(at.x - 0.11, low, at.z - 0.44)
+	p.foot_r = Vector3(at.x + 0.11, low, at.z - 0.44)
+	p.left = 1.0
+	p.right = 1.0
+	if seat_ == 0:
+		p.hand_l = Vector3(at.x - 0.155, CarKit.belt_of(m) + 0.06, at.z - 0.42)
+		p.hand_r = Vector3(at.x + 0.155, CarKit.belt_of(m) + 0.06, at.z - 0.42)
+		p.fist_l = 0.85
+		p.fist_r = 0.85
+	else:
+		p.hand_l = Vector3(at.x - 0.13, at.y + 0.27, at.z - 0.27)
+		p.hand_r = Vector3(at.x + 0.13, at.y + 0.27, at.z - 0.27)
+		p.fist_l = 0.2
+		p.fist_r = 0.2
+	return p
+
+
+func sit(in_it: Remote, seat_: int) -> void:
+	car = in_it
+	seat = seat_
+	_leaves = false
+	_keys = [sitting(in_it.model, seat_)]
+	_times = [0.0]
+	_t = 1.0
+	_door = -1
+
+
+## Somebody at `from`, as the car has it, gets in. `taken` if there is one to be pulled out
+## first, and `over` if they may slide across from the other side.
+func get_in(in_it: Remote, seat_: int, from: Pose, taken: bool, over: bool) -> void:
+	car = in_it
+	seat = seat_
+	_leaves = false
+	var m := in_it.model
+	var own := -1.0 if seat_ % 2 == 0 else 1.0
+	_side = signf(from.at.x) if over and seat_ < 2 and absf(from.at.x) > 0.2 else own
+	_door = _number(m, seat_, _side)
+	var sits := sitting(m, seat_)
+	var steps := _steps(m, (seat_ if _side == own else seat_ ^ 1))
+	_keys = [from]
+	_times = [0.0]
+	from.feet = 0.0
+	# Round the car if the door is on the other side, then up to the handle.
+	var handle := steps[0]
+	if signf(from.at.x) != _side:
+		var end := -(CarDB.HALF_LONG[m] + 0.45) if from.at.z < 0.6 else CarDB.HALF_LONG[m] + 0.45
+		for x: float in [from.at.x, handle.at.x]:
+			var corner := _copy(handle)
+			corner.feet = 0.0
+			corner.left = 0.0
+			corner.right = 0.0
+			corner.at = Vector3(x, HIPS, end)
+			_go(corner, _keys[-1].at.distance_to(corner.at) / 6.5)
+	var way := _keys[-1].at.distance_to(handle.at)
+	_go(handle, clampf(way / 4.2, 0.1, WALK_UP if _keys.size() == 1 else way / 6.5))
+	for i in range(1, steps.size()):
+		if taken and i == 2 and _side == own:
+			var shoulder := sits.at + Vector3(_side * 0.12, 0.40, 0.0)
+			var grabs := _copy(steps[1])
+			grabs.at += Vector3(-_side * 0.10, -0.03, -0.05)
+			grabs.chest = Vector4(0.38, _side * 0.35, 0.0, 0.1)
+			_hold(grabs, _side > 0.0, shoulder, 1.0)
+			_go(grabs, DRAG[0])
+			var pulls := _copy(steps[1])
+			var back := Vector3(_side * 0.12, 0.0, 0.34)
+			pulls.at += back
+			pulls.foot_l += back
+			pulls.foot_r += back
+			pulls.chest = Vector4(-0.08, _side * -0.45, 0.0, 0.0)
+			_hold(pulls, _side > 0.0, steps[1].at + Vector3(-_side * 0.22, 0.36, 0.12), 1.0)
+			_go(pulls, DRAG[1])
+		_go(steps[i], _IN[i - 1])
+	if _side != own:
+		_go(sits, 0.32)
+	else:
+		_go(sits, _IN[5])
+	_t = 0.0
+
+
+## Out of the car again, to wherever they stand: that is told with every step.
+func get_out(of: Remote, seat_: int, side: float) -> void:
+	car = of
+	seat = seat_
+	_leaves = true
+	_dragged = false
+	var m := of.model
+	_side = side
+	_door = _number(m, seat_, side)
+	var own := -1.0 if seat_ % 2 == 0 else 1.0
+	var steps := _steps(m, seat_ if side == own else seat_ ^ 1)
+	_keys = [sitting(m, seat_)]
+	_times = [0.0]
+	if side != own or seat_ >= 2 and CarKit.seams_of(m).size() < 3:
+		_go(steps[5], 0.2)
+	# The door is pushed open, a foot goes out, up and away.
+	var pushes := _copy(steps[5])
+	pushes.door = 1.0
+	_go(pushes, _OUT[0])
+	_go(steps[4], _OUT[1])
+	_go(steps[3], _OUT[2])
+	_go(steps[2], _OUT[3])
+	var away := _copy(steps[2])
+	away.feet = 0.0
+	away.left = 0.0
+	away.right = 0.0
+	away.door = 0.0
+	_go(away, _OUT[4])
+	_t = 0.0
+	if _opens() != null:
+		_dragged = true
+		for i in range(1, _times.size()):
+			_times[i] = _times[i - 1] + (0.12 if i < _times.size() - 1 else 0.3)
+
+
+## Whoever gets in by the same door, and so has it in their hands.
+func _opens() -> BodyMoves:
+	for r: Remote in Remote.all.values():
+		if r.kind == Protocol.PERSON and r.moves != self and r.moves.car == car and r.moves._door == _door and not r.moves._leaves:
+			return r.moves
+	return null
+
+
+static func _hold(p: Pose, left_: bool, at: Vector3, how: float) -> void:
+	if left_:
+		p.hand_l = at
+		p.left = how
+		p.fist_l = 0.7 * how
+	else:
+		p.hand_r = at
+		p.right = how
+		p.fist_r = 0.7 * how
+
+
+static func _number(m: int, seat_: int, side: float) -> int:
+	return (2 if seat_ >= 2 and CarKit.seams_of(m).size() > 2 else 0) + int(side > 0.0)
+
+
+func _go(p: Pose, long: float) -> void:
+	_keys.append(p)
+	_times.append(_times[-1] + long)
+
+
+static func _copy(p: Pose) -> Pose:
+	return p.to(p, 0.0)
+
+
+## The way through a door, from the handle outside to the seat behind it.
+static func _steps(m: int, seat_: int) -> Array[Pose]:
+	var s := -1.0 if seat_ % 2 == 0 else 1.0
+	var span := CarKit.door_of(m, seat_)
+	var wide := CarDB.HALF_WIDE[m]
+	var chair := CarKit.seat_at(m, seat_)
+	var low := CarKit.floor_of(m) + 0.09
+	var climbs := maxf(low - 0.55, 0.0)
+	var clear := minf(chair.z + 0.06, span.y - 0.27) # of the post behind the door
+	var out: Array[Pose] = []
+	# The hand and the foot next to the hinge lead, seen from outside.
+	var put := func(p: Pose, inner_foot: Vector3, outer_foot: Vector3) -> void:
+		p.foot_r = inner_foot if s < 0.0 else outer_foot
+		p.foot_l = outer_foot if s < 0.0 else inner_foot
+	var hold := func(p: Pose, lead: bool, at: Vector3, how: float) -> void:
+		_hold(p, lead == (s < 0.0), at, how)
+	var hinge := Vector2(s * wide, span.x)
+	var long := span.y - span.x
+	var on_door := func(open: float, r: float, y: float, off: float) -> Vector3:
+		var a := open * 1.15
+		return Vector3(hinge.x + s * (sin(a) * r + cos(a) * off), y, hinge.y + cos(a) * r - sin(a) * off)
+	var grip := maxf(CarKit.belt_of(m) - 0.14, 0.7)
+
+	var p := Pose.new() # at the handle
+	p.at = Vector3(s * (wide + 0.42), HIPS - 0.02, span.y - 0.02)
+	p.yaw = s * PI * 0.5
+	p.chest = Vector4(0.12, 0.0, 0.0, 0.2)
+	put.call(p, Vector3(p.at.x, 0.09, p.at.z + 0.11), Vector3(p.at.x, 0.09, p.at.z - 0.11))
+	hold.call(p, true, on_door.call(0.0, long - 0.12, grip, 0.05), 1.0)
+	out.append(p)
+
+	p = Pose.new() # the door is open, and one has stepped back for it
+	p.at = Vector3(s * (wide + 0.58), HIPS - 0.02, span.y + 0.06)
+	p.yaw = s * 1.15
+	p.chest = Vector4(0.05, 0.0, 0.0, 0.1)
+	put.call(p, Vector3(p.at.x - s * 0.06, 0.09, p.at.z + 0.11), Vector3(p.at.x + s * 0.05, 0.09, p.at.z - 0.10))
+	hold.call(p, true, on_door.call(1.0, long - 0.12, grip, 0.05), 1.0)
+	p.door = 1.0
+	out.append(p)
+
+	p = Pose.new() # beside the seat, ducking
+	p.at = Vector3(s * (wide + 0.24), HIPS - 0.07 + climbs * 0.55, clear)
+	p.yaw = s * 0.55
+	p.chest = Vector4(0.30, -s * 0.15, -s * 0.10, 0.1)
+	put.call(p, Vector3(s * (wide + 0.02), 0.09 + climbs * 0.9, clear - 0.16), Vector3(s * (wide + 0.36), 0.09, clear + 0.02))
+	hold.call(p, true, on_door.call(1.0, long * 0.55, grip + 0.12, -0.05), 1.0)
+	p.door = 1.0
+	out.append(p)
+
+	p = Pose.new() # one foot is in
+	p.at = Vector3(s * (wide - 0.13), chair.y + 0.20, clear)
+	p.yaw = s * 0.42
+	p.chest = Vector4(0.42, 0.0, -s * 0.34, 0.25)
+	put.call(p, Vector3(chair.x - s * 0.02, low, chair.z - 0.34), Vector3(s * (wide + 0.22), 0.09 + climbs * 0.9, clear - 0.14))
+	hold.call(p, true, on_door.call(1.0, long * 0.5, grip + 0.08, -0.05), 1.0)
+	p.door = 1.0
+	out.append(p)
+
+	p = Pose.new() # sits, the other foot still outside
+	p.at = Vector3(chair.x + s * 0.06, chair.y + 0.12, chair.z + 0.03)
+	p.yaw = s * 0.30
+	p.chest = Vector4(0.16, 0.0, -s * 0.24, 0.3)
+	put.call(p, Vector3(chair.x - s * 0.08, low, chair.z - 0.42), Vector3(s * (wide + 0.10), 0.14 + climbs, chair.z - 0.26))
+	hold.call(p, true, on_door.call(0.9, long * 0.62, grip - 0.02, -0.08), 1.0)
+	p.door = 0.9
+	out.append(p)
+
+	p = sitting(m, seat_) # pulls the door
+	hold.call(p, true, on_door.call(0.45, long * 0.66, grip - 0.02, -0.08), 1.0)
+	p.chest.z = -s * 0.06
+	p.door = 0.45
+	out.append(p)
+	return out
+
+
+## Goes on with that. `at` and `yaw` say where whoever gets out will stand. False if there
+## is nothing more to show of it.
+func with_car(delta: float, at: Vector3, yaw: float, tall: float) -> bool:
+	var opens := _opens() if _dragged else null
+	if opens != null and opens._t < opens._times[-6]: # until they have the door open and take hold
+		delta = minf(delta, 0.0)
+	_t += delta
+	var last := _times[-1]
+	if _leaves and _t >= last:
+		if _door >= 0 and opens == null:
+			car.open_door(_door, 0.0)
+		car = null
+		return false
+	var k := 0
+	while k < _times.size() - 2 and _t >= _times[k + 1]:
+		k += 1
+	var p := _keys[k]
+	if _keys.size() > 1:
+		var to := _keys[k + 1]
+		if _leaves and k == _keys.size() - 2: # to where they really are
+			to = _copy(to)
+			var there := car.node.global_transform.affine_inverse() * at
+			to.at = there + Vector3(0, HIPS, 0)
+			to.yaw = yaw - car.yaw
+		var t := clampf((_t - _times[k]) / maxf(_times[k + 1] - _times[k], 0.001), 0.0, 1.0)
+		walks = _keys[k].at.distance_to(to.at) / maxf(_times[k + 1] - _times[k], 0.001) if to.feet < 1.0 or p.feet < 1.0 else 0.0
+		var way := to.at - p.at
+		if way.length() < 1.6:
+			walks = minf(walks, 2.3) # a quick step or two, not a run
+		var before := p
+		p = p.to(to, t if walks > 0.0 else smoothstep(0.0, 1.0, t))
+		if walks > 0.0: # one walks as ever until just before the door, and reaches for it
+			var near := smoothstep(0.65, 1.0, t) if to.feet > before.feet else smoothstep(0.0, 0.6, t)
+			p.feet = lerpf(before.feet, to.feet, near)
+			p.left = lerpf(before.left, to.left, near)
+			p.right = lerpf(before.right, to.right, near)
+			p.foot_l = to.foot_l if to.feet > before.feet else before.foot_l
+			p.foot_r = to.foot_r if to.feet > before.feet else before.foot_r
+			p.hand_l = to.hand_l if to.left > before.left else before.hand_l
+			p.hand_r = to.hand_r if to.right > before.right else before.hand_r
+			p.chest = before.chest.lerp(to.chest, near)
+		if walks > 2.0 and not _leaves and k + 2 < _keys.size() and way.length() > 0.5: # looks where they go
+			p.yaw = lerp_angle(atan2(-way.x, -way.z), p.yaw, smoothstep(0.55, 1.0, t))
+	else:
+		walks = 0.0
+	if _door >= 0:
+		if opens == null:
+			car.open_door(_door, p.door)
+		if _t >= last:
+			_door = -1
+	var root := Vector3(p.at.x, 0.0, p.at.z)
+	place = Transform3D(Basis(Vector3.UP, p.yaw).scaled(Vector3.ONE * tall), root)
+	var back := Basis(Vector3.UP, -p.yaw)
+	var mine := func(q: Vector3, w: float) -> Vector4:
+		var o := back * (q - root) / tall
+		return Vector4(o.x, o.y, o.z, w)
+	hand_l = mine.call(p.hand_l, p.left)
+	hand_r = mine.call(p.hand_r, p.right)
+	foot_l = mine.call(p.foot_l, p.feet)
+	foot_r = mine.call(p.foot_r, p.feet)
+	hips = Vector4(0.0, p.at.y / tall - HIPS, 0.0, 0.0)
+	chest = p.chest
+	fists = Vector2(p.fist_l, p.fist_r)
+	return true
+
+
+## Whether they sit still, so that nothing has to be worked out.
+func settled() -> bool:
+	return car != null and not _leaves and _t >= _times[-1] + 0.05
+
+
+## Sits already, or is at least behind the door.
+func inside() -> bool:
+	return car != null and not _leaves and _t >= _times[-1] - 0.2

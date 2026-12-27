@@ -31,6 +31,9 @@ func step(dt: float) -> void:
 
 
 func _walk(p: Person, dt: float) -> void:
+	if p.gets_out(game.tick):
+		p.st.vel = Vector3.ZERO
+		return
 	p.scared = maxf(p.scared - dt, 0.0)
 	var speed := HURRY if p.scared > 0.0 else p.pace
 	var to := p.st.pos
@@ -196,10 +199,16 @@ func _spawn_near(roads: Array, least: float) -> bool:
 	return true
 
 
-func spawn(at: Vector3, look: int) -> Person:
+func spawn(at: Vector3, look: int, from: Car = null, seat := 0) -> Person:
 	var p := Person.new()
 	p.role = Person.WALKER
 	p.look = look
+	if from != null:
+		p.out_of = from.eid
+		p.out_seat = seat
+		p.out_until = game.tick + int(GameServer.GET_OUT * GameServer.RATE)
+		p.st.yaw = from.yaw
+		p.yaw = from.yaw
 	p.pace = _rng.randf_range(1.15, 1.75)
 	p.st.pos = at
 	p.pos = at
@@ -208,9 +217,26 @@ func spawn(at: Vector3, look: int) -> Person:
 	return p
 
 
-## A driver who has lost their car runs for the nearest pavement.
-func bail_out(at: Vector3, look: int) -> Person:
-	var p := spawn(at, look)
+## Whoever is in a car of the traffic leaves it and runs for the nearest pavement.
+## `dragged` if somebody pulls the driver out, which they do not walk away from as fast.
+func bail_out(from: Car, dragged := false) -> void:
+	var there := CarDB.company(from.eid, from.st.model)
+	for seat in 4:
+		if there >> seat & 1:
+			_flee(from, seat, dragged and seat == 0)
+
+
+func _flee(from: Car, seat: int, dragged: bool) -> void:
+	var at := game.beside(from, -1.0 if seat % 2 == 0 else 1.0)
+	if seat > 1:
+		at += Vector3(sin(from.yaw), 0, cos(from.yaw)) * 0.8
+	if dragged:
+		var on := at + (at - from.pos).slide(Vector3.UP).normalized() * 0.9
+		if game.plan.push_out(on.x, on.z, 0.34, at.y + 0.5, at.y + 1.7).distance_to(Vector2(on.x, on.z)) < 0.05:
+			at = Vector3(on.x, maxf(game.plan.ground(on.x, on.z, at.y + 0.6).x, at.y - 0.6), on.z)
+	var p := spawn(at, from.driver_look if seat == 0 else hash(from.driver_look + seat) & 0xFFFF, from, seat)
+	if dragged:
+		p.out_until += int(GameServer.DRAG * 0.5 * GameServer.RATE)
 	p.scared = 9.0
 	p.scare_from = at
 	var best := -1
@@ -227,4 +253,3 @@ func bail_out(at: Vector3, look: int) -> Person:
 	else:
 		p.way = Person.AWAY
 		p.a = Vector3.RIGHT.rotated(Vector3.UP, _rng.randf() * TAU)
-	return p

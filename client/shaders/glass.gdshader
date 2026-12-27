@@ -6,6 +6,7 @@ render_mode blend_mix, depth_draw_never, cull_disabled, shadows_disabled;
 
 global uniform float night;
 instance uniform vec4 state : instance_index(3); // burnt, health, headlights, broken windows
+instance uniform vec4 doors : instance_index(6); // as for the car
 
 varying flat int pane;
 varying flat vec2 half_size;
@@ -14,6 +15,14 @@ void vertex() {
 	pane = int(UV2.x + 0.5);
 	float whole = floor(UV2.y); // half its width in centimetres, and behind the point an eighth of its height in metres
 	half_size = vec2(whole * 0.01, (UV2.y - whole) * 4.0);
+	if (CUSTOM0.x > 0.5) { // in a door: which one, and its hinge
+		float a = doors[int(CUSTOM0.x + 0.5) - 1] * 1.15 * sign(CUSTOM0.y);
+		float c = cos(a);
+		float s = sin(a);
+		vec2 off = VERTEX.xz - CUSTOM0.yz;
+		VERTEX.xz = CUSTOM0.yz + vec2(off.x * c + off.y * s, off.y * c - off.x * s);
+		NORMAL.xz = vec2(NORMAL.x * c + NORMAL.z * s, NORMAL.z * c - NORMAL.x * s);
+	}
 }
 
 float hash(vec2 p) {

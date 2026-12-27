@@ -28,6 +28,18 @@ var pitch := 0.0
 var render_tick := 0.0
 
 
+## The same moment for somebody whose hands are full: they only look about, and say what
+## they want in them next. A car stands with its handbrake on until its driver has sat down.
+func idle(drives: bool) -> InputCmd:
+	var c := InputCmd.new()
+	c.seq = seq
+	c.yaw = yaw
+	c.pitch = pitch
+	c.render_tick = render_tick
+	c.buttons = (JUMP if drives else 0) | buttons & SLOT_0 * 15
+	return c
+
+
 func write(w: StreamPeerBuffer) -> void:
 	w.put_u16(buttons)
 	w.put_8(move_x)

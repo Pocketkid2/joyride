@@ -430,6 +430,7 @@ func _spawn(p: ServerPlayer, at: PackedVector3Array) -> void:
 	st.car = 0
 	st.seat = 0
 	st.reload_left = 0.0
+	st.busy = 0.0
 	st.spawns = (st.spawns + 1) & 255
 	p.body.pos = st.pos
 	p.heat = 0.0
@@ -438,16 +439,27 @@ func _spawn(p: ServerPlayer, at: PackedVector3Array) -> void:
 
 # ------------------------------------------------------------ getting in and out
 
+## How long one is busy with a door, in seconds; what one sees of it is in BodyMoves.
+const GET_IN := 1.1
+const GET_OUT := 0.8
+const DRAG := 0.5
+
+
 func _use(p: ServerPlayer) -> void:
 	var b := p.body
+	if b.st.busy > 0.0:
+		return
 	if b.car != null:
-		if b.car.st.vel.length() < 9.0:
+		var fast := b.car.st.vel.length()
+		if fast < 9.0:
 			b.car.left_at = tick
 			_leave_car(b)
+			b.st.busy = GET_OUT if fast < 3.0 else 0.35
 		return
 	var car := car_near(b.st.pos, CarMotor.GET_IN)
 	if car == null or car.st.dead or car.st.vel.length() > 7.0:
 		return
+	var takes := GET_IN
 	if car.mode == Car.POLICE:
 		if car.officer == null:
 			return # somebody is in it
@@ -460,7 +472,10 @@ func _use(p: ServerPlayer) -> void:
 	elif car.mode == Car.LANE:
 		traffic.let_go(car)
 		_let_loose(car)
-		crowd.bail_out(beside(car, -1.0), car.driver_look)
+		var same := CarGlass.to_car(Vector4(car.pos.x, car.pos.y, car.pos.z, car.yaw), b.st.pos).x < 0.0
+		crowd.bail_out(car, same)
+		if same:
+			takes += DRAG # the driver has to be pulled out by that door first
 		crowd.scare(car.pos, 14.0)
 		police.report(p, 10.0, b.st.pos, 45.0, 1)
 	elif not car.touched and car.riders[0] == null:
@@ -475,6 +490,7 @@ func _use(p: ServerPlayer) -> void:
 	b.st.car = car.eid
 	b.st.seat = seat
 	b.st.reload_left = 0.0
+	b.st.busy = takes
 	PlayerSim.ride(b.st, car.st)
 
 
@@ -529,7 +545,7 @@ func _collide_cars() -> void:
 			if b.mode == Car.LANE and into > 4.0:
 				traffic.let_go(b)
 				_let_loose(b)
-				crowd.bail_out(beside(b, -1.0), b.driver_look)
+				crowd.bail_out(b)
 			a.pos = a.st.pos
 			b.pos = b.st.pos
 			_stir(b)
