@@ -475,7 +475,7 @@ func ready_near(at: Vector3, reach: float) -> bool:
 	for j in range(int((at.z - reach + Island.HALF) / s), int((at.z + reach + Island.HALF) / s) + 1):
 		for i in range(int((at.x - reach + Island.HALF) / s), int((at.x + reach + Island.HALF) / s) + 1):
 			var key := Vector3i(i, j, TileBuilder.NEAR)
-			if _off(key, here) < reach and not tiles.has(key):
+			if _off(key, here) < reach and (not tiles.has(key) or not (tiles[key] as Tile).node.visible): # one is shown only with its neighbours
 				return false
 	return true
 

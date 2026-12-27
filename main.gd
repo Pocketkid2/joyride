@@ -251,12 +251,11 @@ func _play(host: bool) -> void:
 	if _server_pid <= 0:
 		_show_menu("The server would not start.")
 		return
-	_join("127.0.0.1:%d" % port)
-	if host:
-		_client.hosted = true
+	_join("127.0.0.1:%d" % port, true, host)
 
 
-func _join(to: String) -> void:
+## `ours` if it is the server that _play has started, and `hosted` if friends may come.
+func _join(to: String, ours := false, hosted := false) -> void:
 	_drop_menu()
 	var address := to
 	var port := NetConfig.DEFAULT_PORT
@@ -265,6 +264,8 @@ func _join(to: String) -> void:
 		address = to.left(colon)
 		port = int(to.substr(colon + 1))
 	_client = GameClient.new()
+	_client.own_server = ours
+	_client.hosted = hosted
 	_client.address = address
 	_client.port = port
 	_client.net_lag_ms = CmdArgs.get_float("net-lag")

@@ -17,6 +17,7 @@ var net_jitter_ms := 0.0
 var net_loss := 0.0
 var autopilot_kind := ""
 var hosted := false ## this computer is also the server for friends
+var own_server := false ## the server is one that has just been started here, be it for friends or to play alone
 var server_build := "" ## the version of a server that turned us away because of ours
 
 # --- the island

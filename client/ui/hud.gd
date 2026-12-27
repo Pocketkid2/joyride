@@ -22,6 +22,7 @@ var _had := -1 ## the cash of a moment ago
 var _change := 0 ## what came or went, shown beside it for a while
 var _change_left := 0.0
 var _font: Font
+var _curtain: Curtain ## until the server has answered
 
 
 func _ready() -> void:
@@ -31,10 +32,15 @@ func _ready() -> void:
 	_face.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_face.draw.connect(_draw_face)
 	add_child(_face)
+	_curtain = Curtain.new()
+	_curtain.says = "Starting a local server …" if client.own_server else "Joining the server at %s …" % client.address
+	_curtain.below = "%s to go back" % ("B" if Pad.active else "Esc")
+	add_child(_curtain)
 	_font = ThemeDB.fallback_font
 
 
 func start() -> void:
+	_curtain.queue_free()
 	Pad.menu = false
 	_map = MapView.new()
 	_map.client = client
@@ -302,9 +308,6 @@ func _panel(r: Rect2, col := Color(0.04, 0.08, 0.09, 0.72), c := 9.0) -> void:
 func _draw_face() -> void:
 	var size := _face.size
 	if not client.in_game:
-		_face.draw_rect(Rect2(Vector2.ZERO, size), UiKit.INK)
-		_text(Vector2(0, size.y * 0.5), "Looking for the island …", 24, UiKit.PAPER, HORIZONTAL_ALIGNMENT_CENTER, size.x)
-		_text(Vector2(0, size.y * 0.5 + 34.0), "%s to go back" % ("B" if Pad.active else "Esc"), 15, UiKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER, size.x)
 		return
 	var st := client.state
 	var mid := size * 0.5

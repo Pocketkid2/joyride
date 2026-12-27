@@ -29,7 +29,7 @@ func _add(f: Flyer) -> One:
 	var o := One.new()
 	o.flyer = f
 	o.node = MeshInstance3D.new()
-	o.node.mesh = _mesh(f.weapon)
+	o.node.mesh = mesh(f.weapon)
 	add_child(o.node)
 	all.append(o)
 	_show(o, 1.0)
@@ -39,7 +39,7 @@ func _add(f: Flyer) -> One:
 static var _meshes := {}
 
 
-static func _mesh(weapon: int) -> Mesh:
+static func mesh(weapon: int) -> Mesh:
 	if not _meshes.has(weapon):
 		_meshes[weapon] = MeshKit.to_mesh(GunKit.flying(weapon), Looks.material("prop"))
 	return _meshes[weapon]

@@ -16,24 +16,23 @@ var _things := Node3D.new()
 var _bulb := OmniLight3D.new()
 var _torch := SpotLight3D.new()
 var _frame := 0
+var _made := 0
 var _waited := 0.0
 
 
 func _ready() -> void:
 	layer = 90
-	var curtain := ColorRect.new()
-	curtain.color = Color("0d1517")
-	curtain.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(curtain)
-	var word := Label.new()
-	word.text = "Joyride"
-	word.add_theme_font_size_override("font_size", 34)
-	word.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	word.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	add_child(word)
+	add_child(Curtain.new())
 	cam.add_child(_things)
 	_things.position = Vector3(0, 0, -9)
-	var meshes: Array[Mesh] = [BodyKit.mesh(0), BodyKit.mesh(0, true), Looks.crate()]
+	var meshes: Array[Mesh] = [Looks.crate()]
+	for weapon in WeaponDB.COUNT:
+		meshes.append(BodyKit.mesh(0, false, weapon))
+		meshes.append(BodyKit.mesh(0, true, weapon))
+		if weapon != WeaponDB.FISTS:
+			GunKit.icon(weapon)
+	for weapon: int in [WeaponDB.GRENADE, WeaponDB.ROCKET]:
+		meshes.append(Flights.mesh(weapon))
 	for m in CarDB.COUNT:
 		meshes.append(CarKit.near(m))
 		meshes.append(CarKit.far(m))
@@ -74,11 +73,16 @@ func _lights() -> void:
 func _process(delta: float) -> void:
 	_frame += 1
 	_waited += delta
+	# Everybody one may meet, a few in each picture.
+	for k in 2:
+		if _made < BodyKit.PEOPLE.size() * 2:
+			BodyKit.mesh(_made >> 1, _made & 1 == 1)
+			_made += 1
 	if _frame < FRAMES:
 		_lights()
 	elif _frame == FRAMES:
 		for n: Node in [_things, _bulb, _torch]:
 			n.queue_free()
-	elif until.call() or _waited > PATIENCE:
+	elif _made >= BodyKit.PEOPLE.size() * 2 and until.call() or _waited > PATIENCE:
 		gone.emit()
 		queue_free()
