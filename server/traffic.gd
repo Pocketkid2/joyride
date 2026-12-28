@@ -33,7 +33,7 @@ func _init(p_game: GameServer) -> void:
 
 func step(dt: float) -> void:
 	for car in cars:
-		if car.mode == Car.LANE: # and has not just been hit: then it goes where that sends it
+		if car.mode == Car.LANE and not car.gone: # and has not just been hit: then it goes where that sends it
 			_step_car(car, dt)
 	for k in range(cars.size() - 1, -1, -1):
 		if cars[k].mode != Car.LANE or cars[k].gone:
@@ -58,7 +58,7 @@ func _step_car(car: Car, dt: float) -> void:
 	if rank > 0:
 		var o: Car = l.cars[rank - 1]
 		want = minf(want, _safe(o.s - car.s - _half(o) - _half(car) - GAP, o.speed))
-	elif car.turn != null and not car.turn.cars.is_empty():
+	elif l.turn < 0 and car.turn != null and not car.turn.cars.is_empty(): # on its way across it would find itself
 		var o: Car = car.turn.cars[car.turn.cars.size() - 1]
 		want = minf(want, _safe(left + o.s - _half(o) - _half(car) - GAP, o.speed))
 	else:
@@ -73,6 +73,8 @@ func _step_car(car: Car, dt: float) -> void:
 			car.held += dt
 		else:
 			car.held = 0.0
+	if car.halts.is_valid():
+		want = minf(want, car.halts.call(car))
 	var ahead := game.something_ahead(car, 7.0 + car.speed * 1.6)
 	if ahead < 1e8:
 		want = minf(want, _safe(ahead - _half(car) - 2.0, 0.0))
@@ -95,8 +97,12 @@ func _step_car(car: Car, dt: float) -> void:
 		car.lane = to
 		car.s = over
 		if to.turn < 0:
-			car.turn = _choose(to)
+			car.turn = _turn_of(car, to)
 	_place(car)
+
+
+func _turn_of(car: Car, l: RoadGraph.Lane) -> RoadGraph.Lane:
+	return car.picks.call(l) if car.picks.is_valid() else _choose(l)
 
 
 ## Which way to go at the next crossing.
@@ -177,7 +183,7 @@ func let_go(car: Car) -> void:
 ## Clear what is far from everybody.
 func tidy() -> void:
 	for car in cars:
-		if game.nearest_player(car.pos) > NetConfig.SEE_CARS + 30.0:
+		if not car.wanted and game.nearest_player(car.pos) > NetConfig.SEE_CARS + 30.0:
 			game.remove(car)
 
 
@@ -276,11 +282,17 @@ func _spawn(l: RoadGraph.Lane, s: float) -> Car:
 	car.paint = _rng.randi() % CarDB.PAINTS.size()
 	car.driver_look = _rng.randi() & 0xFFFF
 	car.temper = _rng.randf_range(0.86, 1.14)
+	join(car, l, s)
+	return car
+
+
+## In goes a car, that far along that lane.
+func join(car: Car, l: RoadGraph.Lane, s: float) -> void:
 	car.mode = Car.LANE
 	car.lane = l
 	car.s = s
 	car.speed = l.limit * 0.7
-	car.turn = _choose(l)
+	car.turn = _turn_of(car, l)
 	var rank := 0
 	while rank < l.cars.size() and l.cars[rank].s > s:
 		rank += 1
@@ -290,7 +302,6 @@ func _spawn(l: RoadGraph.Lane, s: float) -> Car:
 	cars.append(car)
 	game.add(car)
 	car.folk = CarDB.company(car.eid, car.st.model)
-	return car
 
 
 func _park_near(at: Vector3) -> void:

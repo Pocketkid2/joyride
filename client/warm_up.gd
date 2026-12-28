@@ -38,6 +38,8 @@ func _ready() -> void:
 		if weapon != WeaponDB.FISTS:
 			GunKit.icon(weapon)
 	meshes.append(Canopy.in_colour(0))
+	meshes.append(LootKit.chute())
+	meshes.append(CarKit.armored(false, false))
 	for weapon: int in [WeaponDB.GRENADE, WeaponDB.ROCKET]:
 		meshes.append(Flights.mesh(weapon))
 	for m in CarDB.COUNT:

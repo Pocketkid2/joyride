@@ -224,7 +224,7 @@ func _draw() -> void:
 					p.y += 17.0
 				draw_string_outline(font, p + Vector2(-90, 5), n[0], HORIZONTAL_ALIGNMENT_CENTER, 180, 15 if town else 12, 5, Color(0.03, 0.06, 0.07, 0.8))
 				draw_string(font, p + Vector2(-90, 5), n[0], HORIZONTAL_ALIGNMENT_CENTER, 180, 15 if town else 12, Color("f7f0dd") if town else Color("d5d9d2"))
-	for d: Dictionary in client.drops.values():
+	for d: Dictionary in client.drops.values() if client.task == null else []:
 		var p: Vector2 = spot.call(d.pos, d.tide)
 		if inside.call(p):
 			_diamond(p, 7.0 if d.tide else 5.0, Color("ffd36b") if d.tide else Color("f0a848"))

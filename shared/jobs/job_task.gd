@@ -21,6 +21,7 @@ class Mark:
 
 
 var offer := 0
+var free := false ## one can go shopping meanwhile, or see to one's cars
 var title := ""
 var text := ""
 var key := "" ## what the key that takes and drops things would do right now
@@ -53,6 +54,7 @@ func thing(e: Ent, says := "", kind := THING) -> Mark:
 
 func write(w: StreamPeerBuffer) -> void:
 	w.put_u8(offer)
+	w.put_u8(int(free))
 	w.put_utf8_string(title)
 	w.put_utf8_string(text)
 	w.put_utf8_string(key)
@@ -76,6 +78,7 @@ func write(w: StreamPeerBuffer) -> void:
 static func read(r: StreamPeerBuffer) -> JobTask:
 	var t := JobTask.new()
 	t.offer = r.get_u8()
+	t.free = r.get_u8() == 1
 	t.title = Protocol.get_text(r)
 	t.text = Protocol.get_text(r)
 	t.key = Protocol.get_text(r)

@@ -17,6 +17,7 @@ var slain := 0 ## and on which somebody sits who died there
 var harm := PackedFloat32Array([0, 0, 0, 0]) ## what those have been through; at 100 they are dead
 var struck := 0 ## when it was knocked out of the traffic
 var horn := false
+var alarm_until := 0 ## its own alarm: the horn goes on and off by itself
 var lights := AUTO ## headlights: when it is dark, unless somebody wants it otherwise
 var glass := 0 ## which windows are broken, see CarGlass
 var burns_since := 0
@@ -29,6 +30,8 @@ var touched := false ## a player has driven it
 var astray := 0 ## since when a plane or helicopter flies with nobody at the controls, see Crash.pedals
 var veers := 1.0 ## and to which side
 var kept: RefCounted = null ## what it is in somebody's garage, see Fleet.Kept
+var locked := false ## nobody gets in
+var armor := 1.0 ## how much of what hits it does it any harm
 var wanted := false ## it belongs to a mission, and cannot be put away anywhere
 var yard := -1 ## the police station in whose yard it stands, in which of the two places, until when, who drove it, and whether they have paid
 var bay := 0
@@ -51,6 +54,8 @@ var waits := 0.0
 var held := 0.0 ## how long it has been waiting at a crossing
 var temper := 1.0 ## times the speed that is allowed
 var driver_look := 0
+var picks := Callable() ## (lane) -> the way across the next crossing, for one that has somewhere to go
+var halts := Callable() ## (car) -> how fast it may go there
 
 # --- with police in it
 var mind: Driver = null

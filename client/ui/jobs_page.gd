@@ -6,6 +6,8 @@ extends PanelContainer
 const WIDE := Vector2(1010, 560)
 const MEDAL: Array[Color] = [Color("4a5659"), Color("c98a52"), Color("cfd8dc"), Color("ffd23f")]
 
+const ORDER: Array[int] = [JobOffer.MISSION, JobOffer.HEIST, JobOffer.RIVALS, JobOffer.RACE, JobOffer.CHALLENGE]
+
 var client: GameClient
 
 var _list: VBoxContainer
@@ -75,11 +77,13 @@ func _fill() -> void:
 		c.queue_free()
 	_buttons.clear()
 	var at := client.state.pos
-	for g in JobOffer.GROUPS.size():
+	var first := 0
+	for g in ORDER:
 		var some: Array = client.offers.values().filter(func(o: JobOffer) -> bool: return o.group == g)
 		if some.is_empty():
 			continue
 		_list.add_child(UiKit.label(JobOffer.GROUPS[g], 17, JobMarks.COLOURS[g]))
+		first = some[0].id if first == 0 else first
 		for o: JobOffer in some:
 			var b := UiKit.button(o.title, func() -> void: _pick(o.id, true))
 			b.custom_minimum_size.y = 36.0
@@ -93,7 +97,7 @@ func _fill() -> void:
 			_list.add_child(b)
 			_buttons[o.id] = b
 	if _picked == 0 or not client.offers.has(_picked):
-		_picked = client.task.offer if client.task != null else client.offers.keys()[0] if not client.offers.is_empty() else 0
+		_picked = client.task.offer if client.task != null else first
 	_show()
 	_show_crew()
 	if on > 0 and _buttons.has(on):

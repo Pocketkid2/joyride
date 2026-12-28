@@ -37,7 +37,7 @@ func press(p: ServerPlayer) -> bool:
 
 func pick(p: ServerPlayer, code: int) -> void:
 	var s := spot(p)
-	if s == null or s.kind == Desks.POWER or p.job != null:
+	if s == null or s.kind == Desks.POWER or p.job != null and not p.job.leaves_time():
 		_close(p)
 	elif game.custody.pick(p, s, code) if s.kind == Desks.FRONT else game.fleet.pick(p, s, code):
 		_show(p, s)

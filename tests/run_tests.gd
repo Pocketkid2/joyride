@@ -3337,6 +3337,41 @@ func test_traffic_comes_from_afar() -> void:
 				fresh += 1
 				seen += int(car.pos.distance_to(stood) < GameServer.WATCHED - 40.0 and _plan.clear(stood + Vector3(0, 2.6, 0), car.pos + Vector3(0, 1.3, 0)))
 	check(fresh > 10 and seen <= fresh / 20, "%d cars came into being, %d of them where one could watch" % [fresh, seen])
+	var ghosts := 0
+	for l in v.game.graph._made:
+		for car: Car in l.cars:
+			ghosts += int(car.gone or not v.game.traffic.cars.has(car))
+	check(ghosts == 0, "nobody waits for cars that are no longer there: %d" % ghosts)
+	_over(v)
+
+
+func test_trucks_get_round_corners() -> void:
+	var v := _visit()
+	var g := v.game.graph
+	var tried := 0
+	for n in 900:
+		var all := g.lanes_of(n * 37 % _plan.edge_a.size())
+		if all.is_empty() or _plan.edge_cls[all[-1].edge] not in [Island.STREET, Island.AVENUE]:
+			continue
+		var l := all[-1]
+		for w in g.next_of(l):
+			if w.turn != 1 or w.length > 9.6 or tried >= 12:
+				continue
+			tried += 1
+			var truck := Car.new()
+			truck.st.model = CarDB.BARROW
+			truck.wanted = true
+			truck.picks = func(_l: RoadGraph.Lane) -> RoadGraph.Lane: return w
+			v.game.traffic.join(truck, l, l.length - 1.0)
+			truck.speed = 1.0
+			for k in 60 * 40:
+				v.game.tick += 3
+				v.game.traffic._step_car(truck, NetConfig.SLOW_DT)
+				if truck.lane == w.next[0]:
+					break
+			check(truck.lane == w.next[0], "a long car gets round a corner of %.1f m" % w.length)
+			v.game.remove(truck)
+	check(tried == 12, "there are tight corners: %d" % tried)
 	_over(v)
 
 
@@ -4745,6 +4780,10 @@ func _offer(v: Visit, key: String) -> Offer:
 ## In the middle of its ring, with what it takes to begin.
 func _begin(v: Visit, key: String, model := -1) -> Job:
 	var o := _offer(v, key)
+	if v.p.body.car != null:
+		v.p.body.car.riders[v.p.body.st.seat] = null
+		v.p.body.car = null
+		v.p.body.st.car = 0
 	v.put(o.place)
 	if model >= 0:
 		_aboard(v, v.p, model, o.place)
@@ -5155,6 +5194,365 @@ func test_one_thing_at_a_time() -> void:
 	v.game.jobs.asks(v.p, Jobs.QUIT, 0)
 	v.wait(0.1)
 	check(v.p.job == null and v.game.jobs.running.is_empty(), "until one gives up")
+	_over(v)
+
+
+## Sits down at the wheel of something that is there already.
+func _take_wheel(v: Visit, p: ServerPlayer, car: Car) -> void:
+	if p.body.car != null:
+		p.body.car.riders[p.body.st.seat] = null
+	car.riders[0] = p.body
+	car.touched = true
+	p.body.car = car
+	p.body.st.car = car.eid
+	p.body.st.seat = 0
+	p.body.st.busy = 0.0
+	p.body.st.pos = car.pos
+	p.body.pos = car.pos
+	v.wait(0.1)
+
+
+## Puts a car somewhere, and lets it stand.
+func _set_down(v: Visit, car: Car, at: Vector3, yaw := 0.0) -> void:
+	CarMotor.put(car.st, _plan, at, yaw)
+	car.pos = car.st.pos
+	for r in car.riders:
+		if r != null:
+			r.st.pos = car.pos
+			r.pos = car.pos
+	v.wait(0.1)
+
+
+func test_rings_have_room() -> void:
+	var v := _visit()
+	var at := {}
+	for o in v.game.jobs.offers:
+		if o.anywhere or o.always:
+			continue
+		at[o.title] = [o.place, o.reach]
+		check(o.place.is_finite() and _plan.ground(o.place.x, o.place.z).y != Island.WATER or o.wants == JobOffer.BOAT, "%s begins on dry land: %s" % [o.title, o.place])
+		if o.group == JobOffer.MISSION or o.group == JobOffer.HEIST:
+			check(absf(_plan.ground(o.place.x, o.place.z, o.place.y + 0.5).x - o.place.y) < 0.3, "%s begins on the ground" % o.title)
+			check(_plan.push_out(o.place.x, o.place.z, 0.5, o.place.y + 0.4, o.place.y + 1.8).distance_to(Vector2(o.place.x, o.place.z)) < 0.1, "with nothing in the way")
+	for s in Desks.all(_plan):
+		at["%s %d" % [s.name, s.at.x]] = [s.at, s.reach]
+	var names := at.keys()
+	for a in names.size():
+		for b in a:
+			var gap := Job.flat(at[names[a]][0], at[names[b]][0])
+			check(gap > at[names[a]][1] + at[names[b]][1] or absf(at[names[a]][0].y - at[names[b]][0].y) > 10.0, "%s and %s are %.0f m apart" % [names[a], names[b], gap])
+	_over(v)
+
+
+func test_a_getaway() -> void:
+	var v := _visit(true)
+	var o := _offer(v, "getaway")
+	var j := _begin(v, "getaway", CarDB.PLOVER) as Getaway
+	check(j != null and v.p.job == j, "it begins with a car")
+	var had := v.p.cash
+	var car := v.p.body.car
+	_set_down(v, car, j.stop + Vector3(0, 0.3, 0), 0.0)
+	v.wait(0.5)
+	check(j.cast.size() == 2 and j.stage != Getaway.DRIVE, "two of them come running: %d, %d" % [j.cast.size(), j.stage])
+	check(v.p.level() == 3, "and so do the police: %d" % v.p.level())
+	var t := 0.0
+	while j.stage == Getaway.BOARD and t < 38.0:
+		v.p.body.st.health = 100
+		car.health = 100.0
+		v.wait(0.5)
+		t += 0.5
+	check(j.stage == Getaway.RUN and car.riders[1] != null or car.riders[2] != null, "both are in the car after %.1f s" % t)
+	check(j.home == Vector3.INF, "nobody says where home is while the police are around")
+	v.p.heat = 0.0
+	v.wait(0.2)
+	check(j.home.is_finite() and j.task(v.p).goal() != null, "then they do")
+	_set_down(v, car, j.home + Vector3(0, 0.3, 0))
+	v.wait(0.3)
+	check(v.p.job == null and v.p.cash == had + 2 * Getaway.PAYS, "both home safe: %d" % (v.p.cash - had))
+	check(o.bars.call(v.p) == "", "and once more")
+	# One of them dies.
+	v.p.protect_until = 1 << 40
+	_carry(v, v.p, o.place)
+	v.wait(0.2)
+	v.p.heat = 0.0
+	v.tap(InputCmd.TAKE)
+	j = v.p.job as Getaway
+	_set_down(v, car, j.stop + Vector3(0, 0.3, 0))
+	v.wait(1.0)
+	v.game.hurt(j.cast[0].p, 999.0, null, car.pos)
+	v.wait(0.2)
+	check(j._left().size() == 1 and not j.over, "with one dead there is still the other")
+	v.game.hurt(j.cast[1].p, 999.0, null, car.pos)
+	v.wait(0.2)
+	check(v.p.job == null and v.p.cash == had + 2 * Getaway.PAYS, "without either of them it is over")
+	_over(v)
+
+
+func test_a_special_order() -> void:
+	var v := _visit(true)
+	for k in 3:
+		v.p.heat = 0.0
+		var had := v.p.cash
+		var j := _begin(v, "order") as SpecialOrder
+		check(j != null and j.car != null and not j.car.gone and Job.flat(j.car.pos, j.circle) < SpecialOrder.AROUND, "a car stands somewhere in the circle: %s, %.0f m" % [j.what(), Job.flat(j.car.pos, j.offer.place)])
+		check(j.task(v.p).marks[0].kind == JobTask.AREA, "one has to look for it")
+		v.put(j.car.pos + Vector3(4, 0.2, 0))
+		v.wait(1.0)
+		_take_wheel(v, v.p, j.car)
+		check(j.stage == 1 and v.p.level() == 1, "it has an alarm: %d" % v.p.level())
+		if k == 1:
+			j.car.health = 60.0
+			j.car.glass = 3
+		_set_down(v, j.car, j.to.at + Vector3(0, 0.3, 0))
+		check(v.p.job == j, "nobody opens with the police around")
+		v.p.heat = 0.0
+		var health := j.car.health
+		v.wait(0.2)
+		var sum := v.p.cash - had
+		check(v.p.job == null and j.car.gone and v.p.body.car == null, "it is delivered")
+		check(absi(sum - j.worth) <= 10 if k != 1 else absi(sum - roundi(j.worth * (health / 100.0 - 0.06))) <= 20, "%d of %d for it" % [sum, j.worth])
+		v.wait(0.5)
+	_over(v)
+
+
+## Above it and on the way there, so that whatever goes out now falls on it.
+func _over_it(car: Car, target: Vector3, high: float, speed: float) -> void:
+	car.st.grounded = false
+	car.st.lie(Quaternion.IDENTITY)
+	car.st.vel = Vector3(0, 0, -speed)
+	car.st.pos = target + Vector3(0, high, 0)
+	var off := Parcels.aims(_plan, car.st) - target
+	car.st.pos -= Vector3(off.x, 0, off.z)
+	car.pos = car.st.pos
+
+
+func test_a_night_drop() -> void:
+	var v := _visit()
+	while Day.dark_at(v.game.tick) < 0.95:
+		v.game.tick += 3600
+	var j := _begin(v, "night_drop") as NightDrop
+	check(j != null and j.boats.size() == 3, "three boats wait")
+	check(j._dark() and j.limit() == NightDrop.LOW, "at night")
+	for b in j.boats:
+		check(b.car.riders[0] != null and _plan.ground(b.car.pos.x, b.car.pos.z).y == Island.WATER, "somebody is on each")
+	var had := v.p.cash
+	_take_wheel(v, v.p, j.plane)
+	for k in 3:
+		var b := j.boats[k]
+		_over_it(j.plane, b.car.pos, 90.0, 45.0)
+		v.step()
+		v.tap(InputCmd.TAKE)
+		check(j.left == 2 - k, "out it goes: %d left" % j.left)
+		for i in 60:
+			if j.in_air == 0:
+				break
+			_over_it(j.plane, b.car.pos, 90.0, 45.0)
+			v.wait(0.25)
+		check(b.served, "boat %d has it" % k)
+	v.wait(0.2)
+	check(v.p.job == null and v.p.cash - had >= 3 * NightDrop.PAYS, "three packages: %d" % (v.p.cash - had))
+	# Too high, and with the lights on.
+	j = _begin(v, "night_drop") as NightDrop
+	_take_wheel(v, v.p, j.plane)
+	for i in 40:
+		_over_it(j.plane, j.boats[0].car.pos, 300.0, 45.0)
+		v.wait(0.25)
+	check(v.p.job == null, "whoever flies high is seen")
+	_over(v)
+
+
+func test_a_mountain_rescue() -> void:
+	var v := _visit()
+	for k in _plan.clinics.size():
+		var pad := Rescue.pad(_plan, k)
+		check(Job.flat(pad, _plan.clinics[k]) < Rescue.DOOR, "one can land near hospital %d: %.0f m" % [k, Job.flat(pad, _plan.clinics[k])])
+	var j := _begin(v, "rescue") as Rescue
+	check(j != null and j.hurt.size() == 3 and j.sites.size() == 2, "three hikers in two places: %d, %d" % [j.hurt.size(), j.sites.size()])
+	check(not j.chopper.gone and j.chopper.pos.distance_to(j.offer.place) < 80.0, "the helicopter stands %.0f m off" % j.chopper.pos.distance_to(j.offer.place))
+	var had := v.p.cash
+	_take_wheel(v, v.p, j.chopper)
+	for s in j.sites:
+		check(_graph.road_near(s)[2] > Rescue.FAR_FROM_ROADS, "far from any road: %s" % s.round())
+		_set_down(v, j.chopper, s)
+		var t := 0.0
+		while t < 40.0 and j._waiting().any(func(h: Rescue.Hurt) -> bool: return h.a.p.car == null and Job.flat(h.a.p.pos, s) < 60.0):
+			v.wait(0.5)
+			t += 0.5
+		check(t < 40.0, "they get in after %.0f s" % t)
+	check(j._waiting().all(func(h: Rescue.Hurt) -> bool: return h.a.p.car == j.chopper), "all three are in it")
+	_set_down(v, j.chopper, Rescue.pad(_plan, 0))
+	v.wait(0.5)
+	check(v.p.job == null and v.p.cash == had + 3 * Rescue.PAYS, "all are safe: %d" % (v.p.cash - had))
+	j = _begin(v, "rescue") as Rescue
+	j.until = v.game.tick + 5
+	v.wait(0.5)
+	check(v.p.job == null and v.p.cash == had + 3 * Rescue.PAYS, "too late is too late")
+	_over(v)
+
+
+func test_the_armored_truck_makes_its_round() -> void:
+	var v := _visit()
+	var j := _begin(v, "truck") as ArmoredTruck
+	check(j != null and j.stops.size() == 4, "it has four stops")
+	v.p.protect_until = 1 << 40
+	v.put(j.offer.place)
+	var t := 0
+	var at := 1
+	while v.p.job == j and t < 60 * 60 * 14 and at < 3:
+		v.step()
+		t += 1
+		if j.next != at:
+			at = j.next
+			check(Job.flat(j.truck.pos, j.doors[at - 1]) < 14.0, "store %d after %.0f s, and it stands %.0f m from the door" % [at, t / 60.0, Job.flat(j.truck.pos, j.doors[at - 1])])
+	check(at == 3 and j.stage == ArmoredTruck.ROUND, "it gets from store to store: %d" % at)
+	_over(v)
+
+
+func test_an_armored_truck_can_be_robbed() -> void:
+	var v := _visit(true)
+	var j := _begin(v, "truck") as ArmoredTruck
+	var had := v.p.cash
+	v.p.protect_until = 1 << 40
+	v.put(_door(j.truck, 0))
+	v.tap(InputCmd.USE)
+	check(v.p.body.car == null and j.stage == ArmoredTruck.ROUND, "its doors are locked")
+	v.put(j._back() + Vector3(0, 0.2, 0))
+	v.game.damage_car(j.truck, 40.0, v.p)
+	v.wait(0.2)
+	check(j.stage == ArmoredTruck.FLEES and j.guards.size() == 2 and j.truck.health > 80.0, "shot at, it flees, but it can take a lot: %.0f" % j.truck.health)
+	check(v.p.level() == 3, "and the police are called: %d" % v.p.level())
+	var from := j.truck.pos
+	v.wait(25.0)
+	check(j.truck.pos.distance_to(from) > 60.0, "it gets away from there: %.0f m" % j.truck.pos.distance_to(from))
+	j.truck.health = 40.0
+	v.wait(5.0)
+	check(j.stage == ArmoredTruck.STANDS_THERE and j.guards.all(func(a: Actor) -> bool: return a.p.car == null), "then it stands, and the guards get out")
+	for a in j.guards:
+		v.game.hurt(a.p, 999.0, null, j.truck.pos)
+	v.put(j._back() + Vector3(0, 0.2, 0))
+	check(j.task(v.p).key != "", "one can get at the doors")
+	v.tap(InputCmd.TAKE)
+	for k in 90:
+		v.p.body.st.health = 100
+		v.wait(0.1)
+	check(j.stage == ArmoredTruck.AWAY and j.holder == v.p, "eight seconds and they are open")
+	# Whoever dies drops it, and may come back for it.
+	v.p.protect_until = 0
+	v.game.hurt(v.p.body, 999.0, null, v.p.body.pos)
+	check(j.holder == null and j.lies != null and v.p.job == j, "the money lies there")
+	v.wait(5.0)
+	v.p.heat = 0.0
+	v.p.protect_until = 1 << 40
+	v.put(j.lies.pos + Vector3(1, 0.2, 0))
+	v.tap(InputCmd.TAKE)
+	check(j.holder == v.p and j.lies == null, "and can be picked up")
+	v.p.heat = 0.0
+	had = v.p.cash
+	v.put(j.goal)
+	v.wait(0.2)
+	check(v.p.job == null and v.p.cash == had + ArmoredTruck.PAYS, "they got away with it: %d" % (v.p.cash - had))
+	_over(v)
+
+
+func test_a_night_flight() -> void:
+	var v := _visit(true)
+	var j := _begin(v, "night_flight") as NightFlight
+	check(j != null and j.jet.st.model == CarDB.CONDOR and j.car.st.model == CarDB.FELL, "a jet and a car are there")
+	check(Job.flat(j.jet.pos, j.offer.place) < 260.0, "the jet is %.0f m away" % Job.flat(j.jet.pos, j.offer.place))
+	v.p.protect_until = 1 << 40
+	_take_wheel(v, v.p, j.jet)
+	check(j.stage == NightFlight.FLY and v.p.level() >= 2, "the tower calls the police: %d" % v.p.level())
+	_over_it(j.jet, j.field, 400.0, 90.0)
+	v.step()
+	check(j.task(v.p).key != "", "the cargo can go out")
+	v.tap(InputCmd.TAKE)
+	check(j.stage == NightFlight.FALL and j.box.falls, "out it goes")
+	v.tap(InputCmd.USE)
+	check(v.p.body.car == null and v.p.body.st.packed, "and one jumps after it, with a parachute")
+	for k in 200:
+		if not j.box.falls:
+			break
+		v.wait(0.5)
+	check(not j.box.falls and Job.flat(j.box.pos, j.field) < NightFlight.RIGHT, "it lands %.0f m from the middle" % Job.flat(j.box.pos, j.field))
+	v.p.body.st.health = 100
+	v.p.body.st.alive = true
+	v.put(j.box.pos + Vector3(1.6, 0.2, 0))
+	check(j.task(v.p).key == "open the box", "it can be opened: %s" % j.task(v.p).text)
+	v.tap(InputCmd.TAKE)
+	v.wait(5.4)
+	check(j.stage == NightFlight.AWAY and j.holder == v.p, "and what is in it taken")
+	var had := v.p.cash
+	v.p.heat = 0.0
+	v.put(j.goal + Vector3(0, 0.2, 0))
+	v.wait(0.2)
+	check(v.p.job == null and v.p.cash == had + NightFlight.PAYS, "and sold: %d" % (v.p.cash - had))
+	_over(v)
+
+
+func test_the_bank_tower() -> void:
+	var v := _visit(true)
+	check(BankTower.tower(_plan) >= 0, "there is a tower")
+	var j := _begin(v, "bank") as BankTower
+	check(j != null and not j.boat.gone and _plan.ground(j.boat.pos.x, j.boat.pos.z).y == Island.WATER, "and a boat")
+	v.p.protect_until = 1 << 40
+	v.put(j.roof + Vector3(0, 0.2, 3))
+	v.wait(0.5)
+	check(absf(v.p.body.pos.y - j.roof.y) < 0.6, "one can stand on the roof: %.1f, %.1f" % [v.p.body.pos.y, j.roof.y])
+	check(j.guards.size() == 2 and v.p.level() == 2, "two guards call the police: %d" % v.p.level())
+	for a in j.guards:
+		check(absf(a.p.pos.y - j.roof.y) < 0.6, "they stand up there")
+		v.game.hurt(a.p, 999.0, null, j.roof)
+	v.put(j.vault + Vector3(0, 0.2, 1.6))
+	check(j.task(v.p).key != "", "the vault can be drilled open")
+	v.tap(InputCmd.TAKE)
+	for k in 150:
+		v.p.body.st.health = 100
+		v.wait(0.1)
+	check(j.stage == BankTower.AWAY and j.holder == v.p and v.p.body.st.packed and v.p.level() == 3, "out comes the money, and there is a parachute")
+	var had := v.p.cash
+	v.p.heat = 0.0
+	_take_wheel(v, v.p, j.boat)
+	_carry(v, v.p, Vector3(j.goal.x, Island.WATER_Y, j.goal.z))
+	v.wait(0.2)
+	check(v.p.job == null and v.p.cash == had + BankTower.PAYS, "and away over the water: %d" % (v.p.cash - had))
+	_over(v)
+
+
+func test_a_crew_shares_a_heist() -> void:
+	var v := _visit(true)
+	var o := _offer(v, "bank")
+	var q := _another(v, 12, o.place)
+	v.p.crew.append(q)
+	q.crew = v.p.crew
+	var j := _begin(v, "bank") as BankTower
+	check(j.who.size() == 2 and q.job == j, "both are at it")
+	j.stage = BankTower.AWAY
+	j.goal = _road()
+	j.take(v.p)
+	v.p.heat = 0.0
+	q.heat = 0.0
+	v.put(_road() + Vector3(300, 0, 0))
+	q.body.st.pos = v.p.body.pos + Vector3(2, 0, 0)
+	q.body.pos = q.body.st.pos
+	v.game.hurt(v.p.body, 999.0, null, v.p.body.pos)
+	check(j.lies != null and j.who.size() == 2, "nobody is out of it as long as there is something to win")
+	check(j.press(q) and j.holder == q, "the other one takes it")
+	j.caught(v.p)
+	check(j.who.size() == 1 and v.p.job == null and not j.over, "the arrest of somebody without it does no harm")
+	j.caught(q)
+	v.wait(0.2)
+	check(j.over and q.job == null, "whoever is arrested with it has lost it")
+	_over(v)
+
+
+func test_one_can_shop_on_a_mission() -> void:
+	var v := _visit()
+	var j := _begin(v, "order") as SpecialOrder
+	check(j.leaves_time(), "a mission leaves time")
+	v.at_till(Rooms.PETROL)
+	v.p.cash = 500
+	v.tap(InputCmd.TAKE)
+	check(v.p.job == j, "the key does no harm")
 	_over(v)
 
 

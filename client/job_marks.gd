@@ -42,25 +42,23 @@ func _process(delta: float) -> void:
 			pop[0].set_instance_shader_parameter("colour", Color(FINISH, pop[1] * 2.0))
 
 
-## The rings that are near enough. While one is at something there are none.
+## The rings that are near enough. While one is at something there are none to begin in.
 func _find_starts() -> void:
 	var here := client.cam.global_position
 	for id: Variant in _starts.keys():
 		var at := Vector3.INF
-		if id is Desks.Spot:
+		if id is Desks.Spot and not client.occupied():
 			at = (id as Desks.Spot).at
-		elif client.offers.has(id):
+		elif id is int and client.offers.has(id) and client.task == null:
 			at = client.offers[id].place
-		if client.task != null or not _near(at, here):
+		if not at.is_finite() or not _near(at, here):
 			_starts[id].queue_free()
 			_starts.erase(id)
-	if client.task != null:
+	if client.occupied():
 		return
 	for o: JobOffer in client.offers.values():
-		if not _starts.has(o.id) and not o.anywhere and not o.always and _near(o.place, here):
+		if client.task == null and not _starts.has(o.id) and not o.anywhere and not o.always and _near(o.place, here):
 			_starts[o.id] = _put(wall(client.plan, o.place, o.reach, 1.7 + o.reach * 0.13), Color(COLOURS[o.group], 0.75))
-
-
 	for s in Desks.all(client.plan):
 		if s.kind in [Desks.RING, Desks.DOCK, Desks.APRON] and not _starts.has(s) and _near(s.at, here):
 			_starts[s] = _put(wall(client.plan, s.at, s.reach, 1.4), Color(KEEPS, 0.55))

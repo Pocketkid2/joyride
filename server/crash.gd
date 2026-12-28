@@ -233,6 +233,8 @@ func pedals(car: Car) -> InputCmd:
 	_pedals.lean = 0
 	_pedals.roll = 0
 	_pedals.buttons = 0
+	if car.cmd != null and car.riders[0] != null and car.riders[0].owner == null and car.riders[0].st.alive: # somebody of a mission, see Mission.steer
+		return car.cmd
 	if AirDB.is_air(car.st.model):
 		if car.riders[0] != null and car.riders[0].st.alive: # only their messages do not come
 			car.astray = 0

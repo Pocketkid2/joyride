@@ -31,6 +31,12 @@ func press(_p: ServerPlayer) -> bool:
 	return false
 
 
+## Whether one can see to other things meanwhile: stores, one's cars, the power of a police
+## station.
+func leaves_time() -> bool:
+	return false
+
+
 ## What they are to do now.
 func task(_p: ServerPlayer) -> JobTask:
 	return JobTask.new()

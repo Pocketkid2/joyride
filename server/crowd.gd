@@ -440,6 +440,15 @@ func _flee(from: Car, seat: int, dragged: bool) -> void:
 	make_off(p)
 
 
+## Somebody who has belonged to a mission goes their own way from now on.
+func adopt(p: Person) -> void:
+	walkers.append(p)
+	p.st.held = 0
+	p.st.slot = WeaponDB.FISTS
+	make_off(p)
+	p.scared = 1.0
+
+
 ## Frightened, and away from here: to the nearest pavement, if there is one.
 func make_off(p: Person) -> void:
 	var at := p.st.pos

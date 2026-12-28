@@ -52,6 +52,7 @@ var holdups: Holdups
 var fleet: Fleet
 var custody: Custody
 var menus: Menus
+var parcels: Parcels
 var jobs: Jobs
 var ledger: Ledger
 var tick := 0
@@ -103,6 +104,7 @@ func _ready() -> void:
 	fleet = Fleet.new(self)
 	custody = Custody.new(self)
 	menus = Menus.new(self)
+	parcels = Parcels.new(self)
 	jobs = Jobs.new(self)
 	if keeps_ledger:
 		ledger = Ledger.new()
@@ -149,6 +151,7 @@ func _nobody_here() -> void:
 		jobs.clear()
 		holdups.clear()
 		custody.clear()
+		parcels.falling.clear()
 		loose.clear()
 		_moving.clear()
 		_stirred.clear()
@@ -218,6 +221,7 @@ func step() -> void:
 			works.step()
 			holdups.step(NetConfig.SLOW_DT)
 			custody.step()
+			parcels.step(NetConfig.SLOW_DT)
 			jobs.step(NetConfig.SLOW_DT)
 			_burn(NetConfig.SLOW_DT)
 			t1 = _spent("police", t1)
@@ -304,12 +308,18 @@ func _stir(car: Car) -> void:
 		_stirred.append(car)
 
 
-## A car that stands there as if it had always done so.
+## A car that stands there as if it had always done so, or a boat, or a plane.
 func put_car(model: int, paint: int, at: Vector3, yaw: float) -> Car:
 	var car := Car.new()
 	car.st.model = model
 	car.paint = paint
-	CarMotor.put(car.st, plan, at, yaw)
+	match CarDB.KIND[model]:
+		CarDB.ROAD:
+			CarMotor.put(car.st, plan, at, yaw)
+		CarDB.BOAT:
+			BoatMotor.put(car.st, plan, Vector3(at.x, Island.WATER_Y, at.z), yaw)
+		_:
+			AirMotor.put(car.st, plan, Vector2(at.x, at.z), yaw)
 	car.pos = car.st.pos
 	car.yaw = car.st.yaw
 	car.left_at = tick
@@ -446,12 +456,13 @@ func cars_around(at: Vector3) -> Array[Car]:
 	return out
 
 
-func car_near(at: Vector3, reach: float) -> Car:
+## The nearest car within reach, or the nearest of those that are not locked.
+func car_near(at: Vector3, reach: float, unlocked := false) -> Car:
 	var best: Car = null
 	var least := reach
 	for car in cars_around(at):
 		var d := CarMotor.off_from(car.st, at)
-		if d < least:
+		if d < least and not (unlocked and car.locked):
 			least = d
 			best = car
 	return best
@@ -508,7 +519,7 @@ func _run_command(p: ServerPlayer, cmd: InputCmd) -> void:
 	p.body.pos = st.pos
 	p.body.yaw = st.yaw
 	if drives:
-		car.horn = cmd.buttons & InputCmd.HORN != 0
+		car.horn = cmd.buttons & InputCmd.HORN != 0 or tick < car.alarm_until and tick / 24 % 2 == 0
 		if fresh & InputCmd.LIGHTS:
 			car.lights = Car.OFF if car.lit() else Car.ON
 		_after_car(car, was)
@@ -538,7 +549,7 @@ func _run_command(p: ServerPlayer, cmd: InputCmd) -> void:
 	elif car != null and st.seat != 0 and fresh & InputCmd.JUMP:
 		_move_over(p)
 	if fresh & InputCmd.TAKE and st.down <= 0.0 and not works.busy(p):
-		if not jobs.press(p) and not menus.press(p) and not holdups.press(p):
+		if not jobs.press(p) and not menus.press(p) and not holdups.press(p) and p.job == null:
 			runs.take(p)
 	if shot != null:
 		_shoot(p, shot, cmd)
@@ -632,7 +643,7 @@ func _use(p: ServerPlayer) -> void:
 			_leave_car(b)
 			b.st.busy = GET_OUT if fast < 3.0 else 0.35
 		return
-	var car := car_near(b.st.pos, CarMotor.GET_IN)
+	var car := car_near(b.st.pos, CarMotor.GET_IN, true)
 	if car == null or car.st.dead or car.st.vel.length() > 7.0:
 		return
 	var seat := car.seat_from(b.st.pos)
@@ -892,7 +903,7 @@ func _crack(car: Car, how: float) -> void:
 func damage_car(car: Car, amount: float, by: ServerPlayer) -> void:
 	if car.st.dead or amount <= 0.0:
 		return
-	car.health -= amount * CarDB.TOUGH[car.st.model]
+	car.health -= amount * CarDB.TOUGH[car.st.model] * car.armor
 	if by != null:
 		car.last_hit_by = by
 	if car.health <= 0.0:
@@ -989,7 +1000,7 @@ func _clear_wrecks() -> void:
 		if k >= loose.size():
 			continue # more than one of them went
 		var car := loose[k]
-		if car.riders != [null, null, null, null]:
+		if car.riders != [null, null, null, null] or car.wanted and not car.st.dead:
 			continue
 		var far := nearest_player(car.pos)
 		var since := tick - car.left_at
@@ -1414,7 +1425,7 @@ func hurt(who: Person, amount: float, by: ServerPlayer, from: Vector3) -> void:
 			who.target = by
 		if who.role == Person.OFFICER or who.guards():
 			police.report(by, 18.0 if dead else 6.0, who.pos, 100.0, 4)
-		elif who.bystander():
+		elif who.bystander() or who.role == Person.GUARD:
 			police.report(by, 12.0 if dead else 2.0, who.pos, 50.0, 3)
 		elif dead:
 			police.report(by, 14.0, who.pos, 50.0, 2)
@@ -1554,6 +1565,8 @@ func _look_around(p: ServerPlayer) -> void:
 		if car != null:
 			reach = NetConfig.SEE_CARS if not CarDB.is_craft(car.st.model) else (NetConfig.SEE_CRAFT if not AirDB.aloft(car.st) else NetConfig.SEE_ALOFT)
 		elif e.kind == Protocol.PERSON and ((e as Person).st.open > 0.0 or FootMotor.rushes((e as Person).st)): # a parachute is large, and up there
+			reach = NetConfig.SEE_CRAFT
+		elif e.kind == Protocol.CRATE and (e as Crate).falls:
 			reach = NetConfig.SEE_CRAFT
 		if known:
 			reach += NetConfig.HYSTERESIS

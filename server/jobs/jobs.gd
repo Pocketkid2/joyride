@@ -25,7 +25,14 @@ func _init(p_game: GameServer) -> void:
 	stunts = Stunts.new(self)
 	stunts.fill()
 	Survive.fill(self)
+	Getaway.fill(self)
+	SpecialOrder.fill(self)
+	NightDrop.fill(self)
+	Rescue.fill(self)
 	game.holdups.fill(self)
+	ArmoredTruck.fill(self)
+	NightFlight.fill(self)
+	BankTower.fill(self)
 
 
 func offer(o: Offer) -> Offer:
@@ -82,7 +89,9 @@ func _tell(p: ServerPlayer) -> void:
 	var w := Protocol.writer(Protocol.S_TASK)
 	w.put_u8(int(p.job != null))
 	if p.job != null:
-		p.job.task(p).write(w)
+		var t := p.job.task(p)
+		t.free = p.job.leaves_time()
+		t.write(w)
 	var data := w.data_array
 	if data != p.told:
 		p.told = data
@@ -94,8 +103,7 @@ func _tell(p: ServerPlayer) -> void:
 ## The key was pressed. True if that was meant for a job.
 func press(p: ServerPlayer) -> bool:
 	if p.job != null: # cargo can wait
-		p.job.press(p)
-		return true
+		return p.job.press(p) or not p.job.leaves_time()
 	if p.cargo != null:
 		return false
 	for job in running:

@@ -174,7 +174,7 @@ func _walked_off() -> bool:
 	if not client.state.alive:
 		return true
 	if _served and _shop.visible:
-		return client.state.car != _served_in or client.state.pos.distance_to(_served_at) > (3.0 if _served_in == 0 else 14.0) or client.task != null
+		return client.state.car != _served_in or client.state.pos.distance_to(_served_at) > (3.0 if _served_in == 0 else 14.0) or client.occupied()
 	return shop_near() < 0
 
 
@@ -985,6 +985,8 @@ func _draw_task_marks(cam: Camera3D) -> void:
 			continue
 		if m.kind != JobTask.HOOP:
 			_face.draw_colored_polygon(PackedVector2Array([p + Vector2(-8, -12), p + Vector2(8, -12), p + Vector2(0, 0)]), col)
+		if m.kind == JobTask.FOE and m.says == "": # one sees well enough how far off they are
+			continue
 		_text(p + Vector2(-90, -18 if m.kind != JobTask.HOOP else 5), "%s%s" % [m.says + "  " if m.says != "" else "", miles(off)], 13, col, HORIZONTAL_ALIGNMENT_CENTER, 180)
 
 
@@ -993,7 +995,9 @@ func _draw_words(size: Vector2, _mid: Vector2) -> void:
 	for n: Array in _notes:
 		var col: Color = n[1]
 		col.a = clampf(n[2], 0.0, 1.0)
-		_text(Vector2(0, y), n[0], 20, col, HORIZONTAL_ALIGNMENT_CENTER, size.x)
+		var margin := (size.x - _font.get_string_size(n[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x) * 0.5
+		var beside := maxf(334.0 - margin, 0.0) if client.task != null else 0.0 # and not over what there is to do
+		_text(Vector2(beside, y), n[0], 20, col, HORIZONTAL_ALIGNMENT_CENTER, size.x)
 		y += 27.0
 	y = size.y - 98.0 - (50.0 if _line != null and _line.visible else 0.0) - _chat.size() * 20.0
 	for c: Array in _chat:
@@ -1026,6 +1030,9 @@ func _hint() -> Array:
 	var st := client.state
 	if not st.alive or client.paused or st.busy > 0.0 or st.down > 0.0:
 		return []
+	var aboard := client.car != null and not client.car.dead and client.my_car != null and client.my_car.last.hp >= 25
+	if aboard and client.task != null and client.task.key != "": # before one jumps out
+		return ["take", client.task.key]
 	var falls := _falling_hint()
 	if not falls.is_empty():
 		return falls
@@ -1036,7 +1043,7 @@ func _hint() -> Array:
 	var begins := _starting_hint()
 	if not begins.is_empty():
 		return begins
-	if client.task == null and not shop_open() and (st.car == 0 or client.at_wheel()):
+	if not client.occupied() and not shop_open() and (st.car == 0 or client.at_wheel()):
 		var desk := Desks.near(client.plan, st.pos if client.car == null else client.car.pos, client.car)
 		if desk != null:
 			return _desk_hint(desk)
@@ -1051,12 +1058,11 @@ func _hint() -> Array:
 		return []
 	if not st.grounded and client.plan.ladder_at(st.pos) >= 0:
 		return ["climb", "climb the ladder"]
-	if client.has_job or client.task != null:
-		pass
-	else:
-		for d: Dictionary in client.drops.values():
-			if d.pos.distance_to(st.pos) < 4.0:
-				return ["take", "take the cargo, %s" % Money.text(d.pay)]
+	if not client.has_job and not client.occupied():
+		if client.task == null:
+			for d: Dictionary in client.drops.values():
+				if d.pos.distance_to(st.pos) < 4.0:
+					return ["take", "take the cargo, %s" % Money.text(d.pay)]
 		var store := shop_near()
 		if store >= 0 and not shop_open():
 			return ["take", Stores.HINTS[store]]
@@ -1073,7 +1079,7 @@ func _hint() -> Array:
 	var best: Remote = null
 	var least := CarMotor.GET_IN
 	for r: Remote in client.remotes.values():
-		if r.kind == Protocol.CAR and r.last != null:
+		if r.kind == Protocol.CAR and r.last != null and not r.armored():
 			var off := CarMotor.off_from(r.cs, st.pos)
 			if off < least:
 				least = off

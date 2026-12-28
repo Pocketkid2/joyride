@@ -15,6 +15,8 @@ clock, lose the police, and be on the shore when the tide leaves something worth
 ![Trying on clothes](docs/pictures/clothes.jpg)
 ![In a cell of the police station](docs/pictures/cell.jpg)
 ![A garage, for a car you keep](docs/pictures/garage.jpg)
+![The armored truck](docs/pictures/truck.jpg)
+![Mountain rescue](docs/pictures/rescue.jpg)
 ![The weapon wheel](docs/pictures/wheel.jpg)
 
 The map is 10 by 10 km, two thirds of it land: a city with towers, a harbour, old
@@ -228,13 +230,44 @@ down, and switches rumble and aim help off. Aim help is only there for controlle
 
 ## Things to do
 
-The map shows where races and skydives begin, and the **Jobs** page of the menu has all of
+The map shows where missions, heists, races and skydives begin, and the **Jobs** page of the menu has all of
 them, with what they pay, your medals and the best on this server. *Show me the way* puts a
 waypoint on one. Go there and press E, or B on the controller.
 
 ![A race down the canal](docs/pictures/race.jpg)
 ![Skydiving onto the beach](docs/pictures/skydive.jpg)
 ![Everything there is to do](docs/pictures/jobs.jpg)
+
+**Missions** take one to four players. In all of them, and in heists too, you can stop at a
+store or a garage on the way, and everybody in the crew is paid in full.
+
+- **Getaway Driver.** Two people rob a store, and you wait outside with room for both. They come
+  running, and so do the police. Lose them and bring your passengers home: $500 for each.
+- **Special Order.** Somebody wants one certain car, parked somewhere in a circle on the map. It
+  has an alarm. Up to $1,600, less for every dent and every broken window.
+- **Night Drop.** Three boats wait out at sea, and you fly each of them a package. Stay below
+  500 feet, or below 250 by day, and leave the lights off, or the coast guard sees you. Push the
+  package out a little early: it comes down on a parachute. $400 each, and $150 more right
+  beside the boat.
+- **Mountain Rescue.** Hikers are hurt where no road leads. Land the helicopter close to them,
+  and next to a hospital, before nine minutes are over. $350 for everybody you save.
+
+**Heists** pay more, to each of you. Whoever has the money when they die drops it, and any of you
+can pick it up again; whoever is arrested with it has lost it for all. Nobody takes it off your
+hands while the police are after you.
+
+- **Armored Truck.** It drives from store to store with the rest of the traffic, and its stops
+  are on your map. Block its way or catch it while a guard walks to the door. Once attacked, it
+  makes a run for the police. Two guards shoot back, it takes a lot to stop it, and the doors at
+  the back take eight seconds to open. $2,500 each.
+- **Night Flight.** Take the cargo jet at the airport. No strip out there is long enough to land
+  it, so push the cargo out over the fields and jump after it. A car waits there. At night
+  fewer police come than by day. $4,000 each.
+- **Bank Tower.** The vault is under the roof. Get onto it by parachute or helicopter, see to the
+  guards, drill it open, jump off with the money and get away in the boat by the channel. $5,000
+  each.
+
+**On your own or against others:**
 
 - **Races.** Five by car, two by boat and three by plane or helicopter, from gate to gate. Alone you race
   the clock for bronze, silver and gold. Whoever stands in the ring when you begin races

@@ -97,7 +97,8 @@ var role := 0
 var look := 0
 var model := 0
 var paint := 0
-var tide := false
+var goods := 0 ## what a crate looks like, see Crate
+var chute: MeshInstance3D ## over one that comes down from a plane
 var last: Sample ## the newest there is
 
 # --- as it is drawn now
@@ -210,11 +211,11 @@ func read_fixed(r: StreamPeerBuffer, p_kind: int) -> void:
 			paint = r.get_u16()
 			cs.model = model
 			var who := r.get_u16()
-			var driver := Outfit.of(Person.WALKER, who)
+			var driver := Outfit.of(Person.WALKER if not armored() else Person.GUARD, who)
 			wears = driver.coat_colour() if model != CarDB.POLICE else Outfit.UNIFORM_BLUE
 			skin = Outfit.SKINS[driver.skin]
 		_:
-			tide = r.get_u8() == 1
+			goods = r.get_u8()
 
 
 func push(s: Sample) -> void:
@@ -318,14 +319,25 @@ func make_node(parent: Node3D) -> void:
 			node.scale = Vector3.ONE * _tall
 		Protocol.CAR:
 			var craft := CarDB.is_craft(model)
-			node.mesh = CarKit.near(model) if not craft else AirKit.near(model) if AirDB.is_air(model) else CraftKit.near(model)
-			node.set_instance_shader_parameter("paint", CarDB.PAINTS[paint % CarDB.PAINTS.size()] if not craft else CraftDB.paint(model, paint))
+			node.mesh = _of_car(false) if not craft else AirKit.near(model) if AirDB.is_air(model) else CraftKit.near(model)
+			node.set_instance_shader_parameter("paint", CarKit.STEEL if armored() else CarDB.PAINTS[paint % CarDB.PAINTS.size()] if not craft else CraftDB.paint(model, paint))
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		_:
-			node.mesh = Looks.crate()
-			if tide:
+			node.mesh = LootKit.of(goods)
+			if goods == Crate.TIDE:
 				node.scale = Vector3.ONE * 1.5
 	parent.add_child(node)
+
+
+## Whether it is the truck that carries money.
+func armored() -> bool:
+	return kind == Protocol.CAR and model == CarDB.BARROW and paint >= ArmoredTruck.PAINT
+
+
+func _of_car(from_afar: bool) -> ArrayMesh:
+	if armored():
+		return CarKit.armored(from_afar, folk != 0)
+	return CarKit.far(model) if from_afar else CarKit.near(model, folk != 0)
 
 
 ## Other clothes, or another haircut.
@@ -349,6 +361,9 @@ func free_node() -> void:
 	if canopy != null:
 		canopy.queue_free()
 		canopy = null
+	if chute != null:
+		chute.queue_free()
+		chute = null
 	if node != null:
 		node.queue_free()
 		node = null
@@ -392,7 +407,37 @@ func draw(plan: Island, delta: float, from: Vector3) -> void:
 			else:
 				_draw_car(plan, delta, from)
 		_:
-			node.position = last.pos
+			_draw_crate(delta)
+
+
+## It lies there. Or it comes down under a parachute, which falls in once it has landed.
+func _draw_crate(delta: float) -> void:
+	node.position = pos
+	if goods != Crate.PALLET and goods != Crate.PARCEL:
+		return
+	_falls = lerpf(_falls, (_fell_y - pos.y) / maxf(delta, 0.001) if _fell_y != INF else 0.0, 0.25)
+	_fell_y = pos.y
+	if _falls > 2.0:
+		_rises = 0.0
+		opens = clampf(maxf(opens, 0.0) + delta / 0.9, 0.0, 1.0)
+	elif chute != null:
+		_rises += delta
+	if opens > 0.0 and chute == null and _rises == 0.0:
+		chute = MeshInstance3D.new()
+		chute.mesh = LootKit.chute()
+		node.get_parent().add_child(chute)
+	if chute == null:
+		return
+	var size := LootKit.chute_size(goods)
+	var lies := smoothstep(0.0, 2.2, _rises)
+	var swings := sin(Time.get_ticks_msec() * 0.0011 + eid) * 0.07 * (1.0 - lies)
+	var tips := Basis(Vector3.BACK, swings) * Basis(Vector3.RIGHT, 1.35 * lies)
+	var wide := lerpf(0.15, 1.0, opens) * size
+	chute.transform = Transform3D(tips.scaled_local(Vector3(wide, size * lerpf(1.0, 0.3, lies), wide)), pos + Vector3(0, 0.5, 0) + tips * Vector3(0, LootKit.CHUTE_HIGH * size, 0) * lerpf(1.0, 0.7, lies) + Vector3(0, lies * 0.4, 0))
+	chute.set_instance_shader_parameter("flaps", 1.0 + 2.0 * (1.0 - opens))
+	if _rises > 7.0:
+		chute.queue_free()
+		chute = null
 
 
 ## What has knocked them over, dead or alive.
@@ -797,7 +842,7 @@ func _draw_car(plan: Island, delta: float, from: Vector3) -> void:
 	var off := pos.distance_to(from)
 	if _plain != (off > CarKit.FAR_FROM * (0.9 if _plain else 1.0)):
 		_plain = not _plain
-		node.mesh = CarKit.far(model) if _plain else CarKit.near(model, folk != 0)
+		node.mesh = _of_car(_plain)
 	if lies:
 		_want = Basis(rot)
 	elif not _stood or off < FAR_OFF or (_frame + eid) % 4 == 0:
@@ -952,7 +997,7 @@ func seat(players: Array) -> void:
 			_left = Time.get_ticks_msec()
 		still = 0
 		if node != null and not _plain:
-			node.mesh = CarKit.near(model, folk != 0)
+			node.mesh = _of_car(false)
 
 
 func _seat(players: Array) -> void:

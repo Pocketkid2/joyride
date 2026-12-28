@@ -548,7 +548,7 @@ func _needs_both() -> void:
 
 
 func _take_or_shop() -> void:
-	if hud.shop_open() or hud.shop_near() >= 0 and hud.shop_near() not in Stores.DESKS and not has_job and task == null:
+	if hud.shop_open() or hud.shop_near() >= 0 and hud.shop_near() not in Stores.DESKS and not has_job and not occupied() and (task == null or task.key == ""):
 		hud.toggle_shop()
 	else:
 		_presses |= InputCmd.TAKE
@@ -823,6 +823,11 @@ func _process(delta: float) -> void:
 		by = Guide.SEA
 	if guide.follow(state.pos, car.yaw if car != null else INF, bound, bound_for, delta, by):
 		sfx.flat("good", -8.0)
+
+
+## Whether I am at something that leaves no time for stores and garages.
+func occupied() -> bool:
+	return task != null and not task.free
 
 
 ## Where what I am at leads. A task goes before cargo.

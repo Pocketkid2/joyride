@@ -103,6 +103,14 @@ static func of(role: int, look: int, chosen := 0) -> Outfit:
 		o.legs = work[3]
 		o.hat = work[4]
 		o.hat_tint = work[1]
+	if role == Person.GUARD:
+		o.above = SHIRT
+		o.coat = 5
+		o.below = TROUSERS
+		o.legs = 2
+		o.hat = CAP
+		o.hat_tint = 5
+		o.shoes = 0
 	if chosen != 0 and role != Person.OFFICER:
 		o._choose(chosen)
 	return o

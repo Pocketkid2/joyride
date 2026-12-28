@@ -39,6 +39,7 @@ const SPOKES: Array[int] = [5, 10, 6, 5, 6, 8, 5, 7, 5, 4, 8, 6, 6, 9, 6, 12]
 static var _near: Array[ArrayMesh] = []
 static var _manned: Array[ArrayMesh] = [] ## the same with people on all seats
 static var _far: Array[ArrayMesh] = []
+static var _armored: Array[ArrayMesh] = [] ## the truck that carries money: near by, with people in it, and from afar
 static var _lamp_places := PackedVector3Array()
 static var _toys: Array[Array] = [] ## for each model: corners, normals, colours, parts, triangles
 
@@ -46,6 +47,7 @@ static var _toys: Array[Array] = [] ## for each model: corners, normals, colours
 static func forget() -> void:
 	_near.clear()
 	_manned.clear()
+	_armored.clear()
 	_far.clear()
 
 
@@ -66,6 +68,28 @@ static func near(m: int, manned := false) -> ArrayMesh:
 				mesh.surface_set_material(1, Looks.material("glass"))
 				(_manned if people else _near).append(mesh)
 	return _manned[m] if manned else _near[m]
+
+
+## The truck that goes from store to store for the money.
+static func armored(from_afar: bool, manned: bool) -> ArrayMesh:
+	if _armored.is_empty():
+		var kit := CarKit.new()
+		kit._plated = true
+		kit._build(CarDB.BARROW, false)
+		var panes := kit.g.arrays()
+		panes[Mesh.ARRAY_CUSTOM0] = kit._hung
+		for people: bool in [false, true]:
+			if people:
+				for seat in 2:
+					kit._passenger(seat, CarDB.BARROW)
+			var mesh := MeshKit.to_mesh(kit.k.arrays(), Looks.material("car"))
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, panes, [], {}, Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+			mesh.surface_set_material(1, Looks.material("glass"))
+			_armored.append(mesh)
+		kit = CarKit.new()
+		kit._plated = true
+		_armored.append(MeshKit.to_mesh(kit._build(CarDB.BARROW, true), Looks.material("car")))
+	return _armored[2 if from_afar else int(manned)]
 
 
 static func far(m: int) -> ArrayMesh:
@@ -135,6 +159,7 @@ func _toy(m: int) -> void:
 
 var k := MeshKit.new()
 var g := MeshKit.new() ## the windows of the near shape
+var _plated := false ## a Barrow made of steel
 var _long := 0.0
 var _wide := 0.0
 var _high := 0.0
@@ -1029,6 +1054,8 @@ func _extras(m: int, plain: bool) -> void:
 					_pair(Vector3(_wide * 1.006, 0.68 + q * 0.07, _z(t + (0.0175 if q == 1 else 0.0))), Vector3(0.004, 0.035, _long * 0.00875), _black)
 			if not plain:
 				k.at_box(Vector3(0, _high + 0.1, _z(0.55) - 0.122), Vector3(0.24, 0.045, 0.004), _black)
+		CarDB.BARROW when _plated:
+			_steel(plain)
 		CarDB.BARROW: # the box
 			var z0 := _z(0.285)
 			var z1 := _z(0.99)
@@ -1087,6 +1114,58 @@ func _extras(m: int, plain: bool) -> void:
 					k.at_box(Vector3(-0.45 + i * 0.3, _high + 0.07, _z(0.37) - 0.065), Vector3(0.08, 0.055, 0.006), MeshKit.hex("efeadb"))
 				_is(FIXED)
 				k.at_box(Vector3(0, BUMP[m], _z(0.0) - 0.1), Vector3(_wide * 0.5, 0.07, 0.07), _dark)
+
+
+const STEEL := Color("a9b0b0")
+
+## A box of plates with rivets along their edges, slits to shoot from, a door for whoever
+## fetches the money and two at the back.
+func _steel(plain: bool) -> void:
+	var z0 := _z(0.285)
+	var z1 := _z(0.99)
+	var mid := (z0 + z1) * 0.5
+	var long := (z1 - z0) * 0.5
+	var high := _high - 0.12
+	_is(PAINT)
+	k.at_box(Vector3(0, (0.95 + high) * 0.5, mid), Vector3(_wide, (high - 0.95) * 0.5, long), Color.WHITE)
+	k.at_box(Vector3(0, high + 0.05, mid), Vector3(_wide * 0.97, 0.05, long * 0.99), Color.WHITE, Vector2(0.93, 0.97))
+	_is(FIXED)
+	var blue := MeshKit.hex("1d3354")
+	var gold := MeshKit.hex("c79a35")
+	_pair(Vector3(_wide * 1.004, 1.5, mid), Vector3(0.006, 0.17, long), blue)
+	_pair(Vector3(_wide * 1.006, 1.7, mid), Vector3(0.006, 0.022, long), gold)
+	_pair(Vector3(_wide * 1.006, 1.3, mid), Vector3(0.006, 0.022, long), gold)
+	if plain:
+		return
+	var edge := MeshKit.hex("7d8686")
+	for y: float in [0.99, high - 0.04]:
+		_pair(Vector3(_wide * 1.004, y, mid), Vector3(0.014, 0.04, long), edge)
+	for z: float in [z0 + 0.03, lerpf(z0, z1, 0.38), lerpf(z0, z1, 0.7), z1 - 0.03]:
+		_pair(Vector3(_wide * 1.004, (0.95 + high) * 0.5, z), Vector3(0.012, (high - 0.95) * 0.5, 0.035), edge)
+		for i in 9: # rivets
+			_pair(Vector3(_wide + 0.02, 1.04 + i * (high - 1.12) / 8.0, z), Vector3(0.007, 0.011, 0.011), MeshKit.hex("5e6767"))
+	for z: float in [lerpf(z0, z1, 0.2), lerpf(z0, z1, 0.86)]: # a small window, and the hole below it
+		_pair(Vector3(_wide + 0.008, 2.06, z), Vector3(0.012, 0.11, 0.2), _black)
+		_pair(Vector3(_wide + 0.016, 2.06, z), Vector3(0.01, 0.08, 0.17), _glass)
+		_pair(Vector3(_wide + 0.02, 1.86, z), Vector3(0.012, 0.045, 0.045), _dark)
+	var door := lerpf(z0, z1, 0.54) # the door at its side
+	_pair(Vector3(_wide + 0.004, 1.62, door), Vector3(0.012, 0.66, 0.36), edge)
+	_pair(Vector3(_wide + 0.01, 1.62, door), Vector3(0.012, 0.62, 0.325), MeshKit.hex("99a1a1"))
+	_pair(Vector3(_wide + 0.03, 1.45, door + 0.22), Vector3(0.018, 0.09, 0.018), _black)
+	_pair(Vector3(_wide + 0.05, 0.62, door), Vector3(0.1, 0.02, 0.32), _black) # a step
+	# The back.
+	_pair(Vector3(_wide * 0.45, 1.66, z1 + 0.006), Vector3(_wide * 0.41, 0.66, 0.014), MeshKit.hex("99a1a1"))
+	k.at_box(Vector3(0, 1.66, z1 + 0.012), Vector3(0.02, 0.68, 0.016), edge)
+	_pair(Vector3(0.1, 1.55, z1 + 0.035), Vector3(0.018, 0.34, 0.018), _black)
+	_pair(Vector3(_wide * 0.45, 2.02, z1 + 0.018), Vector3(0.17, 0.08, 0.012), _glass)
+	k.at_box(Vector3(0, BUMP[CarDB.BARROW] - 0.02, z1 + 0.12), Vector3(_wide * 0.9, 0.06, 0.16), _dark)
+	# On its roof: a lamp at each corner, and vents.
+	for s: float in [-1.0, 1.0]:
+		k.at_box(Vector3(s * _wide * 0.72, high + 0.13, z0 + 0.12), Vector3(0.07, 0.045, 0.045), MeshKit.hex("d98a2b"))
+		k.at_box(Vector3(s * _wide * 0.72, high + 0.13, z1 - 0.12), Vector3(0.07, 0.045, 0.045), MeshKit.hex("b3322a"))
+	k.column(Transform3D(Basis.IDENTITY, Vector3(0, high + 0.1, mid)), 0.2, 0.17, 0.1, 10, edge)
+	# Bars before the windshield, and a heavy bumper.
+	k.at_box(Vector3(0, BUMP[CarDB.BARROW] + 0.02, _z(0.0) - 0.1), Vector3(_wide * 0.96, 0.13, 0.07), _dark)
 
 
 ## Where the headlamps are, the one on the right.
