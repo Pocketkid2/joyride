@@ -6,7 +6,7 @@ extends RefCounted
 ## all drawn is in BodyKit and Looks.
 
 enum { MAN, WOMAN }
-enum { JACKET, TEE, SHIRT, HOODIE, SUIT, UNIFORM, VEST } ## above
+enum { JACKET, TEE, SHIRT, HOODIE, SUIT, UNIFORM, VEST, APRON } ## above; the last is worn over a T-shirt, at work
 enum { TROUSERS, SHORTS } ## below
 enum { SHORT, SHAVED, LONG, TAIL, BUN, CURLS, AFRO, MOHAWK, BOB, BALD } ## hair
 enum { NO_HAT, CAP, BEANIE, PEAKED }
@@ -29,6 +29,17 @@ const PEOPLE: Array[Array] = [
 	[WOMAN, 0.05, UNIFORM, TROUSERS, SHORT, false, PEAKED],
 ]
 const OFFICERS := 2 ## the last ones
+
+## What a store has its clerks wear: above, its colour, below, its colour, and a hat of
+## the colour of the shirt or none.
+const AT_WORK := {
+	Rooms.GUNS: [SHIRT, 3, TROUSERS, 7, CAP],
+	Rooms.DINER: [APRON, 7, TROUSERS, 2, NO_HAT],
+	Rooms.BURGERS: [TEE, 0, TROUSERS, 2, CAP],
+	Rooms.PETROL: [TEE, 12, TROUSERS, 3, CAP],
+	Rooms.CLOTHES: [SUIT, 1, TROUSERS, 3, NO_HAT],
+	Rooms.HAIR: [APRON, 10, TROUSERS, 2, NO_HAT],
+}
 
 const SKINS: Array[Color] = [Color("f1c9a5"), Color("d9a47c"), Color("b5784f"), Color("8a5636"), Color("5b3823"), Color("e6b790")]
 const UNIFORM_BLUE := Color("263450")
@@ -82,6 +93,14 @@ static func of(role: int, look: int, chosen := 0) -> Outfit:
 	o.coat = (h >> 8) % (PASSERS_SUITS if o.above == SUIT else PASSERS_CLOTH)
 	o.hat_tint = (h >> 6) % PASSERS_HATS
 	o.hair_tint = (h >> 4) % PASSERS_HAIR
+	if role == Person.CLERK:
+		var work: Array = AT_WORK[store_of(look)]
+		o.above = work[0]
+		o.coat = work[1]
+		o.below = work[2]
+		o.legs = work[3]
+		o.hat = work[4]
+		o.hat_tint = work[1]
 	if chosen != 0 and role != Person.OFFICER:
 		o._choose(chosen)
 	return o
@@ -100,6 +119,11 @@ static func like(row: int) -> Outfit:
 	o.hat = p[6]
 	o.shoes = row % SHOES.size() if o.above != UNIFORM and o.above != SUIT else 0
 	return o
+
+
+## The kind of store a clerk with this number works in.
+static func store_of(look: int) -> int:
+	return Stores.KINDS[(look & 7) % Stores.KINDS.size()]
 
 
 ## Which of PEOPLE somebody with this number is.

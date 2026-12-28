@@ -103,6 +103,7 @@ var tree_kind := PackedByteArray()
 
 # Places that matter to the rules.
 var tills := {} ## by the style of a building one can go into, see Rooms: where one pays, not from the file
+var posts := PackedVector3Array() ## for each room where whoever works there goes to and fro, from and to, and which way the customers are
 var clinics := PackedVector3Array()
 var stations := PackedVector3Array()
 var spots := PackedVector3Array() ## where cargo is left and wanted
@@ -187,6 +188,9 @@ func _furnish() -> void:
 		if not tills.has(style):
 			tills[style] = PackedVector3Array()
 		tills[style].append(in_room(r, Vector3(p.till.x, 0.0, p.till.y)))
+		posts.append(in_room(r, Vector3(p.clerk_from.x, 0.0, p.clerk_from.y)))
+		posts.append(in_room(r, Vector3(p.clerk_to.x, 0.0, p.clerk_to.y)))
+		posts.append(in_room(r, Vector3(p.clerk_way.x, 0.0, p.clerk_way.y)) - in_room(r, Vector3.ZERO))
 		room_panes.append(pane_ob.size())
 		for q in p.panes:
 			pane_ob.append(ob_x.size())

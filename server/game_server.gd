@@ -331,7 +331,7 @@ func _index() -> void:
 			if not _person_cells.has(c):
 				_person_cells[c] = []
 			_person_cells[c].append(e)
-			if who.role == Person.WALKER and who.st.alive:
+			if who.bystander() and who.st.alive:
 				continue
 		if not _blockers.has(c):
 			_blockers[c] = []
@@ -1165,11 +1165,11 @@ func hurt(who: Person, amount: float, by: ServerPlayer, from: Vector3) -> void:
 		transport.send(by.peer, w.data_array, true)
 		if who.role == Person.OFFICER:
 			police.report(by, 18.0 if dead else 6.0, who.pos, 100.0, 4)
-		elif who.role == Person.WALKER:
+		elif who.bystander():
 			police.report(by, 12.0 if dead else 2.0, who.pos, 50.0, 3)
 		elif dead:
 			police.report(by, 14.0, who.pos, 50.0, 2)
-	if who.role == Person.WALKER:
+	if who.bystander():
 		who.scared = 10.0
 		who.scare_from = from
 	if dead:
@@ -1667,7 +1667,7 @@ func _wear(p: ServerPlayer, what: int) -> void:
 
 func _buy(p: ServerPlayer, what: int) -> void:
 	var it := Stores.decode(what)
-	if it[0] < 0 or not p.body.st.alive or plan.store_at(p.body.pos, 6.0) != it[0]:
+	if it[0] < 0 or not p.body.st.alive or not crowd.serves(it[0], p.body.pos):
 		return
 	var g: Array = Stores.GOODS[it[0]][it[1]]
 	var st := p.body.st

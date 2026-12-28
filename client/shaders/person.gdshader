@@ -396,10 +396,23 @@ void fragment() {
 				col = mix(col, col * 0.6, ink(x - 0.0016, soft) * step(spot.y, 1.17) * near);
 			} else if (garb == 6) { // a wide neck
 				col = mix(col, col * 0.7, ink(abs(length(vec2(x, spot.y - 1.505)) - 0.098) - 0.003, soft) * 0.8);
+			} else if (garb == 7) { // a T-shirt; the apron comes below
+				col = mix(col, col * 0.7, ink(abs(length(vec2(x, spot.y - 1.515)) - 0.075) - 0.003, soft) * 0.8);
 			} else { // a uniform: buttons, a dark tie, pockets
 				col = mix(col, vec3(0.02, 0.025, 0.04), ink(x - 0.013 - (1.46 - spot.y) * 0.03, soft) * step(1.14, spot.y));
 				col = mix(col, col * 0.65, near * ink(abs(max(abs(x - 0.078) - 0.036, abs(spot.y - 1.29) - 0.042)) - 0.0016, soft));
 			}
+		}
+		if (garb == 7 && limb == 0) { // white over whatever is dark, and the other way round
+			vec3 apron = dot(coat, vec3(0.33)) > 0.6 ? vec3(0.085, 0.088, 0.10) : vec3(0.80, 0.79, 0.76);
+			float bib = ink(max(x - 0.108 - smoothstep(1.20, 1.04, spot.y) * 0.07, spot.y - 1.33), soft) * step(spot.z, -0.02);
+			bib = max(bib, ink(max(abs(x - 0.092 + max(spot.y - 1.33, 0.0) * 0.22) - 0.011, 1.32 - spot.y), soft));
+			bib = max(bib, ink(abs(spot.y - 1.045) - 0.012, soft));
+			if (kind.g > 0.2) {
+				bib = 1.0;
+				shade *= 1.0 - 0.35 * near * ink(abs(max(x - 0.085, abs(spot.y - 0.885) - 0.055)) - 0.0014, soft) * step(spot.z, -0.05);
+			}
+			col = mix(col, apron, bib);
 		}
 		if (garb == 5 && limb > 1) { // patches on the sleeves
 			col = mix(col, vec3(0.75, 0.62, 0.25), ink(max(abs(spot.z) - 0.028, abs(spot.y - 1.385) - 0.032), soft) * step(0.215, x));

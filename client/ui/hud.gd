@@ -154,9 +154,27 @@ func fitting() -> bool:
 	return fits != null and fits.visible
 
 
-## The kind of store one stands at the till of, or -1.
+## The kind of store one can buy something in where one stands, or -1: at the counter from
+## whoever stands behind it, or anywhere near where they fit clothes and cut hair.
 func shop_near() -> int:
-	return client.plan.store_at(client.state.pos, 4.0)
+	var at := client.state.pos
+	var kind := client.plan.store_at(at, 9.0)
+	if kind < 0 or kind not in Stores.AT_COUNTER:
+		return client.plan.store_at(at, 4.0)
+	var clerk := _clerk_near(at, Stores.REACH)
+	return Outfit.store_of(clerk.look) if clerk != null and clerk.serves() else -1
+
+
+## The nearest clerk within `reach`.
+func _clerk_near(at: Vector3, reach: float) -> Remote:
+	var best: Remote = null
+	for r: Remote in client.remotes.values():
+		if r.kind == Protocol.PERSON and r.role == Person.CLERK and r.last != null and r.alive():
+			var d := r.last.pos.distance_to(at)
+			if d < reach:
+				reach = d
+				best = r
+	return best
 
 
 func toggle_shop() -> void:
@@ -400,7 +418,10 @@ func _draw_face() -> void:
 	_draw_words(size, mid)
 	var hint := _hint()
 	if not hint.is_empty():
-		_draw_hint(Vector2(mid.x, size.y - 110), Pad.key(hint[0]), hint[1])
+		if hint[0] == "":
+			_text(Vector2(0, size.y - 110), hint[1], 18, UiKit.PAPER, HORIZONTAL_ALIGNMENT_CENTER, size.x)
+		else:
+			_draw_hint(Vector2(mid.x, size.y - 110), Pad.key(hint[0]), hint[1])
 	if not st.alive:
 		_text(Vector2(0, mid.y - 20), "Somebody fetches you from the hospital …", 28, UiKit.PAPER, HORIZONTAL_ALIGNMENT_CENTER, size.x)
 	if (Input.is_physical_key_pressed(KEY_Z) or Pad.down(JOY_BUTTON_DPAD_UP)) and not client.typing and not client.paused:
@@ -590,6 +611,12 @@ func _hint() -> Array:
 		var store := shop_near()
 		if store >= 0 and not shop_open():
 			return ["take", Stores.HINTS[store]]
+		if store < 0 and client.plan.store_at(st.pos, 2.0) in Stores.AT_COUNTER:
+			var clerk := _clerk_near(st.pos, 8.0)
+			if clerk == null:
+				return ["", "There is nobody behind the counter"]
+			elif not clerk.serves():
+				return ["", "They are too scared to sell anything"]
 	var best: Remote = null
 	var least := CarMotor.GET_IN
 	for r: Remote in client.remotes.values():

@@ -1729,6 +1729,14 @@ class Visit:
 		p.body.pos = at
 		wait(0.1)
 
+	## At the counter, and whoever works there has come over.
+	func at_till(kind: int, which := 0) -> void:
+		put(game.plan.tills[kind][which])
+		for k in 40:
+			if game.crowd.serves(kind, p.body.pos):
+				break
+			wait(0.25)
+
 
 func _server(police := false) -> GameServer:
 	var game := GameServer.new()
@@ -2245,7 +2253,7 @@ func test_stores() -> void:
 	v.put(_plan.spots[0])
 	v.game._buy(v.p, Stores.code(Rooms.GUNS, 5))
 	check(v.p.cash == 1000, "nothing is sold out in the street")
-	v.put(_plan.tills[Rooms.PETROL][0])
+	v.at_till(Rooms.PETROL)
 	v.game._buy(v.p, Stores.code(Rooms.GUNS, 5))
 	check(v.p.cash == 1000 and v.p.body.st.owned & (1 << WeaponDB.SMG) == 0, "nor guns at a gas station")
 	v.game._buy(v.p, Stores.code(Rooms.PETROL, 2))
@@ -2254,12 +2262,12 @@ func test_stores() -> void:
 	v.game._buy(v.p, Stores.code(Rooms.PETROL, 2))
 	var little := v.p.body.st.health
 	check(little > 20 and little < 60 and v.p.cash < 1000, "bandages help a little: %d" % little)
-	v.put(_plan.tills[Rooms.DINER][0])
+	v.at_till(Rooms.DINER)
 	v.game._buy(v.p, Stores.code(Rooms.DINER, 2))
 	check(v.p.body.st.health == ActorState.MAX_HEALTH, "a steak helps a lot")
 	v.p.cash = 1000
 	v.p.body.st.owned = 1
-	v.put(_plan.tills[Rooms.GUNS][0])
+	v.at_till(Rooms.GUNS)
 	v.game._buy(v.p, Stores.code(Rooms.GUNS, 0))
 	check(v.p.cash == 1000, "no ammunition for fists")
 	v.game._buy(v.p, Stores.code(Rooms.GUNS, 5))
@@ -2272,6 +2280,98 @@ func test_stores() -> void:
 	v.p.last_hurt = v.game.tick - 9 * GameServer.RATE
 	v.wait(15.0)
 	check(v.p.body.st.health == GameServer.HEALS_TO, "wounds heal by themselves, but only half: %d" % v.p.body.st.health)
+	_over(v)
+
+
+## In every store somebody stands behind the counter, with room to stand there, and near
+## enough to whoever pays.
+func test_every_store_has_a_clerk() -> void:
+	var odd := PackedStringArray()
+	var kinds := {}
+	for r in _plan.room_ob.size():
+		var style := _plan.ob_look[_plan.room_ob[r]] & 15
+		kinds[style] = kinds.get(style, 0) + 1
+		var a := _plan.posts[r * 3]
+		var b := _plan.posts[r * 3 + 1]
+		var out := _plan.posts[r * 3 + 2]
+		if a.distance_to(b) < 0.8 or a.distance_to(b) > 40.0:
+			odd.append("%s %d: %.1f m to go" % [Stores.NAMES[style], r, a.distance_to(b)])
+		for k in 9:
+			var at := a.lerp(b, k / 8.0)
+			if _plan.push_out(at.x, at.z, 0.3, at.y + 0.3, at.y + 1.7).distance_to(Vector2(at.x, at.z)) > 0.02:
+				odd.append("%s %d: no room to stand" % [Stores.NAMES[style], r])
+				break
+		var till := Vector3.INF
+		for q: Vector3 in _plan.tills[style]:
+			if q.distance_squared_to(a) < till.distance_squared_to(a):
+				till = q
+		var there := Geometry3D.get_closest_point_to_segment(till, a, b)
+		if style in Stores.AT_COUNTER and (there.distance_to(till) > Stores.REACH - 0.5 or (till - there).dot(out) < 1.0 or not _plan.clear(there + Vector3(0, 1.5, 0), till + Vector3(0, 1.5, 0))):
+			odd.append("%s %d: %.1f m from the till" % [Stores.NAMES[style], r, there.distance_to(till)])
+	check(odd.is_empty() and kinds.size() == Stores.KINDS.size(), "room behind every counter: %s %s" % [kinds, odd])
+
+	var v := _visit()
+	for kind: int in Stores.KINDS:
+		v.at_till(kind)
+		v.wait(0.3)
+		var room := _plan.room_at(v.p.body.pos)
+		var who: Person = v.game.crowd.clerks.get(room)
+		check(who != null and who.st.alive and who.role == Person.CLERK and Outfit.store_of(who.look) == kind, "somebody works in the %s" % Stores.NAMES[kind].to_lower())
+		if who == null:
+			continue
+		var told := Remote.new()
+		told.read_fixed(Protocol.reader(who.fixed), Protocol.PERSON)
+		var o := Outfit.of(told.role, told.look, told.chosen)
+		check(o.above == Outfit.AT_WORK[kind][0] and o.coat_colour() == Outfit.of(Person.CLERK, who.look).coat_colour(), "and wears what one wears there")
+		v.wait(3.0)
+		var d := v.p.body.pos - who.pos
+		check(absf(wrapf(atan2(-d.x, -d.z) - who.yaw, -PI, PI)) < 0.25, "and looks at the customer")
+	# One buys from them, and not from the other end of the store.
+	v.at_till(Rooms.PETROL)
+	var room := _plan.room_at(v.p.body.pos)
+	var clerk: Person = v.game.crowd.clerks[room]
+	v.p.cash = 100
+	v.p.body.st.health = 20
+	var till := v.p.body.pos
+	v.put(_plan.room_door(room)[0])
+	v.game._buy(v.p, Stores.code(Rooms.PETROL, 0))
+	check(v.p.cash == 100, "one has to go up to them, %.1f m is too far" % v.p.body.pos.distance_to(clerk.pos))
+	v.put(till)
+	v.wait(1.0)
+	v.game._buy(v.p, Stores.code(Rooms.PETROL, 0))
+	check(v.p.cash == 97, "at the counter they sell")
+	v.game.crowd.scare(v.p.body.pos, 45.0)
+	v.wait(0.1)
+	v.game._buy(v.p, Stores.code(Rooms.PETROL, 0))
+	var w := StreamPeerBuffer.new()
+	clerk.pack(w)
+	w.seek(0)
+	check(v.p.cash == 97 and Remote.Sample.read(w, 1).flags & Protocol.P_AIMS != 0, "frightened they have their hands up and sell nothing")
+	v.wait(11.5)
+	v.game._buy(v.p, Stores.code(Rooms.PETROL, 0))
+	check(v.p.cash == 94, "until they have calmed down")
+	# Thrown over the counter they come back behind it.
+	clerk.shove(v.game.tick, _plan.posts[room * 3 + 2] * 5.0 + Vector3(0, 4.0, 0), 0.3)
+	clerk.st.vel = clerk.shoved
+	CarMotor.fall_over(clerk.st)
+	var far := 0.0
+	for k in 60:
+		v.wait(0.2)
+		far = maxf(far, (clerk.pos - _plan.posts[room * 3]).dot(_plan.posts[room * 3 + 2]))
+	check((clerk.pos - _plan.posts[room * 3]).dot(_plan.posts[room * 3 + 2]) < 0.45 and clerk.st.alive, "thrown %.1f m they come back behind the counter" % far)
+	v.game.hurt(clerk, 500.0, v.p, v.p.body.pos)
+	v.game._buy(v.p, Stores.code(Rooms.PETROL, 0))
+	v.wait(17.0)
+	check(v.p.cash == 94 and not v.game.crowd.clerks.has(room), "nobody buys from the dead, and they do not lie there for ever")
+	v.game.tick += Crowd.HIRE_TICKS
+	v.wait(1.0)
+	check(not v.game.crowd.clerks.has(room), "nobody takes over while one looks on")
+	v.put(till + _plan.posts[room * 3 + 2] * 40.0)
+	v.wait(1.0)
+	check(v.game.crowd.clerks.has(room), "but soon there is somebody again")
+	v.put(Vector3(0, 60, -4000))
+	v.wait(1.5)
+	check(v.game.crowd.clerks.values().all(func(p: Person) -> bool: return p.pos.distance_to(v.p.body.pos) < 180.0), "and none where nobody is")
 	_over(v)
 
 

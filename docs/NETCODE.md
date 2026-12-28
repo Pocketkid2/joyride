@@ -73,7 +73,9 @@ fall by itself. Nobody waits for a body to come to rest: the server knows where 
 again.
 
 What somebody is and wears is sent once, when a client first hears of them. If a player buys
-other clothes, everybody is told their new number.
+other clothes, everybody is told their new number. The number of a clerk also says what kind
+of store they work in, and with that what they wear and sell. Afraid, with their hands up,
+they have the flag of somebody who aims.
 
 How a car lies is sent in 4 bytes. One in traffic stands as the road does, so for those
 the heading is enough and each client works out the rest.

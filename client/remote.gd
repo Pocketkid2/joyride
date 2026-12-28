@@ -218,6 +218,11 @@ func in_car() -> bool:
 	return kind == Protocol.PERSON and last != null and last.car != 0
 
 
+## Whether that is a clerk who sells something just now, and not one with their hands up.
+func serves() -> bool:
+	return kind == Protocol.PERSON and role == Person.CLERK and last != null and last.flags & Protocol.P_ALIVE and not last.down and last.flags & Protocol.P_AIMS == 0
+
+
 ## Whether this frame can do without it. Most cars stand parked: once one is drawn as it
 ## stands, it is only looked at again now and then, for the camera may have moved.
 func rests(frame: int) -> bool:
@@ -488,7 +493,9 @@ func _draw_person(plan: Island, delta: float, from: Vector3) -> void:
 	if up and (not moves.idle() or flies or _aloft > 0.0 or aims or holds):
 		var in_air := (flies or _aloft > 0.0) and dry
 		var stands := 1.0 - smoothstep(0.3, 1.6, _pace)
-		moves.on_foot(delta, stands, aims and not holds, in_air)
+		moves.on_foot(delta, stands, aims and not holds and role != Person.CLERK, in_air)
+		if role == Person.CLERK:
+			moves.surrender(delta, aims)
 		if holds:
 			if eid != 0:
 				_guess_loading(delta)

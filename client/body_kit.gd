@@ -294,8 +294,8 @@ static func _ease(from: float, to: float, x: float) -> float:
 
 func _trunk(stout: float, wears: int) -> void:
 	var rows := _rows(_WOMAN if _woman else _MAN)
-	var hem: float = {Outfit.TEE: 0.93, Outfit.VEST: 0.93, Outfit.JACKET: 0.905, Outfit.SHIRT: 0.92, Outfit.HOODIE: 0.92, Outfit.SUIT: 0.84, Outfit.UNIFORM: 0.97}[wears]
-	var loose: float = {Outfit.TEE: 0.004, Outfit.VEST: 0.002, Outfit.JACKET: 0.012, Outfit.SHIRT: 0.004, Outfit.HOODIE: 0.014, Outfit.SUIT: 0.010, Outfit.UNIFORM: 0.0}[wears]
+	var hem: float = {Outfit.TEE: 0.93, Outfit.VEST: 0.93, Outfit.JACKET: 0.905, Outfit.SHIRT: 0.92, Outfit.HOODIE: 0.92, Outfit.SUIT: 0.84, Outfit.UNIFORM: 0.97, Outfit.APRON: 0.93}[wears]
+	var loose: float = {Outfit.TEE: 0.004, Outfit.VEST: 0.002, Outfit.JACKET: 0.012, Outfit.SHIRT: 0.004, Outfit.HOODIE: 0.014, Outfit.SUIT: 0.010, Outfit.UNIFORM: 0.0, Outfit.APRON: 0.004}[wears]
 	var rings: Array[PackedVector3Array] = []
 	var tone := Color(wears / 8.0, 0, 0, 1)
 	var first := true
@@ -323,6 +323,18 @@ func _trunk(stout: float, wears: int) -> void:
 		_skin([_ring(1.474, 0.112 * thin, 0.064, 0.078), _ring(1.488, 0.094 * thin, 0.076 * thin, 0.083), _ring(1.508, 0.080 * thin, 0.074 * thin, 0.080), _ring(1.528, 0.071 * thin, 0.068, 0.075), _ring(1.522, 0.062 * thin, 0.058, 0.066), _ring(1.48, 0.06, 0.055, 0.06)], TORSO, Looks.COAT, Color(wears / 8.0, 1, 0, 1))
 	elif wears == Outfit.HOODIE: # the hood lies on the shoulders
 		_skin([_ring(1.415, 0.05, 0.03, 0.045, Vector2(0, 0.10)), _ring(1.44, 0.10, 0.055, 0.075, Vector2(0, 0.075)), _ring(1.48, 0.112, 0.095, 0.092, Vector2(0, 0.045)), _ring(1.515, 0.096, 0.082, 0.085, Vector2(0, 0.035)), _ring(1.52, 0.075, 0.06, 0.06, Vector2(0, 0.02)), _ring(1.48, 0.06, 0.05, 0.05, Vector2(0, 0.01))], TORSO, Looks.COAT, Color(wears / 8.0, 1, 0, 1))
+	if wears == Outfit.APRON and not _hidden: # the bib is painted on, and the rest hangs in front of the legs
+		rings = []
+		var many := 9 if _fine else 5
+		for q: Vector3 in [Vector3(1.02, 0.168, 0.118), Vector3(0.96, 0.184, 0.124), Vector3(0.86, 0.194, 0.130), Vector3(0.70, 0.199, 0.139)]:
+			var ring := PackedVector3Array()
+			for face in 2:
+				for m in many:
+					var a := PI + PI * (m if face == 0 else many - 1 - m) / (many - 1.0)
+					var bell := stout * exp(-pow((q.x - 1.06) / 0.16, 2.0))
+					ring.append(Vector3(signf(cos(a)) * pow(absf(cos(a)), 0.8) * (q.y + bell * 0.04 - face * 0.006), q.x, -pow(absf(sin(a)), 0.6) * (q.z + bell * 0.09 - face * 0.006) - 0.012))
+			rings.append(ring)
+		_skin(rings, TORSO, Looks.COAT, Color(wears / 8.0, 0.25, 0, 1))
 	if wears == Outfit.UNIFORM:
 		var black := Color("15161a")
 		_skin([_wide(0.965, Vector4(0, 0.170, 0.108, 0.125), stout, 0.004), _wide(0.968, Vector4(0, 0.176, 0.114, 0.131), stout, 0.004), _wide(1.008, Vector4(0, 0.172, 0.114, 0.124), stout, 0.004), _wide(1.012, Vector4(0, 0.166, 0.108, 0.118), stout, 0.004)], TORSO, Looks.OTHER, black)
@@ -408,9 +420,9 @@ func _arms(wears: int) -> void:
 	for s: float in [-1.0, 1.0]:
 		var limb := ARM_L if s < 0.0 else ARM_R
 		var x := s * (SHOULDER.x - narrow)
-		var short := wears == Outfit.TEE or wears == Outfit.VEST
-		var ends := 1.32 if wears == Outfit.TEE else 1.38 # how far down the sleeve goes
-		var loose: float = {Outfit.TEE: 0.002, Outfit.VEST: 0.0, Outfit.JACKET: 0.006, Outfit.SHIRT: 0.0, Outfit.HOODIE: 0.007, Outfit.SUIT: 0.004, Outfit.UNIFORM: 0.0}[wears]
+		var short := wears in [Outfit.TEE, Outfit.VEST, Outfit.APRON]
+		var ends := 1.32 if wears != Outfit.VEST else 1.38 # how far down the sleeve goes
+		var loose: float = {Outfit.TEE: 0.002, Outfit.VEST: 0.0, Outfit.JACKET: 0.006, Outfit.SHIRT: 0.0, Outfit.HOODIE: 0.007, Outfit.SUIT: 0.004, Outfit.UNIFORM: 0.0, Outfit.APRON: 0.002}[wears]
 		# Narrow shoulders, but the hands are where everybody has them: so they fit what is held.
 		var place := func(y: float) -> Vector2: return Vector2(x + s * narrow * (1.0 - _ease(1.12, 1.40, y)), 0.0)
 		var rings: Array[PackedVector3Array] = []
@@ -426,7 +438,7 @@ func _arms(wears: int) -> void:
 		if short:
 			var arm: Array[PackedVector3Array] = []
 			var bend := PackedFloat32Array()
-			if wears == Outfit.TEE:
+			if wears != Outfit.VEST:
 				rings.append(_ring(1.265, 0.056 * slim, 0.059 * slim, 0.060 * slim, place.call(1.265), _limb))
 				rings.append(_ring(1.262, 0.040 * slim, 0.042 * slim, 0.043 * slim, place.call(1.262), _limb))
 				lower.append(0.0)

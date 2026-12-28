@@ -1,16 +1,23 @@
 class_name Crowd
 extends RefCounted
 ## People on the pavements. They walk from corner to corner, cross when the light
-## lets them, run from trouble, and tell the police what they have seen.
+## lets them, run from trouble, and tell the police what they have seen. And whoever works
+## in a store stands behind its counter.
 
 const PER_PLAYER := 28
 const MOST := 300
 const LIE_TICKS := 15 * 60
 const HURRY := 5.4 ## m/s, running away
+const AT_WORK := 1.2 ## m/s, along the counter
+const AT_ONCE := 2.4 ## and if there is a customer
+const NOTICES := 14.0 ## metres from which on a customer has a clerk's eye
+const HIRE_TICKS := 60 * 60 ## until somebody else takes over from one who died
 
 var game: GameServer
 var graph: RoadGraph
 var walkers: Array[Person] = []
+var clerks := {} ## room -> who works there
+var _vacant := {} ## room -> the tick from which on somebody else will
 var _rng := RandomNumberGenerator.new()
 var _phases := PackedInt32Array()
 
@@ -35,7 +42,119 @@ func step(dt: float) -> void:
 	for k in range(walkers.size() - 1, -1, -1):
 		if walkers[k].gone:
 			walkers.remove_at(k)
+	for r: int in clerks.keys():
+		var p: Person = clerks[r]
+		if p.gone:
+			clerks.erase(r)
+		elif p.st.down > 0.0:
+			game.tumble(p, dt)
+		elif p.st.alive:
+			_tend(p, dt)
 
+
+# ------------------------------------------------------------ behind the counter
+
+## A clerk goes along the counter to where a customer is and looks at them. With nobody
+## there they find something to do, and when they are afraid they put their hands up.
+func _tend(p: Person, dt: float) -> void:
+	p.scared = maxf(p.scared - dt, 0.0)
+	p.st.held = InputCmd.AIM if p.scared > 0.0 else 0
+	var along := p.b - p.a
+	var long := along.length()
+	along /= long
+	var on := clampf((p.st.pos - p.a).dot(along), 0.0, long)
+	var place := p.a + along * on
+	if place.distance_squared_to(p.st.pos) > 0.16: # something has thrown them over it, or beside
+		var cmd := InputCmd.new()
+		cmd.yaw = atan2(p.st.pos.x - place.x, p.st.pos.z - place.z)
+		cmd.move_y = 60
+		cmd.buttons = InputCmd.JUMP
+		cmd.quantize()
+		FootMotor.step(p.st, cmd, game.plan, dt)
+		p.pos = p.st.pos
+		p.yaw = p.st.yaw
+		return
+	var who := _customer(p)
+	var looks := p.faces
+	if who != null:
+		var d := who.pos - p.st.pos
+		looks = atan2(-d.x, -d.z)
+		p.s = clampf((who.pos - p.a).dot(along), 0.0, long)
+		p.idle = _rng.randf_range(3.0, 6.0)
+	else:
+		p.idle -= dt
+		if p.idle <= 0.0:
+			p.idle = _rng.randf_range(6.0, 20.0)
+			p.s = _rng.randf() * long
+	if p.scared > 0.0:
+		p.s = on
+	var to := on if absf(p.s - on) < 0.25 and p.st.vel == Vector3.ZERO else move_toward(on, p.s, (AT_WORK if who == null else AT_ONCE) * dt)
+	p.st.vel = along * (to - on) / dt
+	if who == null and to != on:
+		looks = atan2(-p.st.vel.x, -p.st.vel.z)
+	p.st.pos = p.a + along * to
+	p.st.yaw = rotate_toward(p.st.yaw, looks, 5.0 * dt)
+	p.pos = p.st.pos
+	p.yaw = p.st.yaw
+
+
+## The nearest player in the store.
+func _customer(p: Person) -> Person:
+	var best: Person = null
+	var least := NOTICES
+	for pl: ServerPlayer in game.players.values():
+		var d := pl.body.pos.distance_to(p.pos)
+		if d < least and pl.body.st.alive and pl.body.car == null and game.plan.room_at(pl.body.pos) == p.room:
+			least = d
+			best = pl.body
+	return best
+
+
+## Whether a clerk in that kind of store sells something to somebody who stands there.
+func serves(kind: int, at: Vector3) -> bool:
+	for r: int in clerks:
+		var p: Person = clerks[r]
+		if p.st.alive and p.st.down <= 0.0 and p.scared <= 0.0 and p.pos.distance_squared_to(at) < (Stores.REACH + 0.8) * (Stores.REACH + 0.8) and game.plan.ob_look[game.plan.room_ob[r]] & 15 == kind:
+			return true
+	return false
+
+
+## Every store near a player has somebody in it. One who died is not replaced at once,
+## nor before anybody's eyes.
+func _open_stores(at: Vector3) -> void:
+	var plan := game.plan
+	for r in plan.room_ob.size():
+		var from := plan.posts[r * 3]
+		if clerks.has(r) or from.distance_squared_to(at) > NetConfig.SEE_PEOPLE * NetConfig.SEE_PEOPLE:
+			continue
+		if _vacant.has(r) and (game.tick < _vacant[r] or game.nearest_player(from) < 25.0):
+			continue
+		_vacant.erase(r)
+		hire(r)
+
+
+func hire(r: int) -> Person:
+	var plan := game.plan
+	var p := Person.new()
+	p.role = Person.CLERK
+	p.room = r
+	p.look = Stores.KINDS.find(plan.ob_look[plan.room_ob[r]] & 15) | (_rng.randi() & 0xFFF) << 3
+	p.a = plan.posts[r * 3]
+	p.b = plan.posts[r * 3 + 1]
+	var out := plan.posts[r * 3 + 2]
+	p.faces = atan2(-out.x, -out.z)
+	p.s = _rng.randf() * p.a.distance_to(p.b)
+	p.st.pos = p.a + (p.b - p.a).normalized() * p.s
+	p.st.grounded = true
+	p.st.yaw = p.faces
+	p.yaw = p.faces
+	p.pos = p.st.pos
+	clerks[r] = p
+	game.add(p)
+	return p
+
+
+# ------------------------------------------------------------ on the pavements
 
 func _walk(p: Person, dt: float) -> void:
 	if p.gets_out(game.tick):
@@ -167,6 +286,10 @@ func scare(at: Vector3, reach: float) -> void:
 				p.a = _flat(p.pos - at)
 			p.scared = _rng.randf_range(6.0, 11.0)
 			p.scare_from = at
+	reach = minf(reach, 20.0)
+	for p: Person in clerks.values():
+		if p.st.alive and p.pos.distance_squared_to(at) < reach * reach:
+			p.scared = _rng.randf_range(6.0, 11.0)
 
 
 static func _flat(d: Vector3) -> Vector3:
@@ -175,9 +298,10 @@ static func _flat(d: Vector3) -> Vector3:
 
 ## Whether anybody alive could have seen that.
 func witness(at: Vector3, reach: float) -> bool:
-	for p in walkers:
-		if p.st.alive and p.pos.distance_squared_to(at) < reach * reach and game.plan.clear(p.pos + Vector3(0, 1.6, 0), at + Vector3(0, 1.3, 0)):
-			return true
+	for some: Array in [walkers, clerks.values()]:
+		for p: Person in some:
+			if p.st.alive and p.pos.distance_squared_to(at) < reach * reach and game.plan.clear(p.pos + Vector3(0, 1.6, 0), at + Vector3(0, 1.3, 0)):
+				return true
 	return false
 
 
@@ -199,10 +323,17 @@ func tidy() -> void:
 		var far := game.nearest_player(p.pos)
 		if far > NetConfig.SEE_PEOPLE + 25.0 or not p.st.alive and game.tick - p.dead_since > LIE_TICKS or p.way == Person.AWAY and p.scared <= 0.0 and far > 70.0:
 			game.remove(p)
+	for r: int in clerks:
+		var p: Person = clerks[r]
+		if not p.st.alive:
+			_vacant[r] = p.dead_since + HIRE_TICKS
+		if game.nearest_player(p.pos) > NetConfig.SEE_PEOPLE + 25.0 or not p.st.alive and game.tick - p.dead_since > LIE_TICKS:
+			game.remove(p)
 
 
 func populate(pl: ServerPlayer) -> void:
 	var at := pl.body.pos
+	_open_stores(at)
 	var around := 0
 	for p in walkers:
 		if p.pos.distance_squared_to(at) < 22500.0:

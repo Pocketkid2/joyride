@@ -147,6 +147,7 @@ func on_foot(delta: float, stands: float, guards: bool, flies: bool) -> void:
 
 
 var _guard := 0.0
+var _up := 0.0 ## how far the hands are
 
 
 func _box(delta: float, stands: float, guards: bool) -> void:
@@ -196,8 +197,21 @@ func _box(delta: float, stands: float, guards: bool) -> void:
 	foot_r = Vector4(0.15, 0.10 + 0.05 * absf(ahead) * 10.0, 0.20, w)
 
 
+## Both hands up, for as long as somebody is told to or is afraid.
+func surrender(delta: float, on: bool) -> void:
+	_up = move_toward(_up, 1.0 if on else 0.0, delta * 4.0)
+	if _up == 0.0:
+		return
+	var w := smoothstep(0.0, 1.0, _up)
+	hand_l = Vector4(-0.34, 1.76, -0.14, w)
+	hand_r = Vector4(0.34, 1.74, -0.14, w)
+	chest.x -= 0.05 * w
+	foot_l = Vector4(-0.13, 0.09, 0.02, w)
+	foot_r = Vector4(0.13, 0.09, 0.02, w)
+
+
 func idle() -> bool:
-	return _guard == 0.0 and _blow < 0.0 and _air == 0.0 and _landed == 0.0 and _flying == 0.0 and car == null
+	return _guard == 0.0 and _up == 0.0 and _blow < 0.0 and _air == 0.0 and _landed == 0.0 and _flying == 0.0 and car == null
 
 
 # ------------------------------------------------------------ in and out of a car

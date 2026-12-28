@@ -108,7 +108,9 @@ the stars blink, no officer sees you; stay out of sight, and they go out one by 
 From three stars on officers shoot. With one or two they want to arrest you, which costs
 your cargo and a sixth of your money, but never more than $500.
 
-**Stores.** Each kind has its own sign on the map. A **gun store** is the only place for
+**Stores.** Each kind has its own sign on the map, and somebody works in every one of them.
+Walk up to the counter and they come over and sell you something; start shooting, and they
+put their hands up instead. A **gun store** is the only place for
 guns and ammunition, and there are nine on the whole island, so plan the trip. **Diners**
 and **burger bars**, most of them in the city, sell food, which heals; the better the meal,
 the more. **Gas stations** have bandages and snacks for a little of it. Without any of that,

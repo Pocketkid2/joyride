@@ -55,6 +55,9 @@ class Plan:
 	var panes: Array[Pane] = []
 	var door := 0.0 ## where in the front one comes in
 	var till := Vector2.ZERO ## and where one pays
+	var clerk_from := Vector2.ZERO ## whoever works there goes to and fro between these two places
+	var clerk_to := Vector2.ZERO
+	var clerk_way := Vector2(0, -1) ## and that is where the customers are
 
 
 static var _made := {}
@@ -148,6 +151,9 @@ static func _store(p: Plan, hx: float, hz: float, side: float) -> void:
 	_add(p, COUNTER, x - 0.35, x + 0.35, 0.0, 1.05, -hz + 1.5, 0.6)
 	_add(p, SHELF, -side * (hx - W * 2.0), -side * (hx - W * 2.0 - 0.35), 0.0, 2.1, -hz * 0.1 + 0.1, 0.9)
 	p.till = Vector2(x + side * 1.0, -hz + 2.2)
+	p.clerk_from = Vector2(-side * (hx - 1.05), -hz + 1.9)
+	p.clerk_to = Vector2(-side * (hx - 1.05), minf(-hz * 0.1 - 0.35, 0.1))
+	p.clerk_way = Vector2(side, 0)
 	var from := x + side * 2.6
 	var to := side * (hx - 1.6)
 	var z := -hz + 2.6
@@ -164,6 +170,8 @@ static func _guns(p: Plan, hx: float, hz: float, side: float) -> void:
 	var z := back - 1.75
 	_add(p, COUNTER, -side * (hx - W * 2.0), side * (hx - 1.7), 0.0, 1.02, z, z + 0.6)
 	p.till = Vector2(p.door * 0.5, z - 0.75)
+	p.clerk_from = Vector2(-side * (hx - 0.9), back - 0.64)
+	p.clerk_to = Vector2(side * (hx - 2.1), back - 0.64)
 	for s: float in [-1.0, 1.0]:
 		_add(p, SHELF, s * (hx - W * 2.0), s * (hx - W * 2.0 - 0.4), 0.0, 1.9, -hz + 1.9, z - 1.5)
 	# And one in the middle of the half without the door.
@@ -176,6 +184,8 @@ static func _clothes(p: Plan, hx: float, hz: float, side: float) -> void:
 	var back := hz - W * 2.0
 	_add(p, COUNTER, p.door - 1.1, p.door + 1.1, 0.0, 1.02, back - 1.55, back - 1.0)
 	p.till = Vector2(p.door, back - 2.3)
+	p.clerk_from = Vector2(p.door - 0.7, back - 0.52)
+	p.clerk_to = Vector2(p.door + 0.7, back - 0.52)
 	_add(p, MIRROR, -side * (hx - 0.9), -side * (hx - 2.1), 0.12, 2.15, back - 0.06, back)
 	_add(p, SHELF, -side * (hx - 2.5), p.door - side * 1.5, 0.0, 1.9, back - 0.42, back)
 	var from := p.door - side * 1.5
@@ -203,6 +213,8 @@ static func _salon(p: Plan, hx: float, hz: float, side: float) -> void:
 		_add(p, SHELF, x - 0.6, x + 0.6, 0.0, 0.85, back - 0.35, back)
 	_add(p, COUNTER, -side * (hx - 0.9), -side * (hx - 2.6), 0.0, 1.02, -hz + 2.1, -hz + 2.65)
 	p.till = Vector2(p.door * 0.5, back - 2.5)
+	p.clerk_from = Vector2(-side * (hx - 1.1), -hz + 3.15)
+	p.clerk_to = Vector2(-side * (hx - 2.4), -hz + 3.15)
 	_add(p, BENCH, p.door + side * 1.5, side * (hx - 0.5), 0.0, 0.48, -hz + 0.4, -hz + 0.9)
 
 
@@ -213,6 +225,8 @@ static func _diner(p: Plan, hx: float, hz: float, side: float, style: int) -> vo
 	var z := back - 2.3
 	_add(p, COUNTER, -side * (hx - 1.0), side * (hx - 2.4), 0.0, 1.05, z, z + 0.6)
 	p.till = Vector2(p.door * 0.6, z - 0.7)
+	p.clerk_from = Vector2(-side * (hx - 1.6), back - 1.18)
+	p.clerk_to = Vector2(side * (hx - 2.8), back - 1.18)
 	if style == DINER:
 		var s := -hx + 1.8
 		while s < hx - 2.8:

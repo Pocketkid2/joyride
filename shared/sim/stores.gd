@@ -8,6 +8,11 @@ const KINDS: Array[int] = [Rooms.GUNS, Rooms.DINER, Rooms.BURGERS, Rooms.PETROL,
 const NAMES := {Rooms.GUNS: "Gun store", Rooms.DINER: "Diner", Rooms.BURGERS: "Burger bar", Rooms.PETROL: "Gas station", Rooms.CLOTHES: "Clothing store", Rooms.HAIR: "Hair salon"}
 const HINTS := {Rooms.GUNS: "see what the gun store sells", Rooms.DINER: "see the menu", Rooms.BURGERS: "see the menu", Rooms.PETROL: "see what the gas station sells", Rooms.CLOTHES: "try on some clothes", Rooms.HAIR: "get a haircut"}
 
+## Here one goes up to whoever stands behind the counter. For clothes and haircuts it is
+## enough to be in the store.
+const AT_COUNTER: Array[int] = [Rooms.GUNS, Rooms.DINER, Rooms.BURGERS, Rooms.PETROL]
+const REACH := 2.8 ## metres between the two
+
 ## Name, price, the weapon it is (-1 for none), ammunition, and health it gives back. What
 ## is no weapon but has ammunition is ammunition for all the weapons one has, but for
 ## grenades and rockets.

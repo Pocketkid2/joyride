@@ -1,8 +1,8 @@
 class_name Person
 extends Ent
-## Somebody: a player, a passer-by or a police officer.
+## Somebody: a player, a passer-by, a police officer or a clerk in a store.
 
-enum { PLAYER, WALKER, OFFICER }
+enum { PLAYER, WALKER, OFFICER, CLERK }
 const THROWN := 2.0 ## in place of how high up something hit them: out through a windshield
 
 var role := WALKER
@@ -35,6 +35,10 @@ var pace := 1.4
 var scared := 0.0 ## seconds left of running
 var scare_from := Vector3.ZERO
 
+# --- a clerk's: behind the counter from a to b
+var room := -1 ## where they work, see Island.posts
+var faces := 0.0 ## towards the customers
+
 # --- an officer's
 var beat: Car = null ## the car they came in
 var target: ServerPlayer = null
@@ -45,6 +49,11 @@ var trigger := 0.0
 func _init() -> void:
 	super()
 	kind = Protocol.PERSON
+
+
+## Neither a player nor the police.
+func bystander() -> bool:
+	return role == WALKER or role == CLERK
 
 
 ## Several pellets in one tick add up.

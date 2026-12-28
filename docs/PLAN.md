@@ -119,13 +119,14 @@ consistent, and it does not age.
 tick on a fast machine. If measurements on slow servers ask for it, `Island.push_out`,
 `Island.look` and `CarMotor.step` move to C++ first: they are small, and have tests.
 
-## What works (0.10.0)
+## What works (0.12.0)
 
 - The island: a city, seven towns, farms, forest and mountains; 500 km of roads
 - Playgrounds and trees in the greens of the suburbs, bushes everywhere by what the land is
 - Day and night, rain, 16 models of car, traffic with headlights, crowds
 - Gun stores, diners, burger bars, gas stations, clothing stores and hair salons one can go
-  into, most of the places to eat on the sidewalks of the city
+  into, most of the places to eat on the sidewalks of the city, with a clerk behind every
+  counter whom one has to walk up to
 - Glass in their windows and in those of the cars: any bullet, a fist or a crash breaks it
 - On foot: walk, run, jump, climb, swim, twelve weapons of eight kinds on a wheel, loaded by hand.
   In cars: drive, ride along in any seat, get in and out by the door one stands at, and pull
