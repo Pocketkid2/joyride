@@ -22,6 +22,8 @@ const KEYS := {
 	"throttle": ["W", "RT"],
 	"brake": ["S", "LT"],
 	"pull": ["↓", "LS ↓"],
+	"chute": ["Space", "A"],
+	"glide": ["W A S D", "LS"],
 }
 
 static var device := 0

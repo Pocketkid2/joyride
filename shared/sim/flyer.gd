@@ -13,11 +13,11 @@ const FAR := 6.0 ## seconds a rocket has fuel
 const R := 0.06
 
 ## What it does where it goes off: how far in metres, and how much right there, to people
-## and to cars. The last one is a car.
-enum { SMALL, ROCKET, CAR }
-const REACH: Array[float] = [7.0, 7.5, 8.0]
-const HARM: Array[float] = [150.0, 190.0, 150.0]
-const HARM_CARS: Array[float] = [85.0, 260.0, 75.0]
+## and to cars. The last two are a car, and a plane or a helicopter with all its fuel.
+enum { SMALL, ROCKET, CAR, PLANE }
+const REACH: Array[float] = [7.0, 7.5, 8.0, 12.0]
+const HARM: Array[float] = [150.0, 190.0, 150.0, 190.0]
+const HARM_CARS: Array[float] = [85.0, 260.0, 75.0, 120.0]
 
 var num := 0
 var weapon := 0

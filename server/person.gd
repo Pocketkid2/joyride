@@ -17,6 +17,7 @@ var run_over := -100 ## when a car last hit them
 var out_of := 0 ## the car they have just got out of, and until when they are busy with that
 var out_until := 0
 var out_seat := 0
+var fell := -100 ## when they last came down hard from somewhere
 var shoved := Vector3.ZERO ## what hit them last: how fast that throws a body, how high up it hit, and when
 var shoved_high := 0.5
 var shoved_at := -100
@@ -99,6 +100,8 @@ func pack(w: StreamPeerBuffer) -> void:
 		flags |= Protocol.P_IN_CAR
 	if st.reload_left > 0.0:
 		flags |= Protocol.P_LOADS
+	if st.packed or st.open > 0.0:
+		flags |= Protocol.P_PACKED
 	w.put_u16(eid)
 	w.put_u8(flags)
 	w.put_u8(st.slot | (st.spawns & 15) << 4)
@@ -111,6 +114,13 @@ func pack(w: StreamPeerBuffer) -> void:
 		return
 	Protocol.put_pos(w, st.pos)
 	w.put_u8(int(wrapf(st.yaw, 0.0, TAU) / TAU * 256.0) & 255)
-	w.put_8(clampi(roundi(st.pitch * 80.0), -127, 127) if st.down <= FootMotor.GETS_UP else Protocol.LIES)
+	var up := clampi(roundi(st.pitch * 80.0), -120, 120)
+	if st.down > FootMotor.GETS_UP:
+		up = Protocol.LIES
+	elif st.open > 0.0:
+		up = Protocol.HANGS
+	elif FootMotor.rushes(st) and st.alive:
+		up = Protocol.DIVES
+	w.put_8(up)
 	w.put_8(clampi(roundi(st.vel.x * 10.0), -127, 127))
 	w.put_8(clampi(roundi(st.vel.z * 10.0), -127, 127))

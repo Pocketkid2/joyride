@@ -27,6 +27,9 @@ These are from freesound.org, under [CC0 1.0](https://creativecommons.org/public
 | `plane_jet.wav` | A jet | [C-V](https://freesound.org/people/C-V/sounds/704945/) |
 | `heli_small.wav` | A small helicopter | [dwareing](https://freesound.org/people/dwareing/sounds/181071/) |
 | `heli_big.wav` | A large helicopter | [qubodup](https://freesound.org/people/qubodup/sounds/854493/) |
+| `wind_fall.wav` | The wind around somebody who falls out of a plane | [Mydo1](https://freesound.org/s/169913/) |
+| `canopy.wav` | The cloth of a tent in a strong wind | [bmacphail](https://freesound.org/s/569539/) |
+| `chute_open.wav` | A parachute opens: a coat that is shaken out, and a real jump | [2create](https://freesound.org/s/620310/), [DangerLaef](https://freesound.org/s/811077/) |
 | `horn_boat.wav` | Horn of a tour boat in New York | [TRP](https://freesound.org/people/TRP/sounds/577494/) |
 | `horn_ship.wav` | Horn of a freighter | [tierrafilm](https://freesound.org/s/420716/) |
 | `splash_1.wav` | Somebody jumps into a pool | [NIkhill Kumar](https://freesound.org/s/320330/) |

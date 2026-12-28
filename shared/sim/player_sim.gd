@@ -3,6 +3,9 @@ extends RefCounted
 ## One tick of one player, on foot or at the wheel. Both sides run exactly this.
 
 
+const FINDS := 20.0 ## m/s down
+
+
 ## A shot that this tick fired: the server finds out what it hits, the client
 ## only draws it.
 class Shot:
@@ -20,6 +23,7 @@ class Shot:
 static func step(st: ActorState, car: CarState, cmd: InputCmd, plan: Island, dt: float, cars: Array[CarState] = [], seen: CarState = null) -> Shot:
 	var shot: Shot = null
 	st.bump = 0.0
+	st.landed = 0.0
 	st.pierces = 0
 	if not st.alive:
 		st.held = cmd.buttons
@@ -33,6 +37,8 @@ static func step(st: ActorState, car: CarState, cmd: InputCmd, plan: Island, dt:
 			st.down = 0.0
 		elif st.grounded:
 			st.down = maxf(st.down - dt, 0.0)
+		elif st.vel.y < -FINDS: # so long a fall gives one time to find one's balance
+			st.down = 0.0
 		cmd = cmd.idle(false)
 		cmd.buttons = 0
 	if st.car != 0:
@@ -52,7 +58,7 @@ static func step(st: ActorState, car: CarState, cmd: InputCmd, plan: Island, dt:
 		for c in cars:
 			CarMotor.keep_out(st, c)
 	if not st.swims and st.down <= 0.0 and (st.car == 0 or car != null):
-		if car != null and CarDB.is_craft(car.model):
+		if car != null and CarDB.is_craft(car.model) or st.open > 0.0 or FootMotor.rushes(st):
 			_hands_full(st, cmd, dt)
 		else:
 			shot = _weapon(st, cmd, dt, plan, (seen if seen != null else car) if st.car != 0 else null)
@@ -85,7 +91,8 @@ static func seat_offset(car: CarState, seat: int) -> Vector3:
 	return right * (0.4 if seat % 2 == 1 else -0.4) * CarDB.HALF_WIDE[car.model] * 2.0 + fwd * (-0.7 if seat >= 2 else 0.1)
 
 
-## In a boat nobody shoots; one can only choose what to have in hand once out of it.
+## In a boat nobody shoots, nor on the way down out of a plane; one can only choose what to
+## have in hand after it.
 static func _hands_full(st: ActorState, cmd: InputCmd, dt: float) -> void:
 	st.cooldown = maxf(st.cooldown - dt, 0.0)
 	st.out = 0.0

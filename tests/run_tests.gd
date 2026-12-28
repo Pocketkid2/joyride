@@ -3560,7 +3560,7 @@ func test_planes_turn_round_and_crash() -> void:
 		c = _plane(m, Vector3(-4616, 40, 900), 0.0, 30.0)
 		for k in 60 * 40:
 			CarMotor.step(c, _stick(0, 0, 0, 0, InputCmd.NOBODY), _plan, DT)
-		check(c.vel == Vector3.ZERO, "without a pilot the %s comes down and to rest" % CarDB.NAMES[m])
+		check(c.vel == Vector3.ZERO, "without an engine the %s comes down and to rest" % CarDB.NAMES[m])
 
 
 ## Somebody walks up to a plane, flies it with a passenger, and gets out when it stands again.
@@ -3593,9 +3593,6 @@ func test_planes_can_be_taken() -> void:
 	for k in 120:
 		v.step(0, 127)
 	check(AirDB.aloft(plane.st) and plane.st.pos.y > 120.0 and friend.body.pos.distance_to(plane.st.pos) < 6.0, "they fly at %.0f m" % plane.st.pos.y)
-	v.tap(InputCmd.USE)
-	v.wait(0.5)
-	check(v.p.body.car == plane, "nobody gets out up there")
 	AirMotor.put(plane.st, _plan, Vector2(-4616, 1300), 0.0)
 	plane.st.vel = Vector3.ZERO
 	plane.st.turn = Vector3.ZERO
@@ -3606,6 +3603,271 @@ func test_planes_can_be_taken() -> void:
 	check(v.p.body.car == null and v.p.body.st.alive and v.p.body.pos.distance_to(plane.st.pos) < 6.0, "on the ground F gets one out, %.1f m from it" % v.p.body.pos.distance_to(plane.st.pos))
 	check(plane.health > 99.0, "and it is whole")
 	_over(v)
+
+
+## From how high up one falls without harm, and from where on one does not live.
+func test_falls_hurt() -> void:
+	var v := _visit()
+	var flat := Vector3(-4460, 0, 700)
+	flat.y = _plan.ground(flat.x, flat.z).x
+	var b := v.p.body
+	var row := {}
+	for high: float in [0.6, 1.5, 2.6, 4.0, 6.5, 12.0, 60.0]:
+		b.st.health = 100
+		b.st.down = 0.0
+		b.st.pos = flat + Vector3(0, high, 0)
+		b.st.vel = Vector3.ZERO
+		b.st.grounded = false
+		b.pos = b.st.pos
+		v.p.protect_until = 0
+		var tumbled := false
+		for k in 60 * 6:
+			v.step()
+			tumbled = tumbled or b.st.down > 0.0
+			if b.st.grounded and b.st.down <= 0.0:
+				break
+		row[high] = [b.st.health, tumbled, b.st.alive]
+		if not b.st.alive:
+			check(v.p.respawn_tick > v.game.tick, "the hospital takes them")
+			v.wait(5.0)
+			check(b.st.alive, "and they are on their feet again")
+			v.p.protect_until = 0
+	check(row[0.6][0] == 100 and row[1.5][0] == 100 and row[2.6][0] == 100 and not row[2.6][1], "a porch or a low wall does no harm")
+	check(row[4.0][0] < 95 and row[4.0][0] > 60 and not row[4.0][1], "one story hurts: %d left" % row[4.0][0])
+	check(row[6.5][0] < 65 and row[6.5][0] > 15 and row[6.5][1], "two hurt a lot, and one falls over: %d left" % row[6.5][0])
+	check(not row[12.0][2] and not row[60.0][2], "nobody lives through a fall from the third floor and higher")
+	# And it is the same for whoever else is knocked off something.
+	var who: Person = v.game.crowd.spawn(flat + Vector3(8, 0, 0), 77)
+	who.st.pos = flat + Vector3(8, 14, 0)
+	who.st.grounded = false
+	CarMotor.fall_over(who.st)
+	for k in 60 * 4:
+		if who.st.alive:
+			v.game.tumble(who, DT)
+	check(not who.st.alive, "a passer-by does not live through it either")
+	# Into deep water one can dive from a house, but not from a plane.
+	var deep := Vector3(-3000, 0, -5400)
+	for x in range(-5000, 5000, 100):
+		if _plan.ground(x, 5060).x < Island.WATER_Y - 3.0:
+			deep = Vector3(x, Island.WATER_Y, 5060)
+			break
+	for high: float in [11.0, 160.0]:
+		b.st.health = 100
+		b.st.pos = deep + Vector3(0, high, 0)
+		b.st.vel = Vector3.ZERO
+		b.st.grounded = false
+		b.st.swims = false
+		b.pos = b.st.pos
+		v.p.protect_until = 0
+		for k in 60 * 9:
+			v.step()
+			if b.st.swims or not b.st.alive:
+				break
+		check(b.st.health == 100 and b.st.swims if high < 50.0 else not b.st.alive, "%.0f m into the water: %d left" % [high, b.st.health])
+	_over(v)
+
+
+func _falls_from(high: float, packed := true) -> ActorState:
+	var st := ActorState.new()
+	var at := Vector3(-4616, 0, 1200)
+	at.y = _plan.ground(at.x, at.z).x + high
+	st.pos = at
+	st.packed = packed
+	return st
+
+
+## It opens, slows them down, goes where they want and sets them down on their feet.
+func test_a_parachute_carries_them_down() -> void:
+	var st := _falls_from(420.0)
+	var most := 0.0
+	for k in 60 * 7:
+		PlayerSim.step(st, null, _stick(1.0), _plan, DT)
+		most = maxf(most, -st.vel.y)
+	check(most > 45.0 and most < 54.5, "nobody falls faster than 120 mph: %.0f" % (most * 2.237))
+	var along := Vector2(st.vel.x, st.vel.z).length()
+	check(along > 11.0 and along < 26.0 and st.vel.z < 0.0, "they steer their fall: %.0f m/s ahead" % along)
+	var cmd := _stick()
+	cmd.buttons = InputCmd.JUMP
+	var from := st.pos.y
+	PlayerSim.step(st, null, cmd, _plan, DT)
+	check(st.open > 0.0 and not st.packed, "Space opens it")
+	var took := 0
+	while -st.vel.y > 7.0 and took < 600:
+		PlayerSim.step(st, null, _stick(), _plan, DT)
+		took += 1
+	check(from - st.pos.y < 65.0 and took < 150, "and they hang under it after %.0f m and %.1f s" % [from - st.pos.y, took * DT])
+	var kinds := {}
+	for how: Vector2 in [Vector2(0, 0), Vector2(1, 0), Vector2(-1, 0)]:
+		for k in 120:
+			PlayerSim.step(st, null, _stick(how.x), _plan, DT)
+		kinds[how.x] = Vector2(Vector2(st.vel.x, st.vel.z).length(), -st.vel.y)
+	check(kinds[1.0].x > kinds[0.0].x + 3.0 and kinds[1.0].y > kinds[0.0].y + 1.0 and kinds[-1.0].x < kinds[0.0].x - 3.0 and kinds[-1.0].y < kinds[0.0].y, "ahead it is quicker, back it is softer: %s" % kinds)
+	var yaw := st.yaw
+	for k in 60:
+		PlayerSim.step(st, null, _stick(0, 0, 0, 1.0), _plan, DT)
+	check(absf(angle_difference(yaw, st.yaw) + FootMotor.TURNS) < 0.1, "to the right it turns right")
+	var shot := PlayerSim.step(st, null, _stick(0, 0, 0, 0, InputCmd.FIRE), _plan, DT)
+	check(shot == null, "with both hands full")
+	var hard := 0.0
+	var time := 0
+	while not st.grounded and time < 60 * 200:
+		PlayerSim.step(st, null, _stick(1.0), _plan, DT)
+		hard = maxf(hard, st.landed)
+		time += 1
+	check(st.grounded and hard > 0.0 and FootMotor.harm_of(hard, false) == 0.0 and st.down <= 0.0 and st.open == 0.0, "even at its quickest it sets them down unhurt, at %.1f m/s" % hard)
+	# How late is too late?
+	var saved := 0.0
+	for high: float in [30.0, 40.0, 50.0, 60.0, 70.0, 80.0]:
+		st = _falls_from(high)
+		st.vel.y = -54.0
+		cmd.buttons = InputCmd.JUMP
+		hard = 0.0
+		for k in 60 * 30:
+			PlayerSim.step(st, null, cmd if k == 0 else _stick(), _plan, DT)
+			hard = maxf(hard, st.landed)
+			if st.grounded:
+				break
+		if FootMotor.harm_of(hard, false) == 0.0 and saved == 0.0:
+			saved = high
+	check(saved > 30.0 and saved <= 70.0, "from full speed it takes %.0f m" % saved)
+	# Off a roof as well, but not off a chair, and not without one.
+	st = _falls_from(3.0)
+	PlayerSim.step(st, null, cmd, _plan, DT)
+	check(st.open == 0.0 and st.packed, "too low for it")
+	st = _falls_from(20.0, false)
+	PlayerSim.step(st, null, cmd, _plan, DT)
+	check(st.open == 0.0, "who has none has none")
+
+
+func test_a_parachute_goes_over_the_wire() -> void:
+	var st := ActorState.new()
+	st.packed = true
+	for open: float in [0.0, 0.62]:
+		st.open = open
+		var w := StreamPeerBuffer.new()
+		st.write(w)
+		w.seek(0)
+		var back := ActorState.read(w)
+		check(back.packed and absf(back.open - open) < 0.001 and w.get_available_bytes() == 0 and not back.differs(st), "all of it arrives")
+	var who := Person.new()
+	who.st.pos = Vector3(100, 500, -200)
+	for how in 5:
+		who.st.packed = how in [1, 2]
+		who.st.open = 0.5 if how == 3 else 0.0
+		who.st.vel.y = -40.0 if how in [2, 4] else 0.0
+		who.st.pitch = -1.5 if how == 0 else 1.5
+		var w := StreamPeerBuffer.new()
+		who.pack(w)
+		w.seek(0)
+		var s := Remote.Sample.read(w, 1)
+		check((s.flags & Protocol.P_PACKED != 0) == (how in [1, 2, 3]) and s.hangs == (how == 3) and s.dives == (how in [2, 4]) and not s.down and absf(s.pitch) <= 1.51 and (s.pitch == 0.0) == (how >= 2), "everybody sees it, %d" % how)
+
+
+## Somebody jumps out of a plane: with its speed, not into its tail. The friend beside them
+## takes over, and when they have jumped as well it veers off, crashes, burns, and is gone.
+func test_planes_without_a_pilot_crash() -> void:
+	var v := _visit()
+	v.put(Vector3(-4460, 4.0, 560))
+	for heli: bool in [false, true]:
+		var plane: Car = null
+		for car in v.game.loose:
+			if car.berth >= 0 and AirDB.is_air(car.st.model) and AirDB.wings(car.st.model) != heli and (heli or car.st.model == CarDB.FINCH) and not car.touched:
+				plane = car
+				break
+		if plane == null:
+			check(false, "there is one to take")
+			continue
+		var called: String = CarDB.NAMES[plane.st.model]
+		var friend: ServerPlayer = v.friends[0] if not v.friends.is_empty() else null
+		v.put(AirMotor.outside(plane.st, _plan, 0))
+		v.tap(InputCmd.USE)
+		if friend == null:
+			friend = _another(v, 12, AirMotor.outside(plane.st, _plan, 1))
+		v.wait(1.2)
+		friend.body.st.pos = AirMotor.outside(plane.st, _plan, 1)
+		friend.body.pos = friend.body.st.pos
+		v.game._use(friend)
+		v.wait(1.2)
+		check(v.p.body.car == plane and friend.body.car == plane, "both are in the %s" % called)
+		plane.st.pos = Vector3(-4616, 260, 1500)
+		plane.st.vel = Vector3(0, 0, -45.0 if not heli else -20.0)
+		plane.st.face(0.0)
+		plane.st.power = 1.0
+		plane.st.grounded = false
+		for k in 60:
+			v.step(0, 0)
+		var b := v.p.body
+		var went := plane.st.vel
+		v.p.protect_until = 0
+		friend.protect_until = 0
+		v.step(InputCmd.USE)
+		check(b.car == null and b.st.alive and b.st.vel.distance_to(went) < 3.0 and b.st.packed, "one gets out of the %s in the air, as fast as it goes" % called)
+		var hit := false
+		for k in 90:
+			v.step(0, 0)
+			hit = hit or b.st.bump > 0.0 or b.st.down > 0.0
+		check(not hit and b.st.health == 100 and b.st.pos.y < plane.st.pos.y - 8.0, "clear of it: %.0f m under it" % (plane.st.pos.y - b.st.pos.y))
+		check(plane.astray != 0 and not plane.st.dead, "nobody flies it now")
+		v.game._move_over(friend)
+		for k in 60:
+			v.step(0, 0)
+		check(friend.body.st.seat == 0 and plane.astray == 0 and not plane.st.dead, "the friend takes over")
+		v.step(InputCmd.JUMP)
+		v.step()
+		check(b.st.open > 0.0, "Space opens the parachute")
+		v.game._use(friend)
+		check(friend.body.car == null and friend.body.st.packed, "and the friend jumps as well")
+		var most := 0.0
+		var took := 0
+		var berth := plane.berth
+		while not plane.st.dead and took < 60 * 60:
+			v.step()
+			took += 1
+			most = maxf(most, absf(AirMotor.bank_of(Basis(plane.st.rot))))
+			if took == 200:
+				friend.body.st.packed = false # that one is not to be watched
+		check(plane.st.dead and took > 60 * 4 and took < 60 * 50 and most > 0.35, "the %s veers off and blows up after %.0f s" % [called, took * DT])
+		var stays := 0
+		while not plane.gone and stays < 60 * 60:
+			v.step()
+			stays += 1
+		check(plane.gone and stays > 60 * 5 and stays < 60 * 20, "what is left of it is gone after %.0f s" % (stays * DT))
+		check(v.game.harbors._taken.get(berth) != plane, "and its place is free for another")
+		var time := 0
+		while not b.st.grounded and not b.st.swims and time < 60 * 120:
+			v.step()
+			time += 1
+		check(b.st.alive and b.st.health == 100 and time > 60, "whoever has a parachute lands unhurt")
+		v.wait(6.0)
+		if not friend.body.st.alive:
+			v.wait(5.0)
+		friend.body.st.pos = v.p.body.st.pos + Vector3(3, 0, 0)
+		v.put(Vector3(-4460, 4.0, 560))
+	_over(v)
+
+
+## What has blown up in the air falls down there, and does not glide on for a mile.
+func test_wrecks_do_not_fly() -> void:
+	for m in range(AirDB.FIRST, CarDB.ALL):
+		var c := CarState.new()
+		c.model = m
+		c.pos = Vector3(-4616, 160, 1500)
+		c.face(0.0)
+		c.vel = c.forward() * CarDB.TOP[m] * 0.8
+		c.power = 1.0
+		c.grounded = false
+		c.dead = true
+		var nothing := InputCmd.new()
+		nothing.buttons = InputCmd.NOBODY
+		var took := 0
+		while not c.grounded and took < 60 * 30:
+			AirMotor.step(c, nothing, _plan, DT)
+			took += 1
+		var went := Vector2(c.pos.x + 4616, c.pos.z - 1500).length()
+		check(c.grounded and took < 60 * 9 and went < 320.0, "the wreck of the %s drops %.0f m on, after %.1f s" % [CarDB.NAMES[m], went, took * DT])
+		for k in 60 * 12:
+			AirMotor.step(c, nothing, _plan, DT)
+		check(c.vel.length() < 0.5, "and stays there")
 
 
 ## Pilots sit inside, have their hands on something, and there is a sound for every engine.

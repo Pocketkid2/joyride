@@ -56,6 +56,8 @@ var _crash_where := Vector3.ZERO
 var _crash_how := 0.0
 var _steps := {} ## kind -> its recordings
 var _rain: AudioStreamPlayer
+var _wind: AudioStreamPlayer ## past the ears of somebody who falls
+var _cloth: AudioStreamPlayer ## and over them, under a parachute
 var _rng := RandomNumberGenerator.new()
 
 
@@ -78,7 +80,7 @@ func _ready() -> void:
 	_make("bad", 0.6, func(t: float) -> float: return (sin(TAU * 220.0 * t) * exp(-t * 6.0) + (sin(TAU * 174.6 * (t - 0.14)) * exp(-(t - 0.14) * 5.0) if t > 0.14 else 0.0)) * 0.32)
 	for n: int in [1, 2, 3]:
 		_sounds["glass_%d" % n] = recorded("glass_%d" % n)
-	for file: String in ["splash_1", "splash_2"]:
+	for file: String in ["splash_1", "splash_2", "chute_open"]:
 		_sounds[file] = recorded(file)
 	for list: Array in SHOTS + [CRASHES, BLASTS, FAR_BLASTS, BOUNCES, THUDS, HANDS]:
 		for file: String in list:
@@ -114,6 +116,8 @@ func _ready() -> void:
 	_rain.volume_db = -60.0
 	add_child(_rain)
 	_rain.play()
+	_wind = _quiet_one("wind_fall")
+	_cloth = _quiet_one("canopy")
 
 
 var _low_was := 0.0
@@ -259,6 +263,41 @@ func flat(called: String, db := 0.0) -> void:
 
 func rain(how: float) -> void:
 	_rain.volume_db = linear_to_db(maxf(how * 0.35, 0.0001))
+
+
+func _quiet_one(file: String) -> AudioStreamPlayer:
+	var p := AudioStreamPlayer.new()
+	p.stream = recorded(file)
+	p.volume_db = -60.0
+	add_child(p)
+	return p
+
+
+## What somebody hears who falls at so many m/s, or hangs under a parachute.
+func rush(speed: float, under: bool, delta: float) -> void:
+	var how := clampf((speed - FootMotor.AIR) / (FootMotor.FASTEST - FootMotor.AIR), 0.0, 1.0)
+	_swell(_wind, lerpf(-26.0, -3.0, sqrt(how)) if how > 0.0 else -19.0 if under else -60.0, delta)
+	_wind.pitch_scale = lerpf(0.72, 1.06, how)
+	_swell(_cloth, -9.0 if under else -60.0, delta)
+
+
+static func _swell(p: AudioStreamPlayer, to: float, delta: float) -> void:
+	if to <= -60.0 and not p.playing:
+		return
+	if not p.playing:
+		p.volume_db = -36.0
+		p.play(randf() * 4.0)
+	p.volume_db = move_toward(p.volume_db, to, delta * (60.0 if to > p.volume_db else 90.0))
+	if p.volume_db <= -59.0:
+		p.stop()
+
+
+## A parachute fills with a crack.
+func chute(where: Vector3, mine: bool) -> void:
+	if mine:
+		flat("chute_open", -2.0)
+	else:
+		at("chute_open", where, 3.0, 1.0, 3.0)
 
 
 ## The two sirens take turns, so that the first two police cars of a chase never sound

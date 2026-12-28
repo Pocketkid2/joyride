@@ -150,6 +150,18 @@ func glass(p: PackedVector3Array, vel := Vector3.ZERO) -> void:
 		_put(_shard, Transform3D(b, at), Color(0.75, 0.88, 0.92, 0.75), randf_range(0.5, 0.95), 0.0, vel * 0.7 + out * randf_range(-1.6, 1.6) + Vector3(randfn(0, 0.5), randf_range(-0.3, 1.2), randfn(0, 0.5)), 9.8)
 
 
+## All the fuel of a plane. One sees it from a long way off, so there it is made of fewer
+## and bigger pieces that last longer.
+func fireball(at: Vector3, off: float) -> void:
+	var big := clampf(off / 260.0, 1.0, 3.2)
+	for k in 8:
+		var d := Vector3(randf_range(-1, 1), randf_range(0.2, 1.3), randf_range(-1, 1))
+		puff(at + d * 2.0 * big, randf_range(1.4, 2.4) * big, Color(1.0, randf_range(0.45, 0.72), 0.16, 0.95), randf_range(0.5, 1.0), 6.0 * big, d * 6.0 * big)
+	for k in 12:
+		var d := Vector3(randf_range(-0.6, 0.6), 0.6 + k * 0.16, randf_range(-0.6, 0.6))
+		puff(at + d * 2.5 * big, randf_range(1.6, 2.8) * big, Color(0.10, 0.10, 0.10, 0.85), randf_range(3.0, 6.0), 1.5 * big, Vector3(d.x + 0.6, 2.0 + k * 0.45, d.z) * sqrt(big))
+
+
 func boom(at: Vector3, small := false) -> void:
 	_flash.position = at + Vector3(0, 1, 0)
 	_flash.light_energy = 11.0

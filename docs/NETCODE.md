@@ -86,6 +86,11 @@ that they rock is worked out by each client. Planes on the ground are sent from 
 well, and in the air from 2200. Their pilot's command has one byte more than that of a driver,
 for rolling to the sides, and is played ahead on the client like that of a car.
 
+Somebody who falls out of a plane or hangs under a parachute is seen from 750 m on instead of
+150. Two values of the byte for how far they look up, which nobody can reach with a mouse, say
+which of the two they do. How far the parachute has opened each client works out by itself;
+the server tells only the one who wears it.
+
 Traffic lights, the time of day and the rain are worked out from the tick, never sent.
 Cars parked far away are part of the scenery, on the client alone; within 170 m of a
 player the server puts real ones in the same places.

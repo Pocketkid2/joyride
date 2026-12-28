@@ -11,6 +11,7 @@ const READY := 0.88 ## and of the stands that have a plane
 var game: GameServer
 var _berths := {} ## square -> the numbers of the berths in it, and after all of those the stands
 var _taken := {} ## berth -> the boat from it
+var _due: Array[int] = [] ## places that are free again, but somebody looks there
 
 
 func _init(p_game: GameServer) -> void:
@@ -28,6 +29,10 @@ func _place(k: int) -> Vector3:
 
 
 func populate(at: Vector3) -> void:
+	for i in range(_due.size() - 1, -1, -1):
+		if not game.in_view(_seen_at(_due[i])):
+			_taken.erase(_due[i])
+			_due.remove_at(i)
 	var n := int(NetConfig.SEE_CRAFT / SQUARE) + 1
 	var c := Vector2i(floori(at.x / SQUARE), floori(at.z / SQUARE))
 	for dx in range(-n, n + 1):
@@ -65,5 +70,14 @@ func _moor(k: int) -> void:
 	game.add(boat)
 
 
+## It is gone for good. Its place is filled again once nobody watches.
 func forget(boat: Car) -> void:
 	_taken.erase(boat.berth)
+	if boat.touched and game.in_view(_seen_at(boat.berth)):
+		_taken[boat.berth] = null
+		_due.append(boat.berth)
+
+
+func _seen_at(k: int) -> Vector3:
+	var at := _place(k)
+	return Vector3(at.x, game.plan.ground(at.x, at.y).x if k >= game.plan.berths.size() else Island.WATER_Y, at.y)

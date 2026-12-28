@@ -67,6 +67,7 @@ const _SHOE: Array[Vector3] = [
 
 static var _bodies := {} ## arrays of those that have been seen, by what they look like
 static var _meshes := {} ## the same with a weapon in their hand
+static var _packs := {} ## a parachute on the back, for the two shapes
 static var _seated := {} ## by who and whether they drive: arrays, round the place where they sit
 
 var k := MeshKit.new()
@@ -88,15 +89,17 @@ static func mesh(who: int, plain := false, weapon := 0) -> ArrayMesh:
 	return mesh_of(Outfit.like(who), plain, weapon)
 
 
-static func mesh_of(o: Outfit, plain := false, weapon := 0, left := false) -> ArrayMesh:
+static func mesh_of(o: Outfit, plain := false, weapon := 0, left := false, pack := false) -> ArrayMesh:
 	var key := o.sex | roundi(o.stout * 20.0) << 1 | o.above << 6 | o.below << 9 | o.hair << 11 | int(o.beard) << 15 | o.shoes << 16 | int(plain) << 20 | o.hat << 21 | (o.hat_tint if o.hat != Outfit.NO_HAT else 0) << 23
-	var armed := key | weapon << 28 | int(left) << 32
+	var armed := key | weapon << 28 | int(left) << 32 | int(pack) << 33
 	if not _meshes.has(armed):
 		if not _bodies.has(key):
 			_bodies[key] = BodyKit.new().build(o, plain)
 		var a: Array = _bodies[key]
 		if weapon != WeaponDB.FISTS:
 			a = _with(a, GunKit.in_hand(weapon, left), GunKit.LEAN[weapon])
+		if pack:
+			a = _with(a, _pack(o), 1.0)
 		var m := MeshKit.to_mesh(a, Looks.material("person"))
 		# As far as a stretched arm or somebody who lies there can get.
 		m.custom_aabb = AABB(Vector3(-1.4, -0.5, -2.1), Vector3(2.8, 2.9, 4.2))
@@ -122,6 +125,63 @@ static func _with(body: Array, thing: Array, lean: float) -> Array:
 	out[Mesh.ARRAY_INDEX] = body[Mesh.ARRAY_INDEX].duplicate()
 	out[Mesh.ARRAY_INDEX].append_array(idx)
 	return out
+
+
+## A parachute as it is worn: the bag on the back, and the straps over the shoulders and
+## across the chest.
+static func _pack(o: Outfit) -> Array:
+	var key := o.sex | roundi(o.stout * 20.0) << 1
+	if _packs.has(key):
+		return _packs[key]
+	var kit := BodyKit.new()
+	var k := kit.k
+	k.tag1 = Vector2(TORSO, 0)
+	k.tag = Vector2(Looks.OTHER, 0)
+	var black := Color("1d2024")
+	var red := Color("b5342a")
+	var rows := _WOMAN if o.sex == Outfit.WOMAN else _MAN
+	# How far the chest or the back is from the middle there.
+	var skin := func(y: float, x: float, front: bool) -> float:
+		var r := rows[-1]
+		for i in rows.size() - 1:
+			if y >= rows[i].x and y <= rows[i + 1].x:
+				r = rows[i].lerp(rows[i + 1], (y - rows[i].x) / (rows[i + 1].x - rows[i].x))
+		var bell := o.stout * exp(-pow((y - 1.06) / 0.16, 2.0))
+		var wide := r.y + bell * 0.045 + 0.014
+		var deep := (r.z + bell * 0.085 if front else r.w + bell * 0.022) + 0.014
+		var c := pow(minf(x / wide, 0.98), 1.4)
+		return deep * pow(maxf(1.0 - c * c, 0.0), 0.36)
+	var back: float = maxf(skin.call(1.38, 0.0, false), skin.call(1.12, 0.0, false)) - 0.012
+	k.at_box(Vector3(0, 1.335, back + 0.055), Vector3(0.150, 0.115, 0.055), black, Vector2(0.86, 0.72))
+	k.at_box(Vector3(0, 1.140, back + 0.064), Vector3(0.148, 0.095, 0.064), black)
+	k.box(Transform3D(Basis(Vector3.RIGHT, 0.10), Vector3(0, 1.335, back + 0.107)), Vector3(0.095, 0.075, 0.006), red)
+	k.at_box(Vector3(0, 1.140, back + 0.131), Vector3(0.100, 0.060, 0.005), black.lightened(0.12))
+	k.at_box(Vector3(0.165, 1.085, back + 0.045), Vector3(0.018, 0.012, 0.030), Color("d9b13a")) # what one pulls
+	for s: float in [-1.0, 1.0]:
+		var way := PackedVector3Array()
+		for y: float in [1.02, 1.12, 1.22, 1.32, 1.40, 1.445]:
+			way.append(Vector3(s * lerpf(0.118, 0.098, (y - 1.02) / 0.42), y, -skin.call(y, 0.11, true) - 0.006))
+		way.append(Vector3(s * 0.098, 1.492, -0.02))
+		way.append(Vector3(s * 0.098, 1.488, 0.05))
+		way.append(Vector3(s * 0.098, 1.440, back + 0.03))
+		for i in way.size() - 1:
+			var a := way[i]
+			var b := way[i + 1]
+			var x := Vector3(0.021, 0, 0)
+			var out := x.cross(b - a).normalized() * -0.004
+			if out.dot((a + b) * 0.5 - Vector3(0, 1.25, 0)) < 0.0:
+				out = -out
+			if x.cross(b - a).dot(out) > 0.0:
+				k.quad(a - x + out, a + x + out, b + x + out, b - x + out, black.lightened(0.06))
+			else:
+				k.quad(a + x + out, a - x + out, b - x + out, b + x + out, black.lightened(0.06))
+	for y: float in [1.03, 1.30]: # round the hips, and across the chest
+		var half := 0.118 if y < 1.1 else 0.103
+		var z: float = -skin.call(y, 0.03, true) - 0.012
+		k.at_box(Vector3(0, y, z), Vector3(half, 0.014, 0.004), black)
+		k.at_box(Vector3(0, y, z - 0.005), Vector3(0.024, 0.018, 0.004), Color("8d9094"))
+	_packs[key] = k.arrays()
+	return _packs[key]
 
 
 ## Somebody who sits in a car, for the cars nobody plays in: the plain shape without what

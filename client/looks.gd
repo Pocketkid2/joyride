@@ -25,6 +25,7 @@ static func forget() -> void:
 	AirKit.forget()
 	BodyKit.forget()
 	GunKit.forget()
+	Canopy.forget()
 	Flights.forget()
 	TreeKit.forget()
 	BrushKit.forget()

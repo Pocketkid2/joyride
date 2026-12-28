@@ -17,6 +17,7 @@ const CELL := 32.0
 const WATCHED := 340.0 ## metres
 const WIDE := 128.0 ## squares for finding what a player can see
 const PANE_TICKS := 240 * RATE ## until somebody puts new glass into a window
+const WRECK_TICKS := 14 * RATE ## until what is left of a plane is gone, watched or not
 
 ## Wounds heal by themselves, but only up to here. For the rest one has to eat, or see to them.
 const HEALS_TO := 50
@@ -446,6 +447,10 @@ func _run_command(p: ServerPlayer, cmd: InputCmd) -> void:
 			return
 	if not st.alive:
 		return
+	if st.landed > 0.0:
+		_lands(p.body)
+		if not st.alive:
+			return
 	if st.bump > 0.0 and tick - p.body.run_over > 30:
 		for c in those:
 			if c.st == st.bump_by or c._seen == st.bump_by:
@@ -473,6 +478,9 @@ func _run_command(p: ServerPlayer, cmd: InputCmd) -> void:
 func _after_car(car: Car, was: Vector3) -> void:
 	car.pos = CarMotor.foot(car.st)
 	car.yaw = car.st.yaw
+	if car.astray != 0 and not car.st.dead and (car.st.grounded or car.st.bump > 0.0): # that is where nobody flew it to
+		_explode(car)
+		return
 	if car.st.bump > 3.5:
 		_tell_bump(car, car.st.bump)
 		if CarDB.is_craft(car.st.model):
@@ -502,6 +510,8 @@ func _spawn(p: ServerPlayer, at: PackedVector3Array) -> void:
 	st.wind = 0.0
 	st.busy = 0.0
 	st.down = 0.0
+	st.packed = false
+	st.open = 0.0
 	st.spawns = (st.spawns + 1) & 255
 	p.body.pos = st.pos
 	p.heat = 0.0
@@ -515,6 +525,7 @@ const GET_IN := 1.1
 const GET_OUT := 0.8
 const DRAG := 0.5
 const MOVE_OVER := 0.5
+const UNDER := 2.2 ## metres below a plane that one is when one has jumped out, clear of its tail
 
 
 func _use(p: ServerPlayer) -> void:
@@ -522,8 +533,8 @@ func _use(p: ServerPlayer) -> void:
 	if b.st.busy > 0.0:
 		return
 	if b.car != null:
-		if AirDB.aloft(b.car.st) and AirMotor.above(b.car.st, plan) > 3.0:
-			note(p, Protocol.NOTE_PLAIN, "You are in the air. Land first.")
+		if AirDB.aloft(b.car.st):
+			_jump_out(p)
 			return
 		var fast := b.car.st.vel.length()
 		if fast < 9.0:
@@ -580,9 +591,31 @@ func _move_over(p: ServerPlayer) -> void:
 		return
 	b.car.riders[b.st.seat] = null
 	b.car.riders[0] = b
+	b.car.astray = 0
 	b.st.seat = 0
 	b.st.busy = MOVE_OVER
 	_stir(b.car)
+
+
+## Out of a plane or a helicopter in the air: under it, and as fast as it goes. Whoever flew
+## it is to blame for what it falls on.
+func _jump_out(p: ServerPlayer) -> void:
+	var b := p.body
+	var car := b.car
+	var seat := b.st.seat
+	car.left_at = tick
+	if seat == 0:
+		car.last_hit_by = p
+	var vel := car.st.vel
+	_leave_car(b)
+	if AirMotor.above(car.st, plan) > UNDER + 1.0:
+		b.st.pos = AirMotor.hatch(car.st, plan, seat, UNDER)
+	b.st.vel = vel
+	b.st.yaw = car.yaw
+	b.st.busy = 0.0
+	b.st.grounded = false
+	b.pos = b.st.pos
+	b.run_over = tick # not by what they come from
 
 
 func _leave_car(b: Person) -> void:
@@ -596,6 +629,7 @@ func _leave_car(b: Person) -> void:
 	b.car = null
 	if AirDB.is_air(car.st.model):
 		b.st.pos = AirMotor.outside(car.st, plan, b.st.seat)
+		b.st.packed = b.st.alive # there is one for everybody on board
 	elif CarDB.is_craft(car.st.model):
 		b.st.pos = BoatMotor.ashore(car.st, plan, b.st.seat)
 	else:
@@ -657,6 +691,9 @@ func _collide_cars() -> void:
 			damage_car(b, (into - 1.5) * 1.8, pa)
 			crash.jolt(a, was_a, null if ran_into else pb)
 			crash.jolt(b, was_b, pa if ran_into else null)
+			for one: Car in [a, b]:
+				if one.astray != 0 and not one.st.dead:
+					_explode(one)
 			if into > 4.0 and (pa != null or pb != null):
 				crowd.scare(a.pos, 12.0)
 				var by := pa if ran_into else pb
@@ -721,7 +758,20 @@ func _ran_over(who: Person, car: Car, how: float) -> void:
 func tumble(who: Person, dt: float) -> bool:
 	PlayerSim.step(who.st, null, InputCmd.new(), plan, dt)
 	who.pos = who.st.pos
+	if who.st.landed > 0.0:
+		_lands(who)
 	return who.st.down <= 0.0
+
+
+## Somebody has come down: off a wall, a roof or out of the sky.
+func _lands(who: Person) -> void:
+	var st := who.st
+	var harm := FootMotor.harm_of(st.landed, st.swims)
+	if harm > 0.0:
+		who.fell = tick
+		hurt(who, harm, null, who.pos)
+	if st.alive and st.landed > FootMotor.TUMBLES and st.down > 0.0:
+		_tell_fall(who)
 
 
 ## Which way somebody falls is worked out where one sees it, from what hit them last.
@@ -772,7 +822,10 @@ func _explode(car: Car) -> void:
 			rider.shove(tick, Vector3(_rng.randf_range(-3, 3), 6.0, _rng.randf_range(-3, 3)), 1.0)
 			hurt(rider, 500.0, by, at)
 	crash.burst(car, by)
-	_blast(at, Flyer.CAR, 0, by, car)
+	if AirDB.is_air(car.st.model): # it goes to pieces, and those do not fly on
+		car.st.vel *= 0.5
+		car.st.turn += Vector3(_rng.randf_range(-1.2, 1.2), _rng.randf_range(-0.8, 0.8), _rng.randf_range(-1.2, 1.2))
+	_blast(at, Flyer.CAR if not AirDB.is_air(car.st.model) else Flyer.PLANE, 0, by, car)
 	if CarDB.HALF_LONG[car.st.model] > 9.0: # one that large goes up in more places than one
 		for end: float in [-0.5, 0.5]:
 			_blast(at + Basis(car.st.rot).z * CarDB.HALF_LONG[car.st.model] * end, Flyer.CAR, 0, by, car)
@@ -784,7 +837,7 @@ func _blast(at: Vector3, size: int, num: int, by: ServerPlayer, but: Car = null)
 	Protocol.put_v3(w, at)
 	w.put_u8(size)
 	w.put_u16(num)
-	_tell_near(at, 600.0, w.data_array, true)
+	_tell_near(at, 600.0 if size != Flyer.PLANE else NetConfig.SEE_ALOFT, w.data_array, true)
 	crowd.scare(at, 70.0)
 	_break_panes(plan.panes_near(at, 13.0 if size != Flyer.SMALL else 9.0))
 	var from := at + Vector3(0, 0.35, 0)
@@ -845,6 +898,15 @@ func _clear_wrecks() -> void:
 			continue
 		var far := nearest_player(car.pos)
 		var since := tick - car.left_at
+		if AirDB.is_air(car.st.model):
+			if car.st.dead: # nothing of it stays, even if somebody watches
+				if since > WRECK_TICKS and (car.st.vel.length_squared() < 4.0 or since > 2 * WRECK_TICKS):
+					remove(car)
+				continue
+			if car.astray != 0: # it is on its way down
+				if far > NetConfig.SEE_ALOFT + NetConfig.HYSTERESIS:
+					remove(car)
+				continue
 		if car.parked and not car.touched and not car.st.dead:
 			if far > (Traffic.PARKED_NEAR if car.berth < 0 else NetConfig.SEE_CRAFT) + 45.0:
 				remove(car)
@@ -1233,6 +1295,8 @@ func _die(who: Person, by: ServerPlayer) -> void:
 	who.st.wind = 0.0
 	who.dead_since = tick
 	who.st.down = 0.0
+	who.st.packed = false
+	who.st.open = 0.0
 	_tell_fall(who)
 	if who.car != null and who.owner == null: # a player stays in the seat, until they wake up elsewhere
 		_leave_car(who)
@@ -1249,7 +1313,8 @@ func _die(who: Person, by: ServerPlayer) -> void:
 	runs.drop(p)
 	var fee := mini(p.cash / 10, 250)
 	p.cash -= fee
-	note(p, Protocol.NOTE_BAD, "%s The hospital takes %s." % ["%s got you." % by.name if by != null and by != p else "That was too much.", Money.text(fee)])
+	var how := "%s got you." % by.name if by != null and by != p else "That was a long way down." if who.fell == tick else "That was too much."
+	note(p, Protocol.NOTE_BAD, "%s The hospital takes %s." % [how, Money.text(fee)])
 
 
 ## The police have somebody. It costs them their cargo and some of their money.
@@ -1350,6 +1415,8 @@ func _look_around(p: ServerPlayer) -> void:
 		var car: Car = e if e.kind == Protocol.CAR else ((e as Person).car if e.kind == Protocol.PERSON else null)
 		if car != null:
 			reach = NetConfig.SEE_CARS if not CarDB.is_craft(car.st.model) else (NetConfig.SEE_CRAFT if not AirDB.aloft(car.st) else NetConfig.SEE_ALOFT)
+		elif e.kind == Protocol.PERSON and ((e as Person).st.open > 0.0 or FootMotor.rushes((e as Person).st)): # a parachute is large, and up there
+			reach = NetConfig.SEE_CRAFT
 		if known:
 			reach += NetConfig.HYSTERESIS
 		if d > reach * reach:

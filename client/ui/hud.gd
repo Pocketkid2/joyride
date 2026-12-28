@@ -401,7 +401,7 @@ func _draw_face() -> void:
 		_text(Vector2(size.x - 320, y2 + 47.0), ("+" if _change > 0 else "−") + Money.text(absi(_change)), 18, Color(Color("a9dba0") if _change > 0 else UiKit.RED, minf(_change_left, 1.0)), HORIZONTAL_ALIGNMENT_RIGHT, 300)
 
 	# The crosshair.
-	if not client.scoped and (st.car == 0 or client.aims_in_car()) and st.alive and WeaponDB.HOW[st.slot] != WeaponDB.BLOW and not wheel.visible and not fitting():
+	if not client.scoped and (st.car == 0 or client.aims_in_car()) and st.alive and st.open <= 0.0 and not FootMotor.rushes(st) and WeaponDB.HOW[st.slot] != WeaponDB.BLOW and not wheel.visible and not fitting():
 		_draw_cross(mid, st)
 	if _hit > 0.0:
 		for d: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
@@ -413,6 +413,10 @@ func _draw_face() -> void:
 		_text(Vector2(size.x - 58, size.y - 222), "mph", 14, UiKit.MUTED)
 		if client.flies():
 			_draw_flight(size)
+	elif st.alive and (st.open > 0.0 or FootMotor.rushes(st)):
+		_draw_fall(size)
+	if st.packed and st.alive:
+		_draw_pack(Vector2(312, y + 27))
 
 	_draw_bend(size)
 	if not fitting():
@@ -479,6 +483,30 @@ func _draw_flight(size: Vector2) -> void:
 		says = "The rotor is getting up to speed"
 	if says != "":
 		_text(Vector2(0, size.y * 0.27), says, 20, UiKit.AMBER, HORIZONTAL_ALIGNMENT_CENTER, size.x)
+
+
+## For somebody without a plane: how fast they come down, and how far it still is.
+func _draw_fall(size: Vector2) -> void:
+	var st := client.state
+	_text(Vector2(size.x - 250, size.y - 222), "%d" % int(st.vel.length() * 2.23694), 34, UiKit.PAPER, HORIZONTAL_ALIGNMENT_RIGHT, 168)
+	_text(Vector2(size.x - 58, size.y - 222), "mph", 14, UiKit.MUTED)
+	_text(Vector2(size.x - 250, size.y - 254), "%d" % int(maxf(FootMotor.height(st, client.plan), 0.0) * FEET), 26, UiKit.PAPER, HORIZONTAL_ALIGNMENT_RIGHT, 168)
+	_text(Vector2(size.x - 58, size.y - 254), "ft", 14, UiKit.MUTED)
+
+
+## A small one, for as long as one has it on.
+func _draw_pack(at: Vector2) -> void:
+	_face.draw_circle(at, 17.0, Color(0.04, 0.08, 0.09, 0.72))
+	var top := PackedVector2Array()
+	for k in 13:
+		top.append(at + Vector2(0, -1.0) + Vector2.from_angle(-PI + PI * k / 12.0) * Vector2(11.0, 9.5))
+	for k in 5: # where its cells meet
+		var x := 11.0 - 5.5 * k
+		if k in [1, 2, 3]:
+			top.append(at + Vector2(x, -3.0))
+	_face.draw_colored_polygon(top, UiKit.AMBER)
+	for x: float in [-10.5, -4.0, 4.0, 10.5]:
+		_face.draw_line(at + Vector2(x, -1.5), at + Vector2(0, 11.0), UiKit.PAPER, 1.2)
 
 
 ## Where shots go. For a grenade it is a ring, for buckshot a wider one. In a car it is
@@ -649,6 +677,9 @@ func _hint() -> Array:
 	var st := client.state
 	if not st.alive or client.paused or st.busy > 0.0 or st.down > 0.0:
 		return []
+	var falls := _falling_hint()
+	if not falls.is_empty():
+		return falls
 	if st.car != 0:
 		var afloat := client.on_boat()
 		if client.flies() and client.at_wheel():
@@ -700,6 +731,34 @@ func _hint() -> Array:
 	if seat != 0:
 		return ["use", "%s of the %s" % [SEATS[seat], CarDB.NAMES[best.model]]]
 	return ["use", "%s the %s" % ["take" if best.last.flags & Protocol.V_DRIVEN else "drive", CarDB.NAMES[best.model]]]
+
+
+var _glides_for := 0.0 ## seconds that one has ever hung under a parachute, for how to steer it
+var _up_for := 0.0 ## and that one has been high up in a plane
+
+## On the way down, or about to jump.
+func _falling_hint() -> Array:
+	var st := client.state
+	var dt := get_process_delta_time()
+	if st.open > 0.0:
+		_glides_for += dt
+		return ["glide", "steer, go faster or slow down"] if _glides_for < 9.0 else []
+	if st.car == 0:
+		if st.vel.y > -8.0 and not FootMotor.rushes(st) or not FootMotor.may_open(st, client.plan):
+			return []
+		var high := FootMotor.height(st, client.plan)
+		return ["chute", "open the parachute" if high > maxf(-st.vel.y, 8.0) * 2.4 else "open the parachute now!"]
+	if not client.flies() or client.car.grounded or client.my_car == null:
+		return []
+	var up := AirMotor.above(client.car, client.plan)
+	if up < 12.0:
+		return []
+	if client.car.dead or client.my_car.last.hp < 25:
+		return ["use", "jump out"]
+	if up > 60.0 and _up_for < 7.0:
+		_up_for += dt
+		return ["use", "jump out with a parachute"]
+	return []
 
 
 const BACKS := 6.0 ## m/s

@@ -110,6 +110,10 @@ var _cam_dist := 4.0
 var _cam_long := 0.0 ## how much longer than a car it is what one is in
 var _pivot := Vector3.ZERO ## what the camera turns about, and how far that is off just after a change
 var _glide := Vector3.ZERO
+var _falls_t := 0.0 ## how far it has drawn back from somebody who falls, or glides
+var _hangs_t := 0.0
+var _left := 0 ## the plane one has jumped out of, and for how long it is still drawn where it was then
+var _left_t := 0.0
 var _lies_t := 0.0 ## how far it has gone from where I stood to where I lie
 var _rode := false
 var _steps := 0
@@ -165,6 +169,7 @@ func _exit_tree() -> void:
 	Remote.all = {}
 	Remote.heard = Callable()
 	Remote.splashed = Callable()
+	Remote.opened = Callable()
 	if graph != null:
 		graph.forget()
 	if plan != null:
@@ -212,6 +217,7 @@ func _physics_process(delta: float) -> void:
 	if state.wind > winds:
 		me.moves.hold.blow()
 		sfx.shot(state.slot, me.pos + Vector3(0, 1.4, 0))
+	_feel_the_fall()
 	flights.step(DT)
 	_pending.append(cmd)
 	if _pending.size() > 120:
@@ -233,6 +239,19 @@ func _time_for(r: Remote, then: float) -> float:
 	var ping: float = board.get(my_eid, {}).get("ping", 0) * 0.001 * RATE
 	var near := smoothstep(34.0, 14.0, r.pos.distance_to(car.pos))
 	return then + (NetConfig.INTERP_TICKS + minf(ping, 12.0)) * near
+
+
+## The jolt of a parachute, and of the ground.
+func _feel_the_fall() -> void:
+	if state.open > 0.0 and prev.open <= 0.0:
+		_shake = maxf(_shake, 0.45)
+		Pad.rumble(0.5, 0.8, 0.4)
+	if state.landed > 7.0 and not state.swims:
+		var how := state.landed
+		if how < FootMotor.TUMBLES: # a body that tumbles makes its own noise
+			sfx.thud(state.pos, how * 0.45)
+		_shake = maxf(_shake, clampf(how / 26.0, 0.0, 0.8))
+		Pad.rumble(clampf(how / 18.0, 0.2, 1.0), clampf(how / 14.0, 0.2, 1.0), 0.18)
 
 
 ## The part of a tick that is worked out here and on the server alike. `ago` is how
@@ -304,6 +323,9 @@ func _reconcile() -> void:
 	var old_rot := car.rot if car != null and state.seat == 0 else Quaternion.IDENTITY
 	var died := state.alive and not srv.alive
 	var entered := srv.car != state.car
+	if entered and srv.car == 0 and flies():
+		_left = state.car
+		_left_t = 1.0
 	state = srv
 	if srv.car == 0:
 		car = null
@@ -729,6 +751,7 @@ func _process(delta: float) -> void:
 	for r in _glass_due:
 		_watch_glass(r)
 	_glass_due.clear()
+	_left_t = maxf(_left_t - delta * 0.4, 0.0)
 	var riders: Array[Remote] = [] # whoever is in a car is drawn once that has its place
 	for r: Remote in remotes.values():
 		if r == my_car and drives or r.rests(_seen_frames):
@@ -737,7 +760,7 @@ func _process(delta: float) -> void:
 			riders.append(r)
 			continue
 		r.exact = false
-		r.sample(_time_for(r, then))
+		r.sample(_time_for(r, then) if r.eid != _left or _left_t <= 0.0 else _past_of(r, then))
 		r.draw(plan, delta, cam.global_position)
 	if drives and my_car != null and prev_car != null:
 		my_car.pos = prev_car.pos.lerp(car.pos, f) + _offset
@@ -780,6 +803,13 @@ func _process(delta: float) -> void:
 	_sounds(delta)
 	if guide.follow(state.pos, car.yaw if car != null else INF, has_job, job_goal, delta):
 		sfx.flat("good", -8.0)
+
+
+## The plane one has just jumped out of goes over from where it was for its pilot into the
+## past in which one sees everything else, and does not jump back there.
+func _past_of(r: Remote, then: float) -> float:
+	var ping: float = board.get(my_eid, {}).get("ping", 0) * 0.001 * RATE
+	return then + (NetConfig.INTERP_TICKS + minf(ping, 12.0)) * smoothstep(0.0, 1.0, _left_t)
 
 
 ## Puts the players into the cars they are in.
@@ -836,6 +866,11 @@ func _draw_me(delta: float, f: float) -> void:
 	me.last.car = state.car
 	me.last.seat = state.seat
 	me.last.down = state.alive and state.down > FootMotor.GETS_UP
+	me.last.dives = state.alive and FootMotor.rushes(state)
+	me.last.hangs = state.alive and state.open > 0.0
+	me.opens = state.open
+	if state.packed or state.open > 0.0:
+		me.last.flags |= Protocol.P_PACKED
 	me.last.spawns = state.spawns
 	me.pos = prev.pos.lerp(state.pos, f) + _offset
 	me.vel = state.vel
@@ -902,6 +937,21 @@ func _place_camera(delta: float, _f: float) -> void:
 			_lies_t = 0.0
 		dist = lerpf([2.6, 3.9, 6.0][_zoom], 1.9, _aim_t)
 		side = lerpf(0.38, 0.55, _aim_t)
+		_falls_t = move_toward(_falls_t, 1.0 if me.last.dives else 0.0, delta * 1.4)
+		_hangs_t = move_toward(_hangs_t, 1.0 if me.last.hangs else 0.0, delta * 1.2)
+		if _falls_t + _hangs_t > 0.0:
+			var f := smoothstep(0.0, 1.0, _falls_t)
+			var h := smoothstep(0.0, 1.0, _hangs_t)
+			pivot += Vector3(0, -0.5 * f + 1.7 * h, 0)
+			dist = maxf(lerpf(dist, [4.2, 5.6, 9.0][_zoom], f), lerpf(dist, [7.5, 10.5, 15.0][_zoom], h))
+			side *= 1.0 - maxf(f, h)
+			if _look_idle > 1.1 and me.last.hangs:
+				_yaw = lerp_angle(_yaw, state.yaw, 1.0 - exp(-2.2 * delta))
+				_pitch = lerpf(_pitch, -0.30, 1.0 - exp(-1.6 * delta))
+			elif _look_idle > 1.1 and me.last.dives:
+				_pitch = lerpf(_pitch, -0.62, 1.0 - exp(-1.6 * delta))
+			if me.last.dives:
+				_shake = maxf(_shake, 0.22 * clampf(-state.vel.y / FootMotor.FASTEST, 0.0, 1.0))
 		if autopilot != null and not hud.fitting():
 			_yaw = lerp_angle(_yaw, state.yaw, 1.0 - exp(-3.0 * delta))
 		_fit_t = move_toward(_fit_t, 1.0 if hud.fitting() else 0.0, delta * 2.5)
@@ -944,7 +994,7 @@ func _place_camera(delta: float, _f: float) -> void:
 	_shake = maxf(_shake - delta * 1.6, 0.0)
 	at += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * _shake * _shake * 0.35
 	cam.global_transform = Transform3D(b, at)
-	cam.fov = lerpf(Settings.fov, Settings.fov * 0.74, _aim_t) + (minf(my_car.vel.length(), 50.0) * 0.18 if state.car != 0 and my_car != null else 0.0)
+	cam.fov = lerpf(Settings.fov, Settings.fov * 0.74, _aim_t) + (minf(my_car.vel.length(), 50.0) * 0.18 if state.car != 0 and my_car != null else minf(state.vel.length(), 60.0) * 0.18 * _falls_t)
 	if scoped:
 		cam.fov = 13.0
 	me.node.visible = me.node.visible and _cam_dist > 0.7
@@ -954,6 +1004,8 @@ func _place_camera(delta: float, _f: float) -> void:
 func _short_of_hulls(from: Vector3, way: Vector3, reach: float) -> float:
 	for r in _cars:
 		if not CarDB.is_craft(r.model) or CarDB.HALF_LONG[r.model] < 3.0 or r.pos.distance_squared_to(from) > 900.0:
+			continue
+		if AirDB.is_air(r.model) and r.pos.y > from.y: # it is up there, and nobody can be inside
 			continue
 		var top := r.pos.y + CraftDB.tall(r.model)
 		var fwd := r.cs.forward()
@@ -973,13 +1025,16 @@ func _short_of_hulls(from: Vector3, way: Vector3, reach: float) -> float:
 
 func _smoke(delta: float) -> void:
 	for r: Remote in remotes.values():
-		if r.kind != Protocol.CAR or r.last == null or r.pos.distance_squared_to(cam.global_position) > 14400.0:
+		if r.kind != Protocol.CAR or r.last == null:
+			continue
+		var off := r.pos.distance_squared_to(cam.global_position)
+		if off > 14400.0 and (off > 810000.0 or not AirDB.is_air(r.model) or r.last.hp >= 45): # a burning plane is seen from afar
 			continue
 		r.smoke_due -= delta
 		if r.smoke_due > 0.0:
 			continue
 		if AirDB.is_air(r.model):
-			_smoke_of_aircraft(r)
+			_smoke_of_aircraft(r, sqrt(off))
 			continue
 		if CarDB.is_craft(r.model):
 			_smoke_of_craft(r)
@@ -1033,7 +1088,7 @@ func _smoke_of_craft(r: Remote) -> void:
 
 
 ## Smoke from its engine, spray from its floats, and what a rotor blows up from the ground.
-func _smoke_of_aircraft(r: Remote) -> void:
+func _smoke_of_aircraft(r: Remote, off: float) -> void:
 	var m := r.model
 	var i := m - AirDB.FIRST
 	var dead := r.last.flags & Protocol.V_DEAD != 0
@@ -1046,12 +1101,18 @@ func _smoke_of_aircraft(r: Remote) -> void:
 	if not wings:
 		where = Vector3(0, AirDB.ROOF[i] + 0.2, -CarDB.AHEAD[m] + 1.2)
 	var engine := r.node.transform * where
-	var big := 1.0 + CarDB.HALF_LONG[m] * 0.08
+	var big := (1.0 + CarDB.HALF_LONG[m] * 0.08) * clampf(off / 140.0, 1.0, 3.0)
 	if r.last.hp < 25 and not dead:
 		r.smoke_due = 0.05
 		fx.puff(engine, 0.22 * big, Color(1.0, 0.5, 0.15, 0.8), 0.3, 0.6, Vector3(0, 1.0, 0))
 		fx.puff(engine, 0.3 * big, Color(0.15, 0.15, 0.15, 0.55), 1.8, 0.8, Vector3(0.2, 1.2, 0.1))
-	elif r.last.hp < 45 or dead and engine.y > Island.WATER_Y:
+	elif dead: # it burns until nothing is left of it
+		if engine.y > Island.WATER_Y:
+			r.smoke_due = 0.06 * clampf(off / 140.0, 1.0, 3.0)
+			var at := r.node.transform * Vector3(randf_range(-0.6, 0.6), 0.9, randf_range(-0.7, 0.5) * CarDB.HALF_LONG[m])
+			fx.puff(at, 0.3 * big, Color(1.0, randf_range(0.42, 0.65), 0.14, 0.85), 0.45, 1.1, Vector3(0, 2.2, 0))
+			fx.puff(at + Vector3(0, 0.9, 0), 0.5 * big, Color(0.1, 0.1, 0.1, 0.7), randf_range(3.0, 4.5), 1.1 * sqrt(big), Vector3(randf_range(0.5, 1.0), 4.2, randf_range(-0.2, 0.4)))
+	elif r.last.hp < 45:
 		r.smoke_due = 0.12
 		fx.puff(engine, 0.24 * big, Color(0.3, 0.31, 0.32, 0.45), 1.6, 0.7, Vector3(0.1, 1.2, 0.1))
 	var speed := r.vel.length()
@@ -1078,6 +1139,18 @@ func _smoke_of_aircraft(r: Remote) -> void:
 			var at := r.pos + out * AirDB.ROTOR[i].y * randf_range(0.5, 0.9)
 			at.y = floor_y + 0.2
 			fx.puff(at, 0.35, Color(0.9, 0.94, 0.95, 0.3 * how) if under.x < Island.WATER_Y else Color(0.72, 0.62, 0.45, 0.32 * how), 1.1, 1.2, out * (5.0 + 5.0 * how) + Vector3(0, 0.5, 0))
+
+
+## What is left of a plane does not just vanish.
+func _goes_up_in_smoke(r: Remote) -> void:
+	if r.kind != Protocol.CAR or not AirDB.is_air(r.model) or r.last == null or r.last.flags & Protocol.V_DEAD == 0 or r.node == null:
+		return
+	if r.pos.y < Island.WATER_Y - 2.0 or r.pos.distance_squared_to(cam.global_position) > 250000.0:
+		return
+	var long := CarDB.HALF_LONG[r.model]
+	for k in 9:
+		var at := r.node.transform * Vector3(randf_range(-0.5, 0.5) * long * 0.6, randf_range(0.3, 1.6), lerpf(-0.8, 0.8, k / 8.0) * long)
+		fx.puff(at, 0.9 + long * 0.09, Color(0.17, 0.17, 0.17, 0.85), randf_range(1.6, 2.6), 0.8, Vector3(randf_range(-0.4, 0.4), 1.5, randf_range(-0.4, 0.4)))
 
 
 ## Everybody who lies about, or is on the way down.
@@ -1121,8 +1194,15 @@ func _splash(at: Vector3, how: float, large: bool) -> void:
 	fx.splash(at, how, large)
 
 
+## A parachute opens.
+func _opens(whose: Remote) -> void:
+	if whose == me or whose.pos.distance_squared_to(cam.global_position) < 90000.0:
+		sfx.chute(whose.pos + Vector3(0, 4.0, 0), whose == me)
+
+
 func _sounds(delta: float) -> void:
 	sfx.rain(world.rain)
+	sfx.rush(state.vel.length() if me.last.dives and not paused else 0.0, me.last.hangs, delta)
 	for r in _dolls():
 		for hard in r.doll.thuds:
 			sfx.thud(r.doll.middle, hard)
@@ -1216,6 +1296,7 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 			for k in r.get_u8():
 				var eid := r.get_u16()
 				if remotes.has(eid):
+					_goes_up_in_smoke(remotes[eid])
 					remotes[eid].free_node()
 					remotes.erase(eid)
 					_seats_due = true
@@ -1333,6 +1414,8 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 
 func _boom(at: Vector3, size: int) -> void:
 	fx.boom(at, size == Flyer.SMALL)
+	if size == Flyer.PLANE:
+		fx.fireball(at, at.distance_to(cam.global_position))
 	for r in _dolls():
 		if r.doll.age > 0.3: # those it kills are thrown anyway
 			r.doll.blast(at, 8.0 if size != Flyer.SMALL else 6.0)
@@ -1405,6 +1488,7 @@ func _welcome(r: StreamPeerBuffer) -> void:
 	Remote.all = remotes
 	Remote.heard = _door
 	Remote.splashed = _splash
+	Remote.opened = _opens
 	me = Remote.new()
 	me.kind = Protocol.PERSON
 	me.role = Person.PLAYER

@@ -26,6 +26,8 @@ var berth := -1 ## or where a boat was moored or a plane stood, see Harbors
 var left_at := 0 ## when somebody last sat in it
 var last_hit_by: ServerPlayer = null
 var touched := false ## a player has driven it
+var astray := 0 ## since when a plane or helicopter flies with nobody at the controls, see Crash.pedals
+var veers := 1.0 ## and to which side
 
 var _was_glass := 0
 var _was_folk := 0

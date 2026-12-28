@@ -16,6 +16,8 @@ const TABLE: Array[Array] = [
 	["Plane: throttle; rudder; brakes", "W, S; A, D; Space", "RT, LT; LB, RB; A"],
 	["Plane: nose up or down, roll", "Arrows or number pad", "Left stick"],
 	["Helicopter: up, down; turn; tilt", "W, S; A, D; arrows", "RT, LT; LB, RB; left stick"],
+	["Jump out of a plane; parachute", "F; Space", "Y; A"],
+	["Parachute: steer; faster, slower", "A, D; W, S", "Left stick"],
 	["Tilt the car in the air", "A, D, Shift, Ctrl", "Left stick"],
 	["Get in and out", "F", "Y"],
 	["From another seat to the driver's", "Space", "A"],

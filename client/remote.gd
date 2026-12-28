@@ -11,6 +11,7 @@ const PLAIN_FROM: Array[float] = [9.0, 15.0, 24.0] ## metres from which the plai
 
 static var all := {} ## everybody and everything by number: people look for the car they are in
 static var heard := Callable() ## told where a door is opened, or shut if the second is true
+static var opened := Callable() ## told whose parachute opens
 static var splashed := Callable() ## told where something falls into the water, how fast, and whether it is large
 
 
@@ -25,6 +26,8 @@ class Sample:
 	var yaw := 0.0
 	var pitch := 0.0
 	var down := false ## knocked over
+	var dives := false ## falls so far that they lie on the air
+	var hangs := false ## under a parachute
 	var steer := 0.0
 	var rot := Quaternion.IDENTITY
 	var lies := false ## `rot` says how it lies; otherwise it stands as the road does
@@ -60,7 +63,9 @@ class Sample:
 					s.yaw = r.get_u8() / 256.0 * TAU
 					var up := r.get_8()
 					s.down = up == Protocol.LIES
-					s.pitch = up / 80.0 if not s.down else 0.0
+					s.dives = up == Protocol.DIVES
+					s.hangs = up == Protocol.HANGS
+					s.pitch = up / 80.0 if absi(up) <= 120 else 0.0
 					var vx := r.get_8() / 10.0
 					s.vel = Vector3(vx, 0, r.get_8() / 10.0)
 			Protocol.CAR:
@@ -172,6 +177,13 @@ var loads := -1.0 ## how far they are with loading their weapon, or below 0
 var empty := false ## there was nothing left in it when they began
 var _shown := 0 ## the weapon in the mesh
 var _in_left := false ## in its left hand
+var _packed := false ## and a parachute on their back
+var canopy: Canopy ## while they hang under one
+var opens := -1.0 ## how far that has opened; for others than oneself that is worked out
+var _dives := 0.0 ## how far they have turned over onto the air
+var _hangs := 0.0
+var _leans := 0.0 ## how far they swing out in a bend
+var _yaw_was := 0.0
 var wears := Color.WHITE
 var skin := Color.WHITE
 
@@ -319,7 +331,7 @@ func dress(what: int) -> void:
 	chosen = what
 	outfit = Outfit.of(role, look, chosen)
 	if node != null:
-		node.mesh = BodyKit.mesh_of(outfit, _plain, _shown, _in_left)
+		node.mesh = BodyKit.mesh_of(outfit, _plain, _shown, _in_left, _packed)
 		Looks.dress(node, outfit)
 
 
@@ -332,6 +344,9 @@ func _tell(what: StringName, value: Variant) -> void:
 
 func free_node() -> void:
 	_no_doll()
+	if canopy != null:
+		canopy.queue_free()
+		canopy = null
 	if node != null:
 		node.queue_free()
 		node = null
@@ -409,6 +424,12 @@ func _lies(plan: Island, delta: float, off: float) -> bool:
 			return false
 		var now := Time.get_ticks_msec()
 		_pushed = now - _push_at < 400
+		if _falls > 6.0: # they have come down from somewhere
+			_went = Vector3(_went.x, 0, _went.z).limit_length(9.0) + Vector3(0, -minf(_falls, 14.0), 0)
+			if up and not _pushed and (eid != 0 or not flies):
+				_push = Vector3.ZERO
+				_push_high = 0.3
+				_pushed = true
 		if up and not _pushed: # the same as one sees it
 			var thrown := vel if eid == 0 else last.vel + Vector3(0, 2.5, 0)
 			_push = thrown - _went
@@ -421,7 +442,7 @@ func _lies(plan: Island, delta: float, off: float) -> bool:
 			doll.spares = from
 			doll.flail(5.0)
 		else:
-			doll = Ragdoll.new(Transform3D(Basis(Vector3.UP, yaw), pos), _tall, _went, stride, _phase)
+			doll = Ragdoll.new(Transform3D(Basis(Vector3.UP, yaw), pos) if _dives < 0.4 else Transform3D(node.basis, node.position + pos - _was), _tall, _went, stride, _phase)
 			if moves.hand_l.w > 0.6:
 				doll.put(Ragdoll.HAND_L, node.transform * Vector3(moves.hand_l.x, moves.hand_l.y, moves.hand_l.z))
 			if moves.hand_r.w > 0.6:
@@ -488,8 +509,13 @@ func _draw_person(plan: Island, delta: float, from: Vector3) -> void:
 	if not node.visible:
 		_no_doll()
 		return
+	if canopy != null and (not up or not last.hangs):
+		canopy.let_go(plan)
+		canopy = null
 	if _lies(plan, delta, pos.distance_to(from)):
 		_stood_there = up
+		_dives = 0.0
+		_hangs = 0.0
 		return
 	if up and not last.down:
 		_stood_there = true
@@ -497,9 +523,12 @@ func _draw_person(plan: Island, delta: float, from: Vector3) -> void:
 	elif not _stood_there: # they have been lying there for a while
 		_fallen = 1.0
 	up = up and not last.down
+	var in_sky := up and (last.dives or last.hangs)
+	_dives = move_toward(_dives, 1.0 if up and last.dives else 0.0, delta * (1.7 if in_sky else 6.0))
+	_hangs = move_toward(_hangs, 1.0 if up and last.hangs else 0.0, delta * (1.9 if in_sky else 6.0))
 	_shape(pos.distance_to(from), moves.hold.weapon if up and _swims < 0.5 and not moves.hold.hidden() else WeaponDB.FISTS)
 	var flat := Vector2(vel.x, vel.z)
-	var speed := flat.length() if up else 0.0
+	var speed := flat.length() if up and not in_sky else 0.0
 	_pace = move_toward(_pace, speed, delta * 22.0)
 	# Legs go where the body goes, even if the chest looks elsewhere; backwards they go
 	# the other way round.
@@ -512,11 +541,11 @@ func _draw_person(plan: Island, delta: float, from: Vector3) -> void:
 	_swims = move_toward(_swims, 1.0 if last.flags & Protocol.P_SWIMS else 0.0, delta * 3.0)
 	_fallen = move_toward(_fallen, 0.0 if up else 1.0, delta * (1.9 if not up else 100.0))
 	var dry := up and last.flags & Protocol.P_SWIMS == 0 and _swims == 0.0
-	var has := last.slot if dry else WeaponDB.FISTS
-	var aims := dry and last.flags & Protocol.P_AIMS != 0
+	var has := last.slot if dry and not in_sky else WeaponDB.FISTS
+	var aims := dry and not in_sky and last.flags & Protocol.P_AIMS != 0
 	var holds := has != WeaponDB.FISTS or not moves.hold.idle()
-	if up and (not moves.idle() or flies or _aloft > 0.0 or aims or holds):
-		var in_air := (flies or _aloft > 0.0) and dry
+	if up and (not moves.idle() or flies or _aloft > 0.0 or aims or holds or _dives + _hangs > 0.0):
+		var in_air := (flies or _aloft > 0.0 or in_sky) and dry
 		var stands := 1.0 - smoothstep(0.3, 1.6, _pace)
 		moves.on_foot(delta, stands, aims and not holds and role != Person.CLERK, in_air)
 		if role == Person.CLERK:
@@ -525,14 +554,48 @@ func _draw_person(plan: Island, delta: float, from: Vector3) -> void:
 			if eid != 0:
 				_guess_loading(delta)
 			moves.hold.step(moves, delta, has, aims, pitch, loads if dry else -1.0, empty, 0.0 if in_air else stands, smoothstep(0.0, 1.0, _run))
+		moves.dive(delta, _dives)
+		moves.hang(delta, _hangs, _pulls())
 		_tell_moves()
 	elif moves.hips != Vector4.ZERO or moves.hand_l != Vector4.ZERO or moves.foot_l != Vector4.ZERO or moves.hand_r != Vector4.ZERO:
 		moves.on_foot(0.0, 1.0, false, false)
 		_tell_moves()
 	node.position = pos + Vector3(0, _swims * 0.32, 0)
-	node.rotation.y = yaw
+	node.rotation = Vector3(0, yaw, 0)
+	if _dives + _hangs > 0.0 or canopy != null:
+		_comes_down(delta)
+	_yaw_was = yaw
 	_walk(delta, _pace, -1.0 if back else 1.0)
-	_tell(&"pose", Vector4(_fallen * (1.0 if (eid + last.spawns) % 3 > 0 else -1.0), _swims, pitch, _way))
+	_tell(&"pose", Vector4(_fallen * (1.0 if (eid + last.spawns) % 3 > 0 else -1.0), _swims, pitch * (1.0 - _dives), _way * (1.0 - maxf(_dives, _hangs))))
+
+
+## Turned over onto the air, or under a parachute that leans into the bend with them.
+func _comes_down(delta: float) -> void:
+	var over := smoothstep(0.0, 1.0, _dives)
+	if delta > 0.0:
+		var turns := angle_difference(_yaw_was, yaw) / delta
+		_leans = lerpf(_leans, clampf(turns * 0.36, -0.55, 0.55) if last.hangs else 0.0, 1.0 - exp(-2.6 * delta))
+	var b := Basis(Vector3.UP, yaw) * Basis(Vector3.BACK, _leans * _hangs) * Basis(Vector3.RIGHT, -1.42 * over)
+	var middle := Vector3(0, BodyMoves.HIPS * _tall, 0)
+	node.transform = Transform3D(b.scaled_local(Vector3.ONE * _tall), pos + middle - b * middle)
+	if not last.hangs or not alive():
+		return
+	if canopy == null:
+		canopy = Canopy.over(look)
+		node.get_parent().add_child(canopy)
+		if eid != 0: # one that has been open for long when one comes near
+			opens = 0.0 if _dives > 0.0 or _stood_there and _frame > 30 else 1.0
+		if opens < 0.5 and opened.is_valid():
+			opened.call(self)
+	if eid != 0:
+		opens = minf(opens + delta / FootMotor.OPENS, 1.0)
+	canopy.layers = node.layers
+	canopy.follow(node.transform * Vector3(0, Canopy.SHOULDERS, 0.02), yaw, _leans * 1.25, -0.06, opens)
+
+
+## How far each hand pulls its side down.
+func _pulls() -> Vector2:
+	return Vector2(clampf(_leans * 2.2, 0.0, 1.0), clampf(-_leans * 2.2, 0.0, 1.0))
 
 
 ## All one is told of others is that they load. How far they are goes by the clock.
@@ -555,11 +618,13 @@ func muzzle() -> Vector3:
 func _shape(off: float, weapon := WeaponDB.FISTS, left := false) -> void:
 	var far: float = PLAIN_FROM[Settings.detail]
 	var plain := off > far * (0.9 if _plain else 1.0)
-	if plain != _plain or weapon != _shown or left != _in_left:
+	var pack := last.flags & Protocol.P_PACKED != 0 and last.car == 0
+	if plain != _plain or weapon != _shown or left != _in_left or pack != _packed:
+		_packed = pack
 		_plain = plain
 		_shown = weapon
 		_in_left = left
-		node.mesh = BodyKit.mesh_of(outfit, _plain, _shown, left)
+		node.mesh = BodyKit.mesh_of(outfit, _plain, _shown, left, _packed)
 
 
 ## How far a stride goes at a speed: the faster the longer. The foot on the ground stays
@@ -638,13 +703,18 @@ func _change_over(up: bool) -> void:
 	var of: Remote = all.get(_came_from)
 	if of != null and first and (not up or last.down): # whoever falls out of a car was in it until now
 		_stood_there = true
-	if of != null and of.node != null and not of._plain and up and not last.down and of._stood and pos.distance_to(of.pos) < of._reach(7.0):
+	if of != null and of.node != null and not of._plain and up and not last.down and of._stood and not of._up_there() and pos.distance_to(of.pos) < of._reach(7.0):
 		var side := signf((of.node.transform.affine_inverse() * pos).x)
 		moves.get_out(of, _in_seat, side if side != 0.0 else -1.0)
 		of.still = 0
 	else:
 		moves.car = null
 	out_of = 0
+
+
+## A plane or a helicopter that has left the ground: out of that one jumps.
+func _up_there() -> bool:
+	return AirDB.is_air(model) and AirMotor.above(cs, Island.get_it()) > 1.2
 
 
 ## So far from its middle whoever stands next to it can be.

@@ -24,6 +24,8 @@ var reload_left := 0.0
 var out := 0.0 ## how far the weapon is raised in a car, or how far one is out of its window, up to 1
 var busy := 0.0 ## seconds left of getting in or out of a car, while one can do nothing else
 var down := 0.0 ## seconds until they are on their feet again, knocked over; it only counts on the ground
+var packed := false ## wears a parachute
+var open := 0.0 ## how far it has opened, up to 1
 var held := 0 ## buttons of the last command
 var car := 0 ## entity number of the car they are in
 var seat := 0 ## 0 drives
@@ -33,6 +35,7 @@ var pierces := 0 ## the window of their car they reach through, as its bit. Not 
 ## Set by a step in which a car ran into them: how hard, in m/s, and which. Not sent.
 var bump := 0.0
 var bump_by: CarState = null
+var landed := 0.0 ## and by one that ended a fall: how fast they were, see FootMotor.harm_of. Not sent.
 
 
 func _init() -> void:
@@ -66,6 +69,8 @@ func copy_from(o: ActorState) -> void:
 	out = o.out
 	busy = o.busy
 	down = o.down
+	packed = o.packed
+	open = o.open
 	held = o.held
 	car = o.car
 	seat = o.seat
@@ -73,7 +78,7 @@ func copy_from(o: ActorState) -> void:
 
 ## Round everything to what survives the wire, on both sides after every tick.
 func snap() -> void:
-	var f := PackedFloat32Array([yaw, pitch, cooldown, reload_left, busy, wind, down, out])
+	var f := PackedFloat32Array([yaw, pitch, cooldown, reload_left, busy, wind, down, out, open])
 	yaw = f[0]
 	pitch = f[1]
 	cooldown = f[2]
@@ -82,6 +87,7 @@ func snap() -> void:
 	wind = f[5]
 	down = f[6]
 	out = f[7]
+	open = f[8]
 
 
 func write(w: StreamPeerBuffer) -> void:
@@ -89,7 +95,7 @@ func write(w: StreamPeerBuffer) -> void:
 	Protocol.put_v3(w, vel)
 	w.put_float(yaw)
 	w.put_float(pitch)
-	w.put_u8(int(grounded) | int(swims) << 1 | int(alive) << 2)
+	w.put_u8(int(grounded) | int(swims) << 1 | int(alive) << 2 | int(packed) << 3 | int(open > 0.0) << 4)
 	w.put_u8(clampi(health, 0, 255))
 	w.put_u8(spawns & 255)
 	w.put_u8(slot)
@@ -104,6 +110,8 @@ func write(w: StreamPeerBuffer) -> void:
 	w.put_float(wind)
 	w.put_float(down)
 	w.put_float(out)
+	if open > 0.0:
+		w.put_float(open)
 	w.put_u16(held)
 	w.put_u16(car)
 	w.put_u8(seat)
@@ -119,6 +127,7 @@ static func read(r: StreamPeerBuffer) -> ActorState:
 	s.grounded = flags & 1 != 0
 	s.swims = flags & 2 != 0
 	s.alive = flags & 4 != 0
+	s.packed = flags & 8 != 0
 	s.health = r.get_u8()
 	s.spawns = r.get_u8()
 	s.slot = r.get_u8()
@@ -133,6 +142,8 @@ static func read(r: StreamPeerBuffer) -> ActorState:
 	s.wind = r.get_float()
 	s.down = r.get_float()
 	s.out = r.get_float()
+	if flags & 16:
+		s.open = r.get_float()
 	s.held = r.get_u16()
 	s.car = r.get_u16()
 	s.seat = r.get_u8()
@@ -143,4 +154,4 @@ static func read(r: StreamPeerBuffer) -> ActorState:
 func differs(o: ActorState) -> bool:
 	# In a car one is where the car is, which is compared by itself.
 	return car == 0 and (pos.distance_squared_to(o.pos) > 0.0001 or vel.distance_squared_to(o.vel) > 0.01) or car != o.car or seat != o.seat \
-			or slot != o.slot or mag != o.mag or spare != o.spare or owned != o.owned or absf(reload_left - o.reload_left) > 0.01 or absf(busy - o.busy) > 0.01 or absf(wind - o.wind) > 0.01 or absf(down - o.down) > 0.01 or absf(out - o.out) > 0.01
+			or slot != o.slot or mag != o.mag or spare != o.spare or owned != o.owned or absf(reload_left - o.reload_left) > 0.01 or absf(busy - o.busy) > 0.01 or absf(wind - o.wind) > 0.01 or absf(down - o.down) > 0.01 or absf(out - o.out) > 0.01 or packed != o.packed or absf(open - o.open) > 0.01

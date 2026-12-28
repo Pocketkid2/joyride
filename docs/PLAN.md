@@ -145,7 +145,7 @@ consistent, and it does not age.
 tick on a fast machine. If measurements on slow servers ask for it, `Island.push_out`,
 `Island.look` and `CarMotor.step` move to C++ first: they are small, and have tests.
 
-## What works (0.13.0)
+## What works (0.15.0)
 
 - The island: a city, seven towns, farms, forest and mountains; 500 km of roads
 - Playgrounds and trees in the greens of the suburbs, bushes everywhere by what the land is
@@ -172,6 +172,9 @@ tick on a fast machine. If measurements on slow servers ask for it, `Island.push
   aboard, run it on a beach, sink it
 - Seven kinds of planes and three of helicopters, at an airport, on four strips in the north
   and at the marinas: fly them with up to four aboard, land them, or do not
+- Falls hurt by how fast one lands (`FootMotor.harm_of`). One can jump out of anything that
+  flies, steer the fall and come down on a parachute. What nobody flies any more veers off,
+  crashes, blows up and is gone (`Crash.pedals`)
 - Police: they need a witness, chase, get out, arrest, and shoot from three stars of four on
 - Cargo runs, the tide's cargo, stores, money and weapons that are kept
 - Playing alone, hosting, joining, chat, graphics presets and single settings, a stats bar

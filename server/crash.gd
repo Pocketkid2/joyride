@@ -22,6 +22,9 @@ const GOES_ON := 0.6 ## how much of their speed that leaves them
 const DAZED := 45 ## ticks before anybody thinks of getting out
 const REACTS := 20 ## and before whoever drives steps on the brakes
 const BRAKES := 60 ## how hard, of 127
+const ALOFT := 3.0 ## metres above the ground from which on a plane or helicopter without a pilot goes astray
+const STALLS := 6.0 ## seconds that the engine of such a helicopter goes on
+const QUICK := 15.0 ## m/s, and a plane lower down if it is as fast as that
 
 var game: GameServer
 var shaken: Array[Car] = [] ## no longer traffic, but somebody still sits in them
@@ -225,13 +228,53 @@ func knock_loose(car: Car) -> void:
 
 ## What whoever is left at the wheel does: once they have come to, they brake.
 func pedals(car: Car) -> InputCmd:
+	_pedals.move_x = 0
 	_pedals.move_y = 0
-	_pedals.buttons = InputCmd.NOBODY if CarDB.KIND[car.st.model] >= CarDB.PLANE else 0
+	_pedals.lean = 0
+	_pedals.roll = 0
+	_pedals.buttons = 0
+	if AirDB.is_air(car.st.model):
+		if car.riders[0] != null and car.riders[0].st.alive: # only their messages do not come
+			car.astray = 0
+			_pedals.buttons = InputCmd.NOBODY if car.st.grounded else 0
+		elif car.st.dead or not _strays(car):
+			_pedals.buttons = InputCmd.NOBODY
+		return _pedals
 	if car.folk & 1 and game.tick - car.struck > REACTS:
 		var along := car.st.vel.dot(car.st.forward())
 		if absf(along) > 0.7:
 			_pedals.move_y = -BRAKES if along > 0.0 else BRAKES
 	return _pedals
+
+
+## A plane or helicopter up there with nobody to fly it leans over to one side, further and
+## further, and puts its nose down, until it meets something: see GameServer._after_car.
+## False if it is as good as down, and only has to stop.
+func _strays(car: Car) -> bool:
+	var c := car.st
+	if car.astray == 0:
+		if c.grounded or AirMotor.above(c, game.plan) < ALOFT and (c.vel.length() < QUICK or not AirDB.wings(c.model)):
+			return false
+		car.astray = game.tick
+		var banked := AirMotor.bank_of(Basis(c.rot))
+		car.veers = signf(banked) if absf(banked) > 0.05 else (1.0 if _rng.randf() < 0.5 else -1.0)
+	var since := (game.tick - car.astray) * NetConfig.TICK_DT
+	var over := AirMotor.bank_of(Basis(c.rot))
+	if AirDB.wings(c.model):
+		_pedals.roll = _stick((minf(0.25 + since * 0.05, 1.15) * car.veers - over) * 1.4)
+		_pedals.lean = _stick(clampf((since - 3.0) * 0.016, 0.0, 0.7))
+	elif since < STALLS:
+		_pedals.roll = _stick(minf(0.3 + since * 0.15, 1.0) * car.veers)
+		_pedals.lean = _stick(minf(0.2 + since * 0.1, 0.8))
+		_pedals.move_x = _stick(minf(since * 0.15, 0.8) * car.veers)
+		_pedals.move_y = _stick(-minf(since * 0.12, 1.0))
+	else: # and then its engine gives up as well
+		_pedals.buttons = InputCmd.NOBODY
+	return true
+
+
+static func _stick(how: float) -> int:
+	return clampi(roundi(how * 127.0), -127, 127)
 
 
 ## Twenty times a second: the dead come to rest, and once a car stands, whoever can gets out.

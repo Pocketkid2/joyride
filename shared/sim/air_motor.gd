@@ -29,6 +29,7 @@ const BACK_UP := 3.5 ## m/s backwards on the ground
 const CEILING := 760.0 ## metres above the sea, from where on it goes up no further
 const EDGE := 6200.0 ## metres from the middle of the island, from where on it is turned round
 const BOUNCE := 0.15
+const TORN := 0.006 ## what slows a wreck in the air: nothing carries that any more
 const SKID := 0.45
 
 static var _hull: Array[PackedVector3Array] = [] ## of each: what touches the ground first if it does not stand on its feet
@@ -158,7 +159,11 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 			push += round_it * (0.3 if round_it.dot(home) >= 0.0 else -0.3) * minf(out * 0.01, 1.0)
 		push += home * minf(out * 0.01, 3.0)
 	var under := maxf(plan.look(com.x, com.z, com.y + 0.5).x, Island.WATER_Y)
-	if plane:
+	if c.dead: # it has blown up, and what is left of it drops
+		c.power = move_toward(c.power, 0.0, 0.5 * dt)
+		if not was_down:
+			push -= vel * minf(speed * TORN, 1.0 / dt)
+	elif plane:
 		var opens := AirDB.OPENS[i] * dt
 		if off:
 			c.power = move_toward(c.power, 0.0, 0.5 * dt)
@@ -168,8 +173,6 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 		var k := speed * speed / (stall * stall)
 		var fade := AirDB.FADE[i]
 		var thrust := AirDB.PUSH[i] * c.power * (1.0 - fade * minf(speed / top, 1.5))
-		if c.dead:
-			thrust = 0.0
 		push += fwd * thrust
 		if speed > 1.0:
 			var going := vel / speed
@@ -265,14 +268,14 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 			c.power = move_toward(c.power, 0.0, (0.1 if not was_down else 0.16) * dt)
 		else:
 			c.power = move_toward(c.power, 1.0, 0.2 * dt)
-		var turns := smoothstep(0.55, 0.98, c.power) if not c.dead else 0.0
+		var turns := smoothstep(0.55, 0.98, c.power)
 		var flat := Vector3(vel.x, 0.0, vel.z)
 		var quick := flat.length()
 		var ahead_flat := Vector3(fwd.x, 0.0, fwd.z).normalized() if absf(fwd.y) < 0.99 else Vector3.FORWARD
 		var side_flat := Vector3(-ahead_flat.z, 0.0, ahead_flat.x)
 		var lift := 0.0
 		if off: # it still turns for a while, and is a parachute of sorts
-			lift = clampf(-vel.y * 0.55, 0.0, G * 0.95) * clampf(c.power * 1.6, 0.0, 1.0) if not c.dead else 0.0
+			lift = clampf(-vel.y * 0.55, 0.0, G * 0.95) * clampf(c.power * 1.6, 0.0, 1.0)
 		elif not was_down or gas > 0.05:
 			var to := gas * AirDB.CLIMBS[i] * (1.0 if gas > 0.0 else 0.95)
 			to = minf(to, (CEILING + 20.0 - com.y) * 0.3)
@@ -383,6 +386,8 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 			elif c.power <= 0.0:
 				stop += 0.6
 			vel -= side_flat * clampf(slip, -7.0 * held * dt, 7.0 * held * dt)
+		if c.dead: # those wheels do not roll far
+			stop = maxf(stop, 6.0)
 		along = vel.dot(ahead_flat)
 		vel -= ahead_flat * clampf(along, -stop * held * dt, stop * held * dt)
 		if plane:
@@ -443,10 +448,10 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 			turn += right * a.dot(right) * ease.x + up * a.dot(up) * ease.y + fwd * a.dot(fwd) * ease.z
 		if lies > 0:
 			com += flat * minf(deepest * 0.5, 1.5)
-			var slow := minf(3.5 * dt, vel.length())
+			var slow := minf((3.5 if not c.dead else 7.0) * dt, vel.length())
 			if vel.length_squared() > 0.0001:
 				vel -= vel.normalized() * slow
-			turn *= 1.0 - 1.5 * dt
+			turn *= 1.0 - (1.5 if not c.dead else 5.0) * dt
 
 	# --- and against walls, trees and whatever else stands there
 	var lowest := com.y - high - reach * 0.6
@@ -572,6 +577,16 @@ static func stand(c: CarState, plan: Island, yaw: float) -> void:
 	var up := over.cross(ahead).normalized()
 	c.lie(Quaternion(Basis(ahead.cross(up).normalized(), up, -ahead)))
 	c.pos.y = front.y + (front - c.pos).dot(fwd) * -(ahead.y / maxf(Vector2(ahead.x, ahead.z).length(), 0.1))
+
+
+## Where somebody is who has just jumped out of it in the air: so far under where they sat.
+static func hatch(c: CarState, plan: Island, seat: int, under: float) -> Vector3:
+	var i := c.model - AirDB.FIRST
+	var spot: Vector3 = AirDB.SEATS[i][mini(seat, AirDB.SEATS[i].size() - 1)]
+	var at := c.pos + Basis(c.rot) * Vector3(spot.x, 0.0, spot.z)
+	at.y = minf(at.y, c.pos.y) - under
+	var free := plan.push_out(at.x, at.z, FootMotor.RADIUS, at.y + FootMotor.STEP, at.y + FootMotor.HEIGHT)
+	return Vector3(free.x, maxf(at.y, plan.ground(free.x, free.y, c.pos.y).x + 0.1), free.y)
 
 
 ## Where somebody gets who leaves it: beside its door, or on a dock if it floats at one.

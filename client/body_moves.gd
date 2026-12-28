@@ -199,6 +199,48 @@ func _box(delta: float, stands: float, guards: bool) -> void:
 	foot_r = Vector4(0.15, 0.10 + 0.05 * absf(ahead) * 10.0, 0.20, w)
 
 
+var _airs := 0.0 ## for how long they have been falling, or gliding
+
+
+## Flat on the air, arms and legs apart, after on_foot. The whole of them is turned over by
+## Remote; here they still stand upright.
+func dive(delta: float, how: float) -> void:
+	if how <= 0.0:
+		return
+	_airs += delta
+	var w := smoothstep(0.0, 1.0, how)
+	var a := sin(_airs * 13.0) * 0.022
+	var b := sin(_airs * 9.7 + 1.0) * 0.022
+	hand_l = _over(hand_l, Vector3(-0.60 + b, 1.60 + a, 0.13 + b), w)
+	hand_r = _over(hand_r, Vector3(0.60 + a, 1.60 + b, 0.13 + a), w)
+	foot_l = _over(foot_l, Vector3(-0.27 + a, 0.29 + b, 0.33 + a), w)
+	foot_r = _over(foot_r, Vector3(0.27 + b, 0.29 + a, 0.33 + b), w)
+	chest += Vector4(-0.24, 0.0, 0.0, -0.42) * w
+	fists = fists.lerp(Vector2(0.05, 0.05), w)
+
+
+## Under a parachute: they hang from their shoulders, and a hand on each side pulls it down
+## where they want to go. `pulls` is how far, left and right.
+func hang(delta: float, how: float, pulls: Vector2) -> void:
+	if how <= 0.0:
+		return
+	_airs += delta
+	var w := smoothstep(0.0, 1.0, how)
+	var a := sin(_airs * 1.7) * 0.02
+	hand_l = _over(hand_l, Vector3(-0.235 - pulls.x * 0.07, 1.865 - pulls.x * 0.42, -0.10 - pulls.x * 0.06), w)
+	hand_r = _over(hand_r, Vector3(0.235 + pulls.y * 0.07, 1.865 - pulls.y * 0.42, -0.10 - pulls.y * 0.06), w)
+	foot_l = _over(foot_l, Vector3(-0.115, 0.15, 0.07 + a), w)
+	foot_r = _over(foot_r, Vector3(0.115, 0.17, -0.09 - a), w)
+	chest += Vector4(-0.05, 0.0, 0.0, 0.10) * w
+	fists = fists.lerp(Vector2(0.9, 0.9), w)
+
+
+static func _over(was: Vector4, to: Vector3, w: float) -> Vector4:
+	if was.w == 0.0:
+		return Vector4(to.x, to.y, to.z, w)
+	return was.lerp(Vector4(to.x, to.y, to.z, 1.0), w)
+
+
 ## Both hands up, for as long as somebody is told to or is afraid.
 func surrender(delta: float, on: bool) -> void:
 	_up = move_toward(_up, 1.0 if on else 0.0, delta * 4.0)

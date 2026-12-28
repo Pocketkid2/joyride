@@ -10,6 +10,7 @@ clock, lose the police, and be on the shore when the tide leaves something worth
 ![Getting into a car](docs/pictures/car.jpg)
 ![Boats at a marina](docs/pictures/boats.jpg)
 ![Planes at the airport](docs/pictures/planes.jpg)
+![Down on a parachute](docs/pictures/parachute.jpg)
 ![A diner](docs/pictures/store.jpg)
 ![Trying on clothes](docs/pictures/clothes.jpg)
 ![The weapon wheel](docs/pictures/wheel.jpg)
@@ -77,6 +78,8 @@ processor, graphics, memory and network along the top.
 | Plane: throttle; rudder; brakes | W, S; A, D; Space | RT, LT; LB, RB; A |
 | Plane: nose up or down, roll | Arrows, or 8 5 4 6 on the number pad | Left stick |
 | Helicopter: up, down; turn; tilt | W, S; A, D; arrows or number pad | RT, LT; LB, RB; left stick |
+| Jump out of a plane; open the parachute | F; Space | Y; A |
+| Parachute: steer; faster, slower | A, D; W, S | Left stick |
 | Tilt the car in the air | A, D, Shift, Ctrl | Left stick |
 | Get in and out | F | Y |
 | From another seat to the driver's | Space | A |
@@ -125,7 +128,14 @@ straight; too slow, and it drops its nose until it has air under its wings again
 take the power off early, come in low over the end of the runway and let it sink: it sets
 itself down softly. Hold S on the ground to back out of a gate. A helicopter hovers when you
 let go, W and S take it up and down, and the arrows tilt it to where it should go. The horn
-of the crop duster lets out its spray. Nobody gets out in the air.
+of the crop duster lets out its spray.
+
+**Jumping out.** F gets you out in the air too, as fast as the plane flies and with a
+parachute on your back. Steer your fall with W A S D, and press Space to open it: it takes
+about a second and 100 feet to fill. Then A and D turn it, W makes it faster and S slows it
+down for the landing. A plane that nobody flies veers off, comes down, blows up and burns
+out. Without a parachute, a fall of about one story hurts, and one of three stories or more
+usually kills. Deep water forgives far more, but not everything.
 
 **Finding the way.** Put a waypoint on the map, and the shortest way by road is drawn on
 both maps, with the next turn over the small one. Cargo gets a line of its own.

@@ -35,6 +35,8 @@ const S_WEARS := 36 ## u16 who, u64 what they have bought to wear, see Outfit
 const S_FALL := 35 ## u16 who has died or been knocked over, direction and strength of what hit them, u8 how high up of 254, or THROWN
 const THROWN := 255 ## in place of how high up: out of their car through the windshield, and this fast
 const LIES := -128 ## sent as how far somebody looks up who lies on the ground, but will get up again
+const HANGS := 127 ## and the same for who hangs under a parachute
+const DIVES := 126 ## or falls so far that they lie on the air
 
 enum { PERSON, CAR, CRATE } ## kinds of entity: the lowest two bits of their flags
 enum { NOTE_PLAIN, NOTE_GOOD, NOTE_BAD }
@@ -44,7 +46,7 @@ const P_ALIVE := 4
 const P_AIMS := 8
 const P_IN_CAR := 16
 const P_SWIMS := 32
-const P_FIRED := 64
+const P_PACKED := 64 ## wears a parachute
 const P_LOADS := 128
 # and of a car
 const V_BRAKES := 4
