@@ -28,6 +28,12 @@ func load_into(p: ServerPlayer) -> bool:
 			if p.body.st.owned & (1 << k) and WeaponDB.eats(k):
 				p.body.st.spare[k] = clampi(int(ammo[k]), 0, 999)
 	p.body.chosen = clampi(int(row.get("wears", 0)), 0, (1 << 34) - 1)
+	var medals: Variant = row.get("medals", {})
+	if medals is Dictionary:
+		for key: Variant in medals:
+			p.medals[str(key)] = clampi(int(medals[key]), 0, 3)
+	p.jumps = int(row.get("jumps", 0))
+	p.bridges = int(row.get("bridges", 0))
 	return true
 
 
@@ -43,7 +49,8 @@ func store(p: ServerPlayer) -> void:
 	var ammo: Array = []
 	for k in WeaponDB.COUNT:
 		ammo.append(p.body.st.spare[k] + p.body.st.mag[k])
-	_rows[p.token] = {"name": p.name, "cash": p.cash, "owned": p.body.st.owned, "ammo": ammo, "wears": p.body.chosen}
+	_rows[p.token] = {"name": p.name, "cash": p.cash, "owned": p.body.st.owned, "ammo": ammo, "wears": p.body.chosen,
+			"medals": p.medals.duplicate(), "jumps": p.jumps, "bridges": p.bridges}
 	_dirty = true
 
 

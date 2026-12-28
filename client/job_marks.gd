@@ -1,0 +1,169 @@
+class_name JobMarks
+extends Node3D
+## What there is to see of jobs in the world: rings of light where one can begin something,
+## the gates of a race, hoops in the air, and the target of a skydiver on the ground.
+
+const SEEN := 320.0 ## metres from which on a ring to begin in is there
+const ROUND := 48
+const COLOURS: Array[Color] = [Color("ffd23f"), Color("7fd6ff"), Color("ffa04d"), Color("ff6a55"), Color("e08bff")] ## by JobOffer's groups
+const NEXT := Color("ffb52e")
+const AFTER := Color("cfe9f2")
+const FINISH := Color("7dff9a")
+const TARGET := Color("ff5a3c")
+
+var client: GameClient
+
+var _starts := {} ## number of an offer -> its ring
+var _shown: Array = [] ## of the task: [what it was made for, node]
+var _due := 0.0
+var _of: JobTask
+var _done := 0
+var _pops: Array = [] ## what one has just gone through: [node, seconds left]
+
+
+func _process(delta: float) -> void:
+	if client == null or not client.in_game:
+		return
+	if _of != client.task:
+		_change(client.task)
+	_due -= delta
+	if _due <= 0.0:
+		_due = 0.4
+		_find_starts()
+	for k in range(_pops.size() - 1, -1, -1):
+		var pop: Array = _pops[k]
+		pop[1] -= delta
+		if pop[1] <= 0.0:
+			pop[0].queue_free()
+			_pops.remove_at(k)
+		else:
+			pop[0].set_instance_shader_parameter("colour", Color(FINISH, pop[1] * 2.0))
+
+
+## The rings that are near enough. While one is at something there are none.
+func _find_starts() -> void:
+	var here := client.cam.global_position
+	for id: int in _starts.keys():
+		if client.task != null or not client.offers.has(id) or not _near(client.offers[id], here):
+			_starts[id].queue_free()
+			_starts.erase(id)
+	if client.task != null:
+		return
+	for o: JobOffer in client.offers.values():
+		if not _starts.has(o.id) and not o.anywhere and not o.always and _near(o, here):
+			_starts[o.id] = _put(wall(client.plan, o.place, o.reach, 1.7 + o.reach * 0.13), Color(COLOURS[o.group], 0.75))
+
+
+static func _near(o: JobOffer, here: Vector3) -> bool:
+	return Vector2(o.place.x - here.x, o.place.z - here.z).length() < SEEN and absf(o.place.y - here.y) < 220.0
+
+
+## Something else is to be done now. What stays the same keeps its shape.
+func _change(t: JobTask) -> void:
+	var before := _shown
+	_shown = []
+	if t != null:
+		var went_on := _of != null and _of.offer == t.offer and t.done > _of.done
+		for m in t.marks:
+			if m.kind in [JobTask.AREA, JobTask.THING, JobTask.FOE, JobTask.FRIEND, JobTask.BUYER]:
+				continue
+			var what := [m.kind, m.at, m.reach]
+			var node: MeshInstance3D = null
+			for old: Array in before:
+				if old[0] == what:
+					node = old[1]
+					before.erase(old)
+					break
+			if node == null:
+				node = _make(m)
+			var col := FINISH if m.says == "Finish" else NEXT if m.kind != JobTask.TARGET else TARGET
+			node.set_instance_shader_parameter("colour", Color(col, 0.85) if not m.faint else Color(AFTER, 0.3))
+			_shown.append([what, node])
+		if went_on and not before.is_empty(): # it flares up once more
+			_pops.append([before[0][1], 0.45])
+			before.remove_at(0)
+	for old: Array in before:
+		old[1].queue_free()
+	_of = t
+
+
+func _make(m: JobTask.Mark) -> MeshInstance3D:
+	match m.kind:
+		JobTask.HOOP:
+			var n := _put(hoop(m.reach), NEXT)
+			n.position = m.at
+			var up := Vector3.UP if absf(m.dir.y) < 0.9 else Vector3.FORWARD
+			n.basis = Basis.looking_at(m.dir if m.dir != Vector3.ZERO else Vector3.FORWARD, up)
+			return n
+		JobTask.TARGET:
+			return _put(target(client.plan, m.at, m.reach), TARGET)
+		JobTask.GATE:
+			return _put(wall(client.plan, m.at, m.reach, 7.0), NEXT)
+	return _put(wall(client.plan, m.at, m.reach, 2.2 + m.reach * 0.1), NEXT)
+
+
+func _put(mesh: Mesh, col: Color) -> MeshInstance3D:
+	var n := MeshInstance3D.new()
+	n.mesh = mesh
+	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	n.set_instance_shader_parameter("colour", col)
+	add_child(n)
+	return n
+
+
+# ------------------------------------------------------------ their shapes
+
+## The ground under it, or the deck of a bridge, or the water.
+static func _foot(plan: Island, at: Vector3, x: float, z: float) -> float:
+	return clampf(maxf(plan.ground(x, z, at.y + 3.0).x, Island.WATER_Y + 0.1), at.y - 4.0, at.y + 4.0)
+
+
+## A wall of light round a place, standing on the ground however that goes up and down.
+static func wall(plan: Island, at: Vector3, reach: float, high: float) -> ArrayMesh:
+	var k := MeshKit.new()
+	var ring := PackedVector3Array()
+	for i in ROUND + 1:
+		var d := Vector2.from_angle(i * TAU / ROUND) * reach
+		ring.append(Vector3(at.x + d.x, _foot(plan, at, at.x + d.x, at.z + d.y) - 0.05, at.z + d.y))
+	for i in ROUND:
+		var up := Vector3(0, high, 0)
+		k.quad(ring[i], ring[i + 1], ring[i + 1] + up, ring[i] + up, Color.WHITE, Vector2(0, 1), Vector2(0, 1), Vector2(1, 1), Vector2(1, 1))
+	return MeshKit.to_mesh(k.arrays(), Looks.material("beam"))
+
+
+## A hoop to fly through, that way.
+static func hoop(reach: float) -> ArrayMesh:
+	var k := MeshKit.new()
+	var thick := 0.35 + reach * 0.018
+	const SIDES := 6
+	for i in ROUND:
+		var a := i * TAU / ROUND
+		var b := (i + 1) * TAU / ROUND
+		for s in SIDES:
+			var p := s * TAU / SIDES
+			var q := (s + 1) * TAU / SIDES
+			var at := func(u: float, w: float) -> Vector3:
+				var d := Vector3(cos(u), sin(u), 0)
+				return d * (reach + cos(w) * thick) + Vector3(0, 0, sin(w) * thick)
+			k.quad(at.call(a, p), at.call(b, p), at.call(b, q), at.call(a, q), Color.WHITE)
+	return MeshKit.to_mesh(k.arrays(), Looks.material("beam"))
+
+
+## Rings on the ground, one within the other, that lie on it as it is. And a thin light
+## over the middle, to be found from far up.
+static func target(plan: Island, at: Vector3, reach: float) -> ArrayMesh:
+	var k := MeshKit.new()
+	for band: Array in [[0.0, 0.16, 1.0], [0.34, 0.5, 0.8], [0.72, 0.86, 0.7], [1.9, 2.05, 0.55], [2.75, 2.85, 0.45]]:
+		for i in ROUND:
+			var p: Array[Vector3] = []
+			for c: Array in [[i, 0], [i, 1], [i + 1, 1], [i + 1, 0]]:
+				var d: Vector2 = Vector2.from_angle(-c[0] * TAU / ROUND) * reach * band[c[1]]
+				p.append(Vector3(at.x + d.x, _foot(plan, at, at.x + d.x, at.z + d.y) + 0.12, at.z + d.y))
+			k.quad(p[0], p[1], p[2], p[3], Color(1, 1, 1, band[2]))
+	k.tag1 = Vector2.ZERO
+	for i in 10:
+		var a := Vector2.from_angle(i * TAU / 10.0) * 0.7
+		var b := Vector2.from_angle((i + 1) * TAU / 10.0) * 0.7
+		var foot := Vector3(at.x, at.y, at.z)
+		k.quad(foot + Vector3(a.x, 0, a.y), foot + Vector3(b.x, 0, b.y), foot + Vector3(b.x, 90.0, b.y), foot + Vector3(a.x, 90.0, a.y), Color(1, 1, 1, 0.6), Vector2(0, 0), Vector2(0, 0), Vector2(1, 0), Vector2(1, 0))
+	return MeshKit.to_mesh(k.arrays(), Looks.material("beam"))

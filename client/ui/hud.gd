@@ -28,6 +28,9 @@ var _drawn := 0.0
 var _font: Font
 var _heavy: FontVariation ## for the one word that says it all
 var _curtain: Curtain ## until the server has answered
+var _result: Array = [] ## how something went: [title, text, colour, seconds it has been there]
+var _black := 0.0 ## from 1 to 0 after one was put somewhere else
+var _counted := -1 ## the last second of a countdown that was heard
 
 
 func _ready() -> void:
@@ -310,6 +313,22 @@ func chat(who: String, what: String) -> void:
 		_chat.pop_front()
 
 
+## Across the picture, for a few seconds.
+func result(title: String, text: String, tone: int) -> void:
+	_result = [title, text, [UiKit.PAPER, Color("ffc94d"), Color("ff8a70")][tone], 0.0]
+
+
+## One is somewhere else now: that is a cut, and not a flight.
+func blink() -> void:
+	_black = 1.0
+
+
+## There is something new on the page of jobs.
+func jobs_changed() -> void:
+	if _menu != null:
+		_menu.jobs.changed()
+
+
 func hit(over: bool) -> void:
 	_hit = 0.22
 	_hit_over = over
@@ -325,6 +344,12 @@ func _process(delta: float) -> void:
 	_red = maxf(_red - delta * 0.7, 0.0)
 	_over_for = _over_for + delta if client != null and client.in_game and not client.state.alive else 0.0
 	_change_left = maxf(_change_left - delta, 0.0)
+	_black = maxf(_black - delta * 1.6, 0.0)
+	if not _result.is_empty():
+		_result[3] += delta
+		if _result[3] > RESULT_FOR:
+			_result.clear()
+	_count_down()
 	if client != null and client.in_game:
 		_drawn = maxf(_drawn - delta, 0.0) if client.state.slot == _slot else 2.5
 		_slot = client.state.slot
@@ -387,7 +412,9 @@ func _draw_face() -> void:
 
 	# The job. All that stands at the top makes room for the stats bar.
 	var top := StatsBar.room()
-	if client.has_job:
+	if client.task != null:
+		_draw_task(top + 20.0)
+	elif client.has_job:
 		_panel(Rect2(20, top + 20, 270, 58))
 		var left := maxi(int((client.job_until - client.server_time) / 60.0), 0)
 		_text(Vector2(34, top + 45), "Deliver for %s" % Money.text(client.job_pay), 16, UiKit.AMBER)
@@ -435,8 +462,13 @@ func _draw_face() -> void:
 			_text(Vector2(0, size.y - 110), hint[1], 18, UiKit.PAPER, HORIZONTAL_ALIGNMENT_CENTER, size.x)
 		else:
 			_draw_hint(Vector2(mid.x, size.y - 110), Pad.key(hint[0]), hint[1])
+	_draw_count(size, mid)
+	_draw_work(size, mid)
 	if not st.alive:
 		_draw_wasted(size, mid)
+	_draw_result(size)
+	if _black > 0.0:
+		_face.draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, smoothstep(0.0, 0.7, _black)))
 	if (Input.is_physical_key_pressed(KEY_Z) or Pad.down(JOY_BUTTON_DPAD_UP)) and not client.typing and not client.paused:
 		_draw_board(mid)
 
@@ -462,6 +494,128 @@ func _draw_wasted(size: Vector2, mid: Vector2) -> void:
 	_face.draw_string_outline(_heavy, at, "WASTED", HORIZONTAL_ALIGNMENT_CENTER, size.x, big, roundi(big * 0.16), Color(0.06, 0.0, 0.0, 0.85 * on))
 	_face.draw_string(_heavy, at, "WASTED", HORIZONTAL_ALIGNMENT_CENTER, size.x, big, Color(0.80, 0.13, 0.11, on))
 	_face.draw_set_transform(Vector2.ZERO)
+
+
+const RESULT_FOR := 6.5 ## seconds
+const PLACES: Array[String] = ["", "1st", "2nd", "3rd"]
+
+
+static func place_text(n: int) -> String:
+	return PLACES[n] if n < PLACES.size() else "%dth" % n
+
+
+## What one is to do, how far one has got with it, and the clock.
+func _draw_task(top: float) -> void:
+	var t := client.task
+	const WIDE := 300.0
+	var inner := WIDE - 28.0
+	var tall := 0.0
+	if t.text != "":
+		tall = _font.get_multiline_string_size(t.text, HORIZONTAL_ALIGNMENT_LEFT, inner, 15).y
+	var last := t.of > 0 or t.place > 0 or t.pay > 0
+	_panel(Rect2(20, top, WIDE, 36.0 + (tall + 6.0 if tall > 0.0 else 0.0) + (24.0 if last else 0.0)))
+	var clock := ""
+	var col := UiKit.PAPER
+	if t.clock == JobTask.DOWN:
+		var left := maxi(ceili((t.tick - client.server_time) / 60.0), 0)
+		clock = "%d:%02d" % [left / 60, left % 60]
+		col = UiKit.RED if left < 20 else UiKit.PAPER
+	elif t.clock == JobTask.UP:
+		var gone := maxf((client.server_time - t.tick) / 60.0, 0.0)
+		clock = "%d:%04.1f" % [int(gone) / 60, fmod(gone, 60.0)]
+	_text(Vector2(34, top + 24), t.title, 16, UiKit.AMBER, HORIZONTAL_ALIGNMENT_LEFT, inner - (62.0 if clock != "" else 0.0))
+	_text(Vector2(34, top + 24), clock, 16, col, HORIZONTAL_ALIGNMENT_RIGHT, inner)
+	var y := top + 34.0
+	if tall > 0.0:
+		var at := Vector2(34, y + _font.get_ascent(15))
+		_face.draw_multiline_string_outline(_font, at, t.text, HORIZONTAL_ALIGNMENT_LEFT, inner, 15, -1, 4, Color(0.02, 0.04, 0.05, 0.6))
+		_face.draw_multiline_string(_font, at, t.text, HORIZONTAL_ALIGNMENT_LEFT, inner, 15, -1, UiKit.PAPER)
+		y += tall + 6.0
+	if last:
+		var says := PackedStringArray()
+		if t.place > 0:
+			says.append("%s of %d" % [place_text(t.place), t.among])
+		if t.of > 0:
+			says.append("%d / %d" % [t.done, t.of])
+		_text(Vector2(34, y + 14.0), "   ".join(says), 15, UiKit.MUTED)
+		if t.pay > 0:
+			_text(Vector2(34, y + 14.0), Money.text(t.pay), 15, Color("a9dba0"), HORIZONTAL_ALIGNMENT_RIGHT, inner)
+
+
+## Three, two, one: heard, and seen in the middle.
+func _count_down() -> void:
+	if client == null or client.task == null or client.task.clock not in [JobTask.COUNT, JobTask.UP]:
+		_counted = -1
+		return
+	var left := ceili((client.task.tick - client.server_time) / 60.0)
+	if client.task.clock == JobTask.COUNT and left in [1, 2, 3] and left != _counted:
+		_counted = left
+		client.sfx.flat("count", -2.0)
+		Pad.rumble(0.0, 0.35, 0.08)
+	elif left <= 0 and _counted > 0:
+		_counted = 0
+		client.sfx.flat("go", -2.0)
+		Pad.rumble(0.3, 0.7, 0.2)
+
+
+func _draw_count(size: Vector2, mid: Vector2) -> void:
+	var t := client.task
+	if t == null or t.clock != JobTask.COUNT and _counted != 0:
+		return
+	var left := (t.tick - client.server_time) / 60.0
+	var says := ""
+	var share := 1.0
+	if left > 3.0:
+		says = "Starts in %d" % ceili(left)
+		_text(Vector2(0, size.y * 0.27), says, 24, UiKit.AMBER, HORIZONTAL_ALIGNMENT_CENTER, size.x)
+		return
+	if left > 0.0:
+		says = str(ceili(left))
+		share = fmod(left, 1.0)
+	elif left > -1.0:
+		says = "GO"
+		share = 1.0 + left
+	else:
+		return
+	var big := roundi(size.y * 0.13)
+	_face.draw_set_transform(Vector2(mid.x, size.y * 0.32), 0.0, Vector2.ONE * (0.8 + 0.3 * share))
+	var at := Vector2(-size.x * 0.5, big * 0.355)
+	var a := smoothstep(0.0, 0.3, share)
+	_face.draw_string_outline(_heavy, at, says, HORIZONTAL_ALIGNMENT_CENTER, size.x, big, roundi(big * 0.14), Color(0.02, 0.04, 0.05, 0.8 * a))
+	_face.draw_string(_heavy, at, says, HORIZONTAL_ALIGNMENT_CENTER, size.x, big, Color(Color("7dff9a") if says == "GO" else UiKit.AMBER, a))
+	_face.draw_set_transform(Vector2.ZERO)
+
+
+## Something that takes a moment, and how much of it is done.
+func _draw_work(size: Vector2, mid: Vector2) -> void:
+	if client.works_for <= 0.0 or not client.state.alive:
+		return
+	var box := Rect2(mid.x - 130.0, size.y * 0.64, 260.0, 12.0)
+	_face.draw_rect(box.grow(3.0), Color(0.04, 0.08, 0.09, 0.8))
+	_face.draw_rect(Rect2(box.position, Vector2(box.size.x * client.works, box.size.y)), UiKit.AMBER)
+	_text(box.position + Vector2(0, -10.0), client.works_at, 17, UiKit.PAPER, HORIZONTAL_ALIGNMENT_CENTER, box.size.x)
+
+
+## How something went, in large letters.
+func _draw_result(size: Vector2) -> void:
+	if _result.is_empty():
+		return
+	var t: float = _result[3]
+	var a := smoothstep(0.0, 0.25, t) * smoothstep(RESULT_FOR, RESULT_FOR - 0.8, t)
+	var y := size.y * 0.24
+	var tall := size.y * 0.13
+	for k in 2: # a band that fades out to the sides
+		var x0 := size.x * 0.5 * (1 - k)
+		var dark := Color(0, 0, 0, 0.5 * a)
+		var none := Color(0, 0, 0, 0)
+		_face.draw_polygon(PackedVector2Array([Vector2(x0, y - tall * 0.5), Vector2(x0 + size.x * 0.5, y - tall * 0.5), Vector2(x0 + size.x * 0.5, y + tall * 0.5), Vector2(x0, y + tall * 0.5)]), PackedColorArray([dark, none, none, dark] if k == 0 else [none, dark, dark, none]))
+	var big := roundi(size.y * 0.062)
+	_face.draw_set_transform(Vector2(size.x * 0.5, y - tall * 0.1), 0.0, Vector2.ONE * lerpf(1.25, 1.0, smoothstep(0.0, 0.3, t)))
+	var at := Vector2(-size.x * 0.5, big * 0.3)
+	_face.draw_string_outline(_heavy, at, _result[0], HORIZONTAL_ALIGNMENT_CENTER, size.x, big, roundi(big * 0.16), Color(0.02, 0.03, 0.04, 0.85 * a))
+	_face.draw_string(_heavy, at, _result[0], HORIZONTAL_ALIGNMENT_CENTER, size.x, big, Color(_result[2], a))
+	_face.draw_set_transform(Vector2.ZERO)
+	_text(Vector2(0, y + tall * 0.5 - 12.0), _result[1], 19, Color(UiKit.PAPER, a), HORIZONTAL_ALIGNMENT_CENTER, size.x)
 
 
 const FEET := 3.28084 ## in a metre
@@ -501,8 +655,8 @@ func _draw_flight(size: Vector2) -> void:
 	var share := clampf(c.power, 0.0, 1.0)
 	_face.draw_rect(Rect2(bar.position + Vector2(0, bar.size.y * (1.0 - share)), Vector2(bar.size.x, bar.size.y * share)), UiKit.AMBER)
 	var says := ""
-	if not client.at_wheel() or c.dead:
-		pass
+	if not client.at_wheel() or c.dead or client.task != null and client.task.clock == JobTask.COUNT:
+		pass # or the count to the start is in the same place
 	elif c.slides and not c.grounded:
 		says = "Too slow! Nose down and more power"
 	elif maxf(absf(c.pos.x), absf(c.pos.z)) > AirMotor.EDGE:
@@ -604,8 +758,8 @@ func _draw_course(size: Vector2) -> void:
 	if g.marked:
 		to = Vector2(g.mark.x, g.mark.z)
 		col = MapView.MARK.lightened(0.3)
-	elif client.has_job:
-		to = Vector2(client.job_goal.x, client.job_goal.z)
+	elif client.bound:
+		to = Vector2(client.bound_for.x, client.bound_for.z)
 		col = MapView.JOB
 	elif c != null and not c.grounded:
 		for r: Array in client.plan.runways:
@@ -726,11 +880,14 @@ func _draw_marks() -> void:
 		var at := r.pos
 		if r.in_car() and client.remotes.has(r.last.car):
 			at = client.remotes[r.last.car].pos
-		if at.distance_to(cam.global_position) < 90.0 and not cam.is_position_behind(at):
+		var mate := client.crew.has(eid)
+		if at.distance_to(cam.global_position) < (90.0 if not mate else 1500.0) and not cam.is_position_behind(at):
 			var cargo: bool = client.board.get(eid, {}).get("cargo", false)
-			_text(cam.unproject_position(at + Vector3(0, 2.25, 0)) - Vector2(80, 0), client.names[eid] + ("  ◆" if cargo else ""), 14, UiKit.AMBER if cargo else Color("d5efb0"), HORIZONTAL_ALIGNMENT_CENTER, 160)
+			_text(cam.unproject_position(at + Vector3(0, 2.25, 0)) - Vector2(80, 0), client.names[eid] + ("  ◆" if cargo else ""), 14, UiKit.AMBER if cargo else Color("8fe3ff") if mate else Color("d5efb0"), HORIZONTAL_ALIGNMENT_CENTER, 160)
 	var marks: Array = []
-	if client.has_job:
+	if client.task != null:
+		_draw_task_marks(cam)
+	elif client.has_job:
 		marks.append([client.job_goal, Color("ff7f50"), ""])
 	else:
 		for d: Dictionary in client.drops.values():
@@ -747,6 +904,37 @@ func _draw_marks() -> void:
 			continue
 		_face.draw_colored_polygon(PackedVector2Array([p + Vector2(-8, -12), p + Vector2(8, -12), p + Vector2(0, 0)]), m[1])
 		_text(p + Vector2(-60, -18), "%s%s" % [m[2] + "  " if m[2] != "" else "", miles(at.distance_to(client.state.pos))], 13, m[1], HORIZONTAL_ALIGNMENT_CENTER, 120)
+
+
+const MARKS: Array[Color] = [Color("ffb52e"), Color("ffb52e"), Color("ffb52e"), Color("ff7a55"), Color("ffb52e"), Color("ffb52e"), Color("ff5a4a"), Color("8fe3ff"), Color("e08bff")] ## by JobTask's kinds
+
+
+## Those of what one is at. If the next one is not in the picture, an arrow says which way
+## to turn.
+func _draw_task_marks(cam: Camera3D) -> void:
+	var size := _face.size
+	var goal := client.task.goal()
+	for m in client.task.marks:
+		if m.faint or m.kind == JobTask.AREA:
+			continue
+		var place := client.place_of(m)
+		var up := 0.0 if m.kind == JobTask.HOOP else 4.5 if m.kind == JobTask.GATE else 2.6
+		var at := place + Vector3(0, up, 0)
+		var col := MARKS[m.kind]
+		var p := cam.unproject_position(at)
+		var off := at.distance_to(client.state.pos)
+		if cam.is_position_behind(at) or not Rect2(Vector2.ZERO, size).grow(-30.0).has_point(p):
+			if m == goal and (m.kind in [JobTask.GATE, JobTask.HOOP, JobTask.TARGET] or off < 400.0):
+				var seen := cam.global_transform.affine_inverse() * at
+				var way := Vector2(seen.x, -seen.y)
+				if seen.z > 0.0 and absf(way.x) < absf(seen.z) * 0.1:
+					way.x = signf(way.x + 0.001) * absf(seen.z) # right behind one: round it, and not over the top
+				way = way.normalized()
+				_arrow(size * 0.5 + way * Vector2(size.x * 0.36, size.y * 0.33) + Vector2(0, 6), Vector2(0, -1).angle_to(way), col)
+			continue
+		if m.kind != JobTask.HOOP:
+			_face.draw_colored_polygon(PackedVector2Array([p + Vector2(-8, -12), p + Vector2(8, -12), p + Vector2(0, 0)]), col)
+		_text(p + Vector2(-90, -18 if m.kind != JobTask.HOOP else 5), "%s%s" % [m.says + "  " if m.says != "" else "", miles(off)], 13, col, HORIZONTAL_ALIGNMENT_CENTER, 180)
 
 
 func _draw_words(size: Vector2, _mid: Vector2) -> void:
@@ -790,6 +978,13 @@ func _hint() -> Array:
 	var falls := _falling_hint()
 	if not falls.is_empty():
 		return falls
+	if client.works_for > 0.0:
+		return []
+	if client.task != null and client.task.key != "":
+		return ["take", client.task.key]
+	var begins := _starting_hint()
+	if not begins.is_empty():
+		return begins
 	if st.car != 0:
 		var afloat := client.on_boat()
 		if client.flies() and client.at_wheel():
@@ -801,7 +996,7 @@ func _hint() -> Array:
 		return []
 	if not st.grounded and client.plan.ladder_at(st.pos) >= 0:
 		return ["climb", "climb the ladder"]
-	if client.has_job:
+	if client.has_job or client.task != null:
 		pass
 	else:
 		for d: Dictionary in client.drops.values():
@@ -841,6 +1036,20 @@ func _hint() -> Array:
 	if seat != 0:
 		return ["use", "%s of the %s" % [SEATS[seat], CarDB.NAMES[best.model]]]
 	return ["use", "%s the %s" % ["take" if best.last.flags & Protocol.V_DRIVEN else "drive", CarDB.NAMES[best.model]]]
+
+
+## In the ring where something begins.
+func _starting_hint() -> Array:
+	var st := client.state
+	if client.task != null or client.has_job or st.seat != 0 and st.car != 0:
+		return []
+	for o: JobOffer in client.offers.values():
+		if o.anywhere or o.always or Vector2(o.place.x - st.pos.x, o.place.z - st.pos.z).length() > o.reach + 1.0 or absf(o.place.y - st.pos.y) > 8.0:
+			continue
+		if JobOffer.fits(o.wants, client.car.model if client.car != null else -1):
+			return ["take", "start: %s" % o.title]
+		return ["", "%s: %s" % [o.title, "come back in %s" % o.needs() if o.wants != JobOffer.ON_FOOT else "get out to begin"]]
+	return []
 
 
 var _glides_for := 0.0 ## seconds that one has ever hung under a parachute, for how to steer it

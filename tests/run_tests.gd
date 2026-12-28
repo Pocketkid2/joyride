@@ -17,7 +17,9 @@ func _initialize() -> void:
 	_plan = Island.get_it()
 	_graph = RoadGraph.new(_plan)
 	Ledger.path = "user://test_ledger.json"
+	Records.path = "user://test_records.json"
 	DirAccess.remove_absolute(Ledger.path) # from a run that was cut short
+	DirAccess.remove_absolute(Records.path)
 	_all.call_deferred()
 
 
@@ -31,6 +33,7 @@ func _all() -> void:
 			await call(called)
 			print("%s  %s  (%d ms)" % ["ok    " if _failed == before else "FAILED", called.substr(5).replace("_", " "), Time.get_ticks_msec() - t])
 	DirAccess.remove_absolute(Ledger.path)
+	DirAccess.remove_absolute(Records.path)
 	print("%d checks, %d failed" % [_checks, _failed])
 	quit(1 if _failed > 0 else 0)
 
@@ -3013,7 +3016,9 @@ func test_nobody_goes_through_door_or_roof() -> void:
 			var it := Remote.new()
 			it.model = m
 			sits.sit(it, seat)
+			check(not sits.settled(), "whoever is first seen in a car is told how they sit")
 			sits.with_car(0.1, Vector3.ZERO, 0.0, 1.0)
+			check(sits.settled(), "and only once")
 			var worst := Clip.worst(m, side, Clip.rods(sits))
 			check(worst[0] < 0.01, "%s, seat %d: whoever just sits there is %.1f cm in it with their %s" % [CarDB.NAMES[m], seat, worst[0] * 100.0, worst[1]])
 			for w: int in [WeaponDB.PISTOL, WeaponDB.CARBINE]:
@@ -4265,6 +4270,444 @@ func test_rubbish_does_no_harm() -> void:
 	_over(v)
 
 
+# ------------------------------------------------------------ things to do
+
+func _offer(v: Visit, key: String) -> Offer:
+	return v.game.jobs.by_key(key)
+
+
+## In the middle of its ring, with what it takes to begin.
+func _begin(v: Visit, key: String, model := -1) -> Job:
+	var o := _offer(v, key)
+	v.put(o.place)
+	if model >= 0:
+		_aboard(v, v.p, model, o.place)
+	v.tap(InputCmd.TAKE)
+	return v.p.job
+
+
+## Sits at the wheel of a new one, right there.
+func _aboard(v: Visit, p: ServerPlayer, model: int, at: Vector3) -> Car:
+	if p.body.car != null:
+		p.body.car.riders[p.body.st.seat] = null
+	var car := Car.new()
+	car.touched = true
+	car.st.model = model
+	car.st.pos = at
+	car.pos = at
+	car.left_at = v.game.tick
+	v.game.loose.append(car)
+	v.game.add(car)
+	car.riders[0] = p.body
+	p.body.car = car
+	p.body.st.car = car.eid
+	p.body.st.seat = 0
+	p.body.st.busy = 0.0
+	p.body.st.pos = at
+	p.body.pos = at
+	v.wait(0.1)
+	return car
+
+
+## Moves a player and what they sit in, and lets the jobs look.
+func _carry(v: Visit, p: ServerPlayer, at: Vector3) -> void:
+	if p.body.car != null:
+		p.body.car.st.pos = at
+		p.body.car.st.vel = Vector3.ZERO
+		p.body.car.pos = at
+	p.body.st.pos = at
+	p.body.pos = at
+	v.game.jobs.step(NetConfig.SLOW_DT)
+
+
+## The same all the way there, for nobody passes a gate who has just appeared behind it.
+func _go(v: Visit, p: ServerPlayer, to: Vector3) -> void:
+	var from := p.body.pos
+	var n := ceili(from.distance_to(to) / 90.0)
+	for k in n:
+		_carry(v, p, from.lerp(to, (k + 1.0) / n))
+
+
+func test_jobs_go_over_the_wire() -> void:
+	var v := _visit()
+	check(v.game.jobs.offers.size() >= 15, "%d things to do" % v.game.jobs.offers.size())
+	var keys := {}
+	for o in v.game.jobs.offers:
+		keys[o.key] = true
+		o.medal = 2
+		o.done = 3
+		var w := StreamPeerBuffer.new()
+		o.write(w)
+		w.seek(0)
+		var got := JobOffer.read(w)
+		check(got.id == o.id and got.title == o.title and got.about == o.about and got.place.distance_to(o.place) < 0.01 and got.goals == o.goals and got.always == o.always and got.anywhere == o.anywhere and got.medal == 2 and got.done == 3 and got.wants == o.wants, "%s arrives as it is" % o.title)
+		check(w.get_available_bytes() == 0, "and nothing is left over")
+		check(o.always or o.make.is_valid(), "it can be begun, or need not be")
+		check(o.about.length() < 260 and not o.about.ends_with(" "), "what it is about can be read: %d letters" % o.about.length())
+	check(keys.size() == v.game.jobs.offers.size(), "each has its own key")
+	var t := JobTask.new()
+	t.offer = 7
+	t.title = "Something"
+	t.text = "Go there."
+	t.key = "do it"
+	t.clock = JobTask.DOWN
+	t.tick = 123456
+	t.done = 2
+	t.of = 9
+	t.pay = 1500
+	t.place = 2
+	t.among = 5
+	var m := t.mark(JobTask.HOOP, Vector3(10, 20, -30), 26.0, "Here")
+	m.dir = Vector3(0, 0, -1)
+	m.faint = true
+	t.mark(JobTask.FOE, Vector3(1, 2, 3))
+	var w := StreamPeerBuffer.new()
+	t.write(w)
+	w.seek(0)
+	var got := JobTask.read(w)
+	check(got.title == t.title and got.text == t.text and got.key == t.key and got.clock == t.clock and got.tick == t.tick and got.done == 2 and got.of == 9 and got.pay == 1500 and got.place == 2 and got.among == 5, "so does a task")
+	check(got.marks.size() == 2 and got.marks[0].kind == JobTask.HOOP and got.marks[0].faint and got.marks[0].reach == 26.0 and got.marks[0].says == "Here" and got.marks[0].dir.distance_to(m.dir) < 0.05 and not got.marks[1].faint, "with its marks")
+	check(w.get_available_bytes() == 0, "and nothing is left over")
+	_over(v)
+
+
+func test_medals() -> void:
+	var o := Offer.new("x", JobOffer.RACE, "X", "").scored(JobOffer.TIME, 90000, 75000, 60000, 600)
+	check(o.less() and o.medal_for(95000) == 0 and o.medal_for(90000) == 1 and o.medal_for(74000) == 2 and o.medal_for(59000) == 3, "less time is better")
+	check(o.worth(1) == 210 and o.worth(2) == 360 and o.worth(3) == 600, "what they are worth: %d, %d, %d" % [o.worth(1), o.worth(2), o.worth(3)])
+	check(o.says(61230) == "1:01.23", "times read like times: %s" % o.says(61230))
+	o = Offer.new("x", JobOffer.CHALLENGE, "X", "").scored(JobOffer.POINTS, 500, 750, 950, 500)
+	check(not o.less() and o.medal_for(499) == 0 and o.medal_for(760) == 2 and o.medal_for(1000) == 3, "more points are")
+	o = Offer.new("x", JobOffer.CHALLENGE, "X", "").scored(JobOffer.TIME, 120000, 240000, 420000, 500)
+	check(not o.less() and o.medal_for(100000) == 0 and o.medal_for(250000) == 2, "and to last longer is better than less long")
+
+
+func test_every_race_can_be_driven() -> void:
+	var v := _visit()
+	var races := 0
+	for o in v.game.jobs.offers:
+		if o.group != JobOffer.RACE:
+			continue
+		races += 1
+		var r: Race = o.make.call(v.game.jobs, o, [] as Array[ServerPlayer])
+		var last := o.place
+		var long := 0.0
+		var bad := ""
+		check(r.gates.size() >= 8 and r.gates.size() < 40, "%s has %d gates" % [o.title, r.gates.size()])
+		for k in r.gates.size():
+			var g := r.gates[k]
+			long += g.at.distance_to(last)
+			match o.wants:
+				JobOffer.CAR:
+					if _plan.road_at(g.at.x, g.at.z) < 0:
+						bad = "gate %d is not on a road" % k
+					if absf(_plan.ground(g.at.x, g.at.z, g.at.y + 2.0).x - g.at.y) > 1.5:
+						bad = "gate %d hangs in the air" % k
+				JobOffer.BOAT:
+					if _plan.look(g.at.x, g.at.z, 1e9, true).x > Island.WATER_Y - 2.0:
+						bad = "at gate %d the water is shallow" % k
+				_:
+					var under := maxf(_plan.crest(g.at.x, g.at.z), _plan.land_y(g.at.x, g.at.z))
+					if g.at.y - under < 12.0 and o.wants == JobOffer.PLANE:
+						bad = "hoop %d is %.0f m over what is under it" % [k, g.at.y - under]
+					if _plan.push_out(g.at.x, g.at.z, 9.0, g.at.y - 4.0, g.at.y + 4.0).distance_to(Vector2(g.at.x, g.at.z)) > 0.01:
+						bad = "something stands in hoop %d" % k
+			if k < r.gates.size() - 1 and g.at.distance_to(r.gates[k + 1].at) < g.reach:
+				bad = "gates %d and %d are one" % [k, k + 1]
+			last = g.at
+		check(bad == "", "%s: %s" % [o.title, bad if bad != "" else "all are fine"])
+		var fast := long / (o.goals[2] / 1000.0)
+		check(fast < (50.0 if o.wants == JobOffer.CAR else 95.0) and fast > 14.0, "gold takes %.0f mph on average over %.1f miles" % [fast * 2.237, long / 1609.0])
+		check(o.goals[0] > o.goals[1] and o.goals[1] > o.goals[2], "and each medal is harder than the one before")
+	check(races == 10, "%d races" % races)
+	_over(v)
+
+
+func test_a_race_alone() -> void:
+	var v := _visit()
+	var o := _offer(v, "race_beach")
+	v.put(o.place)
+	v.tap(InputCmd.TAKE)
+	check(v.p.job == null, "one needs a car for it")
+	_aboard(v, v.p, CarDB.SKIFF, o.place)
+	var had := v.p.cash
+	v.tap(InputCmd.TAKE)
+	var r := v.p.job as Race
+	check(r != null and v.p.job.task(v.p).clock == JobTask.COUNT, "with one, the key begins it, and it counts down")
+	v.game.runs.take(v.p)
+	v.wait(Race.ALONE + 0.2)
+	check(r.task(v.p).clock == JobTask.UP and r.task(v.p).marks.size() == 2, "then the clock runs, and one sees the next two gates")
+	_carry(v, v.p, r.gates[3].at)
+	check(r.task(v.p).done == 0, "one cannot leave gates out")
+	for k in r.gates.size() - 1:
+		_go(v, v.p, r.gates[k].at + Vector3(1, 0.3, 1))
+	check(r.task(v.p).done == r.gates.size() - 1 and r.task(v.p).marks[0].says == "Finish", "one gate after the other")
+	_go(v, v.p, r.gates[-1].at)
+	check(v.p.job == null and v.game.jobs.running.is_empty() and v.p.medals.get(o.key) == 3, "and then it is over")
+	check(v.p.cash == had + 600, "gold pays: %d" % (v.p.cash - had))
+	check(o.best.size() == 1 and o.best[0][0] == "Tester", "and it is the best on this server")
+	# Once more, a little slower.
+	_begin(v, "race_beach", CarDB.SKIFF)
+	r = v.p.job as Race
+	v.wait(Race.ALONE + 3.0)
+	for g in r.gates:
+		_go(v, v.p, g.at)
+	check(v.p.cash == had + 600 and o.best.size() == 1, "nobody is paid for the same medal twice, nor stands there twice")
+	# Out of the car one is out of the race.
+	_begin(v, "race_beach", CarDB.SKIFF)
+	v.wait(Race.ALONE + 0.2)
+	v.p.body.car.riders[0] = null
+	v.p.body.car = null
+	v.p.body.st.car = 0
+	v.wait(Race.OUT - 3.0)
+	check(v.p.job != null, "without a car there is time to get another one")
+	v.wait(4.0)
+	check(v.p.job == null, "but not for ever")
+	# Whoever drives off before it starts is not in it.
+	_begin(v, "race_beach", CarDB.SKIFF)
+	_carry(v, v.p, o.place + Vector3(60, 0, 0))
+	v.wait(Race.ALONE + 0.5)
+	check(v.p.job == null, "nor does anybody get a flying start")
+	_over(v)
+
+
+func test_a_race_against_others() -> void:
+	var v := _visit()
+	var o := _offer(v, "race_canal")
+	var q := _another(v, 12, o.place + Vector3(60, 0, 0))
+	_begin(v, "race_canal", CarDB.BARRACUDA)
+	var r := v.p.job as Race
+	check(r != null and r.go - v.game.tick > 9 * NetConfig.TICK_RATE, "with somebody near by it waits for them")
+	_aboard(v, q, CarDB.MARLIN, o.place + Vector3(0, 0, 8))
+	check(v.game.jobs.press(q) and q.job == r, "who gets into the ring comes along")
+	v.wait(Race.WITH_OTHERS + 0.2)
+	check(v.p.job == r and q.job == r, "both are off")
+	_go(v, v.p, r.gates[0].at)
+	check(r.task(v.p).place == 1 and r.task(q).place == 2 and r.task(q).among == 2, "who is ahead is first")
+	var had := v.p.cash
+	for g in r.gates.slice(1):
+		_go(v, v.p, g.at)
+	check(v.p.job == null and v.p.cash == had + 600 + Race.WINS, "the first is paid for the second one, too: %d" % (v.p.cash - had))
+	check(q.job == r, "who still goes on")
+	for g in r.gates:
+		_go(v, q, g.at)
+	check(q.job == null and o.best.size() == 2, "and both have a place in the table")
+	_over(v)
+
+
+func test_skydives() -> void:
+	for row in Skydive.PLACES:
+		var at: Vector2 = row[3]
+		var y := _plan.ground(at.x, at.y).x
+		check(_plan.push_out(at.x, at.y, 14.0, y + 0.8, 1e4).distance_to(at) < 0.01 and _plan.push_out(at.x + 7.0, at.y + 7.0, 1.0, y + 0.3, y + 2.0).distance_to(at + Vector2(7, 7)) < 0.01, "there is room to land at %s, and to begin" % row[1])
+	var v := _visit()
+	var o := _offer(v, "dive_farm")
+	var d := _begin(v, "dive_farm") as Skydive
+	check(d != null and v.p.body.st.pos.y > d.target.y + Skydive.UP - 30.0 and v.p.body.st.packed, "one is high up, with a parachute on")
+	var st := v.p.body.st
+	var yaw := st.yaw
+	var tick := 0
+	while d.divers[0].next < Skydive.RINGS and tick < 60 * 60:
+		v.step(0, 90 if tick < 300 else 50, roundi(sin(tick / 60.0 * 0.62) * 120.0), yaw)
+		tick += 1
+	check(d.divers[0].hit >= Skydive.RINGS - 1, "all rings can be reached: %d" % d.divers[0].hit)
+	check(st.alive and FootMotor.height(st, _plan) > 200.0, "with %.0f m left for the parachute" % FootMotor.height(st, _plan))
+	while FootMotor.height(st, _plan) > 230.0:
+		v.step(0, 0, 0, yaw)
+	v.tap(InputCmd.JUMP)
+	var had := v.p.cash
+	for k in 60 * 120: # round and round over the target, and into the middle
+		if v.p.job == null:
+			break
+		var to := d.target - st.pos
+		var off := wrapf(atan2(-to.x, -to.z) - st.yaw, -PI, PI)
+		v.step(0, 0, clampi(roundi(-off * 200.0), -127, 127) if Vector2(to.x, to.z).length() > 5.0 or st.pos.y - d.target.y < 25.0 else 90, st.yaw)
+	check(v.p.job == null and st.alive and o.best.size() == 1, "one lands, and it counts")
+	check(o.best.size() == 1 and o.best[0][1] >= 500 and v.p.cash > had, "%s, %s" % [o.says(o.best[0][1]) if not o.best.is_empty() else "nothing", Money.text(v.p.cash - had)])
+	# Without a parachute it ends badly, and so does the job.
+	_begin(v, "dive_farm")
+	for k in 60 * 60:
+		v.step(0, 0, 0, yaw)
+		if not v.p.body.st.alive:
+			break
+	check(not v.p.body.st.alive and v.p.job == null and o.best.size() == 1, "who does not open it has no points")
+	_over(v)
+
+
+func test_ramps_throw_cars() -> void:
+	check(_plan.ramps.size() == 16, "%d ramps" % _plan.ramps.size())
+	for k in _plan.ramps.size():
+		var end := Stunts.lip(_plan, k)
+		var fwd: Vector3 = end[1]
+		var says := "ramp %d at %s: " % [k, end[0].round()]
+		var from := Stunts.run_up(_plan, k)
+		check(_plan.look(from.x, from.z).y != Island.WATER, says + "there is a run-up")
+		var last := -1.0
+		var smooth := true
+		for step in 60: # from its foot to the lip it goes up without a step in it
+			var q: Vector3 = end[0] - fwd * (13.7 - step * 0.23)
+			var y := _plan.ground(q.x, q.z, q.y + 0.6).x
+			smooth = smooth and (last < 0.0 or absf(y - last) < 0.12)
+			last = y
+		check(smooth and absf(last - end[0].y) < 0.12, says + "it rises evenly up to its end: %.2f" % (last - end[0].y))
+		var c := CarState.new()
+		c.model = CarDB.SKIFF
+		var foot: Vector3 = end[0] - fwd * 38.0
+		foot.y = _plan.ground(foot.x, foot.z).x
+		CarMotor.put(c, _plan, foot, atan2(-fwd.x, -fwd.z))
+		c.vel = fwd * 33.0
+		var cmd := InputCmd.new()
+		cmd.move_y = 100
+		var hit := 0.0
+		var flew := Vector3.INF
+		var down := Vector3.INF
+		for t in 60 * 6:
+			CarMotor.step(c, cmd, _plan, DT)
+			if flew == Vector3.INF:
+				hit = maxf(hit, c.bump)
+				if not c.grounded and (c.pos - end[0]).dot(fwd) > 0.0:
+					flew = c.pos
+			elif c.grounded:
+				down = c.pos
+				break
+		check(hit < 1.0, says + "nothing bumps on the way up: %.1f" % hit)
+		check(down != Vector3.INF and down.distance_to(flew) > 25.0 and _plan.look(down.x, down.z).y != Island.WATER, says + "and at 74 mph it throws a car %.0f m far" % (down.distance_to(flew) if down != Vector3.INF else 0.0))
+		# From the other side it is a wall.
+		c = CarState.new()
+		CarMotor.put(c, _plan, end[0] + fwd * 9.0 - Vector3(0, 1.2, 0), atan2(fwd.x, fwd.z))
+		c.vel = -fwd * 10.0
+		for t in 90:
+			CarMotor.step(c, InputCmd.new(), _plan, DT)
+		check((c.pos - end[0]).dot(fwd) > 1.0, says + "nobody drives through its end")
+
+
+func test_stunts_count_by_themselves() -> void:
+	var v := _visit()
+	var end := Stunts.lip(_plan, 9)
+	var fwd: Vector3 = end[1]
+	var from: Vector3 = end[0] - fwd * 38.0
+	from.y = _plan.ground(from.x, from.z).x
+	for time in 2:
+		v.put(from)
+		var car := _aboard(v, v.p, CarDB.SKIFF, from)
+		CarMotor.put(car.st, _plan, from, atan2(-fwd.x, -fwd.z))
+		car.st.vel = fwd * 30.0
+		var had := v.p.cash
+		for k in 60 * 7:
+			v.step(0, 100 if k < 150 else -60)
+		check(v.p.cash == had + (Stunts.JUMP_PAYS if time == 0 else 0), "a jump %s: %d" % ["pays" if time == 0 else "pays once", v.p.cash - had])
+	var o := _offer(v, "jumps")
+	check(v.p.jumps == 1 << 9 and o.best.size() == 1 and o.best[0][1] > 80, "its length stands in the table: %s" % [o.best])
+	v.game.jobs.stunts.count(v.p, o)
+	check(o.done == 1 and o.of == 16 and o.place.distance_to(Stunts.run_up(_plan, 9)) > 1.0, "and the way leads to another one")
+	# Under a bridge.
+	var s := v.game.jobs.stunts
+	check(s.bridges.size() >= 8, "%d bridges" % s.bridges.size())
+	for k in s.bridges.size():
+		var line: PackedVector3Array = s.bridges[k][0]
+		var i := line.size() / 2
+		var mid := line[i]
+		var along := line[i] - line[i - 1]
+		var across := Vector3(-along.z, 0, along.x).normalized() * 9.0
+		var low := maxf(_plan.look(mid.x, mid.z, mid.y - 3.0, true).x, Island.WATER_Y)
+		var under := Vector3(0, (low + mid.y) * 0.5 - mid.y, 0)
+		check(s.under(mid + under - across, mid + under + across) == k, "one is under bridge %d there" % k)
+		check(s.under(mid + Vector3(0, 6, 0) - across, mid + Vector3(0, 6, 0) + across) < 0, "and over it one is not")
+	_over(v)
+
+
+func test_four_stars() -> void:
+	var v := _visit(true)
+	v.put(_road())
+	var o := _offer(v, "survive")
+	check(v.game.jobs.start(v.p, o), "it begins anywhere")
+	var had := v.p.cash
+	v.p.protect_until = 1 << 40
+	for k in 63:
+		v.p.body.st.health = 100
+		v.p.seen_tick = v.game.tick
+		v.wait(1.0)
+	check(v.p.level() == 4 and v.p.cash == had + Survive.FIRST, "a minute with four stars pays: %d" % (v.p.cash - had))
+	v.p.seen_tick = v.game.tick - 60 * 60
+	check((v.p.job as Survive).task(v.p).clock == JobTask.NO_CLOCK, "out of their sight the clock stands")
+	v.p.job.died(v.p)
+	check(v.p.job == null and o.best.size() == 1 and o.best[0][1] > 60000, "and the end counts: %s" % [o.best])
+	_over(v)
+
+
+func test_crews() -> void:
+	var v := _visit()
+	var q := _another(v, 12, v.p.body.pos)
+	var r := _another(v, 13, v.p.body.pos)
+	var jobs := v.game.jobs
+	jobs.asks(q, Jobs.JOIN, v.p.body.eid)
+	check(q.crew.size() == 1, "nobody joins who was not asked")
+	jobs.asks(v.p, Jobs.ASK, q.body.eid)
+	jobs.asks(v.p, Jobs.ASK, r.body.eid)
+	jobs.asks(q, Jobs.JOIN, v.p.body.eid)
+	check(v.p.crew == q.crew and v.p.crew.size() == 2, "two make a crew")
+	jobs.asks(r, Jobs.REFUSE, v.p.body.eid)
+	check(r.crew.size() == 1 and r.asked.is_empty(), "one can say no")
+	jobs.asks(q, Jobs.ASK, r.body.eid)
+	jobs.asks(r, Jobs.JOIN, q.body.eid)
+	check(v.p.crew.size() == 3 and r.crew == v.p.crew, "anybody in it may ask others")
+	# Together at a start they are in it together.
+	var o := _offer(v, "dive_farm")
+	for p: ServerPlayer in [v.p, q, r]:
+		p.body.st.pos = o.place
+		p.body.pos = o.place
+	v.wait(0.1)
+	v.tap(InputCmd.TAKE)
+	check(v.p.job != null and q.job == v.p.job and r.job == v.p.job, "who is there comes along")
+	jobs.asks(q, Jobs.QUIT, 0)
+	check(q.job == null and v.p.job != null, "one can give up without the others")
+	v.game._on_gone(13)
+	check(v.p.crew.size() == 2 and not v.p.crew.has(r) and (v.p.job as Skydive).who.size() == 1, "who leaves the island leaves the crew and the job")
+	v.friends.erase(r)
+	jobs.asks(v.p, Jobs.PART, 0)
+	check(v.p.crew.size() == 1 and q.crew.size() == 1, "and it can be left at any time")
+	_over(v)
+
+
+func test_one_thing_at_a_time() -> void:
+	var v := _visit()
+	var crate: Crate = v.game.runs.crates[0]
+	v.put(crate.pos)
+	v.tap(InputCmd.TAKE)
+	check(v.p.cargo == crate, "with cargo")
+	var o := _offer(v, "dive_farm")
+	v.put(o.place)
+	check(not v.game.jobs.start(v.p, o), "one does not begin anything else")
+	v.game.runs.drop(v.p)
+	v.p.cargo = null
+	_begin(v, "dive_farm")
+	check(v.p.job != null, "without, one does")
+	v.put(v.game.runs.crates[1].pos)
+	var had := v.p.cargo
+	v.game.jobs.press(v.p)
+	check(v.p.cargo == had, "and then cargo has to wait")
+	v.game.jobs.asks(v.p, Jobs.QUIT, 0)
+	v.wait(0.1)
+	check(v.p.job == null and v.game.jobs.running.is_empty(), "until one gives up")
+	_over(v)
+
+
+func test_medals_are_kept() -> void:
+	var v := _visit(false, "a word that is long enough")
+	v.p.medals["race_beach"] = 2
+	v.p.jumps = 5
+	v.p.bridges = 9
+	v.game.jobs.records.add(_offer(v, "race_beach"), v.p, 81000)
+	v.game.ledger.store(v.p)
+	v.game.ledger.save()
+	_over(v)
+	await process_frame
+	v = _visit(false, "a word that is long enough")
+	check(v.p.medals.get("race_beach") == 2 and v.p.jumps == 5 and v.p.bridges == 9, "medals and what one has found are there the next time")
+	check(_offer(v, "race_beach").best.size() > 0, "and so is the table")
+	_over(v)
+
+
 # ------------------------------------------------------------ a real client, over a bad line
 
 func test_client_sees_what_the_server_has() -> void:
@@ -4310,6 +4753,56 @@ func test_client_sees_what_the_server_has() -> void:
 		check(off < 12.0, "the worst is %.1f m out of date" % off)
 		check(client.state.pos.distance_to(p.body.st.pos) < 8.0, "own place agrees")
 		check(client.stat_correction_max < 6.0, "no wild corrections: %.2f m" % client.stat_correction_max)
+	client.leave()
+	client.queue_free()
+	game.queue_free()
+	await process_frame
+
+
+## What one sees of jobs: the page of the menu, the rings, and what one has to do.
+func test_jobs_on_the_screen() -> void:
+	var game := GameServer.new()
+	_port += 1
+	game.port = _port
+	game.with_police = false
+	game.keeps_ledger = false
+	root.add_child(game)
+	var client := GameClient.new()
+	client.address = "127.0.0.1"
+	client.port = game.port
+	root.add_child(client)
+	for k in 600:
+		await physics_frame
+		if client.in_game and client.offers.size() >= game.jobs.offers.size() and k > 60:
+			break
+	check(client.offers.size() == game.jobs.offers.size(), "the client knows of all %d" % client.offers.size())
+	var p: ServerPlayer = game.players.values()[0]
+	var o := game.jobs.by_key("dive_farm")
+	p.body.st.pos = o.place
+	p.body.pos = o.place
+	await _ticks(60)
+	check(client.job_marks._starts.has(o.id), "there is a ring where it begins")
+	check(client.hud._hint() == ["take", "start: %s" % o.title], "and it says so: %s" % [client.hud._hint()])
+	client.hud.set_paused(true)
+	client.hud._menu.show_page(PauseMenu.JOBS)
+	await _ticks(5)
+	var page := client.hud._menu.jobs
+	check(page._buttons.size() == client.offers.size(), "each has its button: %d" % page._buttons.size())
+	(page._buttons[o.id] as Button).pressed.emit()
+	await _ticks(3)
+	var begin: Button = null
+	for b: Button in page._told.find_children("*", "Button", true, false):
+		if b.text == "Start":
+			begin = b
+	check(begin != null, "where one stands one can begin it from there")
+	begin.pressed.emit()
+	await _ticks(40)
+	check(client.task != null and client.task.title == o.title and not client.paused, "it begins, and the menu is gone")
+	check(client.bound and client.state.pos.y > o.place.y + 1000.0, "one is up in the sky")
+	check(client.job_marks._starts.is_empty() and client.job_marks._shown.size() == 3, "with two rings and the target: %d" % client.job_marks._shown.size())
+	client.ask_job(Jobs.QUIT)
+	await _ticks(20)
+	check(client.task == null and client.job_marks._shown.is_empty() and p.job == null, "until one gives up")
 	client.leave()
 	client.queue_free()
 	game.queue_free()

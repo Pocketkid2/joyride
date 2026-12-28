@@ -86,6 +86,7 @@ func _init(p_isl: I, p_grade: Grade, p_seed: int) -> void:
 	_places()
 	_clear_ways()
 	_open_rooms()
+	_jumps()
 	print("  ", count)
 
 
@@ -794,6 +795,48 @@ func _pave(p: Vector2, ax: Vector2, hx: float, hz: float, y: float, most := 1.6)
 	return true
 
 
+## Ramps to jump off with a car, each before something worth jumping over: x, z of the high
+## end, and which way one leaves it. tools/world/jumps.gd has found them: there is an even
+## run-up behind them, and an even piece of land where one comes down.
+const JUMPS: Array[Vector3] = [
+	Vector3(-4345, 302, 5.57), Vector3(-4001, -3055, 0.15), Vector3(4262, -2722, 5.56), Vector3(-4317, 2448, 3.91), Vector3(927, 4493, 2.33), Vector3(4689, -1610, 5.79),
+	Vector3(2437, -3449, 6.07), Vector3(1255, -3326, 6.09), Vector3(3650, -1488, 4.83), Vector3(-3984, 283, 1.74), Vector3(-3884, 783, 5.52), Vector3(2751, 1136, 2.42),
+	Vector3(-2930, -661, 2.94), Vector3(1767, -100, 6.08), Vector3(503, -1185, 5.56), Vector3(4250, 1252, 1.49)]
+const JUMP_PARTS: Array[Vector2] = [Vector2(4.5, 0.36), Vector2(4.5, 0.82), Vector2(5.0, 1.3)] ## long, and how much higher at its end
+
+func _jumps() -> void:
+	var made := 0
+	for j in JUMPS:
+		var way := Vector2.from_angle(j.z)
+		var from := Vector2(j.x, j.y)
+		for part in JUMP_PARTS:
+			from -= way * part.x
+		var y := isl.ground(from.x, from.y).x
+		var end := isl.ground(j.x, j.y).x
+		var free := true
+		for m in 8:
+			var p := from + way * m * 2.0
+			var g := isl.ground(p.x, p.y)
+			free = free and g.y != I.WATER and isl.road_room(p.x, p.y) > 2.7 and isl.push_out(p.x, p.y, 3.0, g.x + 0.4, g.x + 3.5).distance_to(p) < 0.01
+		if not free:
+			print("  no room for the ramp at %s" % j)
+			continue
+		var lean := (end - y) / 14.0 # it stands on the ground as that is
+		for k in JUMP_PARTS.size():
+			var part := JUMP_PARTS[k]
+			var up := part.y + lean * part.x
+			var mid := from + way * part.x * 0.5
+			var low := minf(lie(mid.x, mid.y, part.x * 0.5, 2.7, way).x, y) - 0.5
+			_line(I.OB_JUMP, mid, part.x, 2.7, way, y, y + up, 0.0, 0.0, int(k == JUMP_PARTS.size() - 1))
+			isl.ob_y0[-1] = low
+			if y - low > 0.8: # what is under it is solid
+				add(I.OB_JUMP, mid.x, mid.y, part.x * 0.5 - 0.1, 2.6, way, low, y - 0.12, 2)
+			from += way * part.x
+			y += up
+		made += 1
+	print("  %d ramps to jump off" % made)
+
+
 ## So far each of them was a solid box, which kept everything else away. Now that is
 ## put under the ground, and Rooms says what stands there instead.
 func _open_rooms() -> void:
@@ -1075,7 +1118,7 @@ func _between(p: Vector2, way: Vector2) -> float:
 func _line(kind: int, mid: Vector2, long: float, half: float, t: Vector2, ya: float, yb: float, deep: float, tall: float, look: int) -> int:
 	var hx := roundf((long * 0.5 + (0.15 if kind != I.OB_HEDGE else 0.0)) * 32.0) / 32.0
 	var up := clampi(roundi((yb - ya) / long * hx * 2.0 * 64.0), -32768, 32767)
-	var top := (ya + yb) * 0.5 + absf(up) / 128.0 + tall
+	var top := (ya + yb) * 0.5 + absf(up) / 128.0 * (1.0 if kind != I.OB_JUMP else -1.0) + tall
 	var y1 := floorf(top * 16.0) / 16.0
 	if kind != I.OB_HEDGE:
 		look |= clampi(roundi((top - y1) * 1024.0), 0, 63) << 10

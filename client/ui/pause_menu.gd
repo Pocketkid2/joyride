@@ -1,16 +1,17 @@
 class_name PauseMenu
 extends Control
-## The menu in the game: the map, and next to it, page by page, everything one can
-## set. The game goes on behind it, as there are others in it.
+## The menu in the game: the map, what there is to do, and next to it, page by page,
+## everything one can set. The game goes on behind it, as there are others in it.
 
 signal closed
 
-enum { MAP, GRAPHICS, SOUND, CONTROLS, GAME }
-const NAMES: Array[String] = ["Map", "Graphics", "Sound", "Controls", "Game"]
+enum { MAP, JOBS, GRAPHICS, SOUND, CONTROLS, GAME }
+const NAMES: Array[String] = ["Map", "Jobs", "Graphics", "Sound", "Controls", "Game"]
 const TOP := 58.0
 
 var client: GameClient
 var map: MapPage
+var jobs: JobsPage
 var page := MAP
 
 var _tabs: Array[Button] = []
@@ -30,6 +31,9 @@ func _ready() -> void:
 	map = MapPage.new()
 	map.client = client
 	_pages.append(map)
+	jobs = JobsPage.new()
+	jobs.client = client
+	_pages.append(jobs)
 	var graphics := GraphicsPanel.new()
 	graphics.alone = false
 	_pages.append(graphics)

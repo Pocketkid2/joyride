@@ -379,7 +379,7 @@ func sit(in_it: Remote, seat_: int) -> void:
 	_leaves = false
 	_keys = [sitting(in_it.model, seat_)]
 	_times = [0.0]
-	_t = 1.0
+	_t = 0.0 # not settled yet, or nobody would ever tell the body that it sits
 	_door = -1
 
 

@@ -47,6 +47,7 @@ var police: Police
 var crash: Crash
 var harbors: Harbors
 var runs: Runs
+var jobs: Jobs
 var ledger: Ledger
 var tick := 0
 var ents := {} ## number -> Ent
@@ -91,6 +92,7 @@ func _ready() -> void:
 	crash = Crash.new(self)
 	police = Police.new(self)
 	runs = Runs.new(self)
+	jobs = Jobs.new(self)
 	if keeps_ledger:
 		ledger = Ledger.new()
 	transport = NetTransport.new()
@@ -133,6 +135,7 @@ func _nobody_here() -> void:
 		for e: Ent in ents.values():
 			remove(e)
 		runs.crates.clear()
+		jobs.clear()
 		loose.clear()
 		_moving.clear()
 		_stirred.clear()
@@ -199,6 +202,7 @@ func step() -> void:
 			t1 = _spent("look", t1)
 		0:
 			police.step(NetConfig.SLOW_DT)
+			jobs.step(NetConfig.SLOW_DT)
 			_burn(NetConfig.SLOW_DT)
 			t1 = _spent("police", t1)
 			var turn := tick / NetConfig.SNAPSHOT_INTERVAL
@@ -468,7 +472,7 @@ func _run_command(p: ServerPlayer, cmd: InputCmd) -> void:
 		_use(p)
 	elif car != null and st.seat != 0 and fresh & InputCmd.JUMP:
 		_move_over(p)
-	if fresh & InputCmd.TAKE and st.down <= 0.0:
+	if fresh & InputCmd.TAKE and st.down <= 0.0 and not jobs.press(p):
 		runs.take(p)
 	if shot != null:
 		_shoot(p, shot, cmd)
@@ -516,6 +520,26 @@ func _spawn(p: ServerPlayer, at: PackedVector3Array) -> void:
 	p.body.pos = st.pos
 	p.heat = 0.0
 	p.protect_until = tick + PROTECT_TICKS
+
+
+## Somewhere else at once, on foot, and moving: up in the sky, for one. For whoever it
+## happens to that is a cut, see GameClient.
+func put_down(p: ServerPlayer, at: Vector3, vel: Vector3, yaw: float, packed: bool) -> void:
+	_leave_car(p.body)
+	var st := p.body.st
+	st.pos = at
+	st.vel = vel
+	st.yaw = yaw
+	st.grounded = false
+	st.swims = false
+	st.packed = packed
+	st.open = 0.0
+	st.busy = 0.0
+	st.down = 0.0
+	st.reload_left = 0.0
+	st.spawns = (st.spawns + 1) & 255
+	p.body.pos = at
+	p.near.clear()
 
 
 # ------------------------------------------------------------ getting in and out
@@ -772,6 +796,8 @@ func _lands(who: Person) -> void:
 		hurt(who, harm, null, who.pos)
 	if st.alive and st.landed > FootMotor.TUMBLES and st.down > 0.0:
 		_tell_fall(who)
+	if who.owner != null and who.owner.job != null:
+		who.owner.job.lands(who.owner, st.landed, st.swims)
 
 
 ## Which way somebody falls is worked out where one sees it, from what hit them last.
@@ -1310,6 +1336,8 @@ func _die(who: Person, by: ServerPlayer) -> void:
 	if p == null:
 		return
 	p.respawn_tick = tick + RESPAWN_TICKS
+	if p.job != null:
+		p.job.died(p)
 	runs.drop(p)
 	var fee := mini(p.cash / 10, 250)
 	p.cash -= fee
@@ -1325,6 +1353,8 @@ func arrest(p: ServerPlayer) -> void:
 	p.cash -= fine
 	p.cargo = null
 	send_job(p)
+	if p.job != null:
+		p.job.caught(p)
 	_leave_car(p.body)
 	_spawn(p, plan.stations)
 
@@ -1613,6 +1643,7 @@ func _on_gone(peer: int) -> void:
 	if p == null:
 		return
 	runs.drop(p)
+	jobs.gone(p)
 	if ledger:
 		ledger.store(p)
 		ledger.save()
@@ -1641,6 +1672,10 @@ func _on_packet(peer: int, data: PackedByteArray) -> void:
 		Protocol.C_BUY:
 			if data.size() >= 2:
 				_buy(p, r.get_u8())
+		Protocol.C_JOB:
+			if data.size() >= 4:
+				var what := r.get_u8()
+				jobs.asks(p, what, r.get_u16())
 		Protocol.C_WEAR:
 			if data.size() >= 9:
 				_wear(p, r.get_u64())
@@ -1730,6 +1765,8 @@ func _hello(peer: int, r: StreamPeerBuffer) -> void:
 		transport.send(peer, _wears(p), true)
 	_tell_all(_roster(), true)
 	transport.send(peer, _drops_packet(), true)
+	jobs.show(p, jobs.offers)
+	jobs.tell_crew(p)
 	if not panes.is_empty():
 		transport.send(peer, _panes_packet(2, PackedInt32Array(panes.keys())), true)
 	for q: ServerPlayer in players.values():

@@ -96,6 +96,12 @@ which of the two they do. The flags for aiming and loading, for which nobody has
 there, say whether they steer ahead or back, so everybody sees them lean that way. How far the parachute has opened each client works out by itself; the server
 tells only the one who wears it.
 
+What there is to do is sent once to whoever joins, and again when a medal or a best time
+changes. The task one is on is sent whenever a word, a gate or the count of it changes, and
+for a clock only the tick at which it started or ends: the client lets it run. The server
+decides whether a gate was passed, by the way between two ticks and not by where one is at
+one of them, or somebody fast would fly through between them.
+
 Traffic lights, the time of day and the rain are worked out from the tick, never sent.
 Cars parked far away are part of the scenery, on the client alone; within 170 m of a
 player the server puts real ones in the same places.

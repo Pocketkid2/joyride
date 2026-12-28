@@ -34,6 +34,15 @@ var cargo_until := 0
 var wore_at := -1000 ## when they last bought something to wear
 var said_at := 0 ## when they last wrote something
 
+# --- what they are at, see Jobs
+var job: Job = null
+var told := PackedByteArray([0, 0]) ## and what they know of it
+var crew: Array[ServerPlayer] = [self] ## the same list for all who are in it
+var asked := PackedInt32Array() ## the entities of those who would like them in theirs
+var medals := {} ## the key of a challenge -> 1 to 3
+var jumps := 0 ## a bit for each ramp they have jumped off
+var bridges := 0 ## and for each bridge they have flown under
+
 # --- whom they are told about
 var knows := {} ## entity number -> version they are known to have
 var sent := {} ## snapshot tick -> what was in it: numbers and versions, in turn

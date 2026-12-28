@@ -29,6 +29,7 @@ var signals: Signals
 var guide: Guide
 var fx: Fx
 var wakes: Wakes
+var job_marks: JobMarks
 var sfx: Sfx
 var flights: Flights
 var hud: Hud
@@ -60,6 +61,15 @@ var has_job := false
 var job_goal := Vector3.ZERO
 var job_pay := 0
 var job_until := 0.0 ## server tick
+var offers := {} ## number -> JobOffer, all there is to do
+var task: JobTask = null ## what I am at
+var crew := PackedInt32Array() ## numbers of who works with me, and I am one of them
+var asked := PackedInt32Array() ## and of who would like me to
+var bound := false ## I am on my way to somewhere, be it with cargo or for a task
+var bound_for := Vector3.ZERO
+var works := 0.0 ## how much is done of something that takes a moment, 0 to 1, how long all of it takes, and what it is
+var works_for := 0.0
+var works_at := ""
 var cash := 0
 var heat := 0.0
 var seen := false ## the police have me in view
@@ -315,6 +325,8 @@ func _reconcile() -> void:
 		prev.copy_from(state)
 		prev_car = car.clone()
 		return
+	if srv.spawns != state.spawns and srv.pos.distance_to(state.pos) > 60.0:
+		hud.blink()
 	var moved := srv.spawns != state.spawns or srv.alive != state.alive or srv.car != state.car or srv.seat != state.seat
 	if was != null and not moved and not was[0].differs(srv) and (srv.seat != 0 or was[1] == null or srv_car == null or not was[1].differs(srv_car)):
 		state.health = srv.health
@@ -535,7 +547,7 @@ func _needs_both() -> void:
 
 
 func _take_or_shop() -> void:
-	if hud.shop_near() >= 0 and not has_job:
+	if hud.shop_near() >= 0 and not has_job and task == null:
 		hud.toggle_shop()
 	else:
 		_presses |= InputCmd.TAKE
@@ -801,13 +813,38 @@ func _process(delta: float) -> void:
 	_smoke(delta)
 	wakes.follow(_cars, cam.global_position, delta)
 	_sounds(delta)
+	_find_goal()
+	works = minf(works + delta / works_for, 1.0) if works_for > 0.0 else 0.0
 	var by := Guide.ROAD
 	if flies() or state.car == 0 and state.alive and (FootMotor.rushes(state) or state.open > 0.0):
 		by = Guide.AIR
 	elif on_boat():
 		by = Guide.SEA
-	if guide.follow(state.pos, car.yaw if car != null else INF, has_job, job_goal, delta, by):
+	if guide.follow(state.pos, car.yaw if car != null else INF, bound, bound_for, delta, by):
 		sfx.flat("good", -8.0)
+
+
+## Where what I am at leads. A task goes before cargo.
+func _find_goal() -> void:
+	bound = has_job
+	bound_for = job_goal
+	if task != null:
+		var m := task.goal()
+		bound = m != null
+		if bound:
+			bound_for = place_of(m)
+
+
+## Where a mark is by now: with what it moves along with, if that is near enough to see.
+func place_of(m: JobTask.Mark) -> Vector3:
+	if m.eid != 0:
+		if remotes.has(m.eid):
+			var r: Remote = remotes[m.eid]
+			return remotes[r.last.car].pos if r.in_car() and remotes.has(r.last.car) else r.pos
+		if board.has(m.eid):
+			var at: Vector3 = board[m.eid].at
+			return Vector3(at.x, plan.ground(at.x, at.z).x, at.z)
+	return m.at
 
 
 ## The plane one has just jumped out of goes over from where it was for its pilot into the
@@ -1409,6 +1446,35 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 				job_goal = Protocol.get_v3(r)
 				job_until = server_time + r.get_u16() * RATE
 				job_pay = r.get_u16()
+		Protocol.S_OFFERS:
+			for k in r.get_u8():
+				var o := JobOffer.read(r)
+				offers[o.id] = o
+			hud.jobs_changed()
+		Protocol.S_TASK:
+			var before := task
+			task = JobTask.read(r) if r.get_u8() == 1 else null
+			if task != null and before != null and task.offer == before.offer and task.done > before.done:
+				sfx.flat("gate", -3.0)
+			if (task == null) != (before == null):
+				hud.jobs_changed()
+		Protocol.S_CREW:
+			crew.clear()
+			asked.clear()
+			for k in r.get_u8():
+				crew.append(r.get_u16())
+			for k in r.get_u8():
+				asked.append(r.get_u16())
+			hud.jobs_changed()
+		Protocol.S_WORK:
+			works_for = r.get_u16() / 1000.0
+			works_at = Protocol.get_text(r)
+			works = 0.0
+		Protocol.S_RESULT:
+			var tone := r.get_u8()
+			var title := Protocol.get_text(r)
+			hud.result(title, Protocol.get_text(r), tone)
+			sfx.flat("good" if tone == Protocol.NOTE_GOOD else "bad" if tone == Protocol.NOTE_BAD else "click", -2.0)
 		Protocol.S_PANES:
 			_panes(r)
 		Protocol.S_BUMP:
@@ -1483,6 +1549,9 @@ func _welcome(r: StreamPeerBuffer) -> void:
 	add_child(wakes)
 	sfx = Sfx.new()
 	add_child(sfx)
+	job_marks = JobMarks.new()
+	job_marks.client = self
+	add_child(job_marks)
 	cam = Camera3D.new()
 	cam.near = 0.2
 	cam.far = WorldView.far()
@@ -1517,7 +1586,7 @@ func _welcome(r: StreamPeerBuffer) -> void:
 		warm.gone.connect(func() -> void:
 			world.rush = false
 			hud.note("Take any car, boat or plane with %s. The orange marks are cargo that pays." % Pad.key("use"), Protocol.NOTE_PLAIN)
-			hud.note("%s, then Controls, shows what everything does." % Pad.key("menu"), Protocol.NOTE_PLAIN))
+			hud.note("%s, then Jobs, shows what else there is to do, and Controls what every key does." % Pad.key("menu"), Protocol.NOTE_PLAIN))
 		add_child(warm)
 	if autopilot_kind != "":
 		autopilot = Autopilot.new(self, autopilot_kind)
@@ -1669,6 +1738,14 @@ func _their_shot(r: StreamPeerBuffer) -> void:
 
 func buy(what: int) -> void:
 	transport.send(NetTransport.SERVER_PEER, PackedByteArray([Protocol.C_BUY, what]), true)
+
+
+## See Jobs: `what` is one of its START, QUIT and so on, and `which` an offer or a player.
+func ask_job(what: int, which := 0) -> void:
+	var w := Protocol.writer(Protocol.C_JOB)
+	w.put_u8(what)
+	w.put_u16(which)
+	transport.send(NetTransport.SERVER_PEER, w.data_array, true)
 
 
 func wear(o: Outfit) -> void:

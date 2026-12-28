@@ -159,11 +159,19 @@ anyway. Who buys clothes or a haircut gets a second one that packs all of it int
 **A flat, bright look without textures.** It is quick to draw, one person can keep it
 consistent, and it does not age.
 
+**Whatever there is to do is an offer, and whoever takes it is on a job.** An `Offer` says
+what it is called, where it begins, with what kind of vehicle and what it pays; it is all a
+client needs to put it on the map and on the page. A `Job` is the thing itself, runs on the
+server alone and tells each player their `JobTask`: a line of text, a clock, a count, and where
+to go next. The client draws any task without knowing which job it belongs to, so a new one
+is a file in `server/jobs/` and nothing else. Courses are lists of corners by hand, and the way
+between them comes from the roads; `test_every_race_can_be_driven` goes along each.
+
 **GDScript until it hurts.** 16 players, the most a server takes, need about a third of a
 tick on a fast machine. If measurements on slow servers ask for it, `Island.push_out`,
 `Island.look` and `CarMotor.step` move to C++ first: they are small, and have tests.
 
-## What works (0.16.0)
+## What works (0.17.0)
 
 - The island: a city, seven towns, farms, forest and mountains; 500 km of roads
 - Playgrounds and trees in the greens of the suburbs, bushes everywhere by what the land is
@@ -195,6 +203,10 @@ tick on a fast machine. If measurements on slow servers ask for it, `Island.push
   flies, steer the fall and come down on a parachute. What nobody flies any more veers off,
   crashes, blows up and is gone (`Crash.pedals`)
 - Police: they need a witness, chase, get out, arrest, and shoot from three stars of four on
+- Things to do, on the map and on a page of the menu: ten races by car, boat, plane and
+  helicopter, alone or against each other; skydives through rings onto a target; sixteen
+  stunt jumps, flying under bridges, landing short, surviving four stars. Medals are kept,
+  and the best on the server are shown. Crews of up to four
 - Cargo runs, the tide's cargo, stores, money and weapons that are kept
 - Playing alone, hosting, joining, chat, graphics presets and single settings, a stats bar
 - A map to move about in, with waypoints and directions; in the air the small one is that of
@@ -220,9 +232,10 @@ Each step is a version that can be played, and is done when its last line is tru
 3. **Places.** Stores of six kinds are open. Next the hospital, the police station, a bar,
    one's own flat and garage. A dozen landmarks made by hand.
    *Done when players say where to meet without the map.*
-4. **Work.** Jobs for one to four players: hijack, escort, burglary, getaway, races.
-   A job is data, not code, so that players can write their own.
-   *Done when somebody else has made a good one.*
+4. **Work.** Races and challenges are there. Next: police stations and garages one can go
+   into, and stores to rob; then missions and heists for one to four players; then playing
+   as police, and crews against each other.
+   *Done when a crew plans its evening around one of them.*
 5. **Together.** Crews with a colour and a shared purse, a server list, joining
    friends without opening a port (relay or hole punching), mute and report.
    *Done when strangers can play together without an admin online.*

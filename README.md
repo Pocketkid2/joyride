@@ -95,7 +95,7 @@ processor, graphics, memory and network along the top.
 | Reload | R | X |
 | Weapon wheel | Hold Tab | Hold LB |
 | Next weapon; the last one; one kind | Wheel; Tab; 1 to 8 | LB, RB |
-| Cargo; buy in a store | E | B |
+| Cargo; buy in a store; begin a race | E | B |
 | Map; who is here | M; Z | View; D-pad up |
 | In the map: move | Drag, or W A S D | Left stick |
 | closer, further | Wheel, or E, Q | RT, LT or RB, LB |
@@ -203,6 +203,33 @@ Everything works without a keyboard, typing a name or an address included. The
 **Controls** page in both menus sets the speed of the right stick, turns it upside
 down, and switches rumble and aim help off. Aim help is only there for controllers.
 
+## Things to do
+
+The map shows where races and skydives begin, and the **Jobs** page of the menu has all of
+them, with what they pay, your medals and the best on this server. *Show me the way* puts a
+waypoint on one. Go there and press E, or B on the controller.
+
+![A race down the canal](docs/pictures/race.jpg)
+![Skydiving onto the beach](docs/pictures/skydive.jpg)
+![Everything there is to do](docs/pictures/jobs.jpg)
+
+- **Races.** Five by car, two by boat and three by plane or helicopter, from gate to gate. Alone you race
+  the clock for bronze, silver and gold. Whoever stands in the ring when you begin races
+  against you, and everybody you beat is worth something.
+- **Skydives.** A plane takes you up. Go through the rings, open the parachute in time and
+  come down in the middle of the target, softly. Four targets: a beach, the city park, a
+  field, and High Mesa, which is higher up than it looks.
+- **Stunt jumps.** Sixteen ramps stand about the island, each with something worth jumping
+  over. Every ramp pays once, and the longest jump counts.
+- **Under the bridges.** Every large bridge pays once whoever flies a plane or a helicopter
+  under it.
+- **Short landing.** Touch down on High Mesa and stop in as few feet as you can.
+- **Four stars.** All of the police at once, and they stay for as long as you do. Every full
+  minute pays, each one more than the last.
+
+On the same page you ask others on the server into your **crew**, up to four of you. Whoever is asked says
+yes on their own page.
+
 ## Host a server
 
 A server is the same download. It gets new versions by itself when nobody is on it.
@@ -217,7 +244,8 @@ A server is the same download. It gets new versions by itself when nobody is on 
 
 Open or forward UDP port 27665. Up to 16 people can play on a server; `--max-players=8`
 lets in fewer, and `--help` lists all options. What people own is kept in `ledger.json`
-in the game's data folder, a few seconds after it changes.
+in the game's data folder, a few seconds after it changes, and the best of each race and
+challenge in `records.json` next to it.
 
 ### One that is always on
 

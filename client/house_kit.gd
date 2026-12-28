@@ -71,7 +71,7 @@ static func prepare() -> void:
 		for hex in list:
 			all[hex] = MeshKit.hex(hex)
 	for hex: String in ["7b4d3d", "8b9090", "3d4244", "9a9890", "b9b6ab", "6b5a48", "8d7358", "f4f1e8", "2a2d2f", "c9c4b6", "4a5558", "2f7f9a", "d7d0bf", "c9622f", "2f7f86", "ff5a36", "ffe2a0", "2c3436", "1f6d74", "b33a2c",
-			"40666a", "9da3a4", "7a5b41", "a9a79d", "5f6a6c", "8a3a2c", "e8e4d8", "9b9a94", "b0b4b4", "f4f4ee", "86c04a", "b9cdd2", "2f5fb0", "0f6b3f", "e9b51c", "54616a", "c43a2e", "7f8b8f", "6d5a45", "cfc9b8", "4b4038", "1c2022", "ffffff", "d9c08a", "b5533c", "a57d63", "5b4632", "2b2f33", "3f4a38", "9c8567", "a68f70"]:
+			"40666a", "9da3a4", "7a5b41", "a9a79d", "5f6a6c", "8a3a2c", "e8e4d8", "9b9a94", "b0b4b4", "f4f4ee", "86c04a", "b9cdd2", "2f5fb0", "0f6b3f", "e9b51c", "54616a", "c43a2e", "7f8b8f", "6d5a45", "cfc9b8", "4b4038", "1c2022", "ffffff", "d9c08a", "b5533c", "a57d63", "5b4632", "2b2f33", "3f4a38", "9c8567", "a68f70", "8e9497", "c9772c", "e8e2d2"]:
 		all[hex] = MeshKit.hex(hex)
 	_colours = all
 
@@ -192,6 +192,9 @@ func add(o: int) -> void:
 			_quay(hx, hz, y1, look)
 		Island.OB_DOCK:
 			_dock(hx, hz, y0, y1, look)
+		Island.OB_JUMP:
+			if look & 2 == 0:
+				_ramp(hx, hz, y0, isl.line_of(o), look & 1 == 1)
 		Island.OB_FIELD:
 			FieldKit.add(self, hx, hz, y0, y1, floors, look)
 
@@ -2757,6 +2760,54 @@ func _ladder(z: float, y0: float, y1: float) -> void:
 const QUAYS: Array[String] = ["b9ad98", "9a9890"]
 
 ## Docks, piers and what carries them. The kinds are those of tools/world/shores.gd.
+## One piece of a ramp to jump off: steel plates on a frame of beams, closed at the sides,
+## with stripes at the end where one leaves it.
+func _ramp(hx: float, hz: float, y0: float, line: Vector2, last: bool) -> void:
+	var ya := line.x - line.y * 0.5
+	var yb := line.x + line.y * 0.5
+	var plate := _c("8e9497")
+	var side := _c("c9772c")
+	_mat(PLASTER)
+	k.tag.y = 0.0
+	_quad(Vector3(-hx, ya, hz), Vector3(hx, yb, hz), Vector3(hx, yb, -hz), Vector3(-hx, ya, -hz), plate)
+	for s: float in [-1.0, 1.0]:
+		var a := Vector3(-hx, y0, hz * s)
+		var b := Vector3(hx, y0, hz * s)
+		var c := Vector3(hx, yb - 0.04, hz * s)
+		var d := Vector3(-hx, ya - 0.04, hz * s)
+		if s > 0.0:
+			_quad(a, b, c, d, side)
+		else:
+			_quad(b, a, d, c, side)
+		# a rim along the edge
+		var e := Vector3(0, 0, 0.09 * s)
+		var w := Vector3(0, 0.1, 0)
+		if s > 0.0:
+			_quad(d + e, c + e, c + e + w, d + e + w, _c("e8e2d2"))
+			_quad(d + e + w, c + e + w, c - e + w, d - e + w, _c("e8e2d2"))
+		else:
+			_quad(c + e, d + e, d + e + w, c + e + w, _c("e8e2d2"))
+			_quad(d - e + w, c - e + w, c + e + w, d + e + w, _c("e8e2d2"))
+	if last:
+		_quad(Vector3(hx, y0, hz), Vector3(hx, y0, -hz), Vector3(hx, yb, -hz), Vector3(hx, yb, hz), side.darkened(0.25))
+	if level > 0:
+		return
+	var up := Vector3(0, 0.012, 0)
+	var at := func(x: float, z: float) -> Vector3: return Vector3(x, lerpf(ya, yb, (x + hx) / (hx * 2.0)), z) + up
+	for m in 3: # where one plate meets the next
+		var x := lerpf(-hx, hx, m / 3.0)
+		_quad(at.call(x, hz - 0.1), at.call(x + 0.05, hz - 0.1), at.call(x + 0.05, -hz + 0.1), at.call(x, -hz + 0.1), plate.darkened(0.35))
+	if last:
+		var each := (hz * 2.0 - 0.3) / 7.0
+		for m in 7:
+			var z := hz - 0.15 - m * each
+			_quad(at.call(hx - 0.75, z), at.call(hx - 0.02, z), at.call(hx - 0.02, z - each), at.call(hx - 0.75, z - each), _c("e9b51c") if m % 2 == 0 else _c("1c2022"))
+	else:
+		for s: float in [-1.0, 1.0]: # an arrow
+			_quad(at.call(-hx * 0.35, s * hz * 0.42), at.call(-hx * 0.35 + 0.55, s * hz * 0.42), at.call(hx * 0.5 + 0.55, 0.0), at.call(hx * 0.5, 0.0), _c("e8e2d2"))
+			_quad(at.call(hx * 0.5, 0.0), at.call(hx * 0.5 + 0.55, 0.0), at.call(-hx * 0.35 + 0.55, s * hz * 0.42), at.call(-hx * 0.35, s * hz * 0.42), _c("e8e2d2"))
+
+
 func _dock(hx: float, hz: float, y0: float, y1: float, look: int) -> void:
 	match look & 15:
 		2: # a pier, from its beams up

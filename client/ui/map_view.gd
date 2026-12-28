@@ -207,6 +207,14 @@ func _draw() -> void:
 		if inside.call(p) and (turns or scale_px > q[2]):
 			draw_circle(p, 8.5, Color(0.06, 0.1, 0.11, 0.85))
 			symbol(self, q[1], p)
+	if client.task == null and (turns or scale_px > 0.1): # while one is at something the rest is of no use
+		for o: JobOffer in client.offers.values():
+			if o.anywhere or o.always or charts and (o.wants != JobOffer.BOAT if _by == Guide.SEA else o.wants not in [JobOffer.PLANE, JobOffer.HELI]):
+				continue
+			var p: Vector2 = spot.call(o.place)
+			if inside.call(p):
+				draw_circle(p, 8.5, Color(0.06, 0.1, 0.11, 0.85))
+				symbol(self, sign_of(o), p)
 	if not turns:
 		for n: Array in client.plan.names:
 			var p: Vector2 = spot.call(Vector3(n[1], 0, n[2]))
@@ -238,11 +246,10 @@ func _draw() -> void:
 			draw_circle(p, 3.8, Color("ffd36b") if row.cargo else Color("c7e86b"))
 			if not turns:
 				draw_string(font, p + Vector2(8, 4), client.names.get(eid, "?"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
-	if client.has_job:
-		var p: Vector2 = spot.call(client.job_goal, true)
-		var wave := fmod(Time.get_ticks_msec() / 900.0, 1.0)
-		draw_circle(p, 5.0, Color("ff7f50"))
-		draw_arc(p, 6.0 + wave * 9.0, 0, TAU, 20, Color(1.0, 0.5, 0.31, 1.0 - wave), 2.0, true)
+	if client.task != null:
+		_draw_task(spot, font)
+	elif client.has_job:
+		_goal(spot.call(client.job_goal, true), Color("ff7f50"))
 	if client.guide.marked:
 		_pin(spot.call(client.guide.mark, true))
 	if charts:
@@ -258,6 +265,36 @@ func _draw() -> void:
 	if turns: # where north is
 		var n := mid + Vector2(0, -1).rotated(angle) * (mid.x - 12.0)
 		draw_string(font, n + Vector2(-8, 5), "N", HORIZONTAL_ALIGNMENT_CENTER, 16, 13, Color("f2ead8"))
+
+
+## A dot from which rings go out.
+func _goal(p: Vector2, col: Color) -> void:
+	var wave := fmod(Time.get_ticks_msec() / 900.0, 1.0)
+	draw_circle(p, 5.0, col)
+	draw_arc(p, 6.0 + wave * 9.0, 0, TAU, 20, Color(col, 1.0 - wave), 2.0, true)
+
+
+## The places that matter for what one is at.
+func _draw_task(spot: Callable, font: Font) -> void:
+	var goal := client.task.goal()
+	for m in client.task.marks:
+		var col := Hud.MARKS[m.kind]
+		var p: Vector2 = spot.call(client.place_of(m), m == goal and m.kind != JobTask.AREA)
+		if m.kind == JobTask.AREA:
+			draw_circle(p, m.reach * scale_px, Color(col, 0.2))
+			draw_arc(p, m.reach * scale_px, 0, TAU, 48, Color(col, 0.8), 2.0, true)
+		elif m == goal:
+			_goal(p, col)
+		else:
+			draw_circle(p, 5.5, Color(0.04, 0.08, 0.1, 0.9))
+			draw_circle(p, 4.0, Color(col, 0.6) if m.faint else col)
+		if m.says != "" and not turns:
+			draw_string_outline(font, p + Vector2(10, 4), m.says, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 4, Color(0.03, 0.06, 0.07, 0.9))
+			draw_string(font, p + Vector2(10, 4), m.says, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
+
+
+static func sign_of(o: JobOffer) -> int:
+	return [RACE, CHALLENGE, MISSION, HEIST, HEIST][o.group]
 
 
 ## Runways at their true length, and the line on which one comes in to land on them.
@@ -301,7 +338,7 @@ func _draw_compass(mid: Vector2, font: Font) -> void:
 	draw_string_outline(font, mid + Vector2(r * 0.5 * 0.72 + 3.0, r * 0.5 * 0.72 + 7.0), off, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, 3, Color(0.03, 0.06, 0.07, 0.8) if air else Color(0.85, 0.93, 0.96, 0.8))
 	draw_string(font, mid + Vector2(r * 0.5 * 0.72 + 3.0, r * 0.5 * 0.72 + 7.0), off, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, ink)
 	var g := client.guide
-	for goal: Array in [[client.has_job, client.job_goal, JOB], [g.marked, g.mark, MARK]]:
+	for goal: Array in [[client.bound, client.bound_for, JOB], [g.marked, g.mark, MARK]]:
 		if goal[0]:
 			var d := Vector2(goal[1].x - client.state.pos.x, goal[1].z - client.state.pos.z).normalized().rotated(_yaw)
 			var tip := mid + d * (r - 1.0)
@@ -328,8 +365,8 @@ func _draw_compass(mid: Vector2, font: Font) -> void:
 
 
 ## The signs of the places that matter, some 13 dots across.
-enum { GUNS, FOOD, GAS, HOSPITAL, POLICE, SHIRT, SCISSORS, BOATS, PLANES }
-const SIGN_COLOURS: Array[Color] = [Color("ff8d7a"), Color("ffcf70"), Color("8fd0c8"), Color("f4f1e8"), Color("8fbfe6"), Color("b9d98a"), Color("e3a6cf"), Color("9fd8f0"), Color("f1f4f5")]
+enum { GUNS, FOOD, GAS, HOSPITAL, POLICE, SHIRT, SCISSORS, BOATS, PLANES, RACE, CHALLENGE, MISSION, HEIST }
+const SIGN_COLOURS: Array[Color] = [Color("ff8d7a"), Color("ffcf70"), Color("8fd0c8"), Color("f4f1e8"), Color("8fbfe6"), Color("b9d98a"), Color("e3a6cf"), Color("9fd8f0"), Color("f1f4f5"), Color("ffd23f"), Color("7fd6ff"), Color("ffa04d"), Color("ff6a55")]
 
 static func symbol(on: CanvasItem, what: int, p: Vector2) -> void:
 	var col := SIGN_COLOURS[what]
@@ -358,8 +395,6 @@ static func symbol(on: CanvasItem, what: int, p: Vector2) -> void:
 			for k in 10:
 				star.append(p + Vector2(0, -0.6) + Vector2(0, -3.2 if k % 2 == 0 else -1.3).rotated(k * TAU / 10.0))
 			on.draw_colored_polygon(star, Color(0.06, 0.1, 0.11))
-
-
 		SHIRT:
 			on.draw_colored_polygon(PackedVector2Array([p + Vector2(-1.7, -4.8), p + Vector2(0, -3.4), p + Vector2(1.7, -4.8), p + Vector2(3.4, -4.4), p + Vector2(6.2, -1.6), p + Vector2(4.2, 0.6), p + Vector2(3.2, -0.3), p + Vector2(3.2, 5.0), p + Vector2(-3.2, 5.0), p + Vector2(-3.2, -0.3), p + Vector2(-4.2, 0.6), p + Vector2(-6.2, -1.6), p + Vector2(-3.4, -4.4)]), col)
 		SCISSORS:
@@ -370,6 +405,28 @@ static func symbol(on: CanvasItem, what: int, p: Vector2) -> void:
 			on.draw_colored_polygon(PackedVector2Array([p + Vector2(-5.8, 1.8), p + Vector2(5.8, 1.8), p + Vector2(3.8, 5.2), p + Vector2(-4.2, 5.2)]), col)
 			on.draw_colored_polygon(PackedVector2Array([p + Vector2(-0.6, -6.0), p + Vector2(-0.6, 0.6), p + Vector2(-5.0, 0.6)]), col)
 			on.draw_colored_polygon(PackedVector2Array([p + Vector2(0.8, -4.6), p + Vector2(4.6, 0.6), p + Vector2(0.8, 0.6)]), col)
+		RACE: # a checkered flag
+			on.draw_line(p + Vector2(-4.6, -5.4), p + Vector2(-4.6, 5.8), col, 1.4)
+			for j in 3:
+				for i in 4:
+					if (i + j) % 2 == 0:
+						on.draw_rect(Rect2(p + Vector2(-3.8 + i * 2.3, -5.2 + j * 2.3), Vector2(2.3, 2.3)), col)
+			on.draw_rect(Rect2(p + Vector2(-3.8, -5.2), Vector2(9.2, 6.9)), Color(col, 0.7), false, 0.8)
+		CHALLENGE: # a parachute
+			var top := PackedVector2Array()
+			for k in 9:
+				top.append(p + Vector2(0, -0.6) + Vector2.from_angle(-PI + PI * k / 8.0) * Vector2(6.0, 5.0))
+			on.draw_colored_polygon(top, col)
+			for x: float in [-5.6, -2.0, 2.0, 5.6]:
+				on.draw_line(p + Vector2(x, -0.6), p + Vector2(0, 5.6), col, 0.9)
+		MISSION: # a case to carry
+			on.draw_rect(Rect2(p + Vector2(-5.4, -2.2), Vector2(10.8, 7.2)), col)
+			on.draw_polyline(PackedVector2Array([p + Vector2(-2.2, -2.4), p + Vector2(-2.2, -4.8), p + Vector2(2.2, -4.8), p + Vector2(2.2, -2.4)]), col, 1.5)
+			on.draw_line(p + Vector2(-5.4, 0.8), p + Vector2(5.4, 0.8), Color(0.06, 0.1, 0.11), 1.0)
+		HEIST: # a mask
+			on.draw_colored_polygon(PackedVector2Array([p + Vector2(-6.2, -3.6), p + Vector2(6.2, -3.6), p + Vector2(5.4, 1.6), p + Vector2(2.4, 3.6), p + Vector2(0, 1.2), p + Vector2(-2.4, 3.6), p + Vector2(-5.4, 1.6)]), col)
+			for x: float in [-2.9, 2.9]:
+				on.draw_circle(p + Vector2(x, -0.6), 1.35, Color(0.06, 0.1, 0.11))
 		PLANES: # one from above
 			on.draw_line(p + Vector2(0, -5.6), p + Vector2(0, 5.0), col, 2.2)
 			on.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -2.6), p + Vector2(6.0, 1.4), p + Vector2(6.0, 2.8), p + Vector2(0, 1.0), p + Vector2(-6.0, 2.8), p + Vector2(-6.0, 1.4)]), col)

@@ -76,6 +76,9 @@ func _ready() -> void:
 	_make("door", 0.2, func(t: float) -> float: return (_noise() * 0.35 + sin(TAU * 88.0 * t)) * exp(-t * 30.0) * 0.8)
 	_make("click", 0.05, func(t: float) -> float: return sin(TAU * 1500.0 * t) * exp(-t * 90.0) * 0.5)
 	_make("hit", 0.07, func(t: float) -> float: return sin(TAU * 880.0 * t) * exp(-t * 55.0) * 0.5)
+	_make("gate", 0.35, func(t: float) -> float: return (sin(TAU * 659.3 * t) + 0.5 * sin(TAU * 988.0 * t)) * exp(-t * 14.0) * 0.32)
+	_make("count", 0.22, func(t: float) -> float: return sin(TAU * 523.3 * t) * exp(-t * 16.0) * 0.45)
+	_make("go", 0.6, func(t: float) -> float: return (sin(TAU * 1046.5 * t) + 0.4 * sin(TAU * 1568.0 * t)) * exp(-t * 7.0) * 0.34)
 	_make("good", 0.7, func(t: float) -> float: return (sin(TAU * 392.0 * t) * exp(-t * 6.0) + (sin(TAU * 587.3 * (t - 0.11)) * exp(-(t - 0.11) * 5.0) if t > 0.11 else 0.0)) * 0.3)
 	_make("bad", 0.6, func(t: float) -> float: return (sin(TAU * 220.0 * t) * exp(-t * 6.0) + (sin(TAU * 174.6 * (t - 0.14)) * exp(-(t - 0.14) * 5.0) if t > 0.14 else 0.0)) * 0.32)
 	for n: int in [1, 2, 3]:

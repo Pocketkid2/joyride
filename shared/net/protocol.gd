@@ -9,6 +9,7 @@ const C_INPUT := 2 ## u32 newest snapshot received, u32 newest seq, u8 count, th
 const C_BUY := 3 ## u8 store and thing, see Stores.code
 const C_CHAT := 4 ## string
 const C_LEAVE := 5
+const C_JOB := 7 ## u8 what, u16 which: begin or give up a job, or who is in one's crew, see Jobs
 const C_WEAR := 6 ## u64 what one would like to look like, see Outfit: bought at the store one stands in
 
 # --- server to client
@@ -33,6 +34,11 @@ const S_FLY := 33 ## a grenade or a rocket, at its start or knocked off its way,
 const S_SWING := 34 ## u16 who, u8 weapon: begins to strike or to throw
 const S_WEARS := 36 ## u16 who, u64 what they have bought to wear, see Outfit
 const S_FALL := 35 ## u16 who has died or been knocked over, direction and strength of what hit them, u8 how high up of 254, or THROWN
+const S_OFFERS := 37 ## u8 n, n x JobOffer: what there is to do, and the best of it. Each replaces the one with its number
+const S_TASK := 38 ## u8 1 if one is at a job, then its JobTask
+const S_CREW := 39 ## u8 n, n x u16 who is in one's crew, u8 m, m x u16 who has asked one to join theirs
+const S_WORK := 40 ## u16 thousandths of a second that something takes one is doing, or 0 for no longer, string what
+const S_RESULT := 41 ## u8 tone, string, string: how something went, in large letters
 const THROWN := 255 ## in place of how high up: out of their car through the windshield, and this fast
 const LIES := -128 ## sent as how far somebody looks up who lies on the ground, but will get up again
 const HANGS := 127 ## and the same for who hangs under a parachute

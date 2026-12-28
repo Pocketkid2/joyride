@@ -15,7 +15,7 @@ enum { ROAD, PAVING, LOT, GRASS, WATER, SAND, DIRT }
 ## mown short round a runway, RUNWAY to APRON are the pavement there, and AIRSTRIP is bare earth.
 enum { SEA, BEACH, DRY, LAWN, PARK, FOREST, SCRUB, ROCK, FIELD_A, FIELD_B, FIELD_C, CITY, YARD, PLAZA, BARE, SAGE, PINES, COMMON, TURF, RUNWAY, TAXIWAY, APRON, AIRSTRIP }
 enum { HIGHWAY, RAMP, AVENUE, STREET, LANE, RURAL, TRACK, PIER }
-enum { OB_TOWER, OB_BLOCK, OB_HOUSE, OB_GARAGE, OB_SHOP, OB_SHED, OB_BOX, OB_BARN, OB_SILO, OB_TANK, OB_TRAILER, OB_CANOPY, OB_CHURCH, OB_RAIL, OB_WALL, OB_LEG, OB_SIGN, OB_CRANE, OB_ROOM, OB_PANE, OB_HEDGE, OB_PLAY, OB_STEPS, OB_BANK, OB_CUSHION, OB_QUAY, OB_DOCK, OB_FIELD }
+enum { OB_TOWER, OB_BLOCK, OB_HOUSE, OB_GARAGE, OB_SHOP, OB_SHED, OB_BOX, OB_BARN, OB_SILO, OB_TANK, OB_TRAILER, OB_CANOPY, OB_CHURCH, OB_RAIL, OB_WALL, OB_LEG, OB_SIGN, OB_CRANE, OB_ROOM, OB_PANE, OB_HEDGE, OB_PLAY, OB_STEPS, OB_BANK, OB_CUSHION, OB_QUAY, OB_DOCK, OB_FIELD, OB_JUMP }
 ## Lines on the ground of an airfield, and its lights.
 enum { YELLOW, WHITE, RED, BLACK }
 enum { L_WHITE, L_BLUE, L_GREEN, L_RED, L_AMBER, L_BEACON, L_MARK, L_SLOPE }
@@ -155,6 +155,7 @@ var _has_bank := PackedByteArray() ## 1 where a wall holds back the earth beside
 var _banks := {} ## square of 16 m -> those walls
 var _has_floor := PackedByteArray() ## 1 where there is a quay or a dock, whose top is ground like any other
 var _floors := {} ## square of 16 m -> those
+var ramps := PackedInt32Array() ## to jump off with a car: the box of the high end of each. It rises along its x
 var ladders := PackedVector4Array() ## down the walls of quays: where, how high up they go, and which way they face
 var _ladders := {} ## square of 32 m -> which of those
 var _planted: Array[PackedInt32Array] = []
@@ -368,7 +369,9 @@ func _index(o: int) -> void:
 				if not _banks.has(c):
 					_banks[c] = PackedInt32Array()
 				_banks[c].append(o)
-	elif ob_kind[o] == OB_QUAY or ob_kind[o] == OB_DOCK:
+	elif ob_kind[o] == OB_QUAY or ob_kind[o] == OB_DOCK or ob_kind[o] == OB_JUMP and ob_look[o] & 2 == 0:
+		if ob_kind[o] == OB_JUMP and ob_look[o] & 1:
+			ramps.append(o)
 		for cz in range(int((ob_z[o] - ez + HALF) / STEP), int((ob_z[o] + ez + HALF) / STEP) + 1):
 			for cx in range(int((ob_x[o] - ex + HALF) / STEP), int((ob_x[o] + ex + HALF) / STEP) + 1):
 				var c := cz * M + cx
@@ -550,10 +553,10 @@ func _piece(e: int, p: int, q: int, half: float, walk: float, deck: int) -> void
 ## Railings, walls beside a road and hedges are not level: they run along with what they
 ## stand on. Their box holds all of that. What this says is how high the top is in the
 ## middle, and how many metres it rises from one end to the other. What holds back the
-## earth is walked upon, so that its box is as high as its lower end.
+## earth is walked upon, so that its box is as high as its lower end, and so is a ramp.
 func line_of(o: int) -> Vector2:
 	var up := (ob_look[o] >> 16) / 64.0
-	if ob_kind[o] == OB_BANK:
+	if ob_kind[o] == OB_BANK or ob_kind[o] == OB_JUMP:
 		return Vector2(ob_y1[o] + absf(up) * 0.5 + (ob_look[o] >> 10 & 63) / 1024.0, up)
 	return Vector2(ob_y1[o] - absf(up) * 0.5 + (ob_look[o] >> 10 & 63) / 1024.0 * float(ob_kind[o] != OB_HEDGE), up)
 
@@ -619,10 +622,13 @@ func floor_under(x: float, z: float, y: float) -> float:
 	var best := -1e9
 	for o: int in _floors.get(clampi(int((z + HALF) / STEP), 0, M - 1) * M + clampi(int((x + HALF) / STEP), 0, M - 1), PackedInt32Array()):
 		var top := ob_y1[o]
-		if top <= best or top - 0.3 > y:
-			continue
 		var dx := x - ob_x[o]
 		var dz := z - ob_z[o]
+		if ob_kind[o] == OB_JUMP:
+			var line := line_of(o)
+			top = line.x + line.y * (dx * ob_c[o] + dz * ob_s[o]) / (ob_hx[o] * 2.0)
+		if top <= best or top - 0.3 > y:
+			continue
 		if absf(dx * ob_c[o] + dz * ob_s[o]) <= ob_hx[o] and absf(dz * ob_c[o] - dx * ob_s[o]) <= ob_hz[o]:
 			best = top
 	return best
@@ -947,6 +953,8 @@ func push_out(x: float, z: float, r: float, y_lo: float, y_hi: float) -> Vector2
 				var hx := ob_hx[o]
 				var hz := ob_hz[o]
 				if absf(lx) >= hx + r or absf(lz) >= hz + r:
+					continue
+				if ob_kind[o] == OB_JUMP and lx < hx and absf(lz) < hz: # that goes up it, or is on it
 					continue
 				var qx := clampf(lx, -hx, hx)
 				var qz := clampf(lz, -hz, hz)
