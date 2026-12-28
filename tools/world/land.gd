@@ -84,6 +84,19 @@ func slope(x: float, z: float, r := 40.0) -> Vector2:
 	return Vector2(height(x + r, z) - height(x - r, z), height(x, z + r) - height(x, z - r)) / (2.0 * r)
 
 
+## Half as wide as the channel is there, before anybody built walls along it.
+static func channel_half(z: float) -> float:
+	return lerpf(120.0, 34.0, clampf((4000.0 - z) / 1500.0, 0.0, 1.0))
+
+
+## Where its middle is there.
+static func channel_at(z: float) -> float:
+	for k in CHANNEL.size() - 1:
+		if z > CHANNEL[k + 1].y or k == CHANNEL.size() - 2:
+			return lerpf(CHANNEL[k].x, CHANNEL[k + 1].x, clampf((CHANNEL[k].y - z) / (CHANNEL[k].y - CHANNEL[k + 1].y), 0.0, 1.0))
+	return 0.0
+
+
 func _find_coast() -> void:
 	coast.resize(N * N)
 	var wet := PackedByteArray()
@@ -98,8 +111,7 @@ func _find_coast() -> void:
 				d += b[2] * exp(-((x - b[0]) * (x - b[0]) + (z - b[1]) * (z - b[1])) / (2.0 * b[3] * b[3]))
 			for k in CHANNEL.size() - 1:
 				var q := Geometry2D.get_closest_point_to_segment(Vector2(x, z), CHANNEL[k], CHANNEL[k + 1])
-				var wide := lerpf(120.0, 34.0, clampf((4000.0 - q.y) / 1500.0, 0.0, 1.0))
-				d = minf(d, q.distance_to(Vector2(x, z)) - wide)
+				d = minf(d, q.distance_to(Vector2(x, z)) - channel_half(q.y))
 			wet[j * N + i] = int(d < 0.0)
 	# Ponds are filled in and islets sunk: only what hangs together with the edge is sea.
 	var sea := _spread(wet, 1, 0)

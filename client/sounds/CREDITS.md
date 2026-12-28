@@ -19,6 +19,13 @@ These are from freesound.org, under [CC0 1.0](https://creativecommons.org/public
 | `tyres_1.wav` | Chrysler LHS squealing its tyres | [audible-edge](https://freesound.org/people/audible-edge/sounds/71739/) |
 | `tyres_2.wav` | Volvo 740 in a handbrake turn | [audible-edge](https://freesound.org/people/audible-edge/sounds/76804/) |
 | `tyres_3.wav` | Burnout of a Nissan Maxima | [audible-edge](https://freesound.org/people/audible-edge/sounds/71740/) |
+| `boat_fast.wav` | An outboard engine at speed, from on board | [kyles](https://freesound.org/people/kyles/sounds/637744/) |
+| `boat_diesel.wav` | A Volvo Penta MD 22 in a sailboat | [AugustSandberg](https://freesound.org/people/AugustSandberg/sounds/264864/) |
+| `boat_water.wav` | The bow of a river boat breaking through the water | [nomadas](https://freesound.org/people/nomadas/sounds/690162/) |
+| `horn_boat.wav` | Horn of a tour boat in New York | [TRP](https://freesound.org/people/TRP/sounds/577494/) |
+| `horn_ship.wav` | Horn of a freighter | [tierrafilm](https://freesound.org/s/420716/) |
+| `splash_1.wav` | Somebody jumps into a pool | [NIkhill Kumar](https://freesound.org/s/320330/) |
+| `splash_2.wav` | Something big falls into the water | [qubodup](https://freesound.org/people/qubodup/sounds/442773/) |
 | `glass_1.wav` to `glass_3.wav` | Glass breaking | [TRP](https://freesound.org/people/TRP/sounds/575211/) |
 | `crash_1.wav` | A Peugeot 406 driven into a Ford Ka | [PauliusI](https://freesound.org/people/PauliusI/sounds/346299/) |
 | `crash_2.wav` | Car crash | [squareal](https://freesound.org/people/squareal/sounds/237375/) |

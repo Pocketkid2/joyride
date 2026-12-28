@@ -1,13 +1,14 @@
 ![Joyride](assets/logo/start.png)
 
 A free, open-source, open-world action game on an island with one big city, alone or
-with up to 16 players on one server. Take any car, run cargo against the clock, lose
+with up to 16 players on one server. Take any car or boat, run cargo against the clock, lose
 the police, and be on the shore when the tide leaves something worth fighting over.
 
 ![The city from the sea](docs/pictures/island.jpg)
 ![In the hills above it](docs/pictures/day.jpg)
 ![Night drive](docs/pictures/night.jpg)
 ![Getting into a car](docs/pictures/car.jpg)
+![Boats at a marina](docs/pictures/boats.jpg)
 ![A diner](docs/pictures/store.jpg)
 ![Trying on clothes](docs/pictures/clothes.jpg)
 ![The weapon wheel](docs/pictures/wheel.jpg)
@@ -20,6 +21,8 @@ have them, some with loops like the leaves of a clover, and 500 km of roads lead
 everywhere else. Houses are cut into gentle slopes and stand on foundations over steep
 ones, and every one has a path, a driveway or stairs to its street.
 More than two hundred stores have a door one can walk through and windows that break.
+The rivers in the city run between stone walls with docks, stairs and ladders, and where
+streets meet the sea there are piers and marinas.
 
 ![An exit of the freeway](docs/pictures/freeway.jpg)
 ![The map, with the way to a waypoint](docs/pictures/map.jpg)
@@ -68,13 +71,14 @@ processor, graphics, memory and network along the top.
 | Look around | Mouse | Right stick |
 | Drive, brake and go back | W, S | RT, LT |
 | Handbrake | Space | A or RB |
+| Boat: throttle, wheel, stop | W, S; A, D; Space | RT, LT; left stick; A |
 | Tilt the car in the air | A, D, Shift, Ctrl | Left stick |
 | Get in and out | F | Y |
 | From another seat to the driver's | Space | A |
 | Horn; look behind | H; V | Press the left stick; the right one |
 | Headlights | L | D-pad right |
 | Run | Shift | Press the left stick |
-| Jump, climb | Space | A |
+| Jump, climb, up a ladder | Space | A |
 | Aim, shoot | Right, left button | LT, RT |
 | The same at the wheel | Hold right, left button | Hold LB, RB |
 | Next weapon at the wheel | Wheel; 1 to 8 | Hold LB, D-pad left, right |
@@ -98,6 +102,14 @@ Sixteen models differ in weight and in how high they sit. A sports car stays fla
 leans, and a van, an off-roader, an ambulance or a box truck can be thrown on its side. If
 that happens, steer left or right to roll it back over. In the air the same stick tilts
 the car, forward and back as well as to the sides, so that it comes down on its wheels.
+
+**Boats.** Nine kinds lie at the docks, from a jet ski to a 90-foot yacht, each after one
+that exists: a small fishing boat, an inflatable, a center console, a speedboat, a cabin
+cruiser, a sailboat and a trawler. Step up to one and take it. A boat has no brakes: let go
+of the throttle and it comes down into the water and slows, or give it full astern. The
+fast ones lift their bow, skip over the water and lean into a turn, the big ones need room
+and time. A sail comes up by itself, and a mast does not fit under every bridge. The boat
+sign on the map shows where many lie. Whoever falls in swims to a ladder and holds Space.
 
 **Finding the way.** Put a waypoint on the map, and the shortest way by road is drawn on
 both maps, with the next turn over the small one. Cargo gets a line of its own.

@@ -19,6 +19,7 @@ const JUMP := 6.2
 const STEP := 0.5
 const CLIMB := 2.35 ## the highest edge one gets up to
 const FLOAT := 1.15 ## how deep the feet are when swimming
+const RUNGS := 2.1 ## m/s up a ladder
 const DOWN := 1.9 ## seconds one lies there after having been knocked over
 const GETS_UP := 0.8 ## and how many of them go into getting up
 const SLIDES := 8.0 ## how fast somebody who lies on the ground slows down, in m/s each second
@@ -45,6 +46,11 @@ static func step(st: ActorState, cmd: InputCmd, plan: Island, dt: float) -> void
 	flat = flat.move_toward(goal, gives * dt)
 
 	st.pitch = cmd.pitch
+	if cmd.buttons & InputCmd.JUMP and not st.grounded and st.vel.y < 3.0 and st.down <= 0.0:
+		var rung := plan.ladder_at(st.pos)
+		if rung >= 0:
+			_climb(st, plan.ladders[rung], dt)
+			return
 	if aims:
 		st.yaw = cmd.yaw
 	elif wish.length_squared() > 0.01:
@@ -110,6 +116,20 @@ static func step(st: ActorState, cmd: InputCmd, plan: Island, dt: float) -> void
 		st.grounded = false
 	st.pos = Vector3(out.x, y, out.y)
 	st.vel = Vector3(flat.x, vy, flat.z)
+
+
+## Up a ladder as long as they hold on, and off it at the top.
+static func _climb(st: ActorState, ladder: Vector4, dt: float) -> void:
+	var out := Vector3(cos(ladder.w), 0.0, sin(ladder.w))
+	st.swims = false
+	st.yaw = rotate_toward(st.yaw, atan2(out.x, out.z), 10.0 * dt)
+	if st.pos.y < ladder.y + 0.02:
+		var to := Vector3(ladder.x, 0.0, ladder.z) + out * (RADIUS + 0.14) - Vector3(st.pos.x, 0.0, st.pos.z)
+		st.vel = to.limit_length(1.5 * dt) / dt + Vector3(0, RUNGS, 0)
+		st.pos += st.vel * dt
+	else:
+		st.vel = -out * 3.0 + Vector3(0, 0.4, 0)
+		st.pos += st.vel * dt
 
 
 ## How far up the edge is that somebody pushing this way could climb, or 0.

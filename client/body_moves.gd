@@ -20,6 +20,7 @@ const DRAG: Array[float] = [0.16, 0.36] ## and that long to take hold of whoever
 ## How somebody stands or sits.
 class Pose:
 	var at := Vector3(0, HIPS, 0) ## the middle of the hips
+	var low := 0.0 ## how high whatever carries them is: only on a boat that is not 0
 	var yaw := 0.0
 	var chest := Vector4.ZERO ## leans forward, turned to the left, to the side, nods
 	var foot_l := Vector3(-0.1, 0.09, 0)
@@ -37,6 +38,7 @@ class Pose:
 	func to(b: Pose, t: float) -> Pose:
 		var p := Pose.new()
 		p.at = at.lerp(b.at, t)
+		p.low = lerpf(low, b.low, t)
 		p.yaw = lerp_angle(yaw, b.yaw, t)
 		p.chest = chest.lerp(b.chest, t)
 		p.foot_l = _stride(foot_l, b.foot_l, t)
@@ -218,6 +220,8 @@ func idle() -> bool:
 
 ## How somebody sits in a car, the hands at the wheel or on their knees.
 static func sitting(m: int, seat_: int) -> Pose:
+	if CarDB.is_craft(m):
+		return _aboard(m, seat_)
 	var at := CarKit.seat_at(m, seat_)
 	var low := CarKit.floor_of(m) + 0.09
 	var p := Pose.new()
@@ -242,6 +246,60 @@ static func sitting(m: int, seat_: int) -> Pose:
 		p.hand_r = Vector3(at.x + 0.13, at.y + 0.27, at.z - 0.27)
 		p.fist_l = 0.2
 		p.fist_r = 0.2
+	return p
+
+
+## On a boat: at the wheel, on a bench or astride of a seat.
+static func _aboard(m: int, seat_: int) -> Pose:
+	var spot := CraftDB.seat(m, seat_)
+	var pose := CraftDB.pose(m, seat_)
+	var turned := CraftDB.turned(m, seat_)
+	var helm: Vector4 = CraftKit.HELM[m - CraftDB.FIRST]
+	var p := Pose.new()
+	p.yaw = turned
+	var from := func(x: float, y: float, z: float) -> Vector3:
+		return spot + Vector3(x, y, z).rotated(Vector3.UP, turned)
+	p.left = 1.0
+	p.right = 1.0
+	match pose:
+		CraftDB.STANDS:
+			p.low = spot.y
+			p.at = from.call(0, HIPS - 0.03, 0)
+			p.foot_l = from.call(-0.15, 0.09, -0.05)
+			p.foot_r = from.call(0.15, 0.09, 0.05)
+			if seat_ != 0:
+				p.left = 0.0
+				p.right = 0.0
+		CraftDB.RIDES:
+			p.low = spot.y - 0.62
+			p.at = from.call(0, 0.12, 0)
+			p.chest = Vector4(0.24 if seat_ == 0 else 0.12, 0, 0, -0.12)
+			p.foot_l = from.call(-0.36, -0.34, -0.12)
+			p.foot_r = from.call(0.36, -0.34, -0.12)
+			p.hand_l = from.call(-0.2, 0.42, -0.36)
+			p.hand_r = from.call(0.2, 0.42, -0.36)
+			p.fist_l = 0.6
+			p.fist_r = 0.6
+		_:
+			p.low = spot.y - 0.42
+			p.at = from.call(0, 0.12, 0)
+			p.chest = Vector4(-0.05, 0, 0, 0.06)
+			p.foot_l = from.call(-0.14, -0.33, -0.43)
+			p.foot_r = from.call(0.14, -0.33, -0.43)
+			p.hand_l = from.call(-0.14, 0.27, -0.29)
+			p.hand_r = from.call(0.14, 0.27, -0.29)
+			p.fist_l = 0.2
+			p.fist_r = 0.2
+	if seat_ == 0:
+		if helm.w > 0.0:
+			p.hand_l = Vector3(helm.x - helm.w * 0.5, helm.y + 0.03, helm.z + 0.02)
+			p.hand_r = Vector3(helm.x + helm.w * 0.5, helm.y + 0.03, helm.z + 0.02)
+			p.fist_l = 0.85
+			p.fist_r = 0.85
+		else: # the tiller of an outboard, behind them
+			p.hand_l = Vector3(helm.x, helm.y, helm.z)
+			p.fist_l = 0.85
+			p.chest = Vector4(0.0, 0.35, 0.05, 0.05)
 	return p
 
 
@@ -277,6 +335,23 @@ func get_in(in_it: Remote, seat_: int, from: Pose, taken: bool, over: bool) -> v
 	seat = seat_
 	_leaves = false
 	var m := in_it.model
+	if CarDB.is_craft(m): # over the side, with a hop
+		_door = -1
+		var on := sitting(m, seat_)
+		from.feet = 0.0
+		from.low = from.at.y - HIPS
+		_keys = [from]
+		_times = [0.0]
+		var hop := from.to(on, 0.55)
+		hop.at.y = maxf(from.at.y, on.at.y) + 0.3
+		hop.low = maxf(from.low, on.low) + 0.1
+		hop.feet = 0.3
+		hop.left = 0.3
+		hop.right = 0.3
+		_go(hop, clampf(from.at.distance_to(on.at) / 6.0, 0.25, 0.6))
+		_go(on, 0.4)
+		_t = 0.0
+		return
 	var own := -1.0 if seat_ % 2 == 0 else 1.0
 	_side = signf(from.at.x) if over and seat_ < 2 and absf(from.at.x) > 0.2 else own
 	_door = _number(m, seat_, _side)
@@ -349,6 +424,22 @@ func get_out(of: Remote, seat_: int, side: float) -> void:
 	_dragged = false
 	var m := of.model
 	_side = side
+	if CarDB.is_craft(m):
+		_door = -1
+		_keys = [sitting(m, seat_)]
+		_times = [0.0]
+		var up := _copy(_keys[0])
+		up.at.y = up.low + HIPS + 0.05
+		up.left = 0.0
+		up.right = 0.0
+		up.feet = 0.2
+		up.chest = Vector4(0.2, 0, 0, 0)
+		_go(up, 0.25)
+		var gone := _copy(up)
+		gone.feet = 0.0
+		_go(gone, 0.45)
+		_t = 0.0
+		return
 	_door = _number(m, seat_, side)
 	var own := -1.0 if seat_ % 2 == 0 else 1.0
 	var steps := _steps(m, seat_ if side == own else seat_ ^ 1)
@@ -506,6 +597,7 @@ func with_car(delta: float, at: Vector3, yaw: float, tall: float) -> bool:
 			to = _copy(to)
 			var there := car.node.global_transform.affine_inverse() * at
 			to.at = there + Vector3(0, HIPS, 0)
+			to.low = there.y if CarDB.is_craft(car.model) else 0.0
 			to.yaw = yaw - car.yaw
 		var t := clampf((_t - _times[k]) / maxf(_times[k + 1] - _times[k], 0.001), 0.0, 1.0)
 		walks = _keys[k].at.distance_to(to.at) / maxf(_times[k + 1] - _times[k], 0.001) if to.feet < 1.0 or p.feet < 1.0 else 0.0
@@ -540,7 +632,7 @@ func with_car(delta: float, at: Vector3, yaw: float, tall: float) -> bool:
 			_door = -1
 	if _slump > 0.0:
 		p = p.to(slumped(car.model, seat), smoothstep(0.0, 1.0, _slump))
-	var root := Vector3(p.at.x, 0.0, p.at.z)
+	var root := Vector3(p.at.x, p.low, p.at.z)
 	place = Transform3D(Basis(Vector3.UP, p.yaw).scaled(Vector3.ONE * tall), root)
 	var back := Basis(Vector3.UP, -p.yaw)
 	var mine := func(q: Vector3, w: float) -> Vector4:
@@ -550,7 +642,7 @@ func with_car(delta: float, at: Vector3, yaw: float, tall: float) -> bool:
 	hand_r = mine.call(p.hand_r, p.right)
 	foot_l = mine.call(p.foot_l, p.feet)
 	foot_r = mine.call(p.foot_r, p.feet)
-	hips = Vector4(0.0, p.at.y / tall - HIPS, 0.0, 0.0)
+	hips = Vector4(0.0, (p.at.y - p.low) / tall - HIPS, 0.0, 0.0)
 	chest = p.chest
 	fists = Vector2(p.fist_l, p.fist_r)
 	return true

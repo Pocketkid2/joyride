@@ -67,7 +67,9 @@ func jolt(car: Car, was: Vector3, by: ServerPlayer = null) -> void:
 		var luck := fposmod(car.eid * 0.618 + seat * 0.382, 1.0)
 		var holds := HELD_PLAYER if who != null else (LOOSE if fposmod(luck * 7.3, 1.0) < UNBELTED else BELTED) + 5.0 * luck
 		var gets := much * (PLAYERS if who != null else 1.15 - 0.3 * luck)
-		if seat < 2 and ahead > holds and ahead > hard * 0.8:
+		if CarDB.is_craft(car.st.model):
+			holds = CraftDB.HOLDS[car.st.model - CraftDB.FIRST]
+		if (seat < 2 or CarDB.is_craft(car.st.model)) and ahead > holds and ahead > hard * 0.8:
 			_throw(car, seat, on, gets, by)
 		elif who != null:
 			game.hurt(who, gets, by, car.pos + on)
@@ -93,7 +95,8 @@ func _killed(by: ServerPlayer, car: Car) -> void:
 ## Out through the windshield, with most of the speed the car has lost.
 func _throw(car: Car, seat: int, on: Vector3, gets: float, by: ServerPlayer) -> void:
 	var m := car.st.model
-	var at := car.st.pos + Basis(car.st.rot) * Vector3(CarDB.HALF_WIDE[m] * (0.4 if seat % 2 == 1 else -0.4), 1.0, (CarGlass.CABINS[m][0] - 0.5) * CarDB.HALF_LONG[m] * 2.0)
+	var boat := CarDB.is_craft(m)
+	var at := CarMotor.chest(car.st, seat) + Vector3(0, 0.3, 0) if boat else car.st.pos + Basis(car.st.rot) * Vector3(CarDB.HALF_WIDE[m] * (0.4 if seat % 2 == 1 else -0.4), 1.0, (CarGlass.CABINS[m][0] - 0.5) * CarDB.HALF_LONG[m] * 2.0)
 	at.y = maxf(car.pos.y + 1.25, game.plan.ground(at.x, at.z, car.pos.y + 1.0).x) # over the hood
 	var free := game.plan.push_out(at.x, at.z, FootMotor.RADIUS, at.y + FootMotor.STEP, at.y + FootMotor.HEIGHT)
 	at = Vector3(free.x, at.y, free.y)
@@ -115,11 +118,12 @@ func _throw(car: Car, seat: int, on: Vector3, gets: float, by: ServerPlayer) -> 
 	who.run_over = game.tick # not by the car they come from
 	who.shove(game.tick, st.vel, Person.THROWN)
 	CarMotor.fall_over(st)
-	car.glass |= 1 << CarGlass.WINDSCREEN
+	if not boat:
+		car.glass |= 1 << CarGlass.WINDSCREEN
 	var lived := st.alive
 	_show(who)
 	if lived:
-		game.hurt(who, gets + GLASS * (PLAYERS if plays else 1.0), by if plays else null, car.pos)
+		game.hurt(who, gets + (GLASS if not boat else 0.0) * (PLAYERS if plays else 1.0), by if plays else null, car.pos)
 	if st.alive:
 		game._tell_fall(who)
 		return

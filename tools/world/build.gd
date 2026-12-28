@@ -7,6 +7,7 @@ extends RefCounted
 const Layout := preload("res://tools/world/layout.gd")
 const Grade := preload("res://tools/world/grade.gd")
 const Rails := preload("res://tools/world/rails.gd")
+const Shores := preload("res://tools/world/shores.gd")
 const I := preload("res://shared/world/island.gd")
 
 # Styles of a house. What they look like is in client/house_kit.gd.
@@ -50,6 +51,8 @@ func _init(p_isl: I, p_grade: Grade, p_seed: int) -> void:
 	_ledge.frequency = 1.0 / 130.0
 	_ledge.fractal_octaves = 2
 	_lines = Rails.new(isl)
+	var shores := Shores.new(self)
+	shores.walls()
 	_use_land()
 	_rails()
 	var order := range(isl.edge_a.size())
@@ -62,6 +65,7 @@ func _init(p_isl: I, p_grade: Grade, p_seed: int) -> void:
 			for side: float in [1.0, -1.0]:
 				_country(e, side)
 	_harbour()
+	shores.build_docks()
 	_stairs()
 	_greens()
 	_playgrounds()
@@ -114,8 +118,13 @@ func _use_land() -> void:
 			var zone := zone_at(x, z)
 			var wood := _wood.get_noise_2d(x, z)
 			var what: int = I.DRY
+			var wall := lay.quays.at(Vector2(x, z))
 			if y < I.WATER_Y - 0.1:
 				what = I.SEA
+			elif wall != Vector3.INF and wall.z > 0.0 and wall.x > -12.0 and (by < 46.0 + wood * 26.0 or wall.x < 18.0):
+				# In the port and before the sheds it is paved up to the wall, in the city it is green.
+				var channel := lay.land.channel_at(z)
+				what = I.YARD if z > 3420.0 or z > 2260.0 and x < channel else (I.PARK if wall.x > 15.0 else I.PLAZA)
 			elif by < 46.0 + wood * 26.0 and y < 5.5 and zone != Layout.INDUSTRY and zone != Layout.MIDTOWN and zone != Layout.DOWNTOWN:
 				what = I.BEACH
 			elif zone in [Layout.DOWNTOWN, Layout.MIDTOWN, Layout.OLDTOWN, Layout.STEEP]:

@@ -24,6 +24,10 @@ const BOUNCES: Array[String] = ["bounce_1", "bounce_2", "bounce_3"]
 const THUDS: Array[String] = ["thud_1", "thud_2", "thud_3"] ## a body comes down
 const HANDS: Array[String] = ["mag_out", "mag_in", "rack", "pump", "cylinder", "rounds", "shell", "mag_out_heavy", "mag_in_heavy", "bolt_heavy"] ## what loading sounds like
 const STEPS: Array[String] = ["step_asphalt", "step_concrete", "step_grass"] ## each has several, numbered
+## What the engine of each boat sounds like, how much higher or lower than it was recorded, and
+## how loud. A sailing boat has none: there it is the water along its side.
+const BOATS: Array[Array] = [["boat_fast", 1.28, -2.0], ["boat_fast", 1.12, -4.0], ["boat_fast", 1.0, 0.0], ["boat_fast", 0.94, 0.0], ["boat_fast", 0.82, 3.0],
+		["boat_diesel", 1.25, -1.0], ["boat_water", 1.0, -3.0], ["boat_diesel", 0.8, 2.0], ["boat_diesel", 0.95, 1.0]]
 ## What the menus call the choices. The first is a mix, and what the game comes with.
 const SIREN_NAMES: Array[String] = ["Both, by car", "Wail", "Lower wail"]
 const TYRE_NAMES: Array[String] = ["Both, by size", "Long squeal", "Hard squeal", "Burnout"]
@@ -68,6 +72,8 @@ func _ready() -> void:
 	_make("bad", 0.6, func(t: float) -> float: return (sin(TAU * 220.0 * t) * exp(-t * 6.0) + (sin(TAU * 174.6 * (t - 0.14)) * exp(-(t - 0.14) * 5.0) if t > 0.14 else 0.0)) * 0.32)
 	for n: int in [1, 2, 3]:
 		_sounds["glass_%d" % n] = recorded("glass_%d" % n)
+	for file: String in ["splash_1", "splash_2"]:
+		_sounds[file] = recorded(file)
 	for list: Array in SHOTS + [CRASHES, BLASTS, FAR_BLASTS, BOUNCES, THUDS, HANDS]:
 		for file: String in list:
 			if not _sounds.has(file):
@@ -268,22 +274,33 @@ static func tyres_pitch(model: int) -> float:
 	return pow(CarDB.MASS[CarDB.HERON] / CarDB.MASS[model], 0.2)
 
 
+## Boats have their own, and a ship an even deeper one.
+static func _is_ship(model: int) -> bool:
+	return CarDB.MASS[model] > 20.0
+
+
 static func _horn(model: int, choice: int) -> int:
 	return choice - 1 if choice > 0 else 0 if CarDB.MASS[model] >= BIG else 1
 
 
 static func horn_file(model: int, choice := Settings.horn) -> String:
+	if CarDB.is_craft(model):
+		return "horn_ship" if _is_ship(model) else "horn_boat"
 	return HORNS[_horn(model, choice)]
 
 
 ## The note of a car's horn in Hz: the heavier the car, the lower. A city car has 500, a
 ## saloon 390, a box truck 230.
 static func horn_note(model: int) -> float:
+	if CarDB.is_craft(model):
+		return 132.0 * pow(45.0 / CarDB.MASS[model], 0.3) if _is_ship(model) else 215.0 * pow(6.5 / CarDB.MASS[model], 0.2)
 	return 500.0 * pow(CarDB.MASS[CarDB.WREN] / CarDB.MASS[model], 0.46)
 
 
 ## How fast the recording has to run for that.
 static func horn_pitch(model: int, choice := Settings.horn) -> float:
+	if CarDB.is_craft(model):
+		return horn_note(model) / (132.0 if _is_ship(model) else 215.0)
 	return horn_note(model) / HORN_NOTE[_horn(model, choice)]
 
 
@@ -370,8 +387,18 @@ func hear(cars: Array[Heard]) -> void:
 	for c in cars:
 		if run.size() < _engines.players.size():
 			run.append(c.eid)
-			var p := _engines.of(c.eid, _sounds["engine"], randf() * 0.4)
+			var boat: Array = BOATS[c.model - CraftDB.FIRST] if CarDB.is_craft(c.model) else []
+			var p := _engines.of(c.eid, _sounds["engine"] if boat.is_empty() else recorded(boat[0]), randf() * 0.4)
 			if p != null:
+				p.unit_size = 5.0 if boat.is_empty() else 9.0
+				p.max_distance = 80.0 if boat.is_empty() else 220.0
+			if p != null and not boat.is_empty():
+				var fast := minf(c.speed / CarDB.TOP[c.model], 1.0)
+				var works := c.gas * 0.6 + fast * 0.4 if boat[0] != "boat_water" else fast
+				p.position = c.at
+				p.pitch_scale = lerpf(p.pitch_scale, boat[1] * (0.42 + 0.62 * works if boat[0] == "boat_fast" else 0.62 + 0.5 * works), 0.25)
+				p.volume_db = lerpf(p.volume_db, boat[2] + lerpf(-13.0 if boat[0] != "boat_water" else -30.0, -2.0, works), 0.4)
+			elif p != null:
 				var gear := fmod(c.speed, 13.0) / 13.0
 				p.position = c.at
 				p.pitch_scale = lerpf(p.pitch_scale, 0.75 + gear * 0.85 + minf(c.speed, 50.0) * 0.012 + c.gas * 0.12, 0.25)

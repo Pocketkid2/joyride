@@ -62,6 +62,19 @@ steps, a flight along the front, or a driveway. Railings, highway walls and hedg
 with the road or the ground. Where a road is cut into a hillside, a wall of brick, block or
 stone holds the earth back here and there. Tests walk to the doors and measure the railings.
 
+**Water ends in a beach or at a wall.** The sea and the lakes have beaches. Where water comes
+into the land between houses it has a wall of stone, 3 to 5 m high, with a walk along the
+top, ladders, stairs and floating docks (`tools/world/quays.gd` draws the line of the wall,
+`shores.gd` puts everything along it). Streets that come to the open sea end at a pier or
+a marina, and none ends in the water any more. Where a boat can lie is part of the island
+(`Island.berths`), and so is every ladder.
+
+**Boats are cars that swim.** They use the same state, the same messages and the same seats,
+and only their way of moving is another one (`BoatMotor`): the water carries them at four
+points, the propeller pushes at the stern, and the keel keeps them from sliding. Their
+measures, from the length to the height of the sides, are those of real boats. How they rock
+at the dock is only drawn, so a boat nobody uses costs nothing.
+
 **The mountains are always in sight.** Fog begins at 1 km on Low, 1.6 on Medium and 2.6
 on High. Near by, houses have porches, gutters and window frames; further off they are
 simpler and drawn by the square; at the horizon the land is a picture with the larger
@@ -119,7 +132,7 @@ consistent, and it does not age.
 tick on a fast machine. If measurements on slow servers ask for it, `Island.push_out`,
 `Island.look` and `CarMotor.step` move to C++ first: they are small, and have tests.
 
-## What works (0.12.0)
+## What works (0.13.0)
 
 - The island: a city, seven towns, farms, forest and mountains; 500 km of roads
 - Playgrounds and trees in the greens of the suburbs, bushes everywhere by what the land is
@@ -142,6 +155,8 @@ tick on a fast machine. If measurements on slow servers ask for it, `Island.push
   leaning, drifting, tipping over and rolling back, and tilting in the air
   (`shared/sim/car_motor.gd`; the
   numbers of each model are in `car_db.gd`)
+- Nine kinds of boats at docks, piers and marinas: take one, drive it with up to four
+  aboard, run it on a beach, sink it
 - Police: they need a witness, chase, get out, arrest, and shoot from three stars of four on
 - Cargo runs, the tide's cargo, stores, money and weapons that are kept
 - Playing alone, hosting, joining, chat, graphics presets and single settings, a stats bar
@@ -161,8 +176,8 @@ Each step is a version that can be played, and is done when its last line is tru
    strangers.
    *Done when ten people on three systems have played an evening together.*
 2. **Driving that feels right.** The model is there; now its numbers by feel, with
-   people at the wheel. Damage one can see, tire marks, motorbikes and a lorry, boats for
-   the harbour and the coast, recorded engines.
+   people at the wheel. Damage one can see, tire marks, motorbikes and a lorry, recorded
+   engines for the cars as well.
    *Done when people drive around for no reason.*
 3. **Places.** Stores of six kinds are open. Next the hospital, the police station, a bar,
    one's own flat and garage. A dozen landmarks made by hand.

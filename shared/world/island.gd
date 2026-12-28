@@ -14,7 +14,7 @@ enum { ROAD, PAVING, LOT, GRASS, WATER, SAND, DIRT }
 ## the oaks in the canyons and COMMON the open green between the houses of a suburb.
 enum { SEA, BEACH, DRY, LAWN, PARK, FOREST, SCRUB, ROCK, FIELD_A, FIELD_B, FIELD_C, CITY, YARD, PLAZA, BARE, SAGE, PINES, COMMON }
 enum { HIGHWAY, RAMP, AVENUE, STREET, LANE, RURAL, TRACK, PIER }
-enum { OB_TOWER, OB_BLOCK, OB_HOUSE, OB_GARAGE, OB_SHOP, OB_SHED, OB_BOX, OB_BARN, OB_SILO, OB_TANK, OB_TRAILER, OB_CANOPY, OB_CHURCH, OB_RAIL, OB_WALL, OB_LEG, OB_SIGN, OB_CRANE, OB_ROOM, OB_PANE, OB_HEDGE, OB_PLAY, OB_STEPS, OB_BANK, OB_CUSHION }
+enum { OB_TOWER, OB_BLOCK, OB_HOUSE, OB_GARAGE, OB_SHOP, OB_SHED, OB_BOX, OB_BARN, OB_SILO, OB_TANK, OB_TRAILER, OB_CANOPY, OB_CHURCH, OB_RAIL, OB_WALL, OB_LEG, OB_SIGN, OB_CRANE, OB_ROOM, OB_PANE, OB_HEDGE, OB_PLAY, OB_STEPS, OB_BANK, OB_CUSHION, OB_QUAY, OB_DOCK }
 enum { T_BROAD, T_PALM, T_PINE, T_CYPRESS, T_OAK, T_BLOSSOM, T_BUSH, T_DEAD, T_GUM, T_BOULDER, TREES }
 
 const FILE := "res://world/island.bin"
@@ -112,6 +112,8 @@ var starts := PackedVector3Array() ## where one begins
 var cranes := PackedVector3Array()
 var crane_yaws := PackedFloat32Array()
 var lighthouses := PackedVector3Array()
+var berths := PackedVector3Array() ## where boats lie: x, z, and which way the bow points
+var berth_long := PackedFloat32Array() ## and for how long a boat there is room
 var names: Array = [] ## [name, x, z, how far it reaches, whether it is a town]
 
 # Worked out from the above. The pieces of the roads, for looking them up:
@@ -138,6 +140,10 @@ var _top := PackedFloat32Array() ## and the highest ground in it
 var _has_deck := PackedByteArray()
 var _has_bank := PackedByteArray() ## 1 where a wall holds back the earth beside a road
 var _banks := {} ## square of 16 m -> those walls
+var _has_floor := PackedByteArray() ## 1 where there is a quay or a dock, whose top is ground like any other
+var _floors := {} ## square of 16 m -> those
+var ladders := PackedVector4Array() ## down the walls of quays: where, how high up they go, and which way they face
+var _ladders := {} ## square of 32 m -> which of those
 var _planted: Array[PackedInt32Array] = []
 var _near_big := PackedByteArray() ## squares of 32 m with a bridge or a freeway in or near them
 var _trees := {} ## square of 32 m -> what trees_in found, for the simulation
@@ -162,6 +168,7 @@ func _init(d: Dictionary) -> void:
 	_index_roads()
 	cells.resize(CELLS * CELLS)
 	_has_bank.resize(M * M)
+	_has_floor.resize(M * M)
 	_planted.resize(CELLS * CELLS)
 	for o in ob_x.size():
 		_index(o)
@@ -348,6 +355,39 @@ func _index(o: int) -> void:
 				if not _banks.has(c):
 					_banks[c] = PackedInt32Array()
 				_banks[c].append(o)
+	elif ob_kind[o] == OB_QUAY or ob_kind[o] == OB_DOCK:
+		for cz in range(int((ob_z[o] - ez + HALF) / STEP), int((ob_z[o] + ez + HALF) / STEP) + 1):
+			for cx in range(int((ob_x[o] - ex + HALF) / STEP), int((ob_x[o] + ex + HALF) / STEP) + 1):
+				var c := cz * M + cx
+				_has_floor[c] = 1
+				if not _floors.has(c):
+					_floors[c] = PackedInt32Array()
+				_floors[c].append(o)
+		# As HouseKit draws them.
+		if ob_kind[o] == OB_QUAY and ob_look[o] >> 4 & 3 == 1 and ob_hx[o] > 5.0:
+			var way := Vector2(ob_s[o], -ob_c[o])
+			var at := Vector2(ob_x[o], ob_z[o]) + way * ob_hz[o]
+			var c := Vector2i(floori(at.x / 32.0), floori(at.y / 32.0))
+			if not _ladders.has(c):
+				_ladders[c] = PackedInt32Array()
+			_ladders[c].append(ladders.size())
+			ladders.append(Vector4(at.x, ob_y1[o], at.y, way.angle()))
+
+
+## The ladder one can get hold of there, as in `ladders`, or -1.
+func ladder_at(p: Vector3) -> int:
+	if _ladders.is_empty() or p.y < WATER_Y - 2.5:
+		return -1
+	for dx: float in [-1.0, 1.0]:
+		for dz: float in [-1.0, 1.0]:
+			for k: int in _ladders.get(Vector2i(floori((p.x + dx) / 32.0), floori((p.z + dz) / 32.0)), PackedInt32Array()):
+				var l := ladders[k]
+				if p.y < l.y + 0.1 and absf(p.x - l.x) < 1.2 and absf(p.z - l.z) < 1.2:
+					var way := Vector2.from_angle(l.w)
+					var off := Vector2(p.x - l.x, p.z - l.z)
+					if absf(off.dot(way.orthogonal())) < 0.75 and off.dot(way) > -0.5 and off.dot(way) < 1.0:
+						return k
+	return -1
 
 
 ## A road is as wide as it is round its ends too, for where two meet at an angle the outside
@@ -561,13 +601,33 @@ func ground(x: float, z: float, y := 1e9) -> Vector2:
 	return Vector2(l.x + l.z, l.y)
 
 
-## The same with the height of the kerb apart, in z: wheels roll over that.
-func look(x: float, z: float, y := 1e9) -> Vector3:
+## The highest quay or dock under a place that is not above `y`, or -1e9.
+func floor_under(x: float, z: float, y: float) -> float:
+	var best := -1e9
+	for o: int in _floors.get(clampi(int((z + HALF) / STEP), 0, M - 1) * M + clampi(int((x + HALF) / STEP), 0, M - 1), PackedInt32Array()):
+		var top := ob_y1[o]
+		if top <= best or top - 0.3 > y:
+			continue
+		var dx := x - ob_x[o]
+		var dz := z - ob_z[o]
+		if absf(dx * ob_c[o] + dz * ob_s[o]) <= ob_hx[o] and absf(dz * ob_c[o] - dx * ob_s[o]) <= ob_hz[o]:
+			best = top
+	return best
+
+
+## The same with the height of the kerb apart, in z: wheels roll over that. `bare` leaves
+## out quays and docks.
+func look(x: float, z: float, y := 1e9, bare := false) -> Vector3:
 	var gx := clampf((x + HALF) / STEP, 0.0, M - 0.001)
 	var gz := clampf((z + HALF) / STEP, 0.0, M - 0.001)
 	var i := int(gx)
 	var j := int(gz)
 	var c := j * M + i
+	if _has_floor[c] == 1 and not bare:
+		var top := floor_under(x, z, y)
+		if top > -1e8:
+			var under := look(x, z, y, true)
+			return under if under.x + under.z > top else Vector3(top, PAVING, 0.0)
 	var out := 0.0
 	var verge := VERGE
 	if _fine_of[c] >= 0:

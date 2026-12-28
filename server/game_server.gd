@@ -44,6 +44,7 @@ var traffic: Traffic
 var crowd: Crowd
 var police: Police
 var crash: Crash
+var harbors: Harbors
 var runs: Runs
 var ledger: Ledger
 var tick := 0
@@ -82,6 +83,7 @@ func _ready() -> void:
 	plan = Island.get_it()
 	plan.mend_all()
 	graph = RoadGraph.new(plan)
+	harbors = Harbors.new(self)
 	traffic = Traffic.new(self)
 	crowd = Crowd.new(self)
 	crash = Crash.new(self)
@@ -183,6 +185,7 @@ func step() -> void:
 			for p: ServerPlayer in players.values():
 				if (turn + n) % 5 == 0 or p.near.is_empty():
 					traffic.populate(p)
+					harbors.populate(p.body.pos)
 					crowd.populate(p)
 				n += 1
 			t1 = _spent("populate", t1)
@@ -411,7 +414,7 @@ func _run_command(p: ServerPlayer, cmd: InputCmd) -> void:
 			if car.pos.distance_squared_to(st.pos) > 1600.0:
 				continue
 			var seen := car.as_seen(at)
-			if seen.pos.distance_squared_to(st.pos) < 36.0:
+			if CarMotor.near(seen, st.pos):
 				around.append(seen)
 				those.append(car)
 	var car := p.body.car
@@ -467,6 +470,10 @@ func _after_car(car: Car, was: Vector3) -> void:
 	car.yaw = car.st.yaw
 	if car.st.bump > 3.5:
 		_tell_bump(car, car.st.bump)
+		if CarDB.is_craft(car.st.model):
+			damage_car(car, (car.st.bump - 3.0) * 1.5, null)
+			crash.jolt(car, was)
+			return
 		_crack(car, car.st.bump)
 		_through_panes(car)
 		damage_car(car, (car.st.bump - 3.0) * 1.5, null)
@@ -575,7 +582,10 @@ func _leave_car(b: Person) -> void:
 		car.horn = false
 		car.lights = Car.AUTO
 	b.car = null
-	b.st.pos = beside(car, 1.0 if b.st.seat % 2 == 1 else -1.0, 0.85 if b.st.seat >= 2 else 0.0)
+	if CarDB.is_craft(car.st.model):
+		b.st.pos = BoatMotor.ashore(car.st, plan, b.st.seat)
+	else:
+		b.st.pos = beside(car, 1.0 if b.st.seat % 2 == 1 else -1.0, 0.85 if b.st.seat >= 2 else 0.0)
 	if b.st.alive:
 		b.st.vel = car.st.vel * 0.4
 	b.st.car = 0
@@ -606,7 +616,7 @@ func _collide_cars() -> void:
 		for b in cars_around(a.pos):
 			if b == a or b.eid < a.eid and b.mode != Car.LANE and b.awake():
 				continue
-			if a.pos.distance_squared_to(b.pos) > 49.0:
+			if not CarMotor.may_touch(a.st, b.st):
 				continue
 			var hit := (a.st.vel - b.st.vel).length()
 			var to := (b.pos - a.pos).normalized()
@@ -712,6 +722,8 @@ func _tell_fall(who: Person) -> void:
 
 ## A hard knock costs a car some of its windows.
 func _crack(car: Car, how: float) -> void:
+	if CarDB.is_craft(car.st.model):
+		return
 	if how > 8.0:
 		car.glass |= 1 << _rng.randi() % CarGlass.MOST
 	if how > 14.0:
@@ -817,7 +829,7 @@ func _clear_wrecks() -> void:
 		var far := nearest_player(car.pos)
 		var since := tick - car.left_at
 		if car.parked and not car.touched and not car.st.dead:
-			if far > Traffic.PARKED_NEAR + 45.0:
+			if far > (Traffic.PARKED_NEAR if car.berth < 0 else NetConfig.SEE_CRAFT) + 45.0:
 				remove(car)
 		elif far > NetConfig.SEE_CARS or (far > 60.0 and since > 60 * RATE or car.st.dead and since > 40 * RATE) and not in_view(car.pos):
 			remove(car)
@@ -957,7 +969,7 @@ func fire(who: Person, by: ServerPlayer, weapon: int, from: Vector3, dirs: Array
 				continue
 			if e.kind == Protocol.PERSON:
 				var person: Person = e
-				if not person.st.alive:
+				if not person.st.alive or person.car != null and CarDB.is_craft(person.car.st.model):
 					continue
 				var s: Vector4
 				var low := -1e9
@@ -1071,6 +1083,9 @@ static func _panes_packet(what: int, which: PackedInt32Array) -> PackedByteArray
 ## A shot, or a blow. Through a window it breaks that, and does more to whoever sits
 ## behind it than to the car.
 func _hit_car(car: Car, by: ServerPlayer, weapon: int, from: Vector3, dir: Vector3, harm: float) -> void:
+	if CarDB.is_craft(car.st.model):
+		_hit_craft(car, by, weapon, from, dir, harm)
+		return
 	var s := Vector4(car.st.pos.x, car.st.pos.y, car.st.pos.z, car.yaw)
 	var here := CarGlass.to_car(s, from)
 	var way := dir.rotated(Vector3.UP, -car.yaw)
@@ -1102,6 +1117,21 @@ func _hit_car(car: Car, by: ServerPlayer, weapon: int, from: Vector3, dir: Vecto
 		police.report(by, 2.0, from, 80.0, 3)
 
 
+## A boat has no windows to speak of. Whoever sits in the line of fire is hit.
+func _hit_craft(car: Car, by: ServerPlayer, weapon: int, from: Vector3, dir: Vector3, harm: float) -> void:
+	if weapon == WeaponDB.BAT:
+		_tell_bump(car, 3.6)
+	if WeaponDB.HOW[weapon] == WeaponDB.BLOW:
+		damage_car(car, 4.0 if weapon == WeaponDB.BAT else 0.0, by)
+		return
+	damage_car(car, harm * 0.3, by)
+	for rider: Person in car.riders:
+		if rider != null:
+			var to := CarMotor.chest(car.st, rider.st.seat) - from
+			if (to - dir * maxf(to.dot(dir), 0.0)).length() < 0.42:
+				hurt(rider, harm * 0.8, by, from)
+
+
 static func _ray_person(from: Vector3, dir: Vector3, s: Vector4, r: float) -> float:
 	var dx := from.x - s.x
 	var dz := from.z - s.z
@@ -1125,8 +1155,9 @@ static func _ray_car(from: Vector3, dir: Vector3, s: Vector4, model: int) -> flo
 	var d := Vector2(from.x - s.x, from.z - s.z)
 	var t0 := 0.0
 	var t1 := 1e9
+	var mid := 0.75 if not CarDB.is_craft(model) else CarDB.HIGH[model] * 0.5 - 0.2
 	for k in 3:
-		var p := d.dot(f) if k == 0 else (d.x * -f.y + d.y * f.x if k == 1 else from.y - s.y - 0.75)
+		var p := d.dot(f) if k == 0 else (d.x * -f.y + d.y * f.x if k == 1 else from.y - s.y - mid)
 		var v := dir.x * f.x + dir.z * f.y if k == 0 else (dir.x * -f.y + dir.z * f.x if k == 1 else dir.y)
 		var h := CarDB.HALF_LONG[model] if k == 0 else (CarDB.HALF_WIDE[model] if k == 1 else CarDB.HIGH[model] * 0.5)
 		if absf(v) < 1e-9:
@@ -1273,7 +1304,7 @@ func _print_stats() -> void:
 func _look_around(p: ServerPlayer) -> void:
 	var at := p.body.pos
 	var about: Array = []
-	var most := NetConfig.SEE_CARS + NetConfig.HYSTERESIS
+	var most := NetConfig.SEE_CRAFT + NetConfig.HYSTERESIS
 	for cx in range(floori((at.x - most) / WIDE), floori((at.x + most) / WIDE) + 1):
 		for cz in range(floori((at.z - most) / WIDE), floori((at.z + most) / WIDE) + 1):
 			about.append_array(_wide_cells.get(Vector2i(cx, cz), []))
@@ -1288,9 +1319,10 @@ func _look_around(p: ServerPlayer) -> void:
 		met[e.eid] = true
 		var d := e.pos.distance_squared_to(at)
 		var known := p.knows.has(e.eid)
-		var reach := NetConfig.SEE_CARS
-		if e.kind != Protocol.CAR and not (e.kind == Protocol.PERSON and (e as Person).car != null):
-			reach = NetConfig.SEE_PEOPLE
+		var reach := NetConfig.SEE_PEOPLE
+		var car: Car = e if e.kind == Protocol.CAR else ((e as Person).car if e.kind == Protocol.PERSON else null)
+		if car != null:
+			reach = NetConfig.SEE_CARS if not CarDB.is_craft(car.st.model) else NetConfig.SEE_CRAFT
 		if known:
 			reach += NetConfig.HYSTERESIS
 		if d > reach * reach:

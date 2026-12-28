@@ -67,11 +67,11 @@ static func prepare() -> void:
 	if not _colours.is_empty():
 		return
 	var all := {}
-	for list: Array[String] in [STUCCO, WOOD, LADIES, PASTEL, DARK_ROOF, CLAY, BRICKS, TOWER_COLOURS, GLASSES, TRIM, DOORS, BOXES, SIGNS, HEDGE, PLAY, BLOCKS, RUBBLE]:
+	for list: Array[String] in [STUCCO, WOOD, LADIES, PASTEL, DARK_ROOF, CLAY, BRICKS, TOWER_COLOURS, GLASSES, TRIM, DOORS, BOXES, SIGNS, HEDGE, PLAY, BLOCKS, RUBBLE, QUAYS]:
 		for hex in list:
 			all[hex] = MeshKit.hex(hex)
 	for hex: String in ["7b4d3d", "8b9090", "3d4244", "9a9890", "b9b6ab", "6b5a48", "8d7358", "f4f1e8", "2a2d2f", "c9c4b6", "4a5558", "2f7f9a", "d7d0bf", "c9622f", "2f7f86", "ff5a36", "ffe2a0", "2c3436", "1f6d74", "b33a2c",
-			"40666a", "9da3a4", "7a5b41", "a9a79d", "5f6a6c", "8a3a2c", "e8e4d8", "9b9a94", "b0b4b4", "f4f4ee", "86c04a", "b9cdd2", "2f5fb0", "0f6b3f", "e9b51c", "54616a", "c43a2e", "7f8b8f", "6d5a45", "cfc9b8", "4b4038", "1c2022", "ffffff", "d9c08a", "b5533c", "a57d63", "5b4632", "2b2f33"]:
+			"40666a", "9da3a4", "7a5b41", "a9a79d", "5f6a6c", "8a3a2c", "e8e4d8", "9b9a94", "b0b4b4", "f4f4ee", "86c04a", "b9cdd2", "2f5fb0", "0f6b3f", "e9b51c", "54616a", "c43a2e", "7f8b8f", "6d5a45", "cfc9b8", "4b4038", "1c2022", "ffffff", "d9c08a", "b5533c", "a57d63", "5b4632", "2b2f33", "3f4a38", "9c8567", "a68f70"]:
 		all[hex] = MeshKit.hex(hex)
 	_colours = all
 
@@ -188,6 +188,10 @@ func add(o: int) -> void:
 			_cushion(hx, hz, y0, y1)
 		Island.OB_BANK:
 			_bank(hx, hz, y0, isl.line_of(o), look >> 4 & 63)
+		Island.OB_QUAY:
+			_quay(hx, hz, y1, look)
+		Island.OB_DOCK:
+			_dock(hx, hz, y0, y1, look)
 
 
 ## A box that nothing can be seen through.
@@ -2696,6 +2700,113 @@ func _leg(hx: float, hz: float, y0: float, y1: float) -> void:
 			k.tag.y = 0.0
 			var wide := 4.2 if hx > 1.0 else 3.0
 			k.box(_t * Transform3D(Basis.IDENTITY, Vector3(0, y1 - 0.7, 0)), Vector3(hx * 0.95, 0.7, wide), _c("a9a79d"), Vector2.ONE)
+
+
+## A wall by the water, seen from there: blocks of stone with a slab on top, a ladder every
+## now and then, and what ships are tied to.
+func _quay(hx: float, hz: float, y1: float, look: int) -> void:
+	var foot := Island.WATER_Y - 0.8
+	var stone := _of(QUAYS, look & 1)
+	_mat(STONE if look & 1 == 0 else CONCRETE)
+	var lip := 0.34
+	_ring(-hx, -hz, hx, hz, foot, y1 - lip, y1, stone)
+	_mat(CONCRETE)
+	var top := _c("a9a79d")
+	if level > 0:
+		_box(Vector3(0, y1 - lip * 0.5, 0), Vector3(hx, lip * 0.5, hz), top)
+		return
+	# The slab along its edge stands out a little.
+	_box(Vector3(0, y1 - lip * 0.5, 0.3), Vector3(hx, lip * 0.5, hz - 0.3), top)
+	_box(Vector3(0, y1 - lip * 0.5, 0.28 - hz), Vector3(hx, lip * 0.5, 0.36), _c("c9c4b6"))
+	_mat(PLASTER)
+	k.tag.y = 0.0
+	# Weed as high as the tide comes.
+	_quad(Vector3(hx, foot, -hz - 0.012), Vector3(-hx, foot, -hz - 0.012), Vector3(-hx, Island.WATER_Y + 0.42, -hz - 0.012), Vector3(hx, Island.WATER_Y + 0.42, -hz - 0.012), _c("3f4a38"))
+	if look >> 4 & 1 == 0:
+		return
+	if hx > 5.0 and look >> 5 & 1 == 0:
+		_ladder(-hz, foot, y1)
+	var iron := _c("2b2f33")
+	var many := maxi(roundi(hx / 6.0), 0)
+	for m in many:
+		var x := -hx + (m + 0.5) * hx * 2.0 / many
+		if absf(x) < 1.0:
+			x += 1.6
+		var at := _t * Transform3D(Basis.IDENTITY, Vector3(x, y1, 0.75 - hz))
+		k.column(at, 0.17, 0.14, 0.34, 8, iron, false)
+		k.column(at.translated_local(Vector3(0, 0.34, 0)), 0.24, 0.2, 0.12, 8, iron)
+	if look & 1 == 1: # old tires, for ships to lean on
+		for m in many:
+			var x := -hx + (m + 0.05) * hx * 2.0 / many
+			k.column(_t * Transform3D(Basis(Vector3.RIGHT, -PI * 0.5), Vector3(x, y1 - 1.5, -hz)), 0.55, 0.5, 0.24, 12, _c("1c2022"))
+			k.column(_t * Transform3D(Basis(Vector3.RIGHT, -PI * 0.5), Vector3(x, y1 - 1.5, -hz - 0.2)), 0.28, 0.28, 0.05, 10, _c("4a5558"))
+
+
+## Its rungs stand out from the wall at `z`, and it goes on a little above it.
+func _ladder(z: float, y0: float, y1: float) -> void:
+	var col := _c("e9b51c")
+	for side: float in [-0.26, 0.26]:
+		_box(Vector3(side, (y0 + y1) * 0.5 + 0.02, z - 0.16), Vector3(0.03, (y1 - y0) * 0.5 + 0.02, 0.03), col)
+		_box(Vector3(side, y1 + 0.02, z + 0.12), Vector3(0.03, 0.03, 0.3), col)
+	for m in int((y1 - y0) / 0.3):
+		_box(Vector3(0, y1 - 0.12 - m * 0.3, z - 0.16), Vector3(0.26, 0.018, 0.018), col)
+
+
+const QUAYS: Array[String] = ["b9ad98", "9a9890"]
+
+## Docks, piers and what carries them. The kinds are those of tools/world/shores.gd.
+func _dock(hx: float, hz: float, y0: float, y1: float, look: int) -> void:
+	match look & 15:
+		2: # a pier, from its beams up
+			_mat(PLANKS)
+			var wood := _c("9c8567")
+			_boards(hx, hz, y1, wood)
+			if level < 2:
+				_mat(PLASTER)
+				k.tag.y = 0.0
+				var dark := _c("6b5a48")
+				_ring(-hx, -hz, hx, hz, y0, y1 - 0.07, y1, dark)
+				_quad(Vector3(-hx, y0, -hz), Vector3(hx, y0, -hz), Vector3(hx, y0, hz), Vector3(-hx, y0, hz), dark.darkened(0.4))
+			if level == 0: # beams across it, over the piles
+				var many := maxi(roundi(hx / 3.0), 1)
+				for m in many:
+					_box(Vector3(-hx + (m + 0.5) * hx * 2.0 / many, y0 - 0.12, 0), Vector3(0.12, 0.12, hz + 0.12), _c("5b4632"))
+		3: # one that floats: planks on a frame, with pieces of plastic below
+			_mat(PLANKS)
+			_boards(hx, hz, y1, _c("a68f70"))
+			_mat(PLASTER)
+			k.tag.y = 0.0
+			_ring(-hx, -hz, hx, hz, y1 - 0.24, y1 - 0.05, y1, _c("8d7358"))
+			if level < 2:
+				_ring(-hx + 0.1, -hz + 0.08, hx - 0.1, hz - 0.08, y0, y1 - 0.24, y1, _c("2b2f33"))
+			if level == 0:
+				var many := maxi(roundi(hx / 4.0), 1)
+				for m in many: # cleats
+					var x := -hx + (m + 0.5) * hx * 2.0 / many
+					for side: float in ([-1.0, 1.0] if hz > 0.7 else [1.0]):
+						_box(Vector3(x, y1 + 0.05, side * (hz - 0.12)), Vector3(0.05, 0.05, 0.03), _c("9da3a4"))
+						_box(Vector3(x, y1 + 0.11, side * (hz - 0.12)), Vector3(0.15, 0.022, 0.026), _c("9da3a4"))
+				if hx > 3.5: # what keeps it in its place
+					for side: float in [-1.0, 1.0]:
+						k.column(_t * Transform3D(Basis.IDENTITY, Vector3(side * (hx - 0.3), y0 - 2.5, hz - 0.2)), 0.14, 0.14, 4.6, 8, _c("9da3a4"))
+		4: # a step of stairs
+			_mat(PLASTER)
+			k.tag.y = 0.0
+			_slab(Vector3(0, y1 - 0.03, 0), Vector3(hx, 0.03, hz), _c("9da3a4"))
+			if level == 0:
+				for side: float in [-1.0, 1.0]:
+					_box(Vector3(0, (y0 + y1) * 0.5, side * (hz - 0.03)), Vector3(hx + 0.01, (y1 - y0) * 0.5, 0.03), _c("7f8b8f"))
+		5: # a pile
+			_mat(PLASTER)
+			k.tag.y = 0.0
+			k.column(_t * Transform3D(Basis.IDENTITY, Vector3(0, y0, 0)), hx, hx, y1 - y0, 8 if level == 0 else 5, _c("6b5a48"), false)
+
+
+## Boards across a box that is long in x.
+func _boards(hx: float, hz: float, y: float, col: Color) -> void:
+	_quad(Vector3(-hx, y, hz), Vector3(hx, y, hz), Vector3(hx, y, -hz), Vector3(-hx, y, -hz), col, Vector2(hz, -hx), Vector2(hz, hx), Vector2(-hz, hx), Vector2(-hz, -hx))
+	if level < 2:
+		_ring(-hx, -hz, hx, hz, y - 0.07, y, y, col.darkened(0.15))
 
 
 ## Harbour cranes that reach out over the water.

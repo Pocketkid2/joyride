@@ -325,5 +325,7 @@ func _park_near(at: Vector3) -> void:
 func forget(car: Car) -> void:
 	if car.lane != null:
 		car.lane.cars.erase(car)
-	if car.parked:
+	if car.berth >= 0:
+		game.harbors.forget(car)
+	elif car.parked:
 		_spot_taken.erase(car.spot)

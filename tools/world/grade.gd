@@ -17,6 +17,7 @@ const RAISED := 7.4
 const OVER := 6.7 ## from one road to the one that crosses above it
 const BANK := 0.55 ## how steep the earth beside a road may be
 const CLEAR := 19.0 ## so far from the middle of the freeway a ramp has left it behind, see Gore.NOSE
+const OVER_WATER := 6.4 ## above a channel with walls: boats go through below, and people along the wall
 const DEEP := -4.0 ## where the sea bed is lower than this a street does not go on solid ground
 
 var land: Land
@@ -319,6 +320,7 @@ func _solve() -> void:
 								most[u] = minf(most[u], h - 6.0)
 							else:
 								least[u] = maxf(least[u], h + OVER)
+	_over_channels(chains, where, least)
 	var links := _links(chains, where)
 	print("  %d points, %d times a road goes over or under the highway, %d close neighbours" % [total, crossings, links.size()])
 	# What the fixed heights leave room for ...
@@ -398,6 +400,35 @@ func _solve() -> void:
 					worst[edges[q].cls] = [snappedf(g, 0.001), Vector2i(where[c[k]])]
 		heights.append(out)
 	print("  steepest by class: ", worst)
+
+
+## Roads that cross a channel do so on a bridge, high enough for whoever goes along it.
+func _over_channels(chains: Array[PackedInt32Array], where: PackedVector2Array, least: PackedFloat32Array) -> void:
+	for q in edges.size():
+		var e := edges[q]
+		if e.cls not in [Net.AVENUE, Net.STREET, Net.LANE, Net.RURAL]:
+			continue
+		var over := 0
+		var out := false # over the water, and not only up to it
+		for p in e.pts:
+			var s := lay.quays.at(p)
+			out = out or s != Vector3.INF and s.x < -3.0 and s.z > 0.0
+		if not out:
+			continue
+		for k in e.pts.size() - 1:
+			for t: float in [0.0, 0.5]:
+				var s := lay.quays.at(e.pts[k].lerp(e.pts[k + 1], t))
+				if s == Vector3.INF or s.x > lay.quays.WIDE + 1.5 or s.z == 0.0:
+					continue
+				if not _must.has(q):
+					_must[q] = PackedByteArray()
+					_must[q].resize(e.pts.size())
+				_must[q][k] = 1
+				for m: int in [k, k + 1]:
+					least[chains[q][m]] = maxf(least[chains[q][m]], OVER_WATER)
+				over += 1
+		if over > 0:
+			print("  a road of kind %d crosses the channel at %s" % [e.cls, e.place(e.length() * 0.5)])
 
 
 ## Points of different roads that lie so close together that one is on the other's

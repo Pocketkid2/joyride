@@ -28,6 +28,7 @@ var world: WorldView
 var signals: Signals
 var guide: Guide
 var fx: Fx
+var wakes: Wakes
 var sfx: Sfx
 var flights: Flights
 var hud: Hud
@@ -106,6 +107,7 @@ var _sounds_due := 0.0
 var _since_light := 1.0
 var _lights: CarLights
 var _cam_dist := 4.0
+var _cam_long := 0.0 ## how much longer than a car it is what one is in
 var _pivot := Vector3.ZERO ## what the camera turns about, and how far that is off just after a change
 var _glide := Vector3.ZERO
 var _lies_t := 0.0 ## how far it has gone from where I stood to where I lie
@@ -161,6 +163,7 @@ func _say_hello() -> void:
 func _exit_tree() -> void:
 	Remote.all = {}
 	Remote.heard = Callable()
+	Remote.splashed = Callable()
 	if graph != null:
 		graph.forget()
 	if plan != null:
@@ -235,12 +238,15 @@ func _step(cmd: InputCmd, ago := 0) -> PlayerSim.Shot:
 	var around: Array[CarState] = []
 	var near: Array[Remote] = []
 	for r: Remote in remotes.values():
-		if r.kind == Protocol.CAR and r != my_car and r.pos.distance_squared_to(state.pos) < 40.0:
-			near.append(r)
-			if state.car == 0 and r.pos.distance_squared_to(state.pos) < 36.0:
-				if r.last.flags & Protocol.V_DRIVEN: # where it was for this command
-					r.sample(_time_for(r, server_time - NetConfig.INTERP_TICKS) - ago)
-				around.append(r.cs)
+		if r.kind != Protocol.CAR or r == my_car or r.pos.distance_squared_to(state.pos) > 900.0: # no two of them are longer than that
+			continue
+		if state.car != 0:
+			if car != null and CarMotor.may_touch(car, r.cs):
+				near.append(r)
+		elif CarMotor.near(r.cs, state.pos):
+			if r.last.flags & Protocol.V_DRIVEN: # where it was for this command
+				r.sample(_time_for(r, server_time - NetConfig.INTERP_TICKS) - ago)
+			around.append(r.cs)
 	if state.car != 0 and state.seat != 0 and my_car != null:
 		car = my_car.cs
 	var shot := PlayerSim.step(state, car, cmd, plan, DT, around)
@@ -432,16 +438,21 @@ func _switch_lights() -> void:
 ## What there is to choose from, a bit for each weapon: at the wheel one has only one hand
 ## for it.
 func at_hand() -> int:
-	return state.owned if state.car == 0 else CarAim.choice(state.owned, state.seat)
+	return state.owned if state.car == 0 or on_boat() else CarAim.choice(state.owned, state.seat)
 
 
 func at_wheel() -> bool:
 	return state.car != 0 and state.seat == 0
 
 
+## In something that is no car: there one has both hands full, and does not shoot.
+func on_boat() -> bool:
+	return state.car != 0 and car != null and CarDB.is_craft(car.model)
+
+
 ## Whether one is about to shoot out of a car.
 func aims_in_car() -> bool:
-	return state.car != 0 and state.alive and state.busy <= 0.0 and CarAim.usable(state.slot, state.seat) and CarAim.wants(state.held, state.seat)
+	return state.car != 0 and not on_boat() and state.alive and state.busy <= 0.0 and CarAim.usable(state.slot, state.seat) and CarAim.wants(state.held, state.seat)
 
 
 ## The next one of those one has, round and round. With the weapon wheel open, only of
@@ -552,7 +563,7 @@ func _read_keys() -> InputCmd:
 ## in two steps.
 func _aim_from_car(cmd: InputCmd) -> void:
 	blocked = false
-	if car == null or not state.alive or not CarAim.wants(cmd.buttons, state.seat) and state.wind <= 0.0:
+	if car == null or not state.alive or on_boat() or not CarAim.wants(cmd.buttons, state.seat) and state.wind <= 0.0:
 		return
 	if not CarAim.usable(state.slot, state.seat) and CarAim.first(state) < 0 and state.owned > 1 and state.seat == 0:
 		_needs_both()
@@ -694,6 +705,7 @@ func _process(delta: float) -> void:
 		my_car.lies = true
 		my_car.vel = car.vel
 		my_car.steer = car.steer
+		my_car.power = car.power
 		my_car.cs.copy_from(car)
 		my_car.cs.pos = my_car.pos
 		my_car.cs.lie(my_car.rot)
@@ -724,6 +736,7 @@ func _process(delta: float) -> void:
 	signals.follow(cam.global_position, now, delta)
 	glazing.follow(cam.global_position, Day.dark_at(now), delta)
 	_smoke(delta)
+	wakes.follow(_cars, cam.global_position, delta)
 	_sounds(delta)
 	if guide.follow(state.pos, car.yaw if car != null else INF, has_job, job_goal, delta):
 		sfx.flat("good", -8.0)
@@ -755,7 +768,7 @@ func _break_mine(which: int) -> void:
 
 ## Windows that were whole a moment ago burst.
 func _watch_glass(r: Remote) -> void:
-	if r.last == null or r.last.glass & ~r.glass == 0:
+	if r.last == null or CarDB.is_craft(r.model) or r.last.glass & ~r.glass == 0:
 		return
 	var fresh := r.last.glass & ~r.glass
 	r.glass |= r.last.glass
@@ -804,12 +817,15 @@ func _place_camera(delta: float, _f: float) -> void:
 	var pivot: Vector3
 	var dist: float
 	var side := 0.0
+	_cam_long = 0.0
 	if state.car != 0 and my_car != null:
 		pivot = CarMotor.foot(my_car.cs) + Vector3(0, CarDB.HIGH[my_car.model] + 0.35, 0)
-		if CarAim.leans(state.slot, state.seat): # over their head
+		if CarDB.is_craft(my_car.model):
+			_cam_long = maxf(CarDB.HALF_LONG[my_car.model] - 2.5, 0.0)
+		elif CarAim.leans(state.slot, state.seat): # over their head
 			pivot.y += maxf(CarAim.sill(my_car.model, state.seat).y + 1.15 - CarDB.HIGH[my_car.model] - 0.35, 0.0) * smoothstep(0.0, 1.0, state.out)
 		var speed := my_car.vel.length()
-		dist = lerpf([5.2, 6.8, 10.0][_zoom] + speed * 0.045, 4.6 + CarDB.HALF_LONG[my_car.model] * 0.4 + speed * 0.02, _aim_t)
+		dist = lerpf([5.2, 6.8, 10.0][_zoom] + _cam_long * 1.5 + speed * 0.045, 4.6 + CarDB.HALF_LONG[my_car.model] * 0.4 + speed * 0.02, _aim_t)
 		if _look_idle > 1.1 and speed > 1.5 or autopilot != null:
 			var to := my_car.yaw + (PI if my_car.vel.dot(my_car.cs.forward()) < -2.0 else 0.0)
 			if not my_car.cs.grounded and Vector2(my_car.vel.x, my_car.vel.z).length() > 2.0:
@@ -857,6 +873,8 @@ func _place_camera(delta: float, _f: float) -> void:
 	if side > 0.0:
 		pivot += b.x * minf(side, maxf(plan.ray(pivot, b.x, side + 0.3) - 0.3, 0.0))
 	var room := maxf(plan.ray(pivot, b.z, dist + 0.35) - 0.35, 0.25)
+	if state.car == 0:
+		room = _short_of_hulls(pivot, b.z, room)
 	_cam_dist = minf(room, lerpf(_cam_dist, dist, 1.0 - exp(-8.0 * delta)))
 	if scoped:
 		_cam_dist = 0.0
@@ -871,12 +889,36 @@ func _place_camera(delta: float, _f: float) -> void:
 	me.node.visible = me.node.visible and _cam_dist > 0.7
 
 
+## So that the camera of somebody on a dock does not end up inside a yacht.
+func _short_of_hulls(from: Vector3, way: Vector3, reach: float) -> float:
+	for r in _cars:
+		if not CarDB.is_craft(r.model) or CarDB.HALF_LONG[r.model] < 3.0 or r.pos.distance_squared_to(from) > 900.0:
+			continue
+		var top := r.pos.y + CraftDB.TALL[r.model - CraftDB.FIRST]
+		var fwd := r.cs.forward()
+		var steep := maxf(way.x * way.x + way.z * way.z, 0.0001)
+		for ring in CarMotor.rings(r.model):
+			var x := from.x - r.pos.x - fwd.x * ring.x
+			var z := from.z - r.pos.z - fwd.z * ring.x
+			var half := (x * way.x + z * way.z) / steep
+			var c := (x * x + z * z - ring.z * ring.z) / steep
+			if c <= 0.0 or half * half < c:
+				continue
+			var t := -half - sqrt(half * half - c)
+			if t > 0.0 and t < reach + 0.3 and from.y + way.y * t < top:
+				reach = maxf(t - 0.3, 0.25)
+	return reach
+
+
 func _smoke(delta: float) -> void:
 	for r: Remote in remotes.values():
 		if r.kind != Protocol.CAR or r.last == null or r.pos.distance_squared_to(cam.global_position) > 14400.0:
 			continue
 		r.smoke_due -= delta
 		if r.smoke_due > 0.0:
+			continue
+		if CarDB.is_craft(r.model):
+			_smoke_of_craft(r)
 			continue
 		if r.last.hp < 25 and r.last.flags & Protocol.V_DEAD == 0:
 			r.smoke_due = 0.07
@@ -897,6 +939,33 @@ func _smoke(delta: float) -> void:
 					col = Color(0.76, 0.68, 0.5, 0.4)
 			for s: float in [-1.0, 1.0]:
 				fx.puff(r.pos + r.shown_basis.z * CarDB.BASE[r.model] * 0.5 + r.shown_basis.x * s * 0.7 + Vector3(0, 0.2, 0), 0.16, col, 0.7, 1.1, Vector3(0, 0.5, 0))
+
+
+## From its engine, and the spray at the bow of one that is fast.
+func _smoke_of_craft(r: Remote) -> void:
+	var m := r.model
+	var long := CarDB.HALF_LONG[m]
+	var dead := r.last.flags & Protocol.V_DEAD != 0
+	var engine := r.node.transform * Vector3(0, CarDB.HIGH[m] * 0.4 + 0.3, long * (0.75 if long < 7.0 else 0.2))
+	var big := 1.0 + long * 0.08
+	if r.last.hp < 25 and not dead:
+		r.smoke_due = 0.07
+		fx.puff(engine, 0.22 * big, Color(1.0, 0.5, 0.15, 0.8), 0.3, 0.6, Vector3(0, 1.6, 0))
+		fx.puff(engine, 0.25 * big, Color(0.15, 0.15, 0.15, 0.55), 1.3, 0.7, Vector3(0.2, 2.0, 0.1))
+	elif r.last.hp < 45 or dead and engine.y > Island.WATER_Y:
+		r.smoke_due = 0.22
+		fx.puff(engine, 0.2 * big, Color(0.4, 0.42, 0.43, 0.4), 1.2, 0.6, Vector3(0.1, 1.5, 0.1))
+	var speed := r.vel.length()
+	if speed < 5.0 or r.pos.y > Island.WATER_Y + 1.2:
+		return
+	r.smoke_due = 0.06
+	var how := clampf(speed / 24.0, 0.2, 1.0)
+	var ahead := long * lerpf(0.55, 0.1, how) # the faster, the further back the water leaves the hull
+	var wide := CraftDB.wide_at(m, ahead)
+	for s: float in [-1.0, 1.0]:
+		var at := r.node.transform * Vector3(s * wide, 0, -ahead)
+		at.y = Island.WATER_Y + 0.12
+		fx.puff(at, 0.09 + 0.05 * how * big, Color(0.9, 0.95, 0.96, 0.42), 0.45, 0.9 * how, r.vel * 0.55 + r.shown_basis.x * s * (1.2 + 2.6 * how) + Vector3(0, 0.8 + 1.6 * how, 0))
 
 
 ## Everybody who lies about, or is on the way down.
@@ -933,6 +1002,13 @@ func _door(at: Vector3, shuts: bool) -> void:
 	sfx.at("door", at, 0.0 if shuts else -9.0, randf_range(0.95, 1.05) if shuts else 1.5)
 
 
+func _splash(at: Vector3, how: float, large: bool) -> void:
+	if at.distance_squared_to(cam.global_position) > 22500.0:
+		return
+	sfx.at("splash_2" if large else "splash_1", at, clampf(remap(how, 2.0, 14.0, -12.0, 4.0), -12.0, 4.0), 0.85 if large else 1.0)
+	fx.splash(at, how, large)
+
+
 func _sounds(delta: float) -> void:
 	sfx.rain(world.rain)
 	for r in _dolls():
@@ -965,7 +1041,9 @@ func _sounds(delta: float) -> void:
 		n.gas = _gas if r == my_car else 0.0
 		n.siren = r.last.flags & Protocol.V_SIREN != 0
 		n.horn = r.last.flags & Protocol.V_HORN != 0
-		if r.last.slides and off < 130.0 and (n.speed > 2.5 or n.gas > 0.5) and plan.look(r.pos.x, r.pos.z, r.pos.y + 1.0).y <= Island.LOT:
+		if CarDB.is_craft(r.model):
+			n.gas = absf(r.power)
+		elif r.last.slides and off < 130.0 and (n.speed > 2.5 or n.gas > 0.5) and plan.look(r.pos.x, r.pos.z, r.pos.y + 1.0).y <= Island.LOT:
 			var side := absf(r.vel.dot((r.cs.rot * Vector3.RIGHT)))
 			var hand := r == my_car and state.held & InputCmd.JUMP != 0
 			n.slides = clampf(0.3 + side * 0.07 + (0.3 if hand else 0.0), 0.3, 1.0)
@@ -1008,7 +1086,7 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 				if _early.has(s.eid) and _early[s.eid].kind == s.kind:
 					e.push(_early[s.eid])
 				_early.erase(s.eid)
-				e.glass = e.last.glass
+				e.glass = e.last.glass if not CarDB.is_craft(e.model) else 255
 				e.make_node(things)
 				e.sample(server_time)
 				remotes[s.eid] = e
@@ -1189,6 +1267,8 @@ func _welcome(r: StreamPeerBuffer) -> void:
 	add_child(glazing)
 	fx = Fx.new()
 	add_child(fx)
+	wakes = Wakes.new()
+	add_child(wakes)
 	sfx = Sfx.new()
 	add_child(sfx)
 	cam = Camera3D.new()
@@ -1206,6 +1286,7 @@ func _welcome(r: StreamPeerBuffer) -> void:
 	add_child(flights)
 	Remote.all = remotes
 	Remote.heard = _door
+	Remote.splashed = _splash
 	me = Remote.new()
 	me.kind = Protocol.PERSON
 	me.role = Person.PLAYER
@@ -1222,7 +1303,7 @@ func _welcome(r: StreamPeerBuffer) -> void:
 		warm.until = func() -> bool: return _srv_ack >= 0 and world.ready_near(cam.global_position, 170.0)
 		warm.gone.connect(func() -> void:
 			world.rush = false
-			hud.note("Take any car with %s. The orange marks are cargo that pays." % Pad.key("use"), Protocol.NOTE_PLAIN)
+			hud.note("Take any car or boat with %s. The orange marks are cargo that pays." % Pad.key("use"), Protocol.NOTE_PLAIN)
 			hud.note("%s, then Controls, shows what everything does." % Pad.key("menu"), Protocol.NOTE_PLAIN))
 		add_child(warm)
 	if autopilot_kind != "":
@@ -1270,7 +1351,7 @@ func _snapshot(r: StreamPeerBuffer, size: int) -> void:
 			e.push(s)
 			if was == null or was.car != s.car or was.seat != s.seat or e.kind == Protocol.CAR and (was.folk != s.folk or (was.flags ^ s.flags) & (Protocol.V_DRIVEN | Protocol.V_DEAD)):
 				_seats_due = true
-			if e.kind == Protocol.CAR and s.glass & ~e.glass:
+			if s.glass & ~e.glass and e.kind == Protocol.CAR and not CarDB.is_craft(e.model):
 				_glass_due.append(e)
 		elif not _early.has(s.eid) or _early[s.eid].tick < tick:
 			_early[s.eid] = s

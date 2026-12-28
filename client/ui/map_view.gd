@@ -159,8 +159,8 @@ func _draw() -> void:
 
 
 ## The signs of the places that matter, some 13 dots across.
-enum { GUNS, FOOD, GAS, HOSPITAL, POLICE, SHIRT, SCISSORS }
-const SIGN_COLOURS: Array[Color] = [Color("ff8d7a"), Color("ffcf70"), Color("8fd0c8"), Color("f4f1e8"), Color("8fbfe6"), Color("b9d98a"), Color("e3a6cf")]
+enum { GUNS, FOOD, GAS, HOSPITAL, POLICE, SHIRT, SCISSORS, BOATS }
+const SIGN_COLOURS: Array[Color] = [Color("ff8d7a"), Color("ffcf70"), Color("8fd0c8"), Color("f4f1e8"), Color("8fbfe6"), Color("b9d98a"), Color("e3a6cf"), Color("9fd8f0")]
 
 static func symbol(on: CanvasItem, what: int, p: Vector2) -> void:
 	var col := SIGN_COLOURS[what]
@@ -197,6 +197,10 @@ static func symbol(on: CanvasItem, what: int, p: Vector2) -> void:
 			for s: float in [-1.0, 1.0]:
 				on.draw_line(p + Vector2(s * 2.9, -5.8), p + Vector2(-s * 1.7, 1.9), col, 1.7, true)
 				on.draw_arc(p + Vector2(-s * 2.6, 3.6), 1.9, 0.0, TAU, 14, col, 1.4, true)
+		BOATS: # a hull with a sail
+			on.draw_colored_polygon(PackedVector2Array([p + Vector2(-5.8, 1.8), p + Vector2(5.8, 1.8), p + Vector2(3.8, 5.2), p + Vector2(-4.2, 5.2)]), col)
+			on.draw_colored_polygon(PackedVector2Array([p + Vector2(-0.6, -6.0), p + Vector2(-0.6, 0.6), p + Vector2(-5.0, 0.6)]), col)
+			on.draw_colored_polygon(PackedVector2Array([p + Vector2(0.8, -4.6), p + Vector2(4.6, 0.6), p + Vector2(0.8, 0.6)]), col)
 
 
 ## Stores, hospitals and police stations with their sign and from what scale on the large
@@ -207,11 +211,36 @@ func _doors(here: Vector2) -> Array[Array]:
 		_near.clear()
 		var reach := size.length() * 0.5 / 0.26 + 100.0
 		var tills := client.plan.tills
-		for list: Array in [[tills[Rooms.PETROL], GAS, 0.19], [tills[Rooms.DINER], FOOD, 0.19], [tills[Rooms.BURGERS], FOOD, 0.19], [tills[Rooms.CLOTHES], SHIRT, 0.19], [tills[Rooms.HAIR], SCISSORS, 0.19], [client.plan.clinics, HOSPITAL, 0.1], [client.plan.stations, POLICE, 0.1], [tills[Rooms.GUNS], GUNS, 0.0]]:
+		for list: Array in [[tills[Rooms.PETROL], GAS, 0.19], [tills[Rooms.DINER], FOOD, 0.19], [tills[Rooms.BURGERS], FOOD, 0.19], [tills[Rooms.CLOTHES], SHIRT, 0.19], [tills[Rooms.HAIR], SCISSORS, 0.19], [client.plan.clinics, HOSPITAL, 0.1], [client.plan.stations, POLICE, 0.1], [tills[Rooms.GUNS], GUNS, 0.0], [_harbors(true), BOATS, 0.1], [_harbors(false), BOATS, 0.35]]:
 			for q: Vector3 in list[0]:
 				if not turns or Vector2(q.x, q.z).distance_to(here) < reach:
 					_near.append([q, list[1], list[2]])
 	return _near
+
+
+static var _havens: Array[PackedVector3Array] = [] ## the middles of the marinas, and of where only a few boats lie
+
+## Where many boats lie, or few: all berths with less than 90 metres from one to the next
+## have one sign.
+func _harbors(many: bool) -> PackedVector3Array:
+	if _havens.is_empty():
+		_havens = [PackedVector3Array(), PackedVector3Array()]
+		var left := client.plan.berths.duplicate()
+		while not left.is_empty():
+			var group := PackedVector3Array([left[-1]])
+			left.remove_at(left.size() - 1)
+			var k := 0
+			while k < group.size():
+				for m in range(left.size() - 1, -1, -1):
+					if Vector2(left[m].x - group[k].x, left[m].y - group[k].y).length() < 90.0:
+						group.append(left[m])
+						left.remove_at(m)
+				k += 1
+			var mid := Vector3.ZERO
+			for b in group:
+				mid += Vector3(b.x, 0, b.y) / group.size()
+			_havens[0 if group.size() >= 6 else 1].append(mid)
+	return _havens[0 if many else 1]
 
 
 ## What one has marked. Its point is the place.

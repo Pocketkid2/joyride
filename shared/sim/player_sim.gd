@@ -52,7 +52,10 @@ static func step(st: ActorState, car: CarState, cmd: InputCmd, plan: Island, dt:
 		for c in cars:
 			CarMotor.keep_out(st, c)
 	if not st.swims and st.down <= 0.0 and (st.car == 0 or car != null):
-		shot = _weapon(st, cmd, dt, plan, (seen if seen != null else car) if st.car != 0 else null)
+		if car != null and CarDB.is_craft(car.model):
+			_hands_full(st, cmd, dt)
+		else:
+			shot = _weapon(st, cmd, dt, plan, (seen if seen != null else car) if st.car != 0 else null)
 	st.held = pressed
 	st.snap()
 	return shot
@@ -71,6 +74,8 @@ static func ride(st: ActorState, car: CarState) -> void:
 static func eye(st: ActorState, car: CarState) -> Vector3:
 	if st.car == 0 or car == null:
 		return st.pos + Vector3(0, FootMotor.EYE, 0)
+	if CarDB.is_craft(car.model):
+		return CarMotor.chest(car, st.seat) + Vector3(0, 0.3, 0)
 	return CarMotor.foot(car) + seat_offset(car, st.seat) + Vector3(0, CarDB.HIGH[car.model] * 0.75, 0)
 
 
@@ -78,6 +83,17 @@ static func seat_offset(car: CarState, seat: int) -> Vector3:
 	var fwd := car.forward()
 	var right := Vector3(-fwd.z, 0.0, fwd.x)
 	return right * (0.4 if seat % 2 == 1 else -0.4) * CarDB.HALF_WIDE[car.model] * 2.0 + fwd * (-0.7 if seat >= 2 else 0.1)
+
+
+## In a boat nobody shoots; one can only choose what to have in hand once out of it.
+static func _hands_full(st: ActorState, cmd: InputCmd, dt: float) -> void:
+	st.cooldown = maxf(st.cooldown - dt, 0.0)
+	st.out = 0.0
+	st.wind = 0.0
+	st.reload_left = 0.0
+	var pick := cmd.pick()
+	if pick >= 0 and pick < WeaponDB.COUNT and st.owned & (1 << pick):
+		st.slot = pick
 
 
 ## `car` is the one they sit in, as they see it.

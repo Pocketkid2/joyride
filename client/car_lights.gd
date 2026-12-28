@@ -118,7 +118,7 @@ func follow(cars: Array[Remote], mine: Remote, cam: Camera3D, dark: float, delta
 	_order.clear()
 	_walls.fetch()
 	for r in cars:
-		if r.last == null:
+		if r.last == null or CarDB.is_craft(r.model): # those have no beams
 			continue
 		var l := r.lamps
 		var off := r.pos.distance_to(from)

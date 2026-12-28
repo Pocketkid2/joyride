@@ -11,6 +11,7 @@ const PLAIN_FROM: Array[float] = [9.0, 15.0, 24.0] ## metres from which the plai
 
 static var all := {} ## everybody and everything by number: people look for the car they are in
 static var heard := Callable() ## told where a door is opened, or shut if the second is true
+static var splashed := Callable() ## told where something falls into the water, how fast, and whether it is large
 
 
 ## What a snapshot says about one entity.
@@ -142,6 +143,13 @@ const WALKS_AT := 3.1 ## and below which they walk again
 var _strides := false ## they run
 var _run := 0.0 ## and how far they are with the change from the one to the other
 var _doors := Vector4.ZERO ## of a car: how far each is open
+var power := 0.0 ## of a boat: what its engines give, see CarState
+var _bobs := false ## it lies in the water, close enough to be seen rocking
+var _sails := false ## and has them up
+var _wind := 0.0 ## the side on which they are
+var _fell_y := INF ## how high it was in the last picture, and how fast it falls
+var _falls := 0.0
+var _wet := true
 var _rolled := 0.0
 var _stood := false
 var exact := false ## it is the one that is driven here
@@ -226,7 +234,7 @@ func serves() -> bool:
 ## Whether this frame can do without it. Most cars stand parked: once one is drawn as it
 ## stands, it is only looked at again now and then, for the camera may have moved.
 func rests(frame: int) -> bool:
-	return still > RESTS_AFTER and (frame + eid) % 16 != 0
+	return still > RESTS_AFTER and not _bobs and (frame + eid) % 16 != 0
 
 
 ## Work out where it is at a tick, between the snapshots either side of it.
@@ -288,8 +296,9 @@ func make_node(parent: Node3D) -> void:
 			_tall = (0.94 if outfit.sex == Outfit.WOMAN else 1.0) * (0.975 + (hash(look) >> 9 & 15) / 15.0 * 0.05)
 			node.scale = Vector3.ONE * _tall
 		Protocol.CAR:
-			node.mesh = CarKit.near(model)
-			node.set_instance_shader_parameter("paint", CarDB.PAINTS[paint % CarDB.PAINTS.size()])
+			var craft := CarDB.is_craft(model)
+			node.mesh = CarKit.near(model) if not craft else CraftKit.near(model)
+			node.set_instance_shader_parameter("paint", CarDB.PAINTS[paint % CarDB.PAINTS.size()] if not craft else CraftDB.paint(model, paint))
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		_:
 			node.mesh = Looks.crate()
@@ -352,7 +361,10 @@ func draw(plan: Island, delta: float, from: Vector3) -> void:
 		Protocol.PERSON:
 			_draw_person(plan, delta, from)
 		Protocol.CAR:
-			_draw_car(plan, delta, from)
+			if CarDB.is_craft(model):
+				_draw_craft(plan, delta, from)
+			else:
+				_draw_car(plan, delta, from)
 		_:
 			node.position = last.pos
 
@@ -439,6 +451,9 @@ func _lies(plan: Island, delta: float, off: float) -> bool:
 
 ## Head first, and the hips where the windshield was.
 func _through_the_glass(of: Remote) -> Transform3D:
+	if CarDB.is_craft(of.model):
+		var over := Basis(Vector3.RIGHT, -0.9)
+		return of.node.transform * Transform3D(over, CraftDB.seat(of.model, _in_seat) + Vector3(0, 0.75, -0.2) - over.y * BodyMoves.HIPS * _tall)
 	var pane: PackedVector3Array = CarGlass.panes(of.model)[CarGlass.WINDSCREEN]
 	var at := (pane[0] + pane[2]) * 0.5 + Vector3((0.4 if _in_seat % 2 == 1 else -0.4) * CarDB.HALF_WIDE[of.model], 0.02, 0.0)
 	var lies := Basis(Vector3.RIGHT, -1.42)
@@ -447,6 +462,7 @@ func _through_the_glass(of: Remote) -> Transform3D:
 
 func _draw_person(plan: Island, delta: float, from: Vector3) -> void:
 	var up := alive()
+	_falls_in(delta, last.flags & Protocol.P_SWIMS != 0 and last.car == 0, false)
 	if last.car != _in or last.car != 0 and moves.car == null:
 		_change_over(up)
 	elif moves.car != null and not moves._leaves and moves.seat != last.seat:
@@ -599,7 +615,7 @@ func _change_over(up: bool) -> void:
 			return
 		# Where they were drawn last: by now they are where the car is.
 		var stood := node.position
-		if first or _in != 0 or to._plain or not to._stood or stood.distance_squared_to(to.pos) > 64.0 or moves.car != null:
+		if first or _in != 0 or to._plain or not to._stood or stood.distance_to(to.pos) > to._reach(8.0) or moves.car != null:
 			moves.sit(to, last.seat)
 			return
 		var start := BodyMoves.Pose.new()
@@ -613,13 +629,18 @@ func _change_over(up: bool) -> void:
 	var of: Remote = all.get(_came_from)
 	if of != null and first and (not up or last.down): # whoever falls out of a car was in it until now
 		_stood_there = true
-	if of != null and of.node != null and not of._plain and up and not last.down and of._stood and pos.distance_squared_to(of.pos) < 49.0:
+	if of != null and of.node != null and not of._plain and up and not last.down and of._stood and pos.distance_to(of.pos) < of._reach(7.0):
 		var side := signf((of.node.transform.affine_inverse() * pos).x)
 		moves.get_out(of, _in_seat, side if side != 0.0 else -1.0)
 		of.still = 0
 	else:
 		moves.car = null
 	out_of = 0
+
+
+## So far from its middle whoever stands next to it can be.
+func _reach(least: float) -> float:
+	return maxf(CarDB.HALF_LONG[model] + 4.0, least)
 
 
 ## Whether a player sits there.
@@ -670,7 +691,19 @@ func _shoots(delta: float, aims: bool) -> void:
 		moves.with_car(0.0, pos, yaw, _tall)
 
 
+## Whoever gets into the water slowly makes no splash.
+func _falls_in(delta: float, wet: bool, large: bool) -> void:
+	if delta > 0.0 and _fell_y != INF:
+		_falls = lerpf(_falls, clampf((_fell_y - pos.y) / delta, 0.0, 30.0), 0.4)
+	_fell_y = pos.y
+	if wet and not _wet and _falls > 2.2 and splashed.is_valid():
+		splashed.call(Vector3(pos.x, Island.WATER_Y, pos.z), _falls, large)
+	_wet = wet
+
+
 func _draw_car(plan: Island, delta: float, from: Vector3) -> void:
+	if exact or lies:
+		_falls_in(delta, pos.y < Island.WATER_Y - 0.1, true)
 	# The shape with doors and mirrors for near by; a car on the edge does not flicker
 	# from one to the other.
 	var off := pos.distance_to(from)
@@ -705,9 +738,63 @@ func _draw_car(plan: Island, delta: float, from: Vector3) -> void:
 		_tell(&"folk_skin", Vector4(skin.r, skin.g, skin.b, fmod(eid * 0.382, 1.0)))
 
 
+## Of boats. Those that lie still rock a little all the same, the small ones more.
+const WIND := Vector3(0.94, 0, 0.34) ## it always blows that way
+const ROCKS_TO := 130.0 ## metres off
+
+func _draw_craft(plan: Island, delta: float, from: Vector3) -> void:
+	var off := pos.distance_to(from)
+	var dead := last.flags & Protocol.V_DEAD != 0
+	var sails := last.flags & Protocol.V_DRIVEN != 0 and not dead and CraftKit.has_sails(model)
+	var far := off > (CraftKit.FAR_FROM + CarDB.HALF_LONG[model] * 6.0) * (0.9 if _plain else 1.0)
+	if far != _plain or sails != _sails:
+		_plain = far
+		_sails = sails
+		node.mesh = CraftKit.far(model, sails) if far else CraftKit.near(model, sails)
+	var speed := vel.length()
+	if still < RESTS_AFTER or not _stood or (_frame + eid) % 64 == 0:
+		_want = Basis(rot) if lies else Basis(Vector3.UP, yaw)
+		if not _stood or exact:
+			shown_basis = _want
+			_high = pos.y
+		else:
+			shown_basis = shown_basis.slerp(_want, 1.0 - exp(-20.0 * delta)).orthonormalized()
+			_high = lerpf(_high, pos.y, 1.0 - exp(-20.0 * delta)) if absf(_high - pos.y) < 0.6 else pos.y
+		_stood = true
+		if still != 0 or (_frame + eid) % 8 == 0:
+			_bobs = off < ROCKS_TO and _floats(plan)
+		if not exact:
+			power = lerpf(power, (last.glass - 128) / 100.0, 1.0 - exp(-10.0 * delta))
+		_wind = lerpf(_wind, clampf(shown_basis.x.dot(WIND) * 2.2, -1.0, 1.0), 1.0 - exp(-3.0 * delta)) if sails else 0.0
+	elif off >= ROCKS_TO:
+		_bobs = false
+	elif not _bobs and (_frame + eid) % 4 == 0:
+		_bobs = _floats(plan)
+	var place := Transform3D(shown_basis, Vector3(pos.x, _high, pos.z))
+	if _bobs:
+		var how := (1.0 - 0.8 * smoothstep(1.5, 9.0, speed)) * (1.0 - smoothstep(ROCKS_TO * 0.7, ROCKS_TO, off))
+		var t := Time.get_ticks_msec() * 0.001
+		var wide := CarDB.HALF_WIDE[model]
+		var pace := 2.0 / sqrt(wide)
+		var n := eid * 1.7
+		place.basis = place.basis * Basis(Vector3.BACK, sin(t * pace + n) * 0.034 / wide * how) * Basis(Vector3.RIGHT, sin(t * pace * 0.77 + n * 2.0) * 0.032 / CarDB.HALF_LONG[model] * how)
+		place.origin.y += (sin(t * 1.1 + n * 3.0) + sin(t * 0.7 + n)) * 0.028 / (1.0 + wide * 0.25) * how
+	node.transform = place
+	_tell(&"drive", Vector4(0.0, snappedf(steer, 0.01), snappedf(power, 0.01), snappedf(_wind, 0.01)))
+	_tell(&"state", Vector4(1.0 if dead else 0.0, last.hp / 100.0, 1.0 if last.flags & Protocol.V_LIT else 0.0, 0.0))
+
+
+## Whether there is water under it, and it lies in that as it should.
+func _floats(plan: Island) -> bool:
+	return absf(pos.y - Island.WATER_Y) < 0.5 and shown_basis.y.y > 0.9 and plan.look(pos.x, pos.z, pos.y - 0.2, true).x < Island.WATER_Y - CraftDB.DRAFT[model - CraftDB.FIRST] * 0.8
+
+
 ## Who can be seen in it besides `players`, which says who of them sits where. In traffic
 ## there is somebody in every car, and in some a passenger.
 func seat(players: Array) -> void:
+	if CarDB.is_craft(model):
+		still = 0
+		return
 	var before := folk
 	_seat(players)
 	if folk != before:

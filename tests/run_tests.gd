@@ -684,8 +684,8 @@ func test_the_ground_has_no_gaps() -> void:
 	WorldView.prepare()
 	var corners := 0
 	var gaps := 0
-	for k in 16:
-		var at := _plan.spots[k * 23]
+	for k in 40:
+		var at := _plan.spots[k * 8]
 		var size := TileBuilder.SIZE[TileBuilder.NEAR]
 		var key := Vector3i(int((at.x + Island.HALF) / size), int((at.z + Island.HALF) / size), TileBuilder.NEAR)
 		var inside := Rect2(key.x * size - Island.HALF, key.y * size - Island.HALF, size, size).grow(-0.3)
@@ -723,7 +723,7 @@ func test_the_ground_has_no_gaps() -> void:
 				if t > -0.01 and t < 1.01 and absf(w.cross(d.normalized())) < 0.04:
 					gap = minf(gap, absf(lerpf(o[0].y, o[1].y, t) - mid.y))
 			gaps += int(gap > 0.05 and gap < 1.0)
-	check(corners > 100000 and gaps < 25, "%d gaps in %d corners" % [gaps, corners])
+	check(corners > 200000 and gaps * 4000 < corners, "%d gaps in %d corners" % [gaps, corners])
 
 
 ## Nothing but asphalt on a roadway: no pavement of another street, no grass, no kerb across
@@ -1369,7 +1369,7 @@ class Plain extends Island:
 		super({})
 	func _index_roads() -> void:
 		pass
-	func look(_x: float, _z: float, _y := 1e9) -> Vector3:
+	func look(_x: float, _z: float, _y := 1e9, _bare := false) -> Vector3:
 		return Vector3(5.0, ROAD, 0.0)
 	func push_out(x: float, z: float, _r: float, _lo: float, _hi: float) -> Vector2:
 		return Vector2(x, z)
@@ -1639,7 +1639,8 @@ func test_how_a_car_lies_goes_over_the_wire() -> void:
 	var worst := 0.0
 	for k in 400:
 		var car := Car.new()
-		car.st.model = k % CarDB.COUNT
+		car.st.model = k % CarDB.ALL
+		car.st.power = rng.randf_range(-1.0, 1.0)
 		car.st.lie(Quaternion(Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized(), rng.randf_range(-PI, PI)))
 		car.st.steer = rng.randf_range(-1.0, 1.0)
 		var w := StreamPeerBuffer.new()
@@ -1647,6 +1648,12 @@ func test_how_a_car_lies_goes_over_the_wire() -> void:
 		w.seek(0)
 		var s := Remote.Sample.read(w, 1)
 		check(s.lies and absf(s.steer - car.st.steer) < 0.01 and w.get_available_bytes() == 0, "all of it arrives")
+		check(not CarDB.is_craft(car.st.model) or absf((s.glass - 128) / 100.0 - car.st.power) < 0.01, "and how hard a boat's engine works")
+		w = StreamPeerBuffer.new()
+		car.st.write(w)
+		w.seek(0)
+		var c := CarState.read(w)
+		check(c.model == car.st.model and not c.differs(car.st) and w.get_available_bytes() == 0, "and so does all that its driver is told")
 		worst = maxf(worst, rad_to_deg(s.rot.angle_to(car.st.rot)))
 	check(worst < 0.25, "the worst is %.2f degrees off" % worst)
 
@@ -3076,7 +3083,7 @@ func test_what_is_near_is_told_at_once() -> void:
 	v.wait(0.5)
 	check(not v.p.knows.has(car.eid) and not v.p.near.has(car), "what they left behind is forgotten")
 	for e in v.p.near:
-		if e.pos.distance_to(far) > NetConfig.SEE_CARS + NetConfig.HYSTERESIS + 40.0:
+		if e.pos.distance_to(far) > (NetConfig.SEE_CRAFT if e is Car and CarDB.is_craft(e.st.model) else NetConfig.SEE_CARS) + NetConfig.HYSTERESIS + 40.0:
 			check(false, "still told of something %.0f m away" % e.pos.distance_to(far))
 			break
 	_over(v)
@@ -3236,6 +3243,8 @@ func test_sounds_are_there() -> void:
 	for kind in Sfx.STEPS:
 		check(Sfx.steps_of(kind).size() >= 3, "%d recordings of %s" % [Sfx.steps_of(kind).size(), kind])
 	check(Sfx.SIREN_NAMES.size() == Sfx.SIRENS.size() + 1 and Sfx.TYRE_NAMES.size() == Sfx.TYRES.size() + 1, "and names for the others")
+	for m in range(CarDB.COUNT, CarDB.ALL):
+		check(ResourceLoader.exists("res://client/sounds/%s.wav" % Sfx.BOATS[m - CarDB.COUNT][0]) and ResourceLoader.exists("res://client/sounds/%s.wav" % Sfx.horn_file(m, 2)), "the %s has an engine and a horn" % CarDB.NAMES[m])
 	for k in Sfx.HORNS.size():
 		check(Sfx.horn_file(CarDB.HERON, k + 1) == Sfx.HORNS[k], "horn %d can be chosen" % k)
 
@@ -3282,6 +3291,150 @@ func test_cars_differ_by_ear() -> void:
 	check(horns.size() == 2 and squeals.size() == 2, "both horns and both squeals are in the mix")
 	check(Sfx.tyres_file(CarDB.WREN, 0) == Sfx.TYRES[0] and Sfx.tyres_file(CarDB.BARROW, 0) == Sfx.TYRES[1], "the lower squeal is for the big ones")
 	check(Sfx.horn_note(CarDB.WREN) > Sfx.horn_note(CarDB.BARROW) * 1.8, "from a city car to a truck it is nearly an octave")
+
+
+# ------------------------------------------------------------ boats and docks
+
+## Water that comes into the land has walls and docks, with room for a boat at each of them.
+func test_docks_have_room_for_boats() -> void:
+	check(_plan.berths.size() > 200 and _plan.berths.size() == _plan.berth_long.size(), "%d berths" % _plan.berths.size())
+	var walls := 0
+	var docks := 0
+	for o in _plan.ob_kind.size():
+		walls += int(_plan.ob_kind[o] == Island.OB_QUAY)
+		docks += int(_plan.ob_kind[o] == Island.OB_DOCK)
+	check(walls > 300 and docks > 300, "%d pieces of wall and %d of docks" % [walls, docks])
+	var dry := 0
+	var far := 0
+	var moves := 0
+	var kinds := {}
+	for k in _plan.berths.size():
+		var b := _plan.berths[k]
+		var c := CarState.new()
+		c.model = CraftDB.moored(_plan.berth_long[k], k)
+		kinds[c.model] = true
+		BoatMotor.put(c, _plan, Vector3(b.x, Island.WATER_Y, b.y), b.z)
+		for f: float in [-0.8, 0.0, 0.8]:
+			var p := c.pos + c.forward() * f * CarDB.HALF_LONG[c.model]
+			dry += int(_plan.look(p.x, p.z, p.y + 0.5, true).x > Island.WATER_Y - CraftDB.DRAFT[c.model - CraftDB.FIRST])
+		var on := BoatMotor.ashore(c, _plan, 0)
+		far += int(on.y < Island.WATER_Y or CarMotor.off_from(c, on) > CarMotor.GET_IN)
+		var was := c.pos
+		var idle := InputCmd.new()
+		for t in 30:
+			CarMotor.step(c, idle, _plan, DT)
+		moves += int(c.pos.distance_to(was) > 0.05)
+	check(dry == 0, "%d boats lie on the ground" % dry)
+	check(far == 0, "%d of them cannot be got into from their dock" % far)
+	check(moves == 0, "%d do not lie still" % moves)
+	check(kinds.size() == CarDB.ALL - CarDB.COUNT, "%d kinds of boats" % kinds.size())
+
+
+func test_boats_go() -> void:
+	var open := Vector3(-4900, Island.WATER_Y, 0)
+	check(_plan.look(open.x, open.z).x < Island.WATER_Y - 3.0, "there is deep water in the west")
+	var cmd := InputCmd.new()
+	for m in range(CraftDB.FIRST, CarDB.ALL):
+		var c := CarState.new()
+		c.model = m
+		c.pos = open
+		cmd.move_y = 127
+		cmd.move_x = 0
+		var worst := 0.0
+		for t in 30 * 60:
+			if absf(c.pos.z - open.z) > 400.0:
+				c.pos = open
+			CarMotor.step(c, cmd, _plan, DT)
+			c.snap()
+			worst = maxf(worst, absf(c.pos.y - Island.WATER_Y))
+		var speed := c.vel.length()
+		check(speed > CarDB.TOP[m] * 0.9 and speed < CarDB.TOP[m] * 1.06 and worst < 1.2, "%s makes %.1f m/s of %.1f, at most %.2f m up or down" % [CarDB.NAMES[m], speed, CarDB.TOP[m], worst])
+		var yaw := c.yaw
+		cmd.move_x = 127
+		var round_ := 0.0
+		for t in 180:
+			CarMotor.step(c, cmd, _plan, DT)
+			round_ += angle_difference(yaw, c.yaw)
+			yaw = c.yaw
+		check(round_ < -0.15 and absf(c.right_up()) < 0.6, "%s turns right by %.2f in three seconds and leans by %.2f" % [CarDB.NAMES[m], -round_, c.right_up()])
+		cmd.move_x = 0
+		cmd.move_y = 0
+		cmd.buttons = InputCmd.JUMP
+		var t := 0
+		while c.vel != Vector3.ZERO and t < 9000:
+			CarMotor.step(c, cmd, _plan, DT)
+			t += 1
+		cmd.buttons = 0
+		check(c.vel == Vector3.ZERO and absf(c.pos.y - Island.WATER_Y) < 0.1, "%s comes to rest after %.0f s, %.2f m from where it should float" % [CarDB.NAMES[m], t / 60.0, c.pos.y - Island.WATER_Y])
+
+
+## Somebody walks along a dock, takes a boat, drives it and gets off again.
+func test_boats_can_be_taken() -> void:
+	var v := _visit()
+	var boat: Car = null
+	for k in range(0, _plan.berths.size(), 7):
+		var b := _plan.berths[k]
+		v.put(Vector3(b.x, 4.0, b.y))
+		for c in v.game.loose:
+			if c.berth >= 0 and c.st.model == CarDB.MARLIN and boat == null:
+				boat = c
+		if boat != null:
+			break
+	check(boat != null, "a boat lies there")
+	v.put(BoatMotor.ashore(boat.st, _plan, 0))
+	check(CarMotor.off_from(boat.st, v.p.body.pos) < CarMotor.GET_IN, "%.2f m from it" % CarMotor.off_from(boat.st, v.p.body.pos))
+	v.tap(InputCmd.USE)
+	check(v.p.body.car == boat and v.p.body.st.seat == 0, "F gets one in")
+	var from := boat.st.pos
+	for k in 360:
+		v.step(InputCmd.FIRE, 127, 20 if k < 200 else 0)
+	check(boat.st.pos.distance_to(from) > 15.0 and v.p.body.pos.distance_to(boat.st.pos) < CarDB.HALF_LONG[boat.st.model] + 1.0, "it takes one along: %.0f m" % boat.st.pos.distance_to(from))
+	check(v.p.body.st.alive and boat.health > 20.0, "and stays whole: %.0f" % boat.health)
+	for k in 600:
+		v.step(InputCmd.JUMP)
+	v.tap(InputCmd.USE)
+	v.wait(1.0)
+	check(v.p.body.car == null and v.p.body.st.alive, "F gets one out")
+	check(CarMotor.off_from(boat.st, v.p.body.pos) < CarMotor.GET_IN + 1.0, "next to it, %.1f m off" % CarMotor.off_from(boat.st, v.p.body.pos))
+	v.tap(InputCmd.USE)
+	check(v.p.body.car == boat, "and in again, be it out of the water")
+	_over(v)
+
+
+func test_ladders_lead_out_of_the_water() -> void:
+	check(_plan.ladders.size() > 150, "%d ladders" % _plan.ladders.size())
+	var stuck := 0
+	var tried := 0
+	for k in range(0, _plan.ladders.size(), 5):
+		var l := _plan.ladders[k]
+		var st := ActorState.new()
+		var out := Vector3(cos(l.w), 0, sin(l.w))
+		st.pos = Vector3(l.x, Island.WATER_Y - 1.0, l.z) + out * 0.7
+		if _plan.look(st.pos.x, st.pos.z, 0.5, true).x > Island.WATER_Y - 1.2 or _plan.push_out(st.pos.x, st.pos.z, 0.3, -1.0, 0.4).distance_to(Vector2(st.pos.x, st.pos.z)) > 0.1:
+			continue
+		tried += 1
+		var c := InputCmd.new()
+		c.yaw = atan2(out.x, out.z)
+		c.move_y = 127
+		c.buttons = InputCmd.JUMP
+		for t in 300:
+			FootMotor.step(st, c, _plan, DT)
+			if st.grounded and st.pos.y > l.y - 0.1:
+				break
+		if not (st.grounded and st.pos.y > l.y - 0.1):
+			stuck += 1
+			if stuck < 4:
+				print("        ladder %d at (%.0f, %.0f), top %.1f: got to %s" % [k, l.x, l.z, l.y, st.pos])
+	check(tried > 30 and stuck == 0, "%d of %d lead nowhere" % [stuck, tried])
+
+
+func test_streets_end_before_the_water() -> void:
+	var wet := 0
+	var g := RoadGraph.new(_plan)
+	for n in _plan.node_x.size():
+		if g.ways_at(n) == 1 and g.edges_at(n).size() == 1 and _plan.edge_cls[g.edges_at(n)[0]] != Island.PIER:
+			wet += int(_plan.land_y(_plan.node_x[n], _plan.node_z[n]) < Island.WATER_Y + 0.5)
+	check(wet == 0, "%d streets end in the water" % wet)
 
 
 func test_water_ends_a_car() -> void:

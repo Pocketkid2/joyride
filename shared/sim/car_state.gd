@@ -1,6 +1,6 @@
 class_name CarState
 extends RefCounted
-## Everything about a car that the simulation reads or changes.
+## Everything about a car, or another craft, that the simulation reads or changes.
 
 var model := 0
 var pos := Vector3.ZERO ## the middle between the wheels, level with the road under them
@@ -8,6 +8,7 @@ var vel := Vector3.ZERO ## of its middle of weight
 var rot := Quaternion.IDENTITY
 var turn := Vector3.ZERO ## how fast that turns, about which way
 var steer := 0.0 ## where the front wheels point: -1 all the way left .. 1 right
+var power := 0.0 ## what a boat's engines give, of all they can: -1 astern .. 1 ahead
 var grounded := true
 var slides := false ## some tyre has let go
 var brakes := false
@@ -33,6 +34,7 @@ func copy_from(o: CarState) -> void:
 	turn = o.turn
 	yaw = o.yaw
 	steer = o.steer
+	power = o.power
 	grounded = o.grounded
 	slides = o.slides
 	brakes = o.brakes
@@ -41,7 +43,9 @@ func copy_from(o: CarState) -> void:
 
 ## Places and turns are kept in 32 bits as it is, which is what goes over the wire.
 func snap() -> void:
-	steer = PackedFloat32Array([steer])[0]
+	var f := PackedFloat32Array([steer, power])
+	steer = f[0]
+	power = f[1]
 
 
 ## Level, and heading that way.
@@ -72,7 +76,8 @@ func right_up() -> float:
 
 
 func write(w: StreamPeerBuffer) -> void:
-	w.put_u8(model | int(grounded) << 4 | int(slides) << 5 | int(brakes) << 6 | int(dead) << 7)
+	w.put_u8(model)
+	w.put_u8(int(grounded) | int(slides) << 1 | int(brakes) << 2 | int(dead) << 3)
 	Protocol.put_v3(w, pos)
 	Protocol.put_v3(w, vel)
 	w.put_float(rot.x)
@@ -81,16 +86,17 @@ func write(w: StreamPeerBuffer) -> void:
 	w.put_float(rot.w)
 	Protocol.put_v3(w, turn)
 	w.put_float(steer)
+	w.put_float(power)
 
 
 static func read(r: StreamPeerBuffer) -> CarState:
 	var s := CarState.new()
+	s.model = mini(r.get_u8(), CarDB.ALL - 1)
 	var b := r.get_u8()
-	s.model = b & 15
-	s.grounded = b & 16 != 0
-	s.slides = b & 32 != 0
-	s.brakes = b & 64 != 0
-	s.dead = b & 128 != 0
+	s.grounded = b & 1 != 0
+	s.slides = b & 2 != 0
+	s.brakes = b & 4 != 0
+	s.dead = b & 8 != 0
 	s.pos = Protocol.get_v3(r)
 	s.vel = Protocol.get_v3(r)
 	var x := r.get_float()
@@ -99,6 +105,7 @@ static func read(r: StreamPeerBuffer) -> CarState:
 	s.lie(Quaternion(x, y, z, r.get_float()))
 	s.turn = Protocol.get_v3(r)
 	s.steer = r.get_float()
+	s.power = r.get_float()
 	return s
 
 

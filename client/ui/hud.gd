@@ -597,11 +597,14 @@ func _hint() -> Array:
 	if not st.alive or client.paused or st.busy > 0.0 or st.down > 0.0:
 		return []
 	if st.car != 0:
-		if st.seat == 0 and client.car != null and client.car.tipped() and not client.car.dead:
+		var afloat := client.on_boat()
+		if st.seat == 0 and not afloat and client.car != null and client.car.tipped() and not client.car.dead:
 			return ["steer", "steer left or right to roll it back over"]
 		if st.seat != 0 and client.my_car != null and client.my_car.last.flags & (Protocol.V_DRIVEN | Protocol.V_DEAD) == 0:
-			return ["wheel", "move over to the driver's seat"] if not client.aims_in_car() else []
+			return ["wheel", "move over to the driver's seat" if not afloat else "take the wheel"] if not client.aims_in_car() else []
 		return []
+	if not st.grounded and client.plan.ladder_at(st.pos) >= 0:
+		return ["climb", "climb the ladder"]
 	if client.has_job:
 		pass
 	else:
@@ -634,11 +637,15 @@ func _hint() -> Array:
 	var seat := CarMotor.seat_from(best.cs, st.pos, free)
 	if seat < 0:
 		return []
+	if CarDB.is_craft(best.model):
+		return ["use", "%s the %s, a %s" % [ABOARD.get(best.model, "drive") if seat == 0 else "get on", CarDB.NAMES[best.model], CarDB.ABOUT[best.model]]]
 	if seat != 0:
 		return ["use", "%s of the %s" % [SEATS[seat], CarDB.NAMES[best.model]]]
 	return ["use", "%s the %s" % ["take" if best.last.flags & Protocol.V_DRIVEN else "drive", CarDB.NAMES[best.model]]]
 
 
+## What one does with a boat, if that is not to drive it.
+const ABOARD := {CarDB.SPRAT: "ride", CarDB.HALYARD: "sail"}
 ## What gets one into each of them.
 const SEATS: Array[String] = ["", "ride in the front", "ride in the back", "ride in the back"]
 

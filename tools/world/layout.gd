@@ -5,6 +5,7 @@ extends RefCounted
 
 const Land := preload("res://tools/world/land.gd")
 const Net := preload("res://tools/world/net.gd")
+const Quays := preload("res://tools/world/quays.gd")
 
 enum { WILD, DOWNTOWN, MIDTOWN, OLDTOWN, STEEP, SUBURB, VILLAS, INDUSTRY, BEACH, TOWN, FARM, TRAILERS, CABINS, PARK }
 enum { GRID, LOOPS, CONTOUR, SPRAWL, NOTHING }
@@ -100,6 +101,7 @@ const ROUTES: Array[Array] = [
 
 var land: Land
 var net: Net
+var quays := Quays.new()
 var ring := PackedVector2Array()
 var ring_at := PackedFloat64Array() ## metres along it
 var ring_long := 0.0
@@ -145,6 +147,8 @@ func _init(p_land: Land, p_seed: int) -> void:
 	net.tidy(42.0)
 	net.finish_ends()
 	net.mend()
+	net.one_kind()
+	_keep_dry()
 	net.one_kind()
 	_say("done")
 
@@ -936,6 +940,55 @@ func _side_street(d: int, p: Vector2, n: Vector2, cls: int, goes_through: bool) 
 		if absf(land.slope(q.x, q.y, 14.0).dot(n)) > 0.24:
 			break
 	net.lay(path, cls, 62.0 if not goes_through else 85.0, 36.0, -1, d)
+
+
+## Whether a street may end there: not in the surf, and not right at a wall by the water.
+func _dry(p: Vector2) -> bool:
+	var q := quays.at(p)
+	if q != Vector3.INF and q.x < 130.0:
+		return q.x > Quays.BEHIND
+	return land.inland(p.x, p.y) > 30.0
+
+
+## Streets were laid until they met the water. One that ends there is taken back until there
+## is room between it and the shore, and for a dock at its end.
+func _keep_dry() -> void:
+	var back := 0
+	var cut := 0
+	for n in net.nodes.size():
+		if net.at_node[n].size() != 1 or _dry(net.nodes[n]):
+			continue
+		var e := net.edges[net.at_node[n][0]]
+		if e.gone or e.free or e.cls not in [Net.STREET, Net.LANE, Net.RURAL]:
+			continue
+		var pts := e.pts.duplicate()
+		if e.a == n:
+			pts.reverse()
+		var last := pts[-1]
+		while pts.size() > 1 and not _dry(pts[-1]):
+			last = pts[-1]
+			pts.resize(pts.size() - 1)
+		var lo := 0.0 # as near as it may be
+		var hi := 1.0
+		for k in 6:
+			var t := (lo + hi) * 0.5
+			if _dry(pts[-1].lerp(last, t)):
+				lo = t
+			else:
+				hi = t
+		pts.append(pts[-1].lerp(last, lo))
+		if pts.size() < 2 or Net._long(pts) < 40.0:
+			net.remove(e)
+			cut += 1
+			continue
+		if pts.size() > 2 and pts[-1].distance_to(pts[-2]) < 4.0:
+			pts.remove_at(pts.size() - 2)
+		net.nodes[n] = pts[-1]
+		if e.a == n:
+			pts.reverse()
+		e.pts = pts
+		back += 1
+	print("  %d streets end short of the water now, %d were nothing but that" % [back, cut])
 
 
 ## Out over the water, for ships, and one for fun.

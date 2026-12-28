@@ -129,6 +129,15 @@ func trail(at: Vector3, vel: Vector3) -> void:
 	puff(at, 0.16, Color(0.8, 0.8, 0.79, 0.6), 1.1, 0.6, vel * -0.02 + Vector3(randfn(0, 0.2), 0.25, randfn(0, 0.2)))
 
 
+## Water that something has fallen into.
+func splash(at: Vector3, how: float, large: bool) -> void:
+	var size := clampf(how / 9.0, 0.35, 1.4) * (2.0 if large else 1.0)
+	for k in 14 if large else 8:
+		var way := Vector2.from_angle(randf() * TAU) * randf_range(0.3, 1.0)
+		_put(_ball, Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * randf_range(0.12, 0.3) * size), at + Vector3(way.x, 0.1, way.y) * 0.4 * size), Color(0.88, 0.94, 0.95, 0.6),
+				randf_range(0.5, 0.9), 0.35 * size, Vector3(way.x * 1.6 * size, randf_range(2.0, 4.6) * sqrt(size), way.y * 1.6 * size), 9.0)
+
+
 ## A window that bursts: `p` are its four corners.
 func glass(p: PackedVector3Array, vel := Vector3.ZERO) -> void:
 	var out := (p[1] - p[0]).cross(p[3] - p[0]).normalized()

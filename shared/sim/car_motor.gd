@@ -48,13 +48,15 @@ const HOLDS: Array[float] = [1.0, 1.0, 1.0, 0.82, 0.6, 0.74, 0.86]
 
 static var _edges: Array[PackedVector3Array] = [] ## of each model: the corners of its body, from its middle of weight
 static var _ease := PackedVector3Array() ## and how easily it turns about its own three axes
+static var _rings: Array[PackedVector3Array] = [] ## the circles that stand for its body where it meets others: how far ahead, how far to the right, how wide
 
 
 ## Once, before anything drives.
 static func _measure() -> void:
 	var ease := PackedVector3Array()
 	var edges: Array[PackedVector3Array] = []
-	for m in CarDB.COUNT:
+	var all: Array[PackedVector3Array] = []
+	for m in CarDB.ALL:
 		var l := CarDB.HALF_LONG[m] * 2.0
 		var w := CarDB.HALF_WIDE[m] * 2.0
 		var h := CarDB.HIGH[m]
@@ -67,8 +69,40 @@ static func _measure() -> void:
 				e.append(Vector3(s * w * 0.5, 0.24, f * l * 0.48) - from)
 				e.append(Vector3(s * w * (0.49 if box else 0.4), h, l * (f * 0.42 if box else 0.06 + f * 0.2)) - from)
 		edges.append(e)
+		all.append(_circles(m))
 	_edges = edges
+	_rings = all
 	_ease = ease
+
+
+## A car is three circles in a row, a boat as many as it takes, smaller towards the bow.
+static func _circles(m: int) -> PackedVector3Array:
+	var l := CarDB.HALF_LONG[m]
+	var w := CarDB.HALF_WIDE[m]
+	if not CarDB.is_craft(m):
+		return [Vector3(l - w, 0, w), Vector3(0, 0, w), Vector3(w - l, 0, w)]
+	var row := PackedVector3Array()
+	var at := w - l
+	while true:
+		var r := CraftDB.wide_at(m, at)
+		if at + r >= l:
+			row.append(Vector3(l - r, 0, r))
+			return row
+		row.append(Vector3(at, 0, r))
+		at += r * 0.9
+	return row
+
+
+static func rings(m: int) -> PackedVector3Array:
+	if _ease.is_empty():
+		_measure()
+	return _rings[m]
+
+
+static func ease_of(m: int) -> Vector3:
+	if _ease.is_empty():
+		_measure()
+	return _ease[m]
 
 
 ## The furthest the front wheels turn at a speed, in radians. More would only make
@@ -82,6 +116,9 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 	if _ease.is_empty():
 		_measure()
 	var m := c.model
+	if CarDB.is_craft(m):
+		BoatMotor.step(c, cmd, plan, dt)
+		return
 	var b := Basis(c.rot)
 	var up := b.y
 	var right := b.x
@@ -339,7 +376,7 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 			if into <= 0.0:
 				continue
 			var a := r.cross(flat)
-			var j := into * (1.15 if into > 2.0 else 1.0) / (1.0 + _give(a, right, up, fwd, ease))
+			var j := into * (1.15 if into > 2.0 else 1.0) / (1.0 + give(a, right, up, fwd, ease))
 			if into > 5.0:
 				c.bump = maxf(c.bump, j * 0.8)
 			var along_it := v + flat * into
@@ -347,7 +384,7 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 			var hit := flat * j
 			if drag > 0.001:
 				along_it /= drag
-				hit -= along_it * minf(SKID * j, drag / (1.0 + _give(r.cross(along_it), right, up, fwd, ease)))
+				hit -= along_it * minf(SKID * j, drag / (1.0 + give(r.cross(along_it), right, up, fwd, ease)))
 			vel += hit
 			a = r.cross(hit)
 			turn += right * a.dot(right) * ease.x + up * a.dot(up) * ease.y + fwd * a.dot(fwd) * ease.z
@@ -422,7 +459,7 @@ static func _tilt(has: float, want: float, most: float) -> float:
 
 
 ## How much a push at the end of an arm turns a body rather than moving it.
-static func _give(a: Vector3, right: Vector3, up: Vector3, fwd: Vector3, ease: Vector3) -> float:
+static func give(a: Vector3, right: Vector3, up: Vector3, fwd: Vector3, ease: Vector3) -> float:
 	var x := a.dot(right)
 	var y := a.dot(up)
 	var z := a.dot(fwd)
@@ -472,6 +509,8 @@ static func wheels(plan: Island, pos: Vector3, b: Basis, model: int) -> Vector4:
 
 ## Where a car's middle is on the ground, however it lies.
 static func foot(c: CarState) -> Vector3:
+	if CarDB.is_craft(c.model):
+		return c.pos
 	var up := c.rot * Vector3.UP
 	if up.y > 0.9:
 		return c.pos
@@ -482,6 +521,8 @@ static func foot(c: CarState) -> Vector3:
 
 ## And how far that is from its sides: on its side it is as wide as it was high.
 static func half_wide(c: CarState) -> float:
+	if CarDB.is_craft(c.model):
+		return CarDB.HALF_WIDE[c.model]
 	var up := c.rot * Vector3.UP
 	if up.y > 0.9:
 		return CarDB.HALF_WIDE[c.model]
@@ -489,8 +530,14 @@ static func half_wide(c: CarState) -> float:
 
 
 ## The seat behind the door somebody at `at` stands next to, out of those that are free, a
-## bit each; or -1. Ahead of the car or behind it, it is the wheel they are after.
+## bit each; or -1. Ahead of the car or behind it, it is the wheel they are after. In
+## anything else one can walk to every seat, so it is always the first that is free.
 static func seat_from(c: CarState, at: Vector3, free: int) -> int:
+	if CarDB.is_craft(c.model):
+		for k in CarDB.SEATS[c.model]:
+			if free & (1 << k):
+				return k
+		return -1
 	var here := Basis(Vector3.UP, -c.yaw) * (at - foot(c))
 	if free & 1 and absf(here.z) > CarDB.HALF_LONG[c.model] - 0.1 and absf(here.x) < CarDB.HALF_WIDE[c.model] + 0.2:
 		return 0
@@ -515,6 +562,11 @@ const TOPPLE := 5.0 ## and from here on they do not land on them again
 
 static func keep_out(st: ActorState, c: CarState) -> void:
 	var d := st.pos - c.pos
+	if CarDB.is_craft(c.model):
+		var far := CarDB.HALF_LONG[c.model] + 1.0
+		if d.y < CarDB.HIGH[c.model] * 0.8 and d.y > -1.8 and d.x * d.x + d.z * d.z < far * far:
+			_out_of_hull(st, c)
+		return
 	if d.x * d.x + d.z * d.z > 36.0:
 		return
 	d = st.pos - foot(c)
@@ -534,6 +586,26 @@ static func keep_out(st: ActorState, c: CarState) -> void:
 	else:
 		n = Vector3(-fwd.z, 0.0, fwd.x) * (1.0 if b >= 0.0 else -1.0)
 		st.pos += n * over_b
+	_shove(st, c, n)
+
+
+static func _out_of_hull(st: ActorState, c: CarState) -> void:
+	var fwd := c.forward()
+	var deepest := 0.0
+	var way := Vector3.ZERO
+	for ring in rings(c.model):
+		var d := Vector3(st.pos.x - c.pos.x - fwd.x * ring.x + fwd.z * ring.y, 0.0, st.pos.z - c.pos.z - fwd.z * ring.x - fwd.x * ring.y)
+		var far := d.length()
+		var over := ring.z + FootMotor.RADIUS - far
+		if over > deepest:
+			deepest = over
+			way = d / far if far > 0.01 else Vector3(-fwd.z, 0.0, fwd.x)
+	if deepest > 0.0:
+		st.pos += way * deepest
+		_shove(st, c, way)
+
+
+static func _shove(st: ActorState, c: CarState, n: Vector3) -> void:
 	var comes := c.vel.x * n.x + c.vel.z * n.z
 	if comes <= 0.0:
 		return
@@ -558,12 +630,33 @@ static func fall_over(st: ActorState) -> void:
 	st.wind = 0.0
 
 
+## Close enough to be in each other's way.
+static func near(c: CarState, at: Vector3) -> bool:
+	var far := maxf(CarDB.HALF_LONG[c.model] + 1.5, 6.0)
+	return c.pos.distance_squared_to(at) < far * far
+
+
+static func may_touch(a: CarState, b: CarState) -> bool:
+	var far := maxf(CarDB.HALF_LONG[a.model] + CarDB.HALF_LONG[b.model], 6.5) + 0.5
+	return a.pos.distance_squared_to(b.pos) < far * far
+
+
+## About where the chest is of whoever sits there, or stands.
+static func chest(c: CarState, seat: int) -> Vector3:
+	return c.pos + c.rot * (CraftDB.seat(c.model, seat) + Vector3(0, 0.45 if CraftDB.pose(c.model, seat) != CraftDB.STANDS else 1.3, 0))
+
+
 ## How far somebody is from a car, measured to the line down its middle. Closer than
 ## GET_IN they can get in, which both the hint on the screen and the server go by.
 const GET_IN := 2.6
 
 static func off_from(c: CarState, at: Vector3) -> float:
 	var fwd := c.forward()
+	if CarDB.is_craft(c.model): # from its side, and one can climb down into it, or out of the water
+		at -= c.pos
+		var a := at.dot(fwd)
+		var b := absf(at.x * fwd.z - at.z * fwd.x) - CraftDB.wide_at(c.model, a)
+		return Vector3(maxf(absf(a) - CarDB.HALF_LONG[c.model], 0.0), maxf(absf(at.y) - 1.2, 0.0) * 0.7, maxf(b, 0.0)).length() + GET_IN - CraftDB.CLIMB
 	var half := CarDB.HALF_LONG[c.model] - 0.5
 	at -= foot(c)
 	return (at - fwd * clampf(at.dot(fwd), -half, half)).length()
@@ -575,8 +668,6 @@ static func off_from(c: CarState, at: Vector3) -> float:
 static func collide(a: CarState, b: CarState, fixed := false) -> float:
 	if _ease.is_empty():
 		_measure()
-	var ra := CarDB.HALF_WIDE[a.model]
-	var rb := CarDB.HALF_WIDE[b.model]
 	var la := CarDB.HALF_LONG[a.model]
 	var lb := CarDB.HALF_LONG[b.model]
 	var gap := b.pos - a.pos
@@ -591,17 +682,19 @@ static func collide(a: CarState, b: CarState, fixed := false) -> float:
 	var deep := 0.0
 	var n := Vector3.ZERO
 	var at := Vector3.ZERO
-	for i: float in [1.0, 0.0, -1.0]:
-		var pa := pos_a + fa * (la - ra) * i
-		for k: float in [1.0, 0.0, -1.0]:
-			var d := pos_b + fb * (lb - rb) * k - pa
+	var side_a := Vector3(-fa.z, 0.0, fa.x)
+	var side_b := Vector3(-fb.z, 0.0, fb.x)
+	for i in _rings[a.model]:
+		var pa := pos_a + fa * i.x + side_a * i.y
+		for k in _rings[b.model]:
+			var d := pos_b + fb * k.x + side_b * k.y - pa
 			d.y = 0.0
 			var len := d.length()
-			var over := ra + rb - len
+			var over := i.z + k.z - len
 			if over > deep and len > 0.001:
 				deep = over
 				n = d / len
-				at = pa + n * ra
+				at = pa + n * i.z
 	if deep <= 0.0:
 		return 0.0
 	var ma := 1.0 / CarDB.MASS[a.model]
@@ -615,13 +708,18 @@ static func collide(a: CarState, b: CarState, fixed := false) -> float:
 	var bb := Basis(b.rot)
 	var arm_a := at - (a.pos + ba.y * CarDB.CENTRE[a.model] - ba.z * CarDB.AHEAD[a.model])
 	var arm_b := at - (b.pos + bb.y * CarDB.CENTRE[b.model] - bb.z * CarDB.AHEAD[b.model])
+	# The water keeps a boat from being tipped over.
+	if CarDB.is_craft(a.model):
+		arm_a.y *= 0.15
+	if CarDB.is_craft(b.model):
+		arm_b.y *= 0.15
 	var v := a.vel + a.turn.cross(arm_a) - b.vel - b.turn.cross(arm_b)
 	var into := v.dot(n)
 	if into <= 0.0:
 		return 0.0
 	var ea := _ease[a.model]
 	var eb := _ease[b.model]
-	var j := into * (1.0 + BOUNCE) / (ma * (1.0 + _give(arm_a.cross(n), ba.x, ba.y, ba.z, ea)) + mb * (1.0 + _give(arm_b.cross(n), bb.x, bb.y, bb.z, eb)))
+	var j := into * (1.0 + BOUNCE) / (ma * (1.0 + give(arm_a.cross(n), ba.x, ba.y, ba.z, ea)) + mb * (1.0 + give(arm_b.cross(n), bb.x, bb.y, bb.z, eb)))
 	var hit := n * j
 	var past := v - n * into
 	past.y = 0.0

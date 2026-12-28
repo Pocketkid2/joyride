@@ -21,6 +21,7 @@ static func material(shader: String) -> ShaderMaterial:
 ## So that the last picture is gone before the engine is.
 static func forget() -> void:
 	CarKit.forget()
+	CraftKit.forget()
 	BodyKit.forget()
 	GunKit.forget()
 	Flights.forget()

@@ -42,7 +42,13 @@ func _ready() -> void:
 	for m in CarDB.COUNT:
 		meshes.append(CarKit.near(m))
 		meshes.append(CarKit.far(m))
-	for shader: String in ["fx", "water", "ground", "land", "building", "car_many", "signal", "halo", "pool"]:
+	for m in range(CraftDB.FIRST, CarDB.ALL):
+		meshes.append(CraftKit.near(m))
+		meshes.append(CraftKit.far(m))
+		if CraftKit.has_sails(m):
+			meshes.append(CraftKit.near(m, true))
+			meshes.append(CraftKit.far(m, true))
+	for shader: String in ["fx", "water", "ground", "land", "building", "car_many", "signal", "halo", "pool", "wake"]:
 		var box := BoxMesh.new()
 		box.material = Looks.material(shader)
 		meshes.append(box)
