@@ -21,6 +21,9 @@ const PULLS: Array[float] = [3.6, 3.8, 3.8, 3.2, 3.6, 3.3, 2.4, 0, 0, 0] ## time
 const NIMBLE: Array[float] = [3.0, 3.4, 3.0, 2.3, 2.6, 2.4, 1.4, 2.6, 2.4, 1.8] ## how soon it follows the stick, per second
 const OPENS: Array[float] = [0.5, 0.55, 0.5, 0.4, 0.35, 0.45, 0.3, 0, 0, 0] ## share of all its power more or less in a second
 const CLIMBS: Array[float] = [0, 0, 0, 0, 0, 0, 0, 7.5, 8.5, 8.0] ## m/s up a helicopter goes at the most
+## Metres above the sea at which it cannot climb any more, for the air gets thinner and
+## thinner: 14,000 feet for a small one, and 49,000 for a jet.
+const CEILING: Array[float] = [4270.0, 5800.0, 4600.0, 10670.0, 14900.0, 5490.0, 12500.0, 4270.0, 5000.0, 5500.0]
 
 # --- what it stands on
 const FEET: Array[Array] = [

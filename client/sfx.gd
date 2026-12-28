@@ -233,7 +233,7 @@ static func step_kind(ground: int) -> String:
 
 func step(where: Vector3, ground: int, fast: bool) -> void:
 	var kind := step_kind(ground)
-	at(_another(_steps[kind]), where, (-19.0 if kind == "step_grass" else -17.0) + (3.0 if fast else 0.0))
+	at(_another(_steps[kind]), where, (-28.0 if kind == "step_grass" else -20.0) + (3.0 if fast else 0.0))
 
 
 ## The faster the impact, the heavier the crash.

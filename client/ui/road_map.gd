@@ -15,11 +15,13 @@ const MAIN := {Island.RURAL: 15.0, Island.AVENUE: 13.0, Island.HIGHWAY: 25.0}
 
 static var _shapes := {} ## square -> ArrayMesh, in metres
 static var _main: ArrayMesh
+static var _freeways: ArrayMesh
 
 
 static func forget() -> void:
 	_shapes.clear()
 	_main = null
+	_freeways = null
 
 
 ## All of it, made the first time somebody asks.
@@ -39,6 +41,13 @@ static func main() -> ArrayMesh:
 			a[1].append_array(b[1])
 			return a))
 	return _main
+
+
+## What a pilot can make out of them.
+static func freeways() -> ArrayMesh:
+	if _freeways == null:
+		_freeways = _mesh(_trace([Island.HIGHWAY], {Island.HIGHWAY: 34.0}, 1e6, 5.0).values()[0])
+	return _freeways
 
 
 static func _mesh(from: Array) -> ArrayMesh:

@@ -26,7 +26,6 @@ const BACK := 0.36
 const OVER := 0.6
 const STOPS := 4.6 ## m/s² of the brakes
 const BACK_UP := 3.5 ## m/s backwards on the ground
-const CEILING := 760.0 ## metres above the sea, from where on it goes up no further
 const EDGE := 6200.0 ## metres from the middle of the island, from where on it is turned round
 const BOUNCE := 0.15
 const TORN := 0.006 ## what slows a wreck in the air: nothing carries that any more
@@ -35,11 +34,13 @@ const SKID := 0.45
 static var _hull: Array[PackedVector3Array] = [] ## of each: what touches the ground first if it does not stand on its feet
 static var _bars: Array[PackedVector4Array] = [] ## and the round pieces that stand for it against walls: x, y, z and how wide
 static var _share: Array[PackedFloat32Array] = [] ## how much of its weight is on each foot
+static var _thins: PackedFloat64Array = [] ## how much of its power a plane loses with every metre it climbs
 
 
 static func _measure() -> void:
 	for i in CarDB.ALL - AirDB.FIRST:
 		var m := AirDB.FIRST + i
+		_thins.append((1.0 - _barely(i)) / AirDB.CEILING[i] if i < AirDB.PLANES else 0.0)
 		var l := CarDB.HALF_LONG[m]
 		var w := CarDB.HALF_WIDE[m]
 		var cg := -CarDB.AHEAD[m]
@@ -83,6 +84,22 @@ static func _measure() -> void:
 					bars.append(Vector4(s * 1.4, 0.0, q, 0.36))
 		_hull.append(points)
 		_bars.append(bars)
+
+
+## What share of its power just about keeps a plane up, at the speed that takes the least.
+static func _barely(i: int) -> float:
+	var stall := AirDB.STALL[i]
+	var top := CarDB.TOP[AirDB.FIRST + i]
+	var fade := AirDB.FADE[i]
+	var least := 1.0
+	var v := stall * 1.1
+	while v < top:
+		var k := v * v / (stall * stall)
+		var pulls := AirDB.PUSH[i] * (1.0 - fade * v / top) - (AirDB.PUSH[i] * (1.0 - fade) - G * INDUCED * stall * stall / (top * top)) * v * v / (top * top)
+		if pulls > 0.0:
+			least = minf(least, G * INDUCED / k / pulls)
+		v += 1.0
+	return least
 
 
 static func hull(m: int) -> PackedVector3Array:
@@ -148,8 +165,6 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 
 	# --- what the air does
 	var push := Vector3(0, -G, 0)
-	if com.y > CEILING:
-		push.y -= minf((com.y - CEILING) * 0.15, 6.0) * clampf(vel.y + 1.0, 0.0, 1.0)
 	var out := maxf(absf(com.x), absf(com.z)) - EDGE
 	if out > 0.0: # nothing but ocean out there
 		var home := Vector3(-com.x, 0.0, -com.z).normalized()
@@ -172,7 +187,10 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 		var stall := AirDB.STALL[i]
 		var k := speed * speed / (stall * stall)
 		var fade := AirDB.FADE[i]
-		var thrust := AirDB.PUSH[i] * c.power * (1.0 - fade * minf(speed / top, 1.5))
+		# The higher up, the thinner the air: engines have less of it to push, and it slows less.
+		# At its ceiling there is just enough of it left to stay up there.
+		var air_here := clampf(1.0 - com.y * _thins[i], 0.0, 1.0)
+		var thrust := AirDB.PUSH[i] * c.power * (1.0 - fade * minf(speed / top, 1.5)) * air_here
 		push += fwd * thrust
 		if speed > 1.0:
 			var going := vel / speed
@@ -190,7 +208,7 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 			var cushion := clampf(1.0 - (com.y - high - under) / (AirDB.WINGS[i][1] * 1.2), 0.0, 1.0) if not was_down else 0.0
 			var lift := minf(G * k * part * (1.0 + 0.12 * cushion), G * (AirDB.PULLS[i] + 0.4))
 			var carries := lift / G
-			var slow := (AirDB.PUSH[i] * (1.0 - fade) - G * INDUCED * stall * stall / (top * top)) / (top * top) * speed * speed
+			var slow := (AirDB.PUSH[i] * (1.0 - fade) - G * INDUCED * stall * stall / (top * top)) / (top * top) * speed * speed * air_here
 			if (hand or gas < 0.0 and c.power <= 0.0) and not was_down:
 				slow = slow * 2.2 + 0.7
 			if c.power < 0.2 and not was_down: # it lets its flaps down
@@ -278,7 +296,7 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 			lift = clampf(-vel.y * 0.55, 0.0, G * 0.95) * clampf(c.power * 1.6, 0.0, 1.0)
 		elif not was_down or gas > 0.05:
 			var to := gas * AirDB.CLIMBS[i] * (1.0 if gas > 0.0 else 0.95)
-			to = minf(to, (CEILING + 20.0 - com.y) * 0.3)
+			to = minf(to, AirDB.CLIMBS[i] * (1.0 - com.y / AirDB.CEILING[i]) * 1.25)
 			to = maxf(to, -1.2 - maxf(com.y - high - under, 0.0) * 0.55) # and it sets itself down softly
 			lift = (G + clampf((to - vel.y) * 1.7, -5.0, 5.0)) / maxf(up.y, 0.5) * turns
 			lift = clampf(lift, 0.0, G * 1.6)

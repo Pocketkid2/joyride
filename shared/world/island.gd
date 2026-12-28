@@ -126,6 +126,7 @@ var bays := PackedVector3Array() ## where cars park beside no street: x, z, whic
 var paint := PackedFloat32Array() ## lines on airfields, six numbers each: colour, from x, z, to x, z, how wide
 var lights := PackedFloat32Array() ## and lights there, three each: kind, x, z
 var runways: Array = [] ## [name of the airfield, x, z, half of it east to west, half of it north to south, whether it is paved]
+var sea := PackedInt32Array() ## the water that boats get to, as squares, see SeaWay
 var names: Array = [] ## [name, x, z, how far it reaches, whether it is a town]
 
 # Worked out from the above. The pieces of the roads, for looking them up:

@@ -38,8 +38,7 @@ These are from freesound.org, under [CC0 1.0](https://creativecommons.org/public
 | `crash_1.wav` | A Peugeot 406 driven into a Ford Ka | [PauliusI](https://freesound.org/people/PauliusI/sounds/346299/) |
 | `crash_2.wav` | Car crash | [squareal](https://freesound.org/people/squareal/sounds/237375/) |
 | `crash_3.wav` | Car crash with breaking glass | [magnuswaker](https://freesound.org/people/magnuswaker/sounds/592388/) |
-| `step_concrete_1.wav` to `_6` | Steps on concrete and asphalt | [audioninja001](https://freesound.org/people/audioninja001/sounds/455056/) |
-| `step_asphalt_1.wav` to `_6` | Shoes on a hard road | [kyles](https://freesound.org/people/kyles/sounds/637556/) |
+| `step_concrete_1.wav` to `_6`, `step_asphalt_1.wav` to `_6` | Steps on asphalt, outdoors. Everything above 1.4 to 1.8 kHz was taken out, and the wind below 150 Hz | [Ryding](https://freesound.org/people/Ryding/sounds/94343/) |
 | `step_grass_1.wav` to `_6` | Running on wet grass | [saangosu](https://freesound.org/people/saangosu/sounds/781080/) |
 
 Guns, blasts and what hands do to a gun are from Open Fire, another game by the same

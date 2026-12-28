@@ -19,12 +19,14 @@ var _hit := 0.0
 var _hit_over := false
 var _hurts: Array = [] ## [from where, seconds left]
 var _red := 0.0
+var _over_for := 0.0 ## seconds that one has been dead
 var _had := -1 ## the cash of a moment ago
 var _change := 0 ## what came or went, shown beside it for a while
 var _change_left := 0.0
 var _slot := 0 ## what is in hand, and for how long that is still news
 var _drawn := 0.0
 var _font: Font
+var _heavy: FontVariation ## for the one word that says it all
 var _curtain: Curtain ## until the server has answered
 
 
@@ -40,6 +42,10 @@ func _ready() -> void:
 	_curtain.below = "%s to go back" % ("B" if Pad.active else "Esc")
 	add_child(_curtain)
 	_font = ThemeDB.fallback_font
+	_heavy = FontVariation.new()
+	_heavy.base_font = _font
+	_heavy.variation_embolden = 1.1
+	_heavy.spacing_glyph = 6
 
 
 func start() -> void:
@@ -317,6 +323,7 @@ func hurt(from: Vector3, harm: int) -> void:
 func _process(delta: float) -> void:
 	_hit = maxf(_hit - delta, 0.0)
 	_red = maxf(_red - delta * 0.7, 0.0)
+	_over_for = _over_for + delta if client != null and client.in_game and not client.state.alive else 0.0
 	_change_left = maxf(_change_left - delta, 0.0)
 	if client != null and client.in_game:
 		_drawn = maxf(_drawn - delta, 0.0) if client.state.slot == _slot else 2.5
@@ -429,9 +436,32 @@ func _draw_face() -> void:
 		else:
 			_draw_hint(Vector2(mid.x, size.y - 110), Pad.key(hint[0]), hint[1])
 	if not st.alive:
-		_text(Vector2(0, mid.y - 20), "Somebody fetches you from the hospital …", 28, UiKit.PAPER, HORIZONTAL_ALIGNMENT_CENTER, size.x)
+		_draw_wasted(size, mid)
 	if (Input.is_physical_key_pressed(KEY_Z) or Pad.down(JOY_BUTTON_DPAD_UP)) and not client.typing and not client.paused:
 		_draw_board(mid)
+
+
+## The picture goes dark, and across it stands what has become of one.
+func _draw_wasted(size: Vector2, mid: Vector2) -> void:
+	var dark := smoothstep(0.15, 1.1, _over_for)
+	_face.draw_rect(Rect2(Vector2.ZERO, size), Color(0.03, 0.02, 0.02, 0.5 * dark))
+	var on := smoothstep(0.55, 0.85, _over_for)
+	if on <= 0.0:
+		return
+	var tall := size.y * 0.15
+	var from := mid.y - tall * 0.5
+	for k in 2: # a band that fades out to the sides
+		var x0 := mid.x if k == 0 else 0.0
+		var a := Color(0, 0, 0, 0.62 * on)
+		var b := Color(0, 0, 0, 0.0)
+		_face.draw_polygon(PackedVector2Array([Vector2(x0, from), Vector2(x0 + mid.x, from), Vector2(x0 + mid.x, from + tall), Vector2(x0, from + tall)]), PackedColorArray([a, b, b, a] if k == 0 else [b, a, a, b]))
+	var big := roundi(size.y * 0.098)
+	var grows := lerpf(1.35, 1.0, on) + 0.012 * minf(_over_for, 6.0)
+	_face.draw_set_transform(mid, 0.0, Vector2.ONE * grows)
+	var at := Vector2(-size.x * 0.5, big * 0.355)
+	_face.draw_string_outline(_heavy, at, "WASTED", HORIZONTAL_ALIGNMENT_CENTER, size.x, big, roundi(big * 0.16), Color(0.06, 0.0, 0.0, 0.85 * on))
+	_face.draw_string(_heavy, at, "WASTED", HORIZONTAL_ALIGNMENT_CENTER, size.x, big, Color(0.80, 0.13, 0.11, on))
+	_face.draw_set_transform(Vector2.ZERO)
 
 
 const FEET := 3.28084 ## in a metre
@@ -477,8 +507,8 @@ func _draw_flight(size: Vector2) -> void:
 		says = "Too slow! Nose down and more power"
 	elif maxf(absf(c.pos.x), absf(c.pos.z)) > AirMotor.EDGE:
 		says = "Nothing but ocean out here. Turning back"
-	elif c.pos.y > AirMotor.CEILING - 15.0:
-		says = "It goes no higher than this"
+	elif c.pos.y > AirDB.CEILING[m - AirDB.FIRST] * 0.96:
+		says = "The air is too thin to climb any higher"
 	elif not AirDB.wings(m) and c.grounded and c.power < 0.9:
 		says = "The rotor is getting up to speed"
 	if says != "":
@@ -562,9 +592,89 @@ func _draw_scope(size: Vector2, mid: Vector2) -> void:
 		_face.draw_line(mid + d * r * 0.42, mid + d * r, black, 4.0)
 
 
+## In a plane: which way the goal lies, how far off it is and how long one takes. Without a
+## goal it is the nearest airfield.
+func _draw_course(size: Vector2) -> void:
+	var g := client.guide
+	var at := Vector2(client.state.pos.x, client.state.pos.z)
+	var c := client.car
+	var to := Vector2.INF
+	var col := UiKit.MUTED
+	var what := ""
+	if g.marked:
+		to = Vector2(g.mark.x, g.mark.z)
+		col = MapView.MARK.lightened(0.3)
+	elif client.has_job:
+		to = Vector2(client.job_goal.x, client.job_goal.z)
+		col = MapView.JOB
+	elif c != null and not c.grounded:
+		for r: Array in client.plan.runways:
+			var field := Vector2(r[1], r[2])
+			if at.distance_to(field) < at.distance_to(to):
+				to = field
+				what = r[0]
+	if to == Vector2.INF:
+		return
+	var box := Rect2(size.x - 250, size.y - 324, 230, 40)
+	_panel(box)
+	var way := to - at
+	var yaw := c.yaw if c != null else client.state.yaw
+	_arrow(box.position + Vector2(26, 26), Vector2(0, -1).angle_to(way) + yaw, col)
+	var says := "%d°" % Guide.degrees(way)
+	if what != "":
+		_text(box.position + Vector2(50, 26), what, 15, UiKit.PAPER)
+		says = miles(way.length())
+	else:
+		_text(box.position + Vector2(50, 26), miles(way.length()), 18, UiKit.PAPER)
+		says += _takes(way.length())
+	_text(box.position + Vector2(50, 26), says, 14, UiKit.MUTED, HORIZONTAL_ALIGNMENT_RIGHT, 168)
+
+
+## On a boat: which way to steer for the next corner of the way over water, how long all of
+## it is, and how deep the water is here.
+func _draw_waters(size: Vector2) -> void:
+	var g := client.guide
+	var marks := g.marked and g.to_mark.line.size() > 1
+	var way := g.to_mark if marks else g.to_job
+	var box := Rect2(size.x - 250, size.y - 296, 230, 40)
+	_panel(box)
+	var at := client.car.pos
+	var deep := maxf(Island.WATER_Y - client.plan.look(at.x, at.z, 1e9, true).x, 0.0) * FEET
+	var says := "%d ft deep" % int(deep)
+	if way.line.size() > 1:
+		_arrow(box.position + Vector2(26, 26), Vector2(0, -1).angle_to(way.line[1] - way.line[0]) + client.car.yaw, MapView.MARK.lightened(0.3) if marks else MapView.JOB)
+		_text(box.position + Vector2(50, 26), miles(way.length()), 18, UiKit.PAPER)
+		says = _takes(way.length()).trim_prefix("  ")
+	else:
+		_text(box.position + Vector2(18, 26), "Water", 15, UiKit.MUTED)
+	_text(box.position + Vector2(50, 26), says, 14, UiKit.PAPER if way.line.size() < 2 else UiKit.MUTED, HORIZONTAL_ALIGNMENT_RIGHT, 168)
+
+
+## How long one takes for so many metres, if one is under way.
+func _takes(off: float) -> String:
+	var speed := Vector2(client.car.vel.x, client.car.vel.z).length() if client.car != null else 0.0
+	if speed < 4.0:
+		return ""
+	var s := off / speed
+	return "  %d s" % int(s) if s < 60.0 else "  %d min" % roundi(s / 60.0)
+
+
+func _arrow(mid: Vector2, round_by: float, col: Color) -> void:
+	var to := Vector2(0, -1).rotated(round_by)
+	mid -= Vector2(0, 6)
+	_face.draw_colored_polygon(PackedVector2Array([mid + to * 14.0, mid - to * 10.0 + to.orthogonal() * 9.0, mid - to * 5.0, mid - to * 10.0 - to.orthogonal() * 9.0]), col)
+
+
 ## The next bend of the way one is shown, over the small map.
 func _draw_bend(size: Vector2) -> void:
 	var g := client.guide
+	if g.how == Guide.AIR:
+		_draw_course(size)
+		return
+	if g.how == Guide.SEA:
+		if client.car != null:
+			_draw_waters(size)
+		return
 	var marks := g.marked and g.to_mark.line.size() > 1
 	var way := g.to_mark if marks else g.to_job
 	if way.line.size() < 2:

@@ -63,7 +63,11 @@ func _init(p_isl: Island) -> void:
 		var s := 0.0
 		for p in range(isl.edge_first[e], isl.edge_first[e + 1]):
 			if p > isl.edge_first[e]:
-				s += Vector2(isl.pt_x[p] - isl.pt_x[p - 1], isl.pt_z[p] - isl.pt_z[p - 1]).length()
+				var by := Vector2(isl.pt_x[p] - isl.pt_x[p - 1], isl.pt_z[p] - isl.pt_z[p - 1]).length()
+				s += by
+				if isl.edge_cls[e] in [Island.AVENUE, Island.STREET, Island.LANE]:
+					var square := Vector2i(floori(isl.pt_x[p] / TOWN), floori(isl.pt_z[p] / TOWN))
+					_streets_in[square] = _streets_in.get(square, 0.0) + by
 			s_at.append(s)
 		long.append(s)
 		for n: int in [isl.edge_a[e], isl.edge_b[e]]:
@@ -351,18 +355,28 @@ func parking_in(square: Vector2i) -> Array:
 	return out
 
 
-## The lamps of a road, as [place, towards the road as a direction].
+const TOWN := 256.0 ## metres: squares in which the streets are counted
+var _streets_in := {} ## square -> metres of streets and avenues in it
+
+## Whether a freeway leads through a town there, by how many streets are about. Only then it
+## has lamps.
+func in_town(at: Vector3) -> bool:
+	var i := floori(at.x / TOWN - 0.5)
+	var j := floori(at.z / TOWN - 0.5)
+	var u := at.x / TOWN - 0.5 - i
+	var v := at.z / TOWN - 0.5 - j
+	var many := lerpf(lerpf(_streets_in.get(Vector2i(i, j), 0.0), _streets_in.get(Vector2i(i + 1, j), 0.0), u), lerpf(_streets_in.get(Vector2i(i, j + 1), 0.0), _streets_in.get(Vector2i(i + 1, j + 1), 0.0), u), v)
+	return many > 190.0
+
+
+## The lamps of a road, as [place, towards the road as a direction, metres along it, whether
+## on a bridge].
 func lamps_of(e: int) -> Array:
 	var out := []
 	var cls := isl.edge_cls[e]
 	var each := LAMPS[cls]
 	if each == 0.0 or long[e] < 24.0:
 		return out
-	if cls == Island.HIGHWAY:
-		var p := isl.edge_first[e]
-		var u := isl.use_at(isl.pt_x[p], isl.pt_z[p])
-		if u != Island.CITY and u != Island.YARD and u != Island.LAWN and u != Island.COMMON:
-			return out
 	var first := maxf(back_a[e], 0.0) + 7.0
 	var room := long[e] - maxf(back_b[e], 0.0) - 7.0 - first
 	if room < 4.0:
@@ -379,11 +393,18 @@ func lamps_of(e: int) -> Array:
 		var t := (s - s_at[p]) / maxf(d.length(), 0.01)
 		var y := lerpf(isl.pt_y[p], isl.pt_y[p + 1], t)
 		var dir := d.normalized()
+		var deck := isl.pt_deck[p] == 1
+		if cls == Island.HIGHWAY and not in_town(Vector3(a.x + d.x * t, 0, a.y + d.y * t)):
+			continue
 		for side: float in ([1.0, -1.0] if BOTH[cls] else [1.0 if (k + e) % 2 == 0 or cls == Island.HIGHWAY else -1.0]):
 			var right := Vector2(-dir.y, dir.x) * side
+			if deck and Island.ROAD_WALK[cls] == 0.0 and cls != Island.PIER: # it stands on the barrier
+				var on_it := a + d * t + right * (Island.ROAD_HALF[cls] + 0.2)
+				out.append([Vector3(on_it.x, y, on_it.y), -right, s, true])
+				continue
 			var q := a + d * t + right * off
 			var g := isl.ground(q.x, q.y, y + 1.0)
 			if (g.y == Island.ROAD and cls != Island.PIER) or absf(g.x - y) > 1.0 or isl.in_something(q.x, q.y, 0.1) and cls != Island.HIGHWAY:
 				continue
-			out.append([Vector3(q.x, g.x, q.y), -right])
+			out.append([Vector3(q.x, g.x, q.y), -right, s, deck])
 	return out

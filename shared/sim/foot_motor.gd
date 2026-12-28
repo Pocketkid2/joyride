@@ -67,7 +67,9 @@ static func step(st: ActorState, cmd: InputCmd, plan: Island, dt: float) -> void
 		st.packed = false
 		st.open = 0.01
 	var rushing := rushes(st)
+	st.tips = Vector2.ZERO
 	if st.open > 0.0:
+		st.tips = Vector2(cmd.move_x, cmd.move_y) / 127.0
 		var to := _glide(st, cmd, dt)
 		flat = Vector3(to.x, 0.0, to.z)
 		vy = to.y
@@ -82,6 +84,8 @@ static func step(st: ActorState, cmd: InputCmd, plan: Island, dt: float) -> void
 				vy *= slow
 			if rushing:
 				flat += wish * DRIFTS * dt
+				var own := wish.rotated(Vector3.UP, -st.yaw)
+				st.tips = Vector2(own.x, -own.z)
 	if rushing or st.open > 0.0:
 		speed = maxf(speed, flat.length())
 
@@ -96,7 +100,8 @@ static func step(st: ActorState, cmd: InputCmd, plan: Island, dt: float) -> void
 	elif aims and not rushing:
 		st.yaw = cmd.yaw
 	elif wish.length_squared() > 0.01:
-		st.yaw = rotate_toward(st.yaw, atan2(-wish.x, -wish.z), (12.0 if not rushing else 2.5) * dt)
+		# On the air one keeps looking ahead, and slides back or to the side.
+		st.yaw = rotate_toward(st.yaw, atan2(-wish.x, -wish.z) if not rushing else cmd.yaw, (12.0 if not rushing else 2.5) * dt)
 
 	var wants_up := cmd.buttons & InputCmd.JUMP != 0
 	if wants_up and st.vel.y < 4.0 and st.vel.y > -HURTS and st.open <= 0.0 and not rushing and wish.length_squared() > 0.1:

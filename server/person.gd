@@ -92,13 +92,14 @@ func pack(w: StreamPeerBuffer) -> void:
 	var aims := st.held & (InputCmd.AIM | InputCmd.FIRE) != 0 or st.wind > 0.0
 	if car != null:
 		aims = st.alive and not CarDB.is_craft(car.st.model) and CarAim.usable(st.slot, st.seat) and (CarAim.wants(st.held, st.seat) or st.wind > 0.0)
-	if aims:
+	var in_sky := car == null and (st.open > 0.0 or FootMotor.rushes(st))
+	if aims and not in_sky or in_sky and st.tips.y > 0.3:
 		flags |= Protocol.P_AIMS
 	if st.swims:
 		flags |= Protocol.P_SWIMS
 	if car != null:
 		flags |= Protocol.P_IN_CAR
-	if st.reload_left > 0.0:
+	if st.reload_left > 0.0 and not in_sky or in_sky and st.tips.y < -0.3:
 		flags |= Protocol.P_LOADS
 	if st.packed or st.open > 0.0:
 		flags |= Protocol.P_PACKED

@@ -22,13 +22,15 @@ oaks and brush in the canyons. A freeway goes all the way round, with exits as r
 have them, some with loops like the leaves of a clover, and 500 km of roads lead
 everywhere else. Houses are cut into gentle slopes and stand on foundations over steep
 ones, and every one has a path, a driveway or stairs to its street.
-More than two hundred stores have a door one can walk through and windows that break.
+About seventy stores have a door one can walk through and windows that break.
 The rivers in the city run between stone walls with docks, stairs and ladders, and where
 streets meet the sea there are piers and marinas. An airport with a runway of 1.8 km lies on
 the west coast by the freeway, and four dirt strips in the country in the north.
 
 ![An exit of the freeway](docs/pictures/freeway.jpg)
 ![The map, with the way to a waypoint](docs/pictures/map.jpg)
+![Flying, with the airplane's navigation](docs/pictures/flying.jpg)
+![A boat, with its chart](docs/pictures/chart.jpg)
 
 It runs on Windows, Mac and Linux, with keyboard and mouse or a controller, and is
 made to run on old machines: three graphics presets, every setting of them by itself,
@@ -130,15 +132,24 @@ itself down softly. Hold S on the ground to back out of a gate. A helicopter hov
 let go, W and S take it up and down, and the arrows tilt it to where it should go. The horn
 of the crop duster lets out its spray.
 
+Up there the air gets thin, as it does in life, and that alone is the limit: a small plane
+climbs to 14,000 feet, a helicopter to 14,000 to 18,000, a business jet to 49,000. The higher
+you are, the further you see.
+
 **Jumping out.** F gets you out in the air too, as fast as the plane flies and with a
 parachute on your back. Steer your fall with W A S D, and press Space to open it: it takes
 about a second and 100 feet to fill. Then A and D turn it, W makes it faster and S slows it
-down for the landing. A plane that nobody flies veers off, comes down, blows up and burns
+down for the landing. You see everybody lean the way they steer. A plane that nobody flies veers off, comes down, blows up and burns
 out. Without a parachute, a fall of about one story hurts, and one of three stories or more
 usually kills. Deep water forgives far more, but not everything.
 
 **Finding the way.** Put a waypoint on the map, and the shortest way by road is drawn on
 both maps, with the next turn over the small one. Cargo gets a line of its own.
+In a plane, a helicopter or under a parachute the small map becomes an airplane's: a
+compass around it, a straight line to where you want to go with the course and the minutes left,
+runways with the line to come in on, and high ground in amber and red where it is near your
+height or above it. Without a waypoint it names the nearest airfield. On a boat it is a
+chart: how deep the water is, where the harbors are, and a way that stays on the water.
 
 **The police.** Up to four stars say how badly they want you. They come slowly: a stolen
 car or a broken window never makes more than one, and the fourth takes a small war. While
@@ -149,7 +160,7 @@ your cargo and a sixth of your money, but never more than $500.
 **Stores.** Each kind has its own sign on the map, and somebody works in every one of them.
 Walk up to the counter and they come over and sell you something; start shooting, and they
 put their hands up instead. A **gun store** is the only place for
-guns and ammunition, and there are nine on the whole island, so plan the trip. **Diners**
+guns and ammunition, and there are eight on the whole island, so plan the trip. **Diners**
 and **burger bars**, most of them in the city, sell food, which heals; the better the meal,
 the more. **Gas stations** have bandages and snacks for a little of it. Without any of that,
 wounds heal by themselves only half way. In a **clothing store** you see yourself in what you

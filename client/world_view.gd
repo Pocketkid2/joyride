@@ -20,6 +20,9 @@ const FAR_LAYER := 2
 ## From here on a tree in a finer square is as plain as one in the next coarser one.
 const PLAIN_TREES := 130.0
 const PLAIN_BRUSH := 70.0 ## and bushes
+const SEA := 36000.0 ## metres of ocean from one side to the other
+const CLOUDS := 1500.0 ## metres above the sea, where the rain comes from
+const PEAKS := 420.0 ## metres above the sea, from where on one looks down on everything and sees further
 const LOW := 40.0 ## metres above the ground up to which one sees everything as from the ground
 const STRIDE := 16.0 ## metres one has to move before the squares are looked over again
 ## Each time a building that hides others comes or goes, Godot sorts all of them anew on
@@ -62,6 +65,7 @@ var _sea: MeshInstance3D
 var _rain_mesh: MeshInstance3D
 var _eye := Vector3.ZERO ## where the camera is
 static var _lift := 0.0 ## how high it is above the ground, less LOW
+static var _more := 0.0 ## metres further one sees, for being so high up
 var _wet := 0.0
 var _since := 99
 var _thought := Vector2.INF ## where the camera was when the squares were last looked over
@@ -232,9 +236,12 @@ func _ready() -> void:
 	add_child(world)
 	_sea = MeshInstance3D.new()
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(36000, 36000)
+	plane.size = Vector2(SEA, SEA)
+	plane.subdivide_width = 35 # a corner every kilometre, for the depth between them is not exact
+	plane.subdivide_depth = 35
 	_sea.mesh = plane
 	_sea.material_override = Looks.material("water")
+	Looks.material("water").set_shader_parameter("ripples", _ripples())
 	_sea.position.y = Island.WATER_Y
 	_sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_sea.layers = FAR_LAYER
@@ -256,8 +263,7 @@ func apply_settings() -> void:
 	_sun.light_cull_mask = NEAR_LAYER if _sun.shadow_enabled else NEAR_LAYER | FAR_LAYER
 	_far_sun.visible = _sun.shadow_enabled
 	_sky.set_shader_parameter("clouds", Settings.effects > 0)
-	_env.fog_depth_begin = Settings.FOG_FROM[Settings.view]
-	_env.fog_depth_end = Settings.VIEW[Settings.view]
+	_look_out()
 	_env.ssao_enabled = Settings.occlusion > 0
 	if _env.ssao_enabled:
 		RenderingServer.environment_set_ssao_quality([RenderingServer.ENV_SSAO_QUALITY_LOW, RenderingServer.ENV_SSAO_QUALITY_MEDIUM, RenderingServer.ENV_SSAO_QUALITY_HIGH][Settings.occlusion - 1], true, 0.5, 2, 50.0, 300.0)
@@ -280,7 +286,22 @@ static func layer_at(off: float) -> int:
 
 ## How far a camera has to see.
 static func far() -> float:
-	return Settings.VIEW[Settings.view] * 1.02
+	return sight() * 1.02
+
+
+## Where the fog has swallowed everything.
+static func sight() -> float:
+	return Settings.VIEW[Settings.view] + _more * 3.2
+
+
+## The higher up, the further away the fog, so that there is always an island down there. It
+## costs little: from up there everything is far away, and drawn as plainly.
+func _look_out() -> void:
+	_more = maxf(_eye.y - PEAKS, 0.0)
+	_env.fog_depth_begin = Settings.FOG_FROM[Settings.view] + _more * 1.5
+	_env.fog_depth_end = sight()
+	var wide := maxf((sight() + Island.HALF * 1.5) / (SEA * 0.5), 1.0)
+	_sea.scale = Vector3(wide, 1.0, wide)
 
 
 # ------------------------------------------------------------ squares come and go
@@ -309,6 +330,8 @@ func follow(at: Vector3) -> void:
 		return
 	var here := Vector2(at.x, at.z)
 	_eye = at
+	if _more > 0.0 or at.y > PEAKS:
+		_look_out()
 	Looks.material("brush").set_shader_parameter("eye", here)
 	_since += 1
 	if _since > 9 and (_since > 90 or here.distance_to(_thought) > STRIDE):
@@ -357,7 +380,7 @@ func _think(here: Vector2) -> void:
 		for i in n:
 			var key := Vector3i(i, j, TileBuilder.FAR)
 			var d := _off(key, here)
-			if d < Settings.VIEW[Settings.view]:
+			if d < sight():
 				_want(key, d, here, due)
 	for key: Vector3i in due:
 		if not tiles.has(key) and not _tasks.has(key):
@@ -505,7 +528,7 @@ func complete(at: Vector3) -> float:
 		for i in n:
 			var key := Vector3i(i, j, TileBuilder.FAR)
 			var d := _off(key, here)
-			if d < Settings.VIEW[Settings.view]:
+			if d < sight():
 				_want(key, d, here, due)
 	var have := 0
 	for key: Vector3i in due:
@@ -616,7 +639,7 @@ func _thin(tile: Tile, level: int) -> void:
 	if level != TileBuilder.FAR:
 		return
 	for c in tile.node.get_children():
-		if c is MultiMeshInstance3D:
+		if c is MultiMeshInstance3D and c.multimesh.mesh != Looks.lamp(false):
 			var mm: MultiMesh = c.multimesh
 			mm.visible_instance_count = int(mm.instance_count * Settings.FAR_TREES[Settings.trees])
 
@@ -662,10 +685,11 @@ func set_time(tick: float, delta: float) -> void:
 	_env.fog_density = 1.0
 	RenderingServer.global_shader_parameter_set("night", 1.0 - smoothstep(0.02, 0.3, high))
 	RenderingServer.global_shader_parameter_set("wet", _wet)
-	_rain_mesh.visible = rain > 0.05
+	var falls := rain_here()
+	_rain_mesh.visible = falls > 0.05
 	if _rain_mesh.visible:
 		var m := _rain_mesh.material_override as ShaderMaterial
-		m.set_shader_parameter("strength", rain * (0.45 if Settings.effects == 0 else 1.0))
+		m.set_shader_parameter("strength", falls * (0.45 if Settings.effects == 0 else 1.0))
 		var r := isl.room_at(_eye)
 		if r >= 0:
 			var o := isl.room_ob[r]
@@ -675,8 +699,26 @@ func set_time(tick: float, delta: float) -> void:
 			m.set_shader_parameter("dry", Vector4.ZERO)
 
 
+## How much of the rain reaches the camera: none above the clouds.
+func rain_here() -> float:
+	return rain * smoothstep(CLOUDS + 400.0, CLOUDS, _eye.y)
+
+
 func start_wet(tick: float) -> void:
 	_wet = 1.0 if Day.rain_at(tick) > 0.1 else 0.0
+
+
+## Which way the water slopes, for a piece of sea that fits to itself on all sides.
+static func _ripples() -> Texture2D:
+	var noise := FastNoiseLite.new()
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.frequency = 0.035
+	noise.fractal_octaves = 3
+	var img := noise.get_seamless_image(256, 256)
+	img.convert(Image.FORMAT_RGBA8)
+	img.bump_map_to_normal_map(4.0)
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
 
 
 func _make_rain() -> void:
@@ -689,6 +731,6 @@ func _make_rain() -> void:
 	_rain_mesh = MeshInstance3D.new()
 	_rain_mesh.mesh = MeshKit.to_mesh(k.arrays(), null)
 	_rain_mesh.material_override = Looks.material("rain")
-	_rain_mesh.custom_aabb = AABB(Vector3(-9000, -500, -9000), Vector3(18000, 2000, 18000))
+	_rain_mesh.custom_aabb = AABB(Vector3(-9000, -500, -9000), Vector3(18000, 2500, 18000))
 	_rain_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_rain_mesh)

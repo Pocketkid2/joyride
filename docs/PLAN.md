@@ -83,13 +83,31 @@ as the speed allows. A helicopter holds its height and slows to a hover. The num
 ten (`air_db.gd`) are those of real ones: span, length, speed at which they stall, distance
 they need to take off. Only the top speeds of the jets are half of what they should be, or the
 island would be crossed in 40 seconds. Beyond the coast the wind turns everybody round.
+There is no lid on the sky: with height the air gets thinner, the engine weaker and the climb
+slower, until each model hangs at the ceiling the real one has.
+
+**The sea is one large sheet, and the land is cut off at it.** Seen from high up, a depth buffer
+can no longer tell the sea from the sea floor a few feet below, and the two flicker through
+each other. So no land is drawn under the water line, the sheet lies a hair further away than
+it is, and the higher the camera, the further from it the picture begins. The ripples are a
+picture of waves in three sizes, which blurs with distance as a picture does; waves worked out
+for every dot shimmer.
+
+**Lamplight far away is baked.** Near by, streets are lit by their lamps. Further off the
+light of all lamps is a layer in the picture of the island (`island_picture.bin`), with the
+same colour and strength, so a street does not go dark because one flies away from it. Freeways
+have lamps in town and none in the country.
+
+**A way for everything that moves.** Cars get the shortest way by road, planes a straight
+line, and boats a way over the water (`SeaWay`): the bake leaves a list of all squares of the sea with
+how much room there is (`tools/world/waters.gd`), and a search over it runs beside the game, not in it.
 
 **The airport is made of the same squares as the city.** `tools/world/airfields.gd` levels the
 land, lays runways, taxiways and aprons, joins them to the freeway and the avenue, and says
 where planes stand (`Island.stands`). Nothing tall is built where planes come down.
 
 **The mountains are always in sight.** Fog begins at 1 km on Low, 1.6 on Medium and 2.6
-on High. Near by, houses have porches, gutters and window frames; further off they are
+on High, and moves away with the height of a plane. Near by, houses have porches, gutters and window frames; further off they are
 simpler and drawn by the square; at the horizon the land is a picture with the larger
 buildings and the woods on it.
 
@@ -145,14 +163,15 @@ consistent, and it does not age.
 tick on a fast machine. If measurements on slow servers ask for it, `Island.push_out`,
 `Island.look` and `CarMotor.step` move to C++ first: they are small, and have tests.
 
-## What works (0.15.0)
+## What works (0.16.0)
 
 - The island: a city, seven towns, farms, forest and mountains; 500 km of roads
 - Playgrounds and trees in the greens of the suburbs, bushes everywhere by what the land is
 - Day and night, rain, 16 models of car, traffic with headlights, crowds
 - Gun stores, diners, burger bars, gas stations, clothing stores and hair salons one can go
-  into, most of the places to eat on the sidewalks of the city, with a clerk behind every
-  counter whom one has to walk up to
+  into, about seventy of them, most of the places to eat on the sidewalks of the city, with a
+  clerk behind every counter whom one has to walk up to. Two of a kind keep their distance
+  (`APART` in `tools/world/build.gd`), so the map stays readable
 - Glass in their windows and in those of the cars: any bullet, a fist or a crash breaks it
 - On foot: walk, run, jump, climb, swim, twelve weapons of eight kinds on a wheel, loaded by hand.
   In cars: drive, ride along in any seat, get in and out by the door one stands at, and pull
@@ -178,7 +197,8 @@ tick on a fast machine. If measurements on slow servers ask for it, `Island.push
 - Police: they need a witness, chase, get out, arrest, and shoot from three stars of four on
 - Cargo runs, the tide's cargo, stores, money and weapons that are kept
 - Playing alone, hosting, joining, chat, graphics presets and single settings, a stats bar
-- A map to move about in, with waypoints and directions
+- A map to move about in, with waypoints and directions; in the air the small one is that of
+  an airplane, on the water a chart
 - Keyboard and mouse, or a controller for everything, with rumble and aim help
 - Downloads for Windows, Mac and Linux that update themselves, servers too, and a
   game that gets the version of the server it joins

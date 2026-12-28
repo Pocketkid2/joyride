@@ -30,6 +30,8 @@ static func forget() -> void:
 	TreeKit.forget()
 	BrushKit.forget()
 	WorldView.forget()
+	MapView.forget()
+	SeaWay.forget()
 	_mats.clear()
 	_lamps.clear()
 	_crate = null

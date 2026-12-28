@@ -17,7 +17,12 @@ const PART := 1 << 24 ## belongs to the box before it
 const TURNED := 1 << 25 ## its ridge runs away from the street
 const FLIP := 1 << 26
 
-const GUN_STORES := 9
+const GUN_STORES := 8
+## How far a store is from the next of its kind, in the city and elsewhere, and from the next
+## of any kind: enough of them that one is never far off, and so few that the map stays clear.
+const APART := {Rooms.DINER: [600.0, 1000.0], Rooms.BURGERS: [600.0, 1000.0], Rooms.PETROL: [450.0, 480.0], Rooms.CLOTHES: [700.0, 1000.0], Rooms.HAIR: [700.0, 1000.0]}
+const NEIGHBOURS := [170.0, 200.0]
+const EATS := 330.0 ## and from one place to eat to another, whatever they have
 const FOOD: Array[int] = [Rooms.DINER, Rooms.BURGERS]
 const PARKS: Array[Array] = [ ## x, z, radius
 	[330, 1830, 185], [-1020, 1880, 0], [1130, 2700, 95], [-2350, 2130, 105], [2020, 2060, 150], [-150, 3060, 80], [3050, 2080, 130], [-3150, 2130, 120], [1900, 3150, 70], [2600, -350, 80], [560, -3480, 70]]
@@ -561,17 +566,25 @@ func _corner_store(edge: Vector2, n: Vector2, t: Vector2, tallest: int) -> float
 	var hx := roundf(f(5.0, 7.0) * 4.0) / 4.0
 	var odds := _rng.randf()
 	var style := FOOD[_rng.randi() % 2] if odds < 0.68 else (Rooms.CLOTHES if odds < 0.84 else Rooms.HAIR)
-	var here := edge + t * hx
-	for r in _rooms: # one sees enough of them without two side by side
-		var off := here.distance_to(Vector2(isl.ob_x[r[0]], isl.ob_z[r[0]]))
-		if off < 70.0 or off < 280.0 and isl.ob_look[r[0]] & 15 == style:
-			return 0.0
+	if _enough(edge + t * hx, style):
+		return 0.0
 	var o := _room(edge, n, t, hx + 0.3, 4.9, hx, 4.6, 4.4, style, hx + 0.3, true)
 	if o < 0:
 		return 0.0
 	var floors := _rng.randi_range(1, tallest)
 	add(I.OB_BLOCK, isl.ob_x[o], isl.ob_z[o], hx, 4.6, Vector2(isl.ob_c[o], isl.ob_s[o]), isl.ob_y1[o] - 0.1, isl.ob_y1[o] + floors * 3.4 + 1.3, look_of([0, 1, 4, 5][_rng.randi() % 4], floors, _rng.randi(), _rng.randi()) | PART)
 	return hx * 2.0 + 0.6
+
+
+## Whether there are enough stores round here already.
+func _enough(p: Vector2, style: int) -> bool:
+	var out := 0 if _in_the_city(p) else 1
+	for r in _rooms:
+		var off := p.distance_to(Vector2(isl.ob_x[r[0]], isl.ob_z[r[0]]))
+		var other := isl.ob_look[r[0]] & 15
+		if off < NEIGHBOURS[out] or other == style and off < APART[style][out] or other in FOOD and style in FOOD and off < EATS:
+			return true
+	return false
 
 
 func _block(edge: Vector2, n: Vector2, t: Vector2, cls: int) -> float:
@@ -699,10 +712,15 @@ func _shops(edge: Vector2, n: Vector2, t: Vector2) -> float:
 	elif odds < 0.69: # petrol
 		if _petrol(edge, n, t):
 			return 42.0
+		if zone_at(edge.x, edge.y) != Layout.WILD and _enough(edge + t * 19.0, Rooms.PETROL):
+			return _block(edge, n, t, I.STREET)
 	elif odds < 0.78: # something to eat, to wear, or a haircut
 		var hx := f(6.0, 9.0)
 		var style := FOOD[_rng.randi() % 2] if odds < 0.75 else (Rooms.CLOTHES if odds < 0.767 else Rooms.HAIR)
-		if _room(edge, n, t, hx + 5.0, 15.0, roundf(hx * 4.0) / 4.0, 5.0, 4.4, style, hx + 3.0) >= 0:
+		if _enough(edge + t * hx, style):
+			if zone_at(edge.x, edge.y) != Layout.WILD:
+				return _block(edge, n, t, I.STREET)
+		elif _room(edge, n, t, hx + 5.0, 15.0, roundf(hx * 4.0) / 4.0, 5.0, 4.4, style, hx + 3.0) >= 0:
 			_sign(edge + t * 2.0 + n * 1.6, n, 8.0, 1 if style in FOOD else style)
 			return hx * 2.0 + 14.0
 	elif odds < 0.87: # a motel round its yard
@@ -791,7 +809,7 @@ func _open_rooms() -> void:
 
 
 func _petrol(edge: Vector2, n: Vector2, t: Vector2) -> bool:
-	if _room(edge, n, t, 19.0, 27.0, 8.0, 4.5, 4.2, Rooms.PETROL, 18.0) < 0:
+	if _enough(edge + t * 19.0, Rooms.PETROL) or _room(edge, n, t, 19.0, 27.0, 8.0, 4.5, 4.2, Rooms.PETROL, 18.0) < 0:
 		return false
 	var o := isl.ob_x.size() - 1
 	var p := edge + t * 19.0 + n * 11.0
@@ -2127,7 +2145,7 @@ func _places() -> void:
 	var tills := PackedVector3Array()
 	for r in _rooms:
 		tills.append(_till(r))
-	for want: Array in [["clinics", 950.0], ["stations", 1300.0]]:
+	for want: Array in [["clinics", 1650.0], ["stations", 1900.0]]:
 		var list := PackedVector3Array()
 		for t in Layout.TOWNS:
 			for k: int in order:

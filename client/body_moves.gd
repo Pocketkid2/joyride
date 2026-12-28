@@ -203,25 +203,31 @@ var _airs := 0.0 ## for how long they have been falling, or gliding
 
 
 ## Flat on the air, arms and legs apart, after on_foot. The whole of them is turned over by
-## Remote; here they still stand upright.
-func dive(delta: float, how: float) -> void:
+## Remote; here they still stand upright. `ahead` is where they push themselves: the arms go
+## back along the body for ahead, and down against the air for back, below 0.
+func dive(delta: float, how: float, ahead := 0.0) -> void:
 	if how <= 0.0:
 		return
 	_airs += delta
 	var w := smoothstep(0.0, 1.0, how)
 	var a := sin(_airs * 13.0) * 0.022
 	var b := sin(_airs * 9.7 + 1.0) * 0.022
-	hand_l = _over(hand_l, Vector3(-0.60 + b, 1.60 + a, 0.13 + b), w)
-	hand_r = _over(hand_r, Vector3(0.60 + a, 1.60 + b, 0.13 + a), w)
-	foot_l = _over(foot_l, Vector3(-0.27 + a, 0.29 + b, 0.33 + a), w)
-	foot_r = _over(foot_r, Vector3(0.27 + b, 0.29 + a, 0.33 + b), w)
+	var fore := smoothstep(0.0, 1.0, ahead)
+	var back := smoothstep(0.0, 1.0, -ahead)
+	var hand := Vector3(0.60, 1.60, 0.13).lerp(Vector3(0.47, 0.93, 0.17), fore).lerp(Vector3(0.62, 1.42, -0.27), back)
+	var foot := Vector3(0.27, 0.29, 0.33).lerp(Vector3(0.13, 0.10, 0.10), fore).lerp(Vector3(0.29, 0.20, -0.02), back)
+	hand_l = _over(hand_l, Vector3(-hand.x + b, hand.y + a, hand.z + b), w)
+	hand_r = _over(hand_r, Vector3(hand.x + a, hand.y + b, hand.z + a), w)
+	foot_l = _over(foot_l, Vector3(-foot.x + a, foot.y + b, foot.z + a), w)
+	foot_r = _over(foot_r, Vector3(foot.x + b, foot.y + a, foot.z + b), w)
 	chest += Vector4(-0.24, 0.0, 0.0, -0.42) * w
 	fists = fists.lerp(Vector2(0.05, 0.05), w)
 
 
 ## Under a parachute: they hang from their shoulders, and a hand on each side pulls it down
-## where they want to go. `pulls` is how far, left and right.
-func hang(delta: float, how: float, pulls: Vector2) -> void:
+## where they want to go. `pulls` is how far, left and right; `ahead` as in dive: the legs
+## trail behind when it goes fast, and swing out in front when it is slowed down.
+func hang(delta: float, how: float, pulls: Vector2, ahead := 0.0) -> void:
 	if how <= 0.0:
 		return
 	_airs += delta
@@ -229,8 +235,9 @@ func hang(delta: float, how: float, pulls: Vector2) -> void:
 	var a := sin(_airs * 1.7) * 0.02
 	hand_l = _over(hand_l, Vector3(-0.235 - pulls.x * 0.07, 1.865 - pulls.x * 0.42, -0.10 - pulls.x * 0.06), w)
 	hand_r = _over(hand_r, Vector3(0.235 + pulls.y * 0.07, 1.865 - pulls.y * 0.42, -0.10 - pulls.y * 0.06), w)
-	foot_l = _over(foot_l, Vector3(-0.115, 0.15, 0.07 + a), w)
-	foot_r = _over(foot_r, Vector3(0.115, 0.17, -0.09 - a), w)
+	var swing := 0.20 * maxf(ahead, 0.0) + 0.30 * minf(ahead, 0.0)
+	foot_l = _over(foot_l, Vector3(-0.115, 0.15 + absf(swing) * 0.25, 0.07 + a + swing), w)
+	foot_r = _over(foot_r, Vector3(0.115, 0.17 + absf(swing) * 0.25, -0.09 - a + swing), w)
 	chest += Vector4(-0.05, 0.0, 0.0, 0.10) * w
 	fists = fists.lerp(Vector2(0.9, 0.9), w)
 

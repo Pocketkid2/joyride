@@ -36,6 +36,7 @@ var pierces := 0 ## the window of their car they reach through, as its bit. Not 
 var bump := 0.0
 var bump_by: CarState = null
 var landed := 0.0 ## and by one that ended a fall: how fast they were, see FootMotor.harm_of. Not sent.
+var tips := Vector2.ZERO ## falling or under a parachute, where they push themselves: to the right, and ahead, -1 to 1. Not sent.
 
 
 func _init() -> void:
@@ -74,6 +75,7 @@ func copy_from(o: ActorState) -> void:
 	held = o.held
 	car = o.car
 	seat = o.seat
+	tips = o.tips
 
 
 ## Round everything to what survives the wire, on both sides after every tick.

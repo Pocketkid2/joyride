@@ -48,6 +48,9 @@ const P_IN_CAR := 16
 const P_SWIMS := 32
 const P_PACKED := 64 ## wears a parachute
 const P_LOADS := 128
+# In the air both hands are empty, and two of those say how somebody lies on it
+const P_TIPS_AHEAD := P_AIMS
+const P_TIPS_BACK := P_LOADS
 # and of a car
 const V_BRAKES := 4
 const V_SIREN := 8
@@ -108,24 +111,32 @@ static func get_text(r: StreamPeerBuffer) -> String:
 	return data.get_string_from_utf8()
 
 
-## A place in 8 bytes: a millimetre sideways, up to 8 km from the middle, and 16 mm up
-## and down.
+const STEPS: Array[float] = [1.0 / 64.0, 1.0 / 32.0, 1.0 / 16.0, 1.0 / 8.0] ## metres up and down that a place is good to
+const FLOORS: Array[float] = [-200.0, 824.0, 2872.0, 6968.0, 15160.0] ## from where on each of them holds, and where the last ends
+
+
+## A place in 8 bytes: two millimetres sideways, up to 8 km from the middle; and up and down
+## 16 mm where people live, and coarser the higher up, where there is nothing to stand on.
 static func put_pos(w: StreamPeerBuffer, p: Vector3) -> void:
-	var x := clampi(roundi((p.x + 8192.0) * 1024.0), 0, 0xFFFFFF)
-	var z := clampi(roundi((p.z + 8192.0) * 1024.0), 0, 0xFFFFFF)
+	var x := clampi(roundi((p.x + 8192.0) * 512.0), 0, 0x7FFFFF)
+	var z := clampi(roundi((p.z + 8192.0) * 512.0), 0, 0x7FFFFF)
+	var k := 0
+	while k < 3 and p.y >= FLOORS[k + 1]:
+		k += 1
 	w.put_u16(x & 0xFFFF)
 	w.put_u16(z & 0xFFFF)
-	w.put_u16((x >> 16) | (z >> 16) << 8)
-	w.put_u16(clampi(roundi((p.y + 200.0) * 64.0), 0, 0xFFFF))
+	w.put_u16((x >> 16) | (z >> 16) << 7 | k << 14)
+	w.put_u16(clampi(roundi((p.y - FLOORS[k]) / STEPS[k]), 0, 0xFFFF))
 
 
 static func get_pos(r: StreamPeerBuffer) -> Vector3:
 	var x := r.get_u16()
 	var z := r.get_u16()
 	var high := r.get_u16()
-	x |= (high & 255) << 16
-	z |= (high >> 8) << 16
-	return Vector3(x / 1024.0 - 8192.0, r.get_u16() / 64.0 - 200.0, z / 1024.0 - 8192.0)
+	x |= (high & 127) << 16
+	z |= (high >> 7 & 127) << 16
+	var k := high >> 14
+	return Vector3(x / 512.0 - 8192.0, r.get_u16() * STEPS[k] + FLOORS[k], z / 512.0 - 8192.0)
 
 
 ## Which way something lies, in 4 bytes: the largest of the four numbers follows from

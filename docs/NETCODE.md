@@ -47,6 +47,10 @@ So nothing is ever sent again for its own sake: whatever got lost or did not fit
 still different, and goes into the next one. Parked cars cost nothing. Up to 80 m
 things are in every snapshot, up to 150 m in every second, beyond that in every fourth.
 
+A place is 8 bytes: across the island in steps of 2 mm, and in height finer near the ground
+than far above it, in four steps, up to 15 km (`Protocol.put_pos`). That is
+only for what one sees of others: the answer about oneself has its numbers in full.
+
 Which windows of a car are broken is one byte of it, so whoever comes later sees them
 broken too. A boat or a plane has the power of its engine in that byte. The windows of buildings are part of the island. The server says once when some
 break, tells newcomers which are broken, and mends them minutes later when nobody is near.
@@ -88,8 +92,9 @@ for rolling to the sides, and is played ahead on the client like that of a car.
 
 Somebody who falls out of a plane or hangs under a parachute is seen from 750 m on instead of
 150. Two values of the byte for how far they look up, which nobody can reach with a mouse, say
-which of the two they do. How far the parachute has opened each client works out by itself;
-the server tells only the one who wears it.
+which of the two they do. The flags for aiming and loading, for which nobody has a hand free up
+there, say whether they steer ahead or back, so everybody sees them lean that way. How far the parachute has opened each client works out by itself; the server
+tells only the one who wears it.
 
 Traffic lights, the time of day and the rain are worked out from the tick, never sent.
 Cars parked far away are part of the scenery, on the client alone; within 170 m of a

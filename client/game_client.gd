@@ -801,7 +801,12 @@ func _process(delta: float) -> void:
 	_smoke(delta)
 	wakes.follow(_cars, cam.global_position, delta)
 	_sounds(delta)
-	if guide.follow(state.pos, car.yaw if car != null else INF, has_job, job_goal, delta):
+	var by := Guide.ROAD
+	if flies() or state.car == 0 and state.alive and (FootMotor.rushes(state) or state.open > 0.0):
+		by = Guide.AIR
+	elif on_boat():
+		by = Guide.SEA
+	if guide.follow(state.pos, car.yaw if car != null else INF, has_job, job_goal, delta, by):
 		sfx.flat("good", -8.0)
 
 
@@ -869,6 +874,7 @@ func _draw_me(delta: float, f: float) -> void:
 	me.last.dives = state.alive and FootMotor.rushes(state)
 	me.last.hangs = state.alive and state.open > 0.0
 	me.opens = state.open
+	me.tips = state.tips
 	if state.packed or state.open > 0.0:
 		me.last.flags |= Protocol.P_PACKED
 	me.last.spawns = state.spawns
@@ -994,6 +1000,11 @@ func _place_camera(delta: float, _f: float) -> void:
 	_shake = maxf(_shake - delta * 1.6, 0.0)
 	at += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * _shake * _shake * 0.35
 	cam.global_transform = Transform3D(b, at)
+	# The nearer the first thing it can see, the coarser its sense of what is in front of what
+	# far away. High up nothing is near but what one flies.
+	var high := smoothstep(30.0, 120.0, at.y - maxf(plan.land_y(at.x, at.z), Island.WATER_Y))
+	cam.near = lerpf(0.2, clampf((_cam_dist - _cam_long) * 0.4, 0.2, 2.0), high)
+	cam.far = WorldView.far()
 	cam.fov = lerpf(Settings.fov, Settings.fov * 0.74, _aim_t) + (minf(my_car.vel.length(), 50.0) * 0.18 if state.car != 0 and my_car != null else minf(state.vel.length(), 60.0) * 0.18 * _falls_t)
 	if scoped:
 		cam.fov = 13.0
@@ -1201,7 +1212,7 @@ func _opens(whose: Remote) -> void:
 
 
 func _sounds(delta: float) -> void:
-	sfx.rain(world.rain)
+	sfx.rain(world.rain_here())
 	sfx.rush(state.vel.length() if me.last.dives and not paused else 0.0, me.last.hangs, delta)
 	for r in _dolls():
 		for hard in r.doll.thuds:

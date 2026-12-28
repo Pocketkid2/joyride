@@ -21,7 +21,8 @@ float noise(vec2 p) {
 
 void sky() {
 	float up = max(EYEDIR.y, 0.0);
-	vec3 col = mix(low, top, pow(up, 0.5));
+	// The haze of the horizon ends gently: from high up one sees where the sky meets it.
+	vec3 col = mix(low, top, sqrt(up) * up / (up + 0.03));
 	float s = max(dot(EYEDIR, sun_dir), 0.0);
 	col += sun_colour * (pow(s, 900.0) * 6.0 * (1.0 - cloudy) + pow(s, 9.0) * 0.28);
 	if (clouds && EYEDIR.y > 0.02) {

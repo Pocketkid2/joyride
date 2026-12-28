@@ -27,6 +27,7 @@ void fragment() {
 	ALBEDO = col * (1.0 - 0.09 * wet);
 	ROUGHNESS = 0.95;
 	SPECULAR = 0.1;
-	// Where many lamps stand, there is a glow at night.
-	EMISSION = vec3(1.0, 0.66, 0.36) * (1.0 - seen.a) * night * 0.2;
+	// As much light under every lamp as on the ground near by, see ground.gdshader: a street
+	// must not go dark from some distance on while the bridge beside it stays lit.
+	EMISSION = col * vec3(1.0, 0.68, 0.36) * (1.0 - seen.a) * night * (3.2 + 1.6 * wet);
 }

@@ -2,6 +2,10 @@ class_name MapView
 extends Control
 ## A window on the map, with everything that matters marked: the small one turns with
 ## the player, the large one in the menu keeps north up and can be moved and zoomed.
+##
+## In a plane the small one is what a pilot has: a compass round the plane, runways with the
+## way in to them, a straight line to the goal, and high ground in red. On a boat it is a
+## chart, with how deep the water is, the harbors, and the way round the land.
 
 const MOST := 1.6 ## dots a metre
 const MARK := Color("b06cff")
@@ -13,20 +17,81 @@ var scale_px := 0.6 ## dots a metre
 var middle := Vector2.ZERO ## of the large one, in the world
 var _near: Array[Array] = [] ## the doors to draw: place, sign, from which scale on
 var _near_at := Vector2.INF
+var _by := Guide.ROAD ## what the small one is made for right now
+var _yaw := 0.0 ## and which way is up on it, in a plane or on a boat
+var _paper := Control.new() ## the land, under all the rest
+static var _chart: ShaderMaterial
+static var _tops: Image ## how high all that stands on the island is, and how much of that is done
+static var _topped := 0
 
 
 func _init() -> void:
 	clip_contents = true
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_paper.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_paper.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_paper.show_behind_parent = true
+	_paper.draw.connect(_draw_paper)
+	add_child(_paper)
 
 
 func _process(delta: float) -> void:
 	if not visible or client == null or not client.in_game:
 		return
 	if turns: # further ahead the faster one goes
+		var was := _by
+		_by = Guide.AIR if client.flies() else (Guide.SEA if client.on_boat() else Guide.ROAD)
 		var speed := client.car.vel.length() if client.car != null else 0.0
-		scale_px = lerpf(scale_px, lerpf(0.62, 0.26, clampf(speed / 38.0, 0.0, 1.0)), 1.0 - exp(-1.5 * delta))
+		var to := lerpf(0.62, 0.26, clampf(speed / 38.0, 0.0, 1.0))
+		if _by == Guide.AIR: # as far as one gets in three quarters of a minute
+			to = 0.45 if client.car.grounded and speed < 15.0 else _middle().y / maxf(speed * 45.0, 500.0)
+		elif _by == Guide.SEA:
+			to = _middle().y / maxf(speed * 25.0, 260.0)
+		scale_px = to if was != _by else lerpf(scale_px, to, 1.0 - exp(-1.5 * delta))
+		if _by != Guide.ROAD:
+			_yaw = client.car.yaw if was != _by else lerp_angle(_yaw, client.car.yaw, 1.0 - exp(-6.0 * delta))
+			_look_up(client.car.pos.y)
 	queue_redraw()
+	_paper.queue_redraw()
+
+
+## Where one is on the small map: a plane and a boat further down, for what lies ahead.
+func _middle() -> Vector2:
+	return size * (Vector2(0.5, 0.5) if not turns or _by == Guide.ROAD else Vector2(0.5, 0.64))
+
+
+## What the paper under a chart has to know.
+func _look_up(height: float) -> void:
+	if _chart == null:
+		_chart = ShaderMaterial.new()
+		_chart.shader = load("res://client/shaders/chart.gdshader")
+		var land := Image.create_from_data(Island.N, Island.N, false, Image.FORMAT_RF, client.plan.h.to_byte_array())
+		land.convert(Image.FORMAT_RH)
+		_chart.set_shader_parameter("land", ImageTexture.create_from_image(land))
+		_tops = Image.create(Island.CELLS, Island.CELLS, false, Image.FORMAT_RH)
+		_chart.set_shader_parameter("tops", ImageTexture.create_from_image(_tops))
+		_topped = 0
+	_chart.set_shader_parameter("afloat", _by == Guide.SEA)
+	_chart.set_shader_parameter("sea", Vector3(WorldView.map_sea.r, WorldView.map_sea.g, WorldView.map_sea.b))
+	_chart.set_shader_parameter("height", height)
+	# Close to the ground nobody has to be told of the ground, but of a hill still.
+	var up := AirMotor.above(client.car, client.plan) if _by == Guide.AIR else 0.0
+	_chart.set_shader_parameter("room", clampf(up * 0.6, 0.0, 100.0) if up > 8.0 else 0.0)
+	if _by == Guide.AIR and _topped < Island.CELLS: # a few rows at a time
+		for row in range(_topped, mini(_topped + 8, Island.CELLS)):
+			for k in Island.CELLS:
+				var top := -9.0
+				for o in client.plan.cells[row * Island.CELLS + k]:
+					top = maxf(top, client.plan.ob_y1[o])
+				_tops.set_pixel(k, row, Color(top, 0, 0))
+		_topped += 8
+		if _topped >= Island.CELLS:
+			_chart.set_shader_parameter("tops", ImageTexture.create_from_image(_tops))
+
+
+static func forget() -> void:
+	_chart = null
+	_tops = null
 
 
 ## Moves the large one by so many dots of the screen.
@@ -65,24 +130,50 @@ func _hold() -> void:
 	middle = middle.clamp(Vector2.ONE * -Island.HALF, Vector2.ONE * Island.HALF)
 
 
+## From the world to the map.
+func _placed() -> Transform2D:
+	var here := Vector2(client.state.pos.x, client.state.pos.z) if turns else middle
+	return Transform2D(_angle(), Vector2.ONE * scale_px, 0.0, _middle()) * Transform2D(0.0, -here)
+
+
+func _angle() -> float:
+	return (client.look_yaw() if _by == Guide.ROAD else _yaw) if turns else 0.0
+
+
+func _draw_paper() -> void:
+	if client == null or not client.in_game:
+		return
+	var paper := WorldView.map_picture()
+	var charts := turns and _by != Guide.ROAD and _chart != null
+	_paper.material = _chart if charts else null
+	if charts: # far beyond the island there is water, too
+		_paper.draw_set_transform_matrix(_placed())
+		var far := Island.HALF * 5.0
+		_paper.draw_colored_polygon(PackedVector2Array([Vector2(-far, -far), Vector2(far, -far), Vector2(far, far), Vector2(-far, far)]), Color.WHITE,
+				PackedVector2Array([Vector2(-2, -2), Vector2(3, -2), Vector2(3, 3), Vector2(-2, 3)]), paper)
+		return
+	var tone := Color(0.7, 0.74, 0.74)
+	_paper.draw_rect(Rect2(Vector2.ZERO, size), WorldView.map_sea * tone)
+	_paper.draw_set_transform_matrix(_placed())
+	_paper.draw_texture_rect(paper, Rect2(-Island.HALF, -Island.HALF, Island.HALF * 2.0, Island.HALF * 2.0), false, tone)
+
+
 func _draw() -> void:
 	if client == null or not client.in_game:
 		return
 	var at := client.state.pos if turns else Vector3(middle.x, 0, middle.y)
-	var angle := client.look_yaw() if turns else 0.0
-	var mid := size * 0.5
-	var paper := WorldView.map_picture()
-	var tone := Color(0.7, 0.74, 0.74)
-	draw_rect(Rect2(Vector2.ZERO, size), WorldView.map_sea * tone)
+	var angle := _angle()
+	var mid := _middle()
+	var charts := turns and _by != Guide.ROAD
 	var here := Vector2(at.x, at.z)
-	var placed := Transform2D(angle, Vector2.ONE * scale_px, 0.0, mid) * Transform2D(0.0, -here)
-	draw_set_transform_matrix(placed)
-	draw_texture_rect(paper, Rect2(-Island.HALF, -Island.HALF, Island.HALF * 2.0, Island.HALF * 2.0), false, tone)
+	draw_set_transform_matrix(_placed())
 	var reach := (size.length() if turns else maxf(size.x, size.y)) * 0.5 / scale_px + RoadMap.SQUARE * 0.6
 	var roads := RoadMap.shapes()
-	if scale_px < 0.16:
+	if charts: # only the big ones, to know where one is
+		draw_mesh(RoadMap.freeways() if _by == Guide.AIR else RoadMap.main(), null, Transform2D.IDENTITY, Color(1, 1, 1, 0.4) if _by == Guide.AIR else Color(0.55, 0.5, 0.42, 0.5))
+	elif scale_px < 0.16:
 		draw_mesh(RoadMap.main(), null, Transform2D.IDENTITY, Color(1, 1, 1, 0.9 * smoothstep(0.16, 0.11, scale_px)))
-	if scale_px > 0.1:
+	if scale_px > 0.1 and not charts:
 		var from := ((here - Vector2.ONE * reach) / RoadMap.SQUARE).floor()
 		var to := ((here + Vector2.ONE * reach) / RoadMap.SQUARE).floor()
 		for j in range(int(from.y), int(to.y) + 1):
@@ -92,21 +183,26 @@ func _draw() -> void:
 	for pair: Array in [[client.guide.to_job, JOB], [client.guide.to_mark, MARK]]:
 		var line: PackedVector2Array = pair[0].line
 		if line.size() > 1:
-			draw_polyline(line, (pair[1] as Color).darkened(0.6), maxf(9.0, 7.0 / scale_px))
-			draw_polyline(line, pair[1], maxf(7.0, 4.5 / scale_px))
+			var wide := 0.6 if client.guide.how == Guide.AIR else 1.0
+			draw_polyline(line, (pair[1] as Color).darkened(0.6), maxf(9.0, 7.0 / scale_px) * wide)
+			draw_polyline(line, pair[1], maxf(7.0, 4.5 / scale_px) * wide)
 	draw_set_transform_matrix(Transform2D.IDENTITY)
 	var spot := func(w: Vector3, hold := false) -> Vector2:
 		var p := (Vector2(w.x - at.x, w.z - at.z) * scale_px).rotated(angle) + mid
 		if hold:
 			var m := 11.0
 			var d := p - mid
-			var k := maxf(absf(d.x) / (mid.x - m), absf(d.y) / (mid.y - m))
+			var k := maxf(absf(d.x) / (mid.x - m), d.y / (size.y - mid.y - m) if d.y > 0.0 else -d.y / (mid.y - m))
 			if k > 1.0:
 				p = mid + d / k
 		return p
 	var inside := func(p: Vector2) -> bool: return p.x > 6.0 and p.y > 6.0 and p.x < size.x - 6.0 and p.y < size.y - 6.0
 	var font := get_theme_default_font()
+	if charts and _by == Guide.AIR:
+		_draw_runways(spot, font)
 	for q: Array in _doors(here):
+		if charts and (q[1] != BOATS if _by == Guide.SEA else q[1] != PLANES or scale_px < 0.12):
+			continue
 		var p: Vector2 = spot.call(q[0])
 		if inside.call(p) and (turns or scale_px > q[2]):
 			draw_circle(p, 8.5, Color(0.06, 0.1, 0.11, 0.85))
@@ -149,6 +245,10 @@ func _draw() -> void:
 		draw_arc(p, 6.0 + wave * 9.0, 0, TAU, 20, Color(1.0, 0.5, 0.31, 1.0 - wave), 2.0, true)
 	if client.guide.marked:
 		_pin(spot.call(client.guide.mark, true))
+	if charts:
+		_draw_compass(mid, font)
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.03, 0.06, 0.07, 0.9), false, 4.0)
+		return
 	var me: Vector2 = spot.call(client.state.pos, not turns)
 	var dir := Vector2(0, -1).rotated(angle - client.state.yaw)
 	var side := dir.orthogonal()
@@ -158,6 +258,73 @@ func _draw() -> void:
 	if turns: # where north is
 		var n := mid + Vector2(0, -1).rotated(angle) * (mid.x - 12.0)
 		draw_string(font, n + Vector2(-8, 5), "N", HORIZONTAL_ALIGNMENT_CENTER, 16, 13, Color("f2ead8"))
+
+
+## Runways at their true length, and the line on which one comes in to land on them.
+func _draw_runways(spot: Callable, font: Font) -> void:
+	for r: Array in client.plan.runways:
+		var way := Vector3(0, 0, r[4]) if r[4] > r[3] else Vector3(r[3], 0, 0)
+		var mid := Vector3(r[1], 0, r[2])
+		var a: Vector2 = spot.call(mid - way)
+		var b: Vector2 = spot.call(mid + way)
+		var on := (b - a).normalized()
+		var out := 2400.0 * scale_px
+		draw_dashed_line(a - on * 3.0, a - on * out, Color(0.62, 0.86, 1.0, 0.55), 1.5, 7.0)
+		draw_dashed_line(b + on * 3.0, b + on * out, Color(0.62, 0.86, 1.0, 0.55), 1.5, 7.0)
+		var wide := maxf(minf(r[3], r[4]) * 2.0 * scale_px, 4.0)
+		draw_line(a - on, b + on, Color(0.04, 0.08, 0.1), wide + 3.0)
+		draw_line(a, b, Color("f1f4f5") if r[5] else Color("dcc79c"), wide)
+		if scale_px < 0.3:
+			var p := (a + b) * 0.5 + Vector2(0, maxf(absf(b.y - a.y) * 0.5, 4.0) + 13.0)
+			draw_string_outline(font, p - Vector2(70, 0), r[0], HORIZONTAL_ALIGNMENT_CENTER, 140, 11, 4, Color(0.03, 0.06, 0.07, 0.9))
+			draw_string(font, p - Vector2(70, 0), r[0], HORIZONTAL_ALIGNMENT_CENTER, 140, 11, Color("bfe4f5"))
+
+
+## The compass round a plane or a boat, how far off its inner ring is, which way one is
+## headed, and where on it the goal lies.
+func _draw_compass(mid: Vector2, font: Font) -> void:
+	var air := _by == Guide.AIR
+	var ink := Color(0.86, 0.94, 0.97) if air else Color(0.07, 0.17, 0.25)
+	var r := mid.y - 13.0
+	draw_arc(mid, r, 0, TAU, 72, Color(ink, 0.6), 1.5, true)
+	draw_arc(mid, r * 0.5, 0, TAU, 48, Color(ink, 0.35), 1.0, true)
+	for k in 36:
+		var d := Vector2(0, -1).rotated(k * TAU / 36.0 + _yaw)
+		if d.y > 0.72:
+			continue
+		draw_line(mid + d * r, mid + d * (r - (8.0 if k % 3 == 0 else 4.0)), Color(ink, 0.85), 1.5 if k % 3 == 0 else 1.0, true)
+		if k % 3 == 0:
+			var says: String = {0: "N", 9: "E", 18: "S", 27: "W"}.get(k, str(k))
+			var p := mid + d * (r - 16.0)
+			draw_string(font, p + Vector2(-12, 4), says, HORIZONTAL_ALIGNMENT_CENTER, 24, 12 if says in ["N", "E", "S", "W"] else 10, ink)
+	var off := Hud.miles(r * 0.5 / scale_px)
+	draw_string_outline(font, mid + Vector2(r * 0.5 * 0.72 + 3.0, r * 0.5 * 0.72 + 7.0), off, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, 3, Color(0.03, 0.06, 0.07, 0.8) if air else Color(0.85, 0.93, 0.96, 0.8))
+	draw_string(font, mid + Vector2(r * 0.5 * 0.72 + 3.0, r * 0.5 * 0.72 + 7.0), off, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, ink)
+	var g := client.guide
+	for goal: Array in [[client.has_job, client.job_goal, JOB], [g.marked, g.mark, MARK]]:
+		if goal[0]:
+			var d := Vector2(goal[1].x - client.state.pos.x, goal[1].z - client.state.pos.z).normalized().rotated(_yaw)
+			var tip := mid + d * (r - 1.0)
+			var side := d.orthogonal() * 6.0
+			draw_colored_polygon(PackedVector2Array([tip, tip + d * 10.0 + side, tip + d * 10.0 - side]), goal[2])
+	# The line ahead, and what one sits in.
+	draw_line(mid - Vector2(0, 12), mid - Vector2(0, r - 20.0), Color(ink, 0.7), 1.0)
+	var c := client.car
+	draw_set_transform(mid, _yaw - c.yaw, Vector2.ONE * (1.7 if air else 1.0))
+	if air:
+		for step: Array in [[2.4, Color(0.04, 0.08, 0.1)], [0.0, Color.WHITE]]:
+			draw_line(Vector2(0, -6.2 - step[0] * 0.3), Vector2(0, 5.2 + step[0] * 0.3), step[1], 2.0 + step[0])
+			draw_line(Vector2(-6.6 - step[0] * 0.3, 0.2), Vector2(6.6 + step[0] * 0.3, 0.2), step[1], 2.0 + step[0])
+			draw_line(Vector2(-2.8, 4.8), Vector2(2.8, 4.8), step[1], 1.4 + step[0])
+	else:
+		for step: Array in [[2.0, Color(0.05, 0.1, 0.14)], [0.0, Color("e2502f")]]:
+			var o: float = step[0]
+			draw_colored_polygon(PackedVector2Array([Vector2(0, -11.0 - o * 1.4), Vector2(4.6 + o, -3.0), Vector2(4.6 + o, 8.0 + o), Vector2(-4.6 - o, 8.0 + o), Vector2(-4.6 - o, -3.0)]), step[1])
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+	# In numbers.
+	var says := "%d°" % Guide.degrees(Vector2(-sin(c.yaw), -cos(c.yaw)))
+	draw_rect(Rect2(mid.x - 22.0, 3.0, 44.0, 19.0), Color(0.03, 0.06, 0.07, 0.92))
+	draw_string(font, Vector2(mid.x - 21.0, 17.5), says, HORIZONTAL_ALIGNMENT_CENTER, 44, 14, Color("f2ead8"))
 
 
 ## The signs of the places that matter, some 13 dots across.
@@ -209,6 +376,7 @@ static func symbol(on: CanvasItem, what: int, p: Vector2) -> void:
 			on.draw_colored_polygon(PackedVector2Array([p + Vector2(0, 2.8), p + Vector2(2.6, 4.8), p + Vector2(2.6, 5.8), p + Vector2(-2.6, 5.8), p + Vector2(-2.6, 4.8)]), col)
 
 
+static var _chart_doors: Array[Array] = []
 static var _fields := {}
 
 ## The airfields, and where on each of them stand the planes that one can take.
@@ -240,10 +408,16 @@ func _floats() -> PackedVector3Array:
 ## Stores, hospitals and police stations with their sign and from what scale on the large
 ## map shows them; for the small map only those that can be on it.
 func _doors(here: Vector2) -> Array[Array]:
+	if turns and _by != Guide.ROAD: # all of a few kinds
+		if _chart_doors.is_empty():
+			for list: Array in [[_airfields().values(), PLANES], [_floats(), PLANES], [_harbors(true), BOATS], [_harbors(false), BOATS]]:
+				for q: Vector3 in list[0]:
+					_chart_doors.append([q, list[1], 0.0])
+		return _chart_doors
 	if _near_at == Vector2.INF or turns and here.distance_to(_near_at) > 100.0:
 		_near_at = here
 		_near.clear()
-		var reach := size.length() * 0.5 / 0.26 + 100.0
+		var reach := size.length() / 0.26 + 100.0
 		var tills := client.plan.tills
 		for list: Array in [[tills[Rooms.PETROL], GAS, 0.19], [tills[Rooms.DINER], FOOD, 0.19], [tills[Rooms.BURGERS], FOOD, 0.19], [tills[Rooms.CLOTHES], SHIRT, 0.19], [tills[Rooms.HAIR], SCISSORS, 0.19], [client.plan.clinics, HOSPITAL, 0.1], [client.plan.stations, POLICE, 0.1], [tills[Rooms.GUNS], GUNS, 0.0], [_airfields().values(), PLANES, 0.0], [_floats(), PLANES, 0.35], [_harbors(true), BOATS, 0.1], [_harbors(false), BOATS, 0.35]]:
 			for q: Vector3 in list[0]:

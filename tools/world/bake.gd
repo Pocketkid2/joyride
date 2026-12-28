@@ -65,7 +65,7 @@ static func land_round(v: float) -> float:
 
 const KEEP: Array[String] = ["h", "use", "node_x", "node_y", "node_z", "node_flags", "edge_a", "edge_b", "edge_cls", "edge_first", "pt_x", "pt_y", "pt_z", "pt_deck", "pt_bank",
 	"ob_kind", "ob_x", "ob_z", "ob_hx", "ob_hz", "ob_c", "ob_s", "ob_y0", "ob_y1", "ob_look", "fine_cell", "fine_h", "room_ob", "room_y", "room_low", "room_top", "tree_x", "tree_z", "tree_kind",
-	"clinics", "stations", "spots", "quay_spots", "starts", "cranes", "crane_yaws", "lighthouses", "berths", "berth_long", "stands", "stand_kind", "bays", "paint", "lights", "runways", "names"]
+	"clinics", "stations", "spots", "quay_spots", "starts", "cranes", "crane_yaws", "lighthouses", "berths", "berth_long", "stands", "stand_kind", "bays", "paint", "lights", "runways", "sea", "names"]
 
 
 func _init() -> void:
@@ -82,6 +82,8 @@ func _init() -> void:
 	var isl: RefCounted = load("res://shared/world/island.gd").new(roads(land, grade))
 	isl.node_flags = lights(isl)
 	load("res://tools/world/build.gd").new(isl, grade, sd)
+	isl.sea = load("res://tools/world/waters.gd").squares(isl)
+	print("  %d squares of water" % isl.sea.size())
 	var d := {}
 	for key in KEEP:
 		d[key] = isl.get(key)

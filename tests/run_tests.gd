@@ -65,6 +65,12 @@ func test_the_island_is_as_big_as_wanted() -> void:
 	Protocol.put_pos(out, Vector3(-5050.3, 412.4, 5049.8))
 	out.seek(0)
 	check(Protocol.get_pos(out).distance_to(Vector3(-5050.3, 412.4, 5049.8)) < 0.05, "its furthest corner fits into a snapshot")
+	for y: float in [-199.0, -1.4, 0.0, 823.99, 824.0, 2000.3, 2871.99, 2872.0, 6967.9, 6968.1, 9144.0, 15100.0]:
+		out = StreamPeerBuffer.new()
+		Protocol.put_pos(out, Vector3(8000.0, y, -8100.0))
+		out.seek(0)
+		var back := Protocol.get_pos(out)
+		check(out.get_size() == 8 and absf(back.y - y) <= (0.009 if y < 820.0 else 0.07) and Vector2(back.x - 8000.0, back.z + 8100.0).length() < 0.002, "and so does a plane at %.0f m, off by %.3f" % [y, back.y - y])
 
 
 ## Long ridges with canyons between them, as behind Malibu, and no needles of rock.
@@ -365,7 +371,7 @@ func test_what_hides_others_is_solid() -> void:
 	var size: float = TileBuilder.SIZE[TileBuilder.NEAR]
 	var seen := {}
 	var boxes := 0
-	for r in range(0, _plan.room_ob.size(), 9):
+	for r in range(0, _plan.room_ob.size(), 4):
 		var o := _plan.room_ob[r]
 		var at := Vector3(_plan.ob_x[o], _plan.room_y[r] + 1.5, _plan.ob_z[o])
 		var key := Vector3i(int((at.x + Island.HALF) / size), int((at.z + Island.HALF) / size), TileBuilder.NEAR)
@@ -1119,6 +1125,91 @@ func test_a_mark_on_the_map_leads_there() -> void:
 	check(guide.follow(guide.mark, INF, false, Vector3.ZERO, 0.5) and not guide.marked, "and goes when one is there")
 
 
+## In a plane the way is a straight line, and on a boat it is over water, however far round.
+func test_planes_and_boats_have_their_own_way() -> void:
+	var guide := Guide.new(_graph)
+	var from := Vector3(-3000, 300, 2500)
+	guide.set_mark(2950, -520)
+	guide.follow(from, 0.0, false, Vector3.ZERO, 0.1, Guide.AIR)
+	check(guide.to_mark.line.size() == 2 and absf(guide.to_mark.length() - Vector2(from.x - 2950, from.z + 520).length()) < 0.5, "straight there")
+	check(guide.follow(Vector3(2950, 900, -400), 0.0, false, Vector3.ZERO, 0.1, Guide.AIR) and not guide.marked, "and flying over it is enough")
+	check(Guide.degrees(Vector2(0, -1)) == 360 and Guide.degrees(Vector2(1, 0)) == 90 and Guide.degrees(Vector2(0, 1)) == 180 and Guide.degrees(Vector2(-1, 0)) == 270, "north, east, south and west")
+	check(_plan.sea.size() > 3000 and _plan.sea.size() < 30000, "%d squares of water" % _plan.sea.size())
+	var most := 0
+	for t: Array in [[0, Vector2(4700, 200)], [40, Vector2(-770, 1750)], [90, Vector2(500, -4300)], [140, Vector2(-4900, -500)], [200, Vector2(0, 0)]]:
+		var b := _plan.berths[t[0] % _plan.berths.size()]
+		var began := Time.get_ticks_msec()
+		var line := SeaWay.find(_plan, Vector2(b.x, b.y), t[1])
+		most = maxi(most, Time.get_ticks_msec() - began)
+		check(line.size() > 1, "there is a way from berth %d" % t[0])
+		if line.size() < 2:
+			continue
+		var dry := 0
+		for k in range(1, line.size() - 1): # from the berth itself to open water there may be a dock
+			for s in int(line[k].distance_to(line[k + 1]) / 4.0):
+				var p := line[k].move_toward(line[k + 1], s * 4.0)
+				dry += int(_plan.land_y(p.x, p.y) > Island.WATER_Y - 0.4)
+		check(dry == 0, "%d corners from berth %d to %s, %d times over land" % [line.size(), t[0], line[-1].round(), dry])
+		check(line[-1].distance_to(t[1]) < 12.0 or _plan.look(t[1].x, t[1].y).y != Island.WATER, "and it ends there")
+	check(most < 1500, "it takes %d ms at the most" % most)
+	# The same by the guide, which has it looked for while the game goes on.
+	guide.set_mark(-770, 1750)
+	var at := Vector3(-1300, Island.WATER_Y, 4040)
+	for k in 200:
+		guide.follow(at, 0.0, false, Vector3.ZERO, 0.05, Guide.SEA)
+		if guide.to_mark.line.size() > 1:
+			break
+		OS.delay_msec(10)
+	check(guide.to_mark.line.size() > 3 and guide.to_mark.line[0].distance_to(Vector2(at.x, at.z)) < 0.1 and guide.to_mark.length() > 2300.0, "round the quay and up the canal: %.0f m" % guide.to_mark.length())
+	guide.follow(at, INF, false, Vector3.ZERO, 0.1, Guide.ROAD)
+	guide.follow(at, INF, false, Vector3.ZERO, 0.7, Guide.ROAD)
+	check(guide.to_mark.bends.size() > 0 or guide.to_mark.line.size() > 5, "back on land it goes by road")
+
+
+## The sea ends where the land begins, and no land goes on beneath it: from far up nobody
+## could tell which of two things so close together is on top.
+func test_no_land_lies_under_the_sea() -> void:
+	WorldView.prepare()
+	var n := int(Island.HALF * 2.0 / TileBuilder.SIZE[TileBuilder.FAR])
+	var under := 0
+	var land := 0
+	for key: Vector3i in [Vector3i(0, n / 2, TileBuilder.FAR), Vector3i(n / 2, n - 1, TileBuilder.FAR), Vector3i(n / 2 - 1, n - 2, TileBuilder.FAR), Vector3i(n - 1, n / 3, TileBuilder.FAR), Vector3i(n - 2, n / 2, TileBuilder.FAR)]:
+		var b := TileBuilder.build(key)
+		if b.far_ground.is_empty():
+			continue
+		for v: Vector3 in b.far_ground[Mesh.ARRAY_VERTEX]:
+			land += 1
+			under += int(v.y < Island.WATER_Y - 0.01)
+	check(land > 200 and under == 0, "%d of %d corners lie under water" % [under, land])
+	var k := MeshKit.new()
+	k.quad(Vector3(0, -2, 0), Vector3(4, -2, 0), Vector3(4, 2, 0), Vector3(0, 2, 0), Color.WHITE)
+	k.cut_below(0.0)
+	var area := 0.0
+	for t in range(0, k.idx.size(), 3):
+		area += (k.v[k.idx[t + 1]] - k.v[k.idx[t]]).cross(k.v[k.idx[t + 2]] - k.v[k.idx[t]]).length() * 0.5
+		for c in 3:
+			check(k.v[k.idx[t + c]].y > -0.001 and k.n[k.idx[t + c]].length() > 0.9, "what is left is above the water")
+	check(absf(area - 8.0) < 0.01, "and it is half of it: %.2f" % area)
+
+
+## Freeways are lit where there is a town around them, and dark out in the country.
+func test_freeways_are_lit_in_town() -> void:
+	var st := Streets.get_it()
+	var lit := 0
+	var alone := 0
+	var dark := 0
+	for e in _plan.edge_a.size():
+		if _plan.edge_cls[e] != Island.HIGHWAY:
+			continue
+		var lamps := st.lamps_of(e)
+		lit += lamps.size()
+		for l: Array in lamps:
+			alone += int(not st.in_town(l[0]))
+		if lamps.is_empty():
+			dark += _plan.pt_x.slice(_plan.edge_first[e], _plan.edge_first[e + 1]).size()
+	check(lit > 200 and dark > 200 and alone < lit / 30, "%d lamps on freeways, %d of them just out of town, and %d places without" % [lit, alone, dark])
+
+
 ## How steep the streets of a district are: [their length, how much of it is steeper than 3 %, the worst].
 func _steep(name: String) -> Vector3:
 	var sum := Vector3.ZERO
@@ -1163,7 +1254,14 @@ func test_stores_stand_on_level_ground() -> void:
 				least = minf(least, y)
 				most = maxf(most, y)
 		check(most - least < 0.36 and absf(most - _plan.room_y[r]) < 0.35, "the ground before %d is level: %.2f to %.2f, the floor at %.2f" % [r, least, most, _plan.room_y[r]])
-	check(by.get(Rooms.PETROL, 0) >= 10 and by.get(Rooms.DINER, 0) >= 20 and by.get(Rooms.BURGERS, 0) >= 20 and by.get(Rooms.CLOTHES, 0) >= 15 and by.get(Rooms.HAIR, 0) >= 15, "there are enough of each: %s" % by)
+	check(by.get(Rooms.PETROL, 0) >= 12 and by.get(Rooms.DINER, 0) >= 9 and by.get(Rooms.BURGERS, 0) >= 9 and by.get(Rooms.CLOTHES, 0) >= 9 and by.get(Rooms.HAIR, 0) >= 9, "there are enough of each: %s" % by)
+	check(_plan.room_ob.size() <= 85 and _plan.clinics.size() <= 18 and _plan.stations.size() <= 16, "and not so many that they clutter the map: %d stores, %d hospitals, %d police stations" % [_plan.room_ob.size(), _plan.clinics.size(), _plan.stations.size()])
+	for a in _plan.room_ob.size():
+		for b in a:
+			var p := _plan.room_ob[a]
+			var q := _plan.room_ob[b]
+			var off := Vector2(_plan.ob_x[p] - _plan.ob_x[q], _plan.ob_z[p] - _plan.ob_z[q]).length()
+			check(off > (400.0 if _plan.ob_look[p] & 15 == _plan.ob_look[q] & 15 else 150.0), "stores %d and %d are %.0f m apart" % [a, b, off])
 
 
 var _stood := Vector3.ZERO ## where the last walk ended
@@ -2448,8 +2546,8 @@ func test_stores_are_where_people_are() -> void:
 		by[look & 15] = by.get(look & 15, 0) + 1
 	var food: int = at_a_house.get(Rooms.DINER, 0) + at_a_house.get(Rooms.BURGERS, 0)
 	var far: int = outside.get(Rooms.DINER, 0) + outside.get(Rooms.BURGERS, 0)
-	check(food >= 40 and far <= 45 and food > far, "%d places to eat in the city, %d outside" % [food, far])
-	check(at_a_house.get(Rooms.CLOTHES, 0) >= 10 and at_a_house.get(Rooms.HAIR, 0) >= 10, "and clothes and hair: %s in the city, %s outside" % [at_a_house, outside])
+	check(food >= 14 and far >= 4 and food > far, "%d places to eat in the city, %d outside" % [food, far])
+	check(at_a_house.get(Rooms.CLOTHES, 0) >= 5 and at_a_house.get(Rooms.HAIR, 0) >= 6, "and clothes and hair: %s in the city, %s outside" % [at_a_house, outside])
 
 
 ## Of all the ways to a gun store none is short, but each part of the island has one.
@@ -3760,7 +3858,50 @@ func test_a_parachute_goes_over_the_wire() -> void:
 		who.pack(w)
 		w.seek(0)
 		var s := Remote.Sample.read(w, 1)
+		check((s.flags & (Protocol.P_AIMS | Protocol.P_LOADS)) == 0, "nobody leans who does not steer")
 		check((s.flags & Protocol.P_PACKED != 0) == (how in [1, 2, 3]) and s.hangs == (how == 3) and s.dives == (how in [2, 4]) and not s.down and absf(s.pitch) <= 1.51 and (s.pitch == 0.0) == (how >= 2), "everybody sees it, %d" % how)
+
+
+## Who steers forward or back in the air leans that way, and everybody sees it.
+func test_a_skydiver_leans_where_they_steer() -> void:
+	for open: float in [0.0, 1.0]:
+		for push: int in [127, 0, -127]:
+			var who := Person.new()
+			who.st.pos = Vector3(-300, 900, 2600)
+			who.st.vel = Vector3(0, -40.0 if open == 0.0 else -5.0, 0)
+			who.st.packed = open == 0.0
+			who.st.open = open
+			who.st.grounded = false
+			var cmd := InputCmd.new()
+			cmd.move_y = push
+			for k in 30:
+				PlayerSim.step(who.st, null, cmd, _plan, DT)
+			check(signf(who.st.tips.y) == signf(push) and absf(who.st.tips.x) < 0.1, "steering %d they lean %s" % [push, who.st.tips])
+			var w := StreamPeerBuffer.new()
+			who.pack(w)
+			w.seek(0)
+			var s := Remote.Sample.read(w, 1)
+			check((s.flags & Protocol.P_TIPS_AHEAD != 0) == (push > 0) and (s.flags & Protocol.P_TIPS_BACK != 0) == (push < 0), "and others are told")
+
+
+## No height is forbidden: a plane climbs until the air is too thin for its engines.
+func test_planes_climb_until_the_air_is_thin() -> void:
+	for m in range(AirDB.FIRST, CarDB.ALL):
+		var i := m - AirDB.FIRST
+		var most := AirDB.CEILING[i]
+		var gains := []
+		for part: float in [0.2, 0.7, 1.08]:
+			var c := _plane(m, Vector3(-3000, most * part, 3000), 0.0, AirDB.STALL[i] * 1.6)
+			c.power = 1.0
+			var from := 0.0
+			for k in 60 * 40:
+				CarMotor.step(c, _stick(1.0, clampf((c.vel.length() - AirDB.STALL[i] * 1.6) * 0.12, -0.5, 0.5) if AirDB.wings(m) else 0.0), _plan, DT)
+				c.pos.x = -3000.0
+				c.pos.z = 3000.0
+				if k == 60 * 20:
+					from = c.pos.y
+			gains.append((c.pos.y - from) / 20.0)
+		check(gains[0] > 2.0 and gains[1] > 0.3 and gains[1] < gains[0] and gains[2] < 0.0, "the %s climbs with %.1f m/s, high up with %.1f, and above %.0f ft it sinks with %.1f" % [CarDB.NAMES[m], gains[0], gains[1], most * 3.28, gains[2]])
 
 
 ## Somebody jumps out of a plane: with its speed, not into its tail. The friend beside them

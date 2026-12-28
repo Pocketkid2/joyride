@@ -78,6 +78,8 @@ var p_s := 0.0
 var p_deck := -1e9
 var p_by_deck := 0
 var p_sunk := false
+var _lamps_on := {} ## road -> Streets.lamps_of
+var _spots := PackedVector3Array() ## what the lamps here light the most, under the end of their arm
 var _corner_at := {} ## square of the grid -> the corner between two roads in or near it
 
 
@@ -287,7 +289,7 @@ func _edges() -> PackedInt32Array:
 
 func _lamps(edges: PackedInt32Array, out: Built) -> void:
 	for e in edges:
-		for l: Array in st.lamps_of(e):
+		for l: Array in _lamps_of(e):
 			var p: Vector3 = l[0]
 			if p.x < x0 - LAMP_REACH or p.z < z0 - LAMP_REACH or p.x > x0 + size + LAMP_REACH or p.z > z0 + size + LAMP_REACH:
 				continue
@@ -297,6 +299,7 @@ func _lamps(edges: PackedInt32Array, out: Built) -> void:
 				_instance(out.lamps, Basis(Vector3.UP, atan2(-d.x, -d.y)), p, Color.WHITE)
 			var x := p.x + d.x * 1.5
 			var z := p.z + d.y * 1.5
+			_spots.append(Vector3(x, p.y, z))
 			for j in range(maxi(ceili((z - LAMP_REACH - z0) / G) + 1, 0), mini(int((z + LAMP_REACH - z0) / G) + 2, _w)):
 				for i in range(maxi(ceili((x - LAMP_REACH - x0) / G) + 1, 0), mini(int((x + LAMP_REACH - x0) / G) + 2, _w)):
 					var q := j * _w + i
@@ -305,6 +308,25 @@ func _lamps(edges: PackedInt32Array, out: Built) -> void:
 					var d2 := dx * dx + dz * dz
 					if d2 < LAMP_REACH * LAMP_REACH and absf(_y[q] - p.y) < 6.0:
 						_lit[q] = minf(_lit[q] + 1.0 / (1.0 + d2 * 0.045) - 0.0714, 1.4)
+
+
+func _lamps_of(e: int) -> Array:
+	if not _lamps_on.has(e):
+		_lamps_on[e] = st.lamps_of(e)
+		if level == FAR: # otherwise _lamps has done that
+			for l: Array in _lamps_on[e]:
+				_spots.append(l[0] + Vector3(l[1].x, 0, l[1].y) * 1.5)
+	return _lamps_on[e]
+
+
+## How much light of the lamps falls on a place that is not on the ground, as on a bridge.
+func _lit_on(at: Vector3) -> float:
+	var sum := 0.0
+	for p in _spots:
+		var d2 := (p.x - at.x) * (p.x - at.x) + (p.z - at.z) * (p.z - at.z)
+		if d2 < LAMP_REACH * LAMP_REACH and absf(p.y - at.y) < 3.0:
+			sum += 1.0 / (1.0 + d2 * 0.045) - 0.0714
+	return minf(sum, 1.4)
 
 
 ## High masts light the aprons of the airport.
@@ -334,6 +356,7 @@ func _ground() -> void:
 	var i0 := int((x0 + Island.HALF) / Island.STEP)
 	var j0 := int((z0 + Island.HALF) / Island.STEP)
 	var wide := 2 if level == NEAR else 4 # cells taken together in the open
+	var first := k.idx.size()
 	for j in n:
 		for i in n:
 			var c := (j0 + j) * Island.M + i0 + i
@@ -355,6 +378,9 @@ func _ground() -> void:
 				for v in per:
 					for u in per:
 						_cell(a + v * _w + u, hard)
+	# Nobody sees the bottom of the sea. Where the land goes under is cut exactly, for from high
+	# up the depth of a picture is much too coarse to tell which of the two is on top.
+	k.cut_below(Island.WATER_Y, first)
 
 
 ## A square of open ground. Its corners are shared with its neighbours.
@@ -1378,7 +1404,16 @@ func _deck(s: int) -> void:
 	side.a = 0.45
 	var up := Vector3(0, Island.KERB, 0)
 	var thick := Vector3(0, -1.15 if cls != Island.PIER else -0.7, 0)
-	var lit := 0.55 if Streets.LAMPS[cls] > 0.0 else 0.0
+	for l: Array in _lamps_of(e): # so that each lights a place of its own
+		if l[2] < sa - LAMP_REACH or l[2] > sa + long + LAMP_REACH:
+			continue
+		for off: float in ([-LAMP_REACH, -9.0, -4.0, 0.0, 4.0, 9.0, LAMP_REACH] if level != FAR else [-LAMP_REACH, -7.0, 0.0, 7.0, LAMP_REACH]):
+			var t: float = (l[2] + off - sa) / long
+			if t > 0.001 and t < 0.999:
+				stops.append(t)
+	stops.sort()
+	var lit := PackedFloat32Array()
+	var lit_was := PackedFloat32Array()
 	var lies := 0.012 + 0.004 * (e & 3) # two that cross do not fight over who is seen
 	for t in stops:
 		var mid := a.lerp(b, t)
@@ -1401,6 +1436,7 @@ func _deck(s: int) -> void:
 				if absf(g.x - y) < 1.2:
 					h = g.x
 			row.append(Vector3(c.x, h + lies, c.y))
+		lit = PackedFloat32Array([_lit_on(row[0]), _lit_on(row[-1])])
 		if not before.is_empty():
 			var s0 := sa + long * last_t
 			var s1 := sa + long * t
@@ -1415,18 +1451,21 @@ func _deck(s: int) -> void:
 			k.quad(row[l], before[l], before[r], row[r], top, Vector2(lines[l], _along(e, s1)), Vector2(lines[l], _along(e, s0)), Vector2(lines[r], _along(e, s0)), Vector2(lines[r], _along(e, s1)))
 			for m in 4:
 				k.uv2[from + m] = tag.call(s1 if m == 0 or m == 3 else s0)
-			k.glow.append_array(PackedFloat32Array([lit, lit, lit, lit]))
+			k.glow.append_array(PackedFloat32Array([lit[0], lit_was[0], lit_was[1], lit[1]]))
 			if walk > 0.0:
-				_pave([row[0] + up, before[0] + up, before[1] + up, row[1] + up], ways, stone, lit)
-				_pave([row[2] + up, before[2] + up, before[3] + up, row[3] + up], ways, stone, lit)
-				_wall(before[1], row[1], Vector3.ZERO, up, ways, stone, lit)
-				_wall(row[2], before[2], Vector3.ZERO, up, ways, stone, lit)
+				var lit_l := (lit[0] + lit_was[0]) * 0.5
+				var lit_r := (lit[1] + lit_was[1]) * 0.5
+				_pave([row[0] + up, before[0] + up, before[1] + up, row[1] + up], ways, stone, lit_l)
+				_pave([row[2] + up, before[2] + up, before[3] + up, row[3] + up], ways, stone, lit_r)
+				_wall(before[1], row[1], Vector3.ZERO, up, ways, stone, lit_l)
+				_wall(row[2], before[2], Vector3.ZERO, up, ways, stone, lit_r)
 			var lift := up if walk > 0.0 else Vector3.ZERO
 			_wall(row[0], before[0], thick, lift, ways, side, 0.0)
 			_wall(before[w - 1], row[w - 1], thick, lift, ways, side, 0.0)
 			if level != FAR:
 				_strip(before[0] + thick, row[0] + thick, row[w - 1] + thick, before[w - 1] + thick, side.darkened(0.25), 0.0)
 		before = row
+		lit_was = lit
 		last_t = t
 
 
@@ -1533,6 +1572,7 @@ func _gores() -> void:
 			continue
 		var e := g.beside
 		var before := PackedVector3Array()
+		var last_lit := PackedFloat32Array()
 		var last_across := PackedFloat32Array()
 		var last_s := 0.0
 		var last_off := 0.0
@@ -1552,12 +1592,10 @@ func _gores() -> void:
 				var y := isl.look(q.x, q.y, at[0].y + 1.0).x
 				q = p + right * x
 				row.append(Vector3(q.x, (y if absf(y - at[0].y) < 0.6 else at[0].y) + 0.03, q.y))
+			var lit := PackedFloat32Array([_lit_on(row[0]), _lit_on(row[1]), _lit_on(row[2])])
 			if not before.is_empty():
 				var mid := (before[1] + row[1]) * 0.5
 				if mid.x >= x0 and mid.z >= z0 and mid.x < x0 + size and mid.z < z0 + size:
-					var lit := 0.55
-					if isl.pt_deck[at[2]] == 0:
-						lit = _lit[clampi(roundi((mid.z - z0) / G) + 1, 0, _w - 1) * _w + clampi(roundi((mid.x - x0) / G) + 1, 0, _w - 1)]
 					for c in 2:
 						var from := k.v.size()
 						# The way one drives is up here, whichever end was measured from.
@@ -1570,8 +1608,11 @@ func _gores() -> void:
 						k.quad(a[c], a[c + 1], b[c + 1], b[c], _asphalt(Island.HIGHWAY), Vector2(xa[c], sa), Vector2(xa[c + 1], sa), Vector2(xb[c + 1], sb), Vector2(xb[c], sb))
 						for q in 4:
 							k.uv2[from + q] = Vector2(9.0, last_off if (q < 2) == g.leaves else off)
-						k.glow.append_array(PackedFloat32Array([lit, lit, lit, lit]))
+						var la := last_lit if g.leaves else lit
+						var lb := lit if g.leaves else last_lit
+						k.glow.append_array(PackedFloat32Array([la[c], la[c + 1], lb[c + 1], lb[c]]))
 			before = row
+			last_lit = lit
 			last_across = across
 			last_s = s
 			last_off = off
@@ -1620,6 +1661,9 @@ func _far_land() -> Array:
 		for i in n:
 			var a := from + i * 2
 			m.idx.append_array(PackedInt32Array([a, a + 1, a + 2, a + 2, a + 1, a + 3]))
+	m.cut_below(Island.WATER_Y)
+	if m.idx.is_empty():
+		return []
 	var out := []
 	out.resize(Mesh.ARRAY_MAX)
 	out[Mesh.ARRAY_VERTEX] = m.v

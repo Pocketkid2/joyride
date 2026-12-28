@@ -206,7 +206,7 @@ func _draw_face() -> void:
 		x += font.get_string_size(w[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 20.0
 	var far := ""
 	if client.guide.marked and client.guide.to_mark.line.size() > 1:
-		far = "%s by road" % Hud.miles(client.guide.to_mark.length())
+		far = "%s %s" % [Hud.miles(client.guide.to_mark.length()), ["by road", "in a straight line", "over water"][client.guide.how]]
 		_face.draw_string(font, Vector2(size.x - 318.0, size.y - 12.0), far, HORIZONTAL_ALIGNMENT_RIGHT, 300, 14, MapView.MARK.lightened(0.35))
 	# And what the signs mean.
 	var y := size.y - 34.0 - 11 * 21.0 - 12.0

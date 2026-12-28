@@ -90,6 +90,89 @@ func column(xf: Transform3D, r0: float, r1: float, high: float, sides: int, col:
 			tri(xf * (da * r0), xf * (db * r0), xf * up, col)
 
 
+## Takes away whatever of the faces from `first` on lies below a height, and cuts those that
+## reach through it. Corners that are not needed any more go as well.
+func cut_below(y: float, first := 0) -> void:
+	var any := false
+	for p in v:
+		if p.y < y:
+			any = true
+			break
+	if not any:
+		return
+	var cuts := {} ## two corners -> the new one between them
+	var out := idx.slice(0, first)
+	for t in range(first, idx.size(), 3):
+		var a := idx[t]
+		var b := idx[t + 1]
+		var d := idx[t + 2]
+		var wet := int(v[a].y < y) + int(v[b].y < y) + int(v[d].y < y)
+		if wet == 0:
+			out.append_array(PackedInt32Array([a, b, d]))
+		if wet == 0 or wet == 3:
+			continue
+		while (v[a].y < y) != (wet == 1): # the one that is alone on its side comes first
+			var q := a
+			a = b
+			b = d
+			d = q
+		var ab := _between(a, b, y, cuts)
+		var ad := _between(a, d, y, cuts)
+		if wet == 1:
+			out.append_array(PackedInt32Array([ab, b, d, ab, d, ad]))
+		else:
+			out.append_array(PackedInt32Array([a, ab, ad]))
+	var goes_to := PackedInt32Array()
+	goes_to.resize(v.size())
+	goes_to.fill(-1)
+	var stays := PackedInt32Array()
+	for t in out.size():
+		var q := out[t]
+		if goes_to[q] < 0:
+			goes_to[q] = stays.size()
+			stays.append(q)
+		out[t] = goes_to[q]
+	idx = out
+	var was := [v, n, c, uv, uv2, glow]
+	v = PackedVector3Array()
+	n = PackedVector3Array()
+	c = PackedColorArray()
+	uv = PackedVector2Array()
+	uv2 = PackedVector2Array()
+	glow = PackedFloat32Array()
+	var now := [v, n, c, uv, uv2, glow]
+	for m in now.size():
+		if not was[m].is_empty():
+			now[m].resize(stays.size())
+			for q in stays.size():
+				now[m][q] = was[m][stays[q]]
+	v = now[0]
+	n = now[1]
+	c = now[2]
+	uv = now[3]
+	uv2 = now[4]
+	glow = now[5]
+
+
+func _between(a: int, b: int, y: float, cuts: Dictionary) -> int:
+	var key := Vector2i(mini(a, b), maxi(a, b))
+	if cuts.has(key):
+		return cuts[key]
+	var t := (y - v[a].y) / (v[b].y - v[a].y)
+	cuts[key] = v.size()
+	v.append(v[a].lerp(v[b], t))
+	n.append(n[a].lerp(n[b], t).normalized())
+	if not c.is_empty():
+		c.append(c[a].lerp(c[b], t))
+	if not uv.is_empty():
+		uv.append(uv[a].lerp(uv[b], t))
+	if not uv2.is_empty():
+		uv2.append(uv2[a])
+	if not glow.is_empty():
+		glow.append(lerpf(glow[a], glow[b], t))
+	return cuts[key]
+
+
 func is_empty() -> bool:
 	return v.is_empty()
 

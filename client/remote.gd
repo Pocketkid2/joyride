@@ -182,6 +182,8 @@ var canopy: Canopy ## while they hang under one
 var opens := -1.0 ## how far that has opened; for others than oneself that is worked out
 var _dives := 0.0 ## how far they have turned over onto the air
 var _hangs := 0.0
+var tips := Vector2.ZERO ## where they push themselves in the air: to the right, and ahead, see ActorState.tips
+var _tips := Vector2.ZERO ## and as it is drawn
 var _leans := 0.0 ## how far they swing out in a bend
 var _yaw_was := 0.0
 var wears := Color.WHITE
@@ -524,6 +526,9 @@ func _draw_person(plan: Island, delta: float, from: Vector3) -> void:
 		_fallen = 1.0
 	up = up and not last.down
 	var in_sky := up and (last.dives or last.hangs)
+	if eid != 0:
+		tips = Vector2(0.0, float(last.flags & Protocol.P_TIPS_AHEAD != 0) - float(last.flags & Protocol.P_TIPS_BACK != 0))
+	_tips = _tips.lerp(tips if in_sky else Vector2.ZERO, 1.0 - exp(-4.0 * delta))
 	_dives = move_toward(_dives, 1.0 if up and last.dives else 0.0, delta * (1.7 if in_sky else 6.0))
 	_hangs = move_toward(_hangs, 1.0 if up and last.hangs else 0.0, delta * (1.9 if in_sky else 6.0))
 	_shape(pos.distance_to(from), moves.hold.weapon if up and _swims < 0.5 and not moves.hold.hidden() else WeaponDB.FISTS)
@@ -554,8 +559,8 @@ func _draw_person(plan: Island, delta: float, from: Vector3) -> void:
 			if eid != 0:
 				_guess_loading(delta)
 			moves.hold.step(moves, delta, has, aims, pitch, loads if dry else -1.0, empty, 0.0 if in_air else stands, smoothstep(0.0, 1.0, _run))
-		moves.dive(delta, _dives)
-		moves.hang(delta, _hangs, _pulls())
+		moves.dive(delta, _dives, _tips.y)
+		moves.hang(delta, _hangs, _pulls(), _tips.y)
 		_tell_moves()
 	elif moves.hips != Vector4.ZERO or moves.hand_l != Vector4.ZERO or moves.foot_l != Vector4.ZERO or moves.hand_r != Vector4.ZERO:
 		moves.on_foot(0.0, 1.0, false, false)
@@ -575,7 +580,9 @@ func _comes_down(delta: float) -> void:
 	if delta > 0.0:
 		var turns := angle_difference(_yaw_was, yaw) / delta
 		_leans = lerpf(_leans, clampf(turns * 0.36, -0.55, 0.55) if last.hangs else 0.0, 1.0 - exp(-2.6 * delta))
-	var b := Basis(Vector3.UP, yaw) * Basis(Vector3.BACK, _leans * _hangs) * Basis(Vector3.RIGHT, -1.42 * over)
+	# Head down to get ahead, and up to get back; under a parachute the cloth goes first.
+	var nose := -0.5 * _tips.y * over - (0.34 if _tips.y > 0.0 else 0.30) * _tips.y * _hangs
+	var b := Basis(Vector3.UP, yaw) * Basis(Vector3.BACK, _leans * _hangs - 0.45 * _tips.x * over) * Basis(Vector3.RIGHT, -1.42 * over + nose)
 	var middle := Vector3(0, BodyMoves.HIPS * _tall, 0)
 	node.transform = Transform3D(b.scaled_local(Vector3.ONE * _tall), pos + middle - b * middle)
 	if not last.hangs or not alive():
@@ -590,17 +597,18 @@ func _comes_down(delta: float) -> void:
 	if eid != 0:
 		opens = minf(opens + delta / FootMotor.OPENS, 1.0)
 	canopy.layers = node.layers
-	canopy.follow(node.transform * Vector3(0, Canopy.SHOULDERS, 0.02), yaw, _leans * 1.25, -0.06, opens)
+	canopy.follow(node.transform * Vector3(0, Canopy.SHOULDERS, 0.02), yaw, _leans * 1.25, -0.06 - (0.30 if _tips.y > 0.0 else 0.20) * _tips.y * _hangs, opens)
 
 
 ## How far each hand pulls its side down.
 func _pulls() -> Vector2:
-	return Vector2(clampf(_leans * 2.2, 0.0, 1.0), clampf(-_leans * 2.2, 0.0, 1.0))
+	var both := maxf(-_tips.y, 0.0) * 0.9 # that is what slows it down
+	return Vector2(clampf(_leans * 2.2 + both, 0.0, 1.0), clampf(-_leans * 2.2 + both, 0.0, 1.0))
 
 
 ## All one is told of others is that they load. How far they are goes by the clock.
 func _guess_loading(delta: float) -> void:
-	if last.flags & Protocol.P_LOADS == 0 or WeaponDB.RELOAD[last.slot] == 0.0:
+	if last.flags & Protocol.P_LOADS == 0 or last.dives or last.hangs or WeaponDB.RELOAD[last.slot] == 0.0:
 		loads = -1.0
 		return
 	loads = maxf(loads, 0.0) + delta / WeaponDB.RELOAD[last.slot]
