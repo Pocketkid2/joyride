@@ -689,6 +689,77 @@ func test_crowns_sit_on_their_trunks() -> void:
 			check(clouds.size() > 0 and loose == 0, "%s: %d of %d clouds of leaves float" % [called, loose, clouds.size()])
 
 
+## The trees with pictures on them: as high and as wide as everybody takes them for who plants
+## them or bumps into them, and with a shadow that costs less than they do.
+func test_real_trees_are_what_they_seem() -> void:
+	var all := PlantKit.read()
+	for kind in Island.TREES:
+		for shape in 2:
+			var name := "%s%d" % [PlantKit.NAMES[kind], shape]
+			if not all.has(name):
+				check(shape == 1, "%s is there" % name)
+				continue
+			var m: Dictionary = all[name]
+			var v: PackedVector3Array = m.near.v
+			var top := 0.0
+			var foot := 1.0
+			var wide := 0.0
+			var bark := PackedFloat32Array() # how far it is from the middle where one bumps into it
+			var mid := Vector2.ZERO
+			var low := PackedVector2Array()
+			for q in v.size():
+				top = maxf(top, v[q].y)
+				foot = minf(foot, v[q].y)
+				if m.near.uv2[q].y < 0.99 and kind != Island.T_BUSH: # the corners of cards are empty
+					wide = maxf(wide, Vector2(v[q].x, v[q].z).length())
+				if absf(m.near.uv2[q].y - 0.8) < 0.01 and v[q].y > 0.02 and v[q].y < 0.22:
+					low.append(Vector2(v[q].x, v[q].z))
+					mid += low[-1]
+			check(top > 0.78 and top < 1.15 and foot < 0.0 or kind == Island.T_BUSH and top < 1.3, "%s goes from %.2f to %.2f" % [name, foot, top])
+			check(wide < Island.CROWN[kind] + 0.06, "%s reaches %.2f, and is taken to reach %.2f" % [name, wide, Island.CROWN[kind]])
+			check(m.near.idx.size() / 3 < 900 and m.hull.idx.size() / 3 < 800 and (not m.has("far") or m.far.idx.size() / 3 <= 30), "%s: %d triangles, %d for its shadow" % [name, m.near.idx.size() / 3, m.hull.idx.size() / 3])
+			if kind in [Island.T_BUSH, Island.T_BOULDER, Island.T_CYPRESS]:
+				continue
+			mid /= low.size()
+			for q in low:
+				bark.append(q.distance_to(mid))
+			bark.sort()
+			var thick := bark[bark.size() / 4] * (Island.TREE_LOW[kind] + Island.TREE_HIGH[kind]) * 0.5
+			check(mid.length() < 0.06 and thick < Island.TRUNK[kind] * 1.6 + 0.05 and thick > Island.TRUNK[kind] * 0.4, "%s: a trunk %.2f m thick for one of %.2f, %.2f off" % [name, thick, Island.TRUNK[kind], mid.length()])
+	check(PlantKit.layer("spray searsia_lucida 0.0") > 0, "bushes find their leaves")
+
+
+## Whoever changes them gets others at once, and shadows with them.
+func test_trees_change_with_the_setting() -> void:
+	var was := Settings.real_trees
+	Settings.real_trees = false
+	var view := WorldView.new()
+	root.add_child(view)
+	var c := -1
+	for q in range(0, Island.CELLS * Island.CELLS, 7):
+		if _plan.trees_in(q).size() >= 60:
+			c = q
+			break
+	var at := Vector2(c % Island.CELLS + 0.5, c / Island.CELLS + 0.5) * Island.CELL
+	var key := Vector3i(int(at.x / 128.0), int(at.y / 128.0), TileBuilder.NEAR)
+	view._place(TileBuilder.build(key))
+	var tile: WorldView.Tile = view.tiles[key]
+	check(tile.trees.size() > 0 and tile.shades.is_empty(), "%d kinds of simple trees, which throw their own shadows" % tile.trees.size())
+	Settings.real_trees = true
+	view.apply_settings()
+	var right := 0
+	for m: MultiMeshInstance3D in tile.trees:
+		var q: int = tile.trees[m]
+		right += int(m.multimesh.mesh in [PlantKit.near(q >> 1, q & 1), PlantKit.mid(q >> 1, q & 1)] and m.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+	check(right == tile.trees.size() and tile.shades.size() == right, "%d of %d are real ones now, with %d shades" % [right, tile.trees.size(), tile.shades.size()])
+	Settings.real_trees = false
+	view.apply_settings()
+	check(tile.shades.is_empty(), "and back")
+	Settings.real_trees = was
+	view.queue_free()
+	await process_frame
+
+
 ## Squares are built by several threads at once, while the simulation goes on. Only it may
 ## write down which trees it has found: when both did, the game was gone now and then.
 func test_threads_leave_the_trees_alone() -> void:
@@ -1087,9 +1158,15 @@ func test_roads_only_cross_at_crossings() -> void:
 ## No leaf reaches into a freeway, a ramp or a bridge, or over their barriers.
 func test_no_tree_reaches_into_a_freeway() -> void:
 	var meshes: Array[PackedVector3Array] = []
+	var real := PlantKit.read()
 	for kind in Island.TREES:
 		for s in 2:
-			meshes.append(TreeKit.grow(kind, s, 0).v)
+			var both := TreeKit.grow(kind, s, 0).v
+			var m: Dictionary = real.get("%s%d" % [PlantKit.NAMES[kind], s], real[PlantKit.NAMES[kind] + "0"]).near
+			for t in range(0, m.idx.size(), 3): # what can be seen of a card ends at the middles of its edges
+				for q in 3:
+					both.append((m.v[m.idx[t + q]] + m.v[m.idx[t + (q + 1) % 3]]) * 0.5)
+			meshes.append(both)
 	var many := 0
 	var bad := 0
 	for c in Island.CELLS * Island.CELLS:
@@ -1239,15 +1316,16 @@ func test_graphics_settings() -> void:
 	Settings.vsync = false
 	Settings.scale = 0.67
 	Settings.brush = 0
+	Settings.real_trees = false
 	var kept := ConfigFile.new()
 	Settings.write_video(kept)
 	Settings.use_preset(1)
-	check(Settings.brush == 1, "a preset sets the bushes as well")
+	check(Settings.brush == 1 and Settings.real_trees, "a preset sets the bushes and the trees as well")
 	Settings.occlusion = 0
 	Settings.fps_limit = 0
 	Settings.vsync = true
 	Settings.read_video(kept)
-	check(Settings.view == 2 and Settings.brush == 0 and Settings.shadows == 0 and Settings.occlusion == 2 and Settings.fps_limit == 144 and not Settings.vsync and is_equal_approx(Settings.scale, 0.67), "all of it is kept")
+	check(Settings.view == 2 and Settings.brush == 0 and not Settings.real_trees and Settings.shadows == 0 and Settings.occlusion == 2 and Settings.fps_limit == 144 and not Settings.vsync and is_equal_approx(Settings.scale, 0.67), "all of it is kept")
 	# What 0.3 wrote down.
 	var old := ConfigFile.new()
 	old.set_value("video", "preset", 0)
@@ -1271,8 +1349,8 @@ func test_graphics_settings() -> void:
 	await process_frame
 	var picks := page.find_children("*", "OptionButton", true, false)
 	picks[0].item_selected.emit(2)
-	check(Settings.preset_now() == 2 and picks[1].selected == 2 and picks[5].selected == 2, "high makes everything high")
-	picks[5].item_selected.emit(0)
+	check(Settings.preset_now() == 2 and picks[1].selected == 2 and picks[6].selected == 2, "high makes everything high")
+	picks[6].item_selected.emit(0)
 	check(Settings.shadows == 0 and picks[0].selected == 3, "and without shadows it says Custom")
 	var size := page.get_combined_minimum_size()
 	check(size.x <= 1240.0 and size.y <= 640.0, "it fits: %d x %d" % [size.x, size.y])
@@ -5615,10 +5693,15 @@ func test_an_armored_truck_can_be_robbed() -> void:
 		v.game.hurt(a.p, 999.0, null, j.truck.pos)
 	v.put(j._back() + Vector3(0, 0.2, 0))
 	check(j.task(v.p).key != "", "one can get at the doors")
-	v.tap(InputCmd.TAKE)
-	for k in 90:
-		v.p.body.st.health = 100
-		v.wait(0.1)
+	for t in 6: # the police who come may push one away from there, and then one begins again
+		v.put(j._back() + Vector3(0, 0.2, 0))
+		v.p.heat = 0.0
+		v.tap(InputCmd.TAKE)
+		for k in 90:
+			v.p.body.st.health = 100
+			v.wait(0.1)
+		if j.holder == v.p:
+			break
 	check(j.stage == ArmoredTruck.AWAY and j.holder == v.p, "eight seconds and they are open")
 	# Whoever dies drops it, and may come back for it.
 	v.p.protect_until = 0

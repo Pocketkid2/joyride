@@ -2029,7 +2029,7 @@ func _far_land() -> Array:
 # ------------------------------------------------------------ trees
 
 func _trees(out: Built) -> void:
-	var kinds: int = [Island.TREES * 2, Island.TREES, TreeKit.FAR_KINDS][level]
+	var kinds: int = [Island.TREES * 2, Island.TREES * 2, TreeKit.FAR_KINDS][level]
 	out.trees.resize(kinds)
 	var n := int(size / Island.CELL)
 	var i0 := int((x0 + Island.HALF) / Island.CELL)
@@ -2053,7 +2053,9 @@ func _trees(out: Built) -> void:
 			var light := 0.84 + (r & 31) * 0.009
 			var warm := (((r >> 5) & 31) - 15) * 0.004
 			var tint := Color(light + warm, light, light - warm, ((r >> 15) & 255) / 255.0)
-			var to := kind if level == MID else kind * 2 + (r >> 26 & 1)
+			var to := kind * 2 + (r >> 26 & 1)
+			if level == MID and kind != Island.T_PALM: # from there on only these still differ
+				to = kind * 2
 			if level == FAR:
 				if kind == Island.T_BUSH or kind == Island.T_DEAD or kind == Island.T_BOULDER:
 					continue

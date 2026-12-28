@@ -9,6 +9,8 @@ const WALKS := 45.0 ## metres that they rather go on foot
 const SHOOTS := 34.0 ## metres from which on they shoot out of the car
 const BROKEN := 22.0 ## a car with less than this left of it is of no use to anybody
 const WAITS := 6.0 ## seconds that whoever drives waits for the others
+const SEARCH := 90.0 ## metres within which they look for another car if theirs is broken
+const TOO_LONG := 25.0 ## seconds after which they do not get to it on foot any more
 
 var m: Mission
 var car: Car
@@ -20,6 +22,10 @@ var rams: Car = null ## what they do not drive round
 var since := 0 ## the tick at which they came
 var _held := 0.0
 var _waited := 0.0
+var _afoot := 0.0 ## seconds that they have been on the way to their car
+var _mark := Vector3.INF ## where they last got anywhere with it
+var _wedged := 0.0 ## and how many seconds ago that was
+var _looks := 0 ## the tick at which they look for another one again
 var _nobody: Array[ServerPlayer] = []
 
 
@@ -64,7 +70,7 @@ func at() -> Vector3:
 
 
 func rolls() -> bool:
-	return not car.gone and not car.st.dead and car.health > BROKEN and not car.st.tipped() and (car.riders[0] == null or car.riders[0].owner == null)
+	return not car.gone and not car.st.dead and _wedged < TOO_LONG and car.health > BROKEN and not car.st.tipped() and (car.riders[0] == null or car.riders[0].owner == null)
 
 
 func at_wheel() -> Actor:
@@ -92,9 +98,45 @@ func go(to: Vector3, close: float, dt: float, moves := 0.0) -> void:
 		return
 	_choose_driver(those)
 	if at_wheel() != null:
+		_afoot = 0.0
 		_drive(those, to, close, dt, moves)
+		return
+	if not rolls() and Job.flat(those[0].p.pos, to) > WALKS + close and m.game.tick >= _looks:
+		_looks = m.game.tick + 3 * GameServer.RATE
+		_another_car(those, to)
+	_walk(those, to, close, dt, moves)
+
+
+## Theirs is broken, and it is a long way: they take one that stands by the road. If there
+## is none, somebody has left them one round the corner, where no player looks. If the road
+## is jammed it has to be one on the far side of that.
+func _another_car(those: Array[Actor], to: Vector3) -> void:
+	var from := those[0].p.pos
+	var jam := car.pos if _wedged >= TOO_LONG else Vector3.INF
+	var best: Car = null
+	var least := SEARCH
+	for c in m.game.loose:
+		var off := Job.flat(c.pos, from)
+		if off < least and absf(c.pos.y - from.y) < 6.0 and c != car and _of_use(c, those.size()) and (not jam.is_finite() or Job.flat(c.pos, jam) > 45.0 and Job.flat(c.pos, to) < Job.flat(jam, to)):
+			least = off
+			best = c
+	if best == null:
+		var spot := m._roadside(from if not jam.is_finite() else jam + (to - jam).limit_length(80.0), 20.0)
+		if m.game.in_view(spot[0]) or m.game.car_near(spot[0], 4.0) != null:
+			return
+		best = m.vehicle(CarDB.HERON, m.office.rng.randi() % 8, spot[0], spot[1])
 	else:
-		_walk(those, to, close, moves)
+		m.bring(best)
+	if m.rides.has(car):
+		m.give_up(car)
+	car = best
+	_afoot = 0.0
+	_wedged = 0.0
+
+
+## Whether anybody could just get in and drive off with so many.
+func _of_use(c: Car, many: int) -> bool:
+	return CarDB.KIND[c.st.model] == CarDB.ROAD and CarDB.SEATS[c.st.model] >= many and c.riders == [null, null, null, null] and c.folks() == 0 and c.kept == null and not c.wanted and not c.locked and not c.gone and not c.st.dead and c.health > 60.0 and not c.st.tipped() and not c.has_siren()
 
 
 ## Whoever drives has fallen: the next one has the wheel.
@@ -113,6 +155,10 @@ func _drive(those: Array[Actor], to: Vector3, close: float, dt: float, moves: fl
 	var outside := those.any(func(a: Actor) -> bool: return a.p.car != car and a.p.st.down <= 0.0 and a.p.pos.distance_to(car.pos) < 40.0)
 	_waited = _waited + dt if outside and speed < 2.0 else 0.0
 	_held = _held + dt if speed < 1.2 and _waited == 0.0 else 0.0
+	_wedged += dt
+	if Job.flat(car.pos, _mark) > 20.0 or not _mark.is_finite() or speed > 8.0 or moves > 4.0 or _waited > 0.0:
+		_mark = car.pos
+		_wedged = 0.0
 	_from_windows(dt)
 	if not rolls() or off < close and moves < 4.0 or _held > STUCK:
 		_brake()
@@ -137,9 +183,18 @@ func _brake() -> void:
 		car.cmd.move_y = -110 if along > 0.0 else 110
 
 
-func _walk(those: Array[Actor], to: Vector3, close: float, moves: float) -> void:
+func _walk(those: Array[Actor], to: Vector3, close: float, dt: float, moves: float) -> void:
 	var far := Job.flat(those[0].p.pos, to)
 	var rides := rolls() and (far > WALKS + close or moves > 6.0) and Job.flat(those[0].p.pos, car.pos) < far + 25.0
+	_afoot = _afoot + dt if rides else 0.0
+	if _afoot > TOO_LONG: # something is in their way, and it must not end with that
+		if _afoot > TOO_LONG * 2.0 or not m.game.in_view(those[0].p.pos) and not m.game.in_view(car.pos):
+			_afoot = 0.0
+			for k in those.size():
+				if those[k].p.car == null and k < CarDB.SEATS[car.st.model] and car.riders[k] == null:
+					those[k].drives = k == 0
+					those[k].sit(car, k)
+			return
 	for k in those.size():
 		var a := those[k]
 		if a.p.car != null:

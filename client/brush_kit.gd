@@ -12,6 +12,7 @@ enum { THICKET, DOME, TUFT, SPIKE, BLOOM, SHAPES }
 
 const MOST := 44 ## places in a square of 32 m where something may grow
 const THIRDS := 3
+const DEEP := -0.35 ## of its height, how far a leafy bush goes into the ground: it may stand on a slope
 const SHARE: Array[float] = [0.33, 0.67, 1.0] ## of them all, by setting
 const SHADOW: Array[bool] = [true, true, false, false, true]
 
@@ -20,6 +21,7 @@ enum { MAGENTA, ROSE, WHITE, CRIMSON, VIOLET, GOLD, ORANGE, BERRY }
 
 static var _near: Array[ArrayMesh] = []
 static var _plain: Array[ArrayMesh] = []
+static var _real: Array[ArrayMesh] = [] ## the near ones with real leaves on them, see Settings.real_trees
 static var _patch: FastNoiseLite
 static var _greens := {} ## the lists below, as colours
 
@@ -49,9 +51,19 @@ static func heap() -> Array[PackedFloat32Array]:
 static func forget() -> void:
 	_near.clear()
 	_plain.clear()
+	_real.clear()
 
 
 static func near(shape: int) -> ArrayMesh:
+	if Settings.real_trees:
+		if _real.is_empty():
+			for n in SHAPES:
+				_real.append(near_simple(n) if n == TUFT or n == SPIKE else _leafy(n))
+		return _real[shape]
+	return near_simple(shape)
+
+
+static func near_simple(shape: int) -> ArrayMesh:
 	if _near.is_empty():
 		for n in SHAPES:
 			_near.append(_make(n, false))
@@ -69,9 +81,9 @@ static func plain(shape: int) -> ArrayMesh:
 
 ## Half a ball that sits on the ground, a little lumpy and darker below. Seen from far off
 ## three rows of corners will do, close up it is rounder and full of dents.
-static func _mound(k: MeshKit, at: Vector3, r: Vector3, sides: int, light: float, sd: int, far: bool) -> void:
-	var outs := PackedFloat32Array([1.0, 0.84]) if far else PackedFloat32Array([0.92, 1.0, 0.66])
-	var ups := PackedFloat32Array([-0.06, 0.6]) if far else PackedFloat32Array([-0.06, 0.42, 0.84])
+static func _mound(k: MeshKit, at: Vector3, r: Vector3, sides: int, light: float, sd: int, far: bool, deep := -0.06) -> void:
+	var outs := PackedFloat32Array([1.0 if deep > -0.1 else 0.78, 0.84]) if far else PackedFloat32Array([0.92, 1.0, 0.66])
+	var ups := PackedFloat32Array([deep, 0.6]) if far else PackedFloat32Array([deep, 0.42, 0.84])
 	var last := outs.size() - 1
 	var rows: Array[PackedVector3Array] = []
 	for j in outs.size():
@@ -98,6 +110,92 @@ static func _mound(k: MeshKit, at: Vector3, r: Vector3, sides: int, light: float
 			var c := light * lerpf(0.52, 1.06, up) * shades[(m - from) / 3]
 			k.c[m] = Color(c, c, c)
 			k.n[m] = k.n[m].lerp(((k.v[m] - at - Vector3(0, 0.1, 0)) / r).normalized(), 0.5).normalized()
+
+
+## Leaves all round a mound: some cards lie on it, others stick out, so that its outline is ragged.
+static func _sprays(k: MeshKit, at: Vector3, r: Vector3, many: int, big: float, light: float, layer: int, rng: RandomNumberGenerator) -> void:
+	for m in many:
+		var up := -0.3 + 1.28 * (m + 0.5) / many
+		var a := m * 2.39996 + rng.randf() * 0.5
+		var flat := sqrt(maxf(1.0 - up * up, 0.0))
+		var way := Vector3(cos(a) * flat, up, sin(a) * flat)
+		var side := way.cross(Vector3.UP if up < 0.9 else Vector3.RIGHT).normalized()
+		var over := side.cross(way)
+		if m % 2 == 1: # this one sticks out
+			var turn := rng.randf_range(-0.6, 0.6)
+			side = side * cos(turn) + over * sin(turn)
+			over = way
+		else:
+			over = (over + way * rng.randf_range(-0.5, 0.2)).normalized()
+		var mid := at + way * r * (0.78 if m % 2 == 1 else 0.88)
+		var size := big * rng.randf_range(0.85, 1.15)
+		var corner := Vector2(rng.randi() % 2, rng.randi() % 2) * 0.5
+		var from := k.v.size()
+		for q in 4:
+			var u := [-1.0, 1.0, 1.0, -1.0][q] as float
+			var w := [-1.0, -1.0, 1.0, 1.0][q] as float
+			var p := mid + (side * u + over * w) * size * Vector3(1.0, r.y / maxf(r.x, 0.01), 1.0)
+			p.y = maxf(p.y, DEEP) # further down only where a slope falls away from it
+			k.v.append(p)
+			k.n.append(((p - at) / r + Vector3(0, 0.25, 0)).normalized())
+			k.uv.append(corner + Vector2(u * 0.245 + 0.25, 0.25 - w * 0.245))
+			k.uv2.append(Vector2(layer + 1, 0))
+			var c := light * lerpf(0.62, 1.12, clampf(p.y / r.y, 0.0, 1.0))
+			k.c.append(Color(minf(c, 1.0), minf(c, 1.0), minf(c, 1.0)))
+		k.idx.append_array(PackedInt32Array([from, from + 2, from + 1, from, from + 3, from + 2]))
+
+
+## A bush with real leaves: a dark body that nobody can look through, and leaves around it.
+static func _leafy(shape: int) -> ArrayMesh:
+	var k := MeshKit.new()
+	k.tag1 = Vector2(0, 1)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11 + shape
+	var small := PlantKit.layer("spray searsia_burchellii 0.0")
+	var large := PlantKit.layer("spray searsia_lucida 0.0")
+	match shape:
+		THICKET:
+			for lump: Array in [[Vector3(-0.3, 0, 0.1), Vector3(0.62, 0.95, 0.6), 15, 1.0], [Vector3(0.42, 0, -0.28), Vector3(0.52, 0.74, 0.5), 11, 0.9], [Vector3(0.24, 0, 0.45), Vector3(0.46, 0.56, 0.44), 8, 1.0]]:
+				_mound(k, lump[0], lump[1] * 0.74, 5, 0.6 * lump[3], 1, true, DEEP)
+				_sprays(k, lump[0], lump[1], lump[2], 0.36, lump[3], small, rng)
+		DOME: # clipped, but leaves they are
+			_mound(k, Vector3.ZERO, Vector3(0.93, 0.94, 0.93), 8, 0.92, 4, true, DEEP)
+			_sprays(k, Vector3.ZERO, Vector3(0.96, 0.96, 0.96), 16, 0.3, 1.0, small, rng)
+		_:
+			_mound(k, Vector3(-0.1, 0, 0.05), Vector3(0.64, 0.74, 0.64), 6, 0.6, 7, true, DEEP)
+			_sprays(k, Vector3(-0.05, 0, 0.03), Vector3(0.88, 0.95, 0.88), 30, 0.46, 1.0, large, rng)
+			_blossoms(k, 44, 0.062)
+	return MeshKit.to_mesh(k.arrays(), Looks.material("brush"))
+
+
+## Flowers on what is there, coloured by the shader: small stars that look outwards.
+static func _blossoms(k: MeshKit, many: int, size: float) -> void:
+	var sides := PackedInt32Array() # the faces they can sit on
+	for q in range(0, k.idx.size(), 3):
+		if k.v[k.idx[q]].y + k.v[k.idx[q + 1]].y + k.v[k.idx[q + 2]].y > 0.75:
+			sides.append(q)
+	k.tag1 = Vector2(1, 0)
+	for m in many:
+		var h := hash([m, 77])
+		var f := sides[h % sides.size()]
+		var u0 := (h >> 8 & 255) / 255.0
+		var v0 := (h >> 16 & 255) / 255.0
+		if u0 + v0 > 1.0:
+			u0 = 1.0 - u0
+			v0 = 1.0 - v0
+		var a := k.idx[f]
+		var b := k.idx[f + 2]
+		var c := k.idx[f + 1]
+		var p := k.v[a] + (k.v[b] - k.v[a]) * u0 + (k.v[c] - k.v[a]) * v0
+		var way := (k.n[a] + k.n[b] + k.n[c]).normalized()
+		var u := way.cross(Vector3.UP).normalized() * size
+		var v := u.cross(way)
+		var at := k.v.size()
+		p += way * 0.05
+		k.tri(p - u - v * 0.7, p + u - v * 0.7, p + v, Color.WHITE)
+		k.tri(p + u + v * 0.6, p - u + v * 0.6, p - v * 1.1, Color(0.9, 0.9, 0.9))
+		for q in range(at, k.v.size()):
+			k.n[q] = way
 
 
 ## A blade that stands out from the middle, with a fold along it.
@@ -154,29 +252,7 @@ static func _make(shape: int, far: bool) -> ArrayMesh:
 			else:
 				_mound(k, Vector3(-0.22, 0, 0.0), Vector3(0.78, 1.0, 0.82), 7, 1.0, 7, false)
 				_mound(k, Vector3(0.42, 0, 0.16), Vector3(0.58, 0.74, 0.6), 6, 0.94, 8, false)
-			var sides := PackedInt32Array() # the faces they can sit on
-			for q in range(0, k.v.size(), 3):
-				if k.v[q].y + k.v[q + 1].y + k.v[q + 2].y > 0.75:
-					sides.append(q)
-			k.tag1 = Vector2(1, 0) # the blossoms, coloured by the shader
-			for m in (9 if far else 34):
-				var h := hash([m, 77])
-				var f := sides[h % sides.size()]
-				var u0 := (h >> 8 & 255) / 255.0
-				var v0 := (h >> 16 & 255) / 255.0
-				if u0 + v0 > 1.0:
-					u0 = 1.0 - u0
-					v0 = 1.0 - v0
-				var p := k.v[f] + (k.v[f + 1] - k.v[f]) * u0 + (k.v[f + 2] - k.v[f]) * v0
-				var way := (k.n[f] + k.n[f + 1] + k.n[f + 2]).normalized()
-				var u := way.cross(Vector3.UP).normalized() * (0.19 if far else 0.085)
-				var v := u.cross(way)
-				var at := k.v.size()
-				p += way * 0.05
-				k.tri(p - u - v * 0.7, p + u - v * 0.7, p + v, Color.WHITE)
-				k.tri(p + u + v * 0.6, p - u + v * 0.6, p - v * 1.1, Color(0.9, 0.9, 0.9))
-				for q in range(at, k.v.size()):
-					k.n[q] = way
+			_blossoms(k, 9 if far else 34, 0.19 if far else 0.085)
 	return MeshKit.to_mesh(k.arrays(), Looks.material("brush"))
 
 

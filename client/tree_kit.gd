@@ -3,6 +3,8 @@ extends RefCounted
 ## Nine kinds of trees and a boulder, each in two shapes for near by, a plain one for further off,
 ## and two shapes for the horizon. All are one metre high: whoever plants one scales it.
 ##
+## These are the simple ones, for older graphics cards: see PlantKit for the others.
+##
 ## Every cloud of leaves has a limb that ends inside it, so that nothing floats, and wood
 ## and leaves move in the wind as one: see client/shaders/prop.gdshader.
 
@@ -34,6 +36,8 @@ static func forget() -> void:
 
 
 static func near(kind: int, shape: int) -> ArrayMesh:
+	if Settings.real_trees:
+		return PlantKit.near(kind, shape)
 	if _near.is_empty():
 		for n in Island.TREES:
 			for s in 2:
@@ -41,7 +45,9 @@ static func near(kind: int, shape: int) -> ArrayMesh:
 	return _near[kind * 2 + shape]
 
 
-static func mid(kind: int) -> ArrayMesh:
+static func mid(kind: int, shape := 0) -> ArrayMesh:
+	if Settings.real_trees:
+		return PlantKit.mid(kind, shape)
 	if _mid.is_empty():
 		for n in Island.TREES:
 			_mid.append(_make(n, 0, 1))

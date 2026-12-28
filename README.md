@@ -41,7 +41,8 @@ made to run on old machines: three graphics presets, every setting of them by it
 and the whole game, island included, is a few megabytes beside the engine.
 
 **This is an original game.** It contains nothing from any other: no names, places,
-characters, maps, models, sounds or code. Contributions have to keep it that way.
+characters, maps, models, sounds or code. Contributions have to keep it that way. Trees and
+sounds that people have given away for everybody to use are named [below](#licence).
 
 ## Play
 
@@ -68,7 +69,7 @@ joins again.
 
 On an old machine, start with **Quality: Low** on the **Graphics** page. It shows less
 detail and less of the distance, but fog never begins closer than a kilometre. The page
-also has view distance, trees, bushes, shadows, smoothing, resolution, a frame rate limit,
+also has view distance, far trees, simple or realistic trees, bushes, shadows, smoothing, resolution, a frame rate limit,
 V-sync and ambient occlusion one by one. **Stats bar**, or F3, shows frame rate,
 processor, graphics, memory and network along the top.
 
@@ -368,6 +369,7 @@ Open this folder in it and press F5, or:
     tools/test.sh                         # the rules, the island, the wire format
     tools/test_netcode.sh 8 60 50 15 0.02 # 8 bots, 60 s, 50 ms each way, jitter, 2% loss
     tools/world.sh                        # make the island anew, after changing its plan
+    tools/models.sh plants FOLDER         # make the trees anew; downloads go to FOLDER
     tools/package.sh                      # the downloads (needs Godot's export templates)
 
 Everybody on a server needs the very same files: the version in the corner of the menu
@@ -391,4 +393,5 @@ MIT, see [LICENSE](LICENSE). The network transport, the command-line reader, the
 mouse fix and everything about downloads and updates come from
 [Open Fire](https://github.com/Pocketkid2/open-fire), also MIT.
 The recordings in `client/sounds/` are in the public domain; [their list](client/sounds/CREDITS.md)
-says who made them.
+says who made them. So are the trees and rocks that those in `client/models/` are made of, all
+from [Poly Haven](https://polyhaven.com); [their list](client/models/CREDITS.md) names them.

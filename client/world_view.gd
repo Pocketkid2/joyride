@@ -19,6 +19,7 @@ const FAR_LAYER := 2
 
 ## From here on a tree in a finer square is as plain as one in the next coarser one.
 const PLAIN_TREES := 130.0
+const CARDS_FROM := 60.0 ## the same for real ones where the details end early: on cards they are no sight close up
 const PLAIN_BRUSH := 70.0 ## and bushes
 const SEA := 36000.0 ## metres of ocean from one side to the other
 const CLOUDS := 1500.0 ## metres above the sea, where the rain comes from
@@ -37,7 +38,9 @@ class Tile:
 	var node: Node3D
 	var far_sun := false ## lit by the sun that throws no shadows
 	var plain := false
-	var trees := {} ## MultiMesh -> kind and shape, of those close enough to change
+	var trees := {} ## MultiMeshInstance3D -> kind and shape, of all but the plainest
+	var shades: Array[MultiMeshInstance3D] = [] ## what throws their shadow where they do not
+	var real := false ## which sort they are, see Settings.real_trees
 	var brush: Array[MultiMeshInstance3D] = [] ## bushes, by shape where there are any
 	var brush_many: Array[PackedInt32Array] = [] ## how many of them, see TileBuilder.Built
 	var brush_plain := false
@@ -202,7 +205,7 @@ static func _load_picture(plain: bool) -> ImageTexture:
 
 func _ready() -> void:
 	add_to_group("world_view")
-	for shader: String in ["land", "prop", "brush", "car", "person"]:
+	for shader: String in ["land", "prop", "tree", "brush", "car", "person"]:
 		Looks.material(shader).set_shader_parameter("picture", picture())
 	_sun = DirectionalLight3D.new()
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
@@ -271,9 +274,15 @@ func apply_settings() -> void:
 	for key: Vector3i in tiles:
 		if tiles[key].node != null:
 			_thin(tiles[key], key.z)
+			if tiles[key].real != Settings.real_trees:
+				_plant(tiles[key], key.z)
+				for shape in tiles[key].brush.size():
+					if tiles[key].brush[shape] != null and not tiles[key].brush_plain:
+						tiles[key].brush[shape].multimesh.mesh = BrushKit.near(shape)
 	var reach := _reach(TileBuilder.MID)
 	Looks.material("brush").set_shader_parameter("reach", reach)
 	Looks.material("ground").set_shader_parameter("reach", reach)
+	PlantKit.dress()
 	for shader: String in ["brush", "prop"]:
 		Looks.material(shader).set_shader_parameter("leaves", 1.0 if Settings.detail > 0 else 0.0)
 	Looks.material("ground").set_shader_parameter("bushes", BrushKit.SHARE[Settings.brush])
@@ -433,12 +442,10 @@ func _dress(here: Vector2) -> void:
 			for c in tile.node.get_children():
 				if c is GeometryInstance3D:
 					(c as GeometryInstance3D).layers = FAR_LAYER if far_sun else NEAR_LAYER
-		var plain := off > PLAIN_TREES - (STRIDE if tile.plain else 0.0) or Settings.detail == 0
+		var plain := off > (PLAIN_TREES if Settings.detail > 0 else CARDS_FROM) - (STRIDE if tile.plain else 0.0) or Settings.detail == 0 and not Settings.real_trees
 		if plain != tile.plain:
 			tile.plain = plain
-			for mm: MultiMesh in tile.trees:
-				var q: int = tile.trees[mm]
-				mm.mesh = TreeKit.mid(q >> 1) if plain else TreeKit.near(q >> 1, q & 1)
+			_plant(tile, key.z)
 		plain = off > PLAIN_BRUSH - (STRIDE if tile.brush_plain else 0.0) or Settings.detail == 0
 		if plain != tile.brush_plain:
 			tile.brush_plain = plain
@@ -555,8 +562,8 @@ func _place(b: TileBuilder.Built) -> void:
 			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if near else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			m.layers = NEAR_LAYER if near else FAR_LAYER
 			tile.node.add_child(m)
-			if near and p.size() > 2:
-				tile.trees[p[0]] = p[2]
+			if p.size() > 2:
+				tile.trees[m] = p[2]
 		else:
 			var m := MeshInstance3D.new()
 			m.mesh = p[0]
@@ -582,6 +589,7 @@ func _place(b: TileBuilder.Built) -> void:
 		hides.visible = false
 		add_child(hides)
 		_hides[key] = hides
+	_plant(tile, key.z)
 	tile.node.visible = false
 	add_child(tile.node)
 	tiles[key] = tile
@@ -604,16 +612,10 @@ func _meshes(b: TileBuilder.Built) -> Array:
 	for q in b.trees.size():
 		if b.trees[q].is_empty():
 			continue
-		var mesh: Mesh
-		match b.key.z:
-			TileBuilder.NEAR:
-				out.append([_many(TreeKit.near(q >> 1, q & 1), b.trees[q]), true, q])
-				continue
-			TileBuilder.MID:
-				mesh = TreeKit.mid(q)
-			_:
-				mesh = TreeKit.far(q)
-		out.append([_many(mesh, b.trees[q]), true])
+		if b.key.z == TileBuilder.FAR:
+			out.append([_many(TreeKit.far(q), b.trees[q]), true])
+		else:
+			out.append([_many(TreeKit.mid(q >> 1, q & 1), b.trees[q]), true, q])
 	if not b.lamps.is_empty():
 		out.append([_many(Looks.lamp(b.key.z == TileBuilder.NEAR), b.lamps), true])
 	if b.key.z == TileBuilder.FAR:
@@ -629,6 +631,30 @@ static func _many(mesh: Mesh, at: PackedFloat32Array) -> MultiMesh:
 	mm.instance_count = at.size() / 16
 	mm.buffer = at
 	return mm
+
+
+## Gives the trees of a square the shapes they should have, plain or not and real or not.
+func _plant(tile: Tile, level: int) -> void:
+	tile.real = Settings.real_trees
+	for m in tile.shades:
+		m.queue_free()
+	tile.shades.clear()
+	for m: MultiMeshInstance3D in tile.trees:
+		var q: int = tile.trees[m]
+		var plain := level != TileBuilder.NEAR or tile.plain
+		m.multimesh.mesh = TreeKit.mid(q >> 1, q & 1) if plain else TreeKit.near(q >> 1, q & 1)
+		if level != TileBuilder.NEAR:
+			continue
+		# Real ones have holes in them. What draws the shadows would have to look at every
+		# picture for that, so there is something simpler for it that nobody sees.
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if tile.real else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		if tile.real:
+			var shade := MultiMeshInstance3D.new()
+			shade.multimesh = _many(PlantKit.shade(q >> 1, q & 1), m.multimesh.buffer)
+			shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+			shade.layers = m.layers
+			tile.node.add_child(shade)
+			tile.shades.append(shade)
 
 
 ## Far woods and bushes are drawn in part only where the graphics card has less to spare.

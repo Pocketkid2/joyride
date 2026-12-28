@@ -8,6 +8,9 @@ global uniform float night;
 global uniform float wet;
 #include "beams.gdshaderinc"
 
+uniform float real_leaves = 0.0; // see leaves.gdshaderinc
+uniform sampler2D leaf_picture : filter_linear_mipmap_anisotropic, repeat_enable;
+
 varying flat int stuff;
 varying flat int glazing;
 varying flat float id;
@@ -53,7 +56,10 @@ void fragment() {
 	float up = UV.y;
 	vec2 blur = fwidth(UV) + 0.0001;
 	float fine = clamp(1.3 - max(blur.x, blur.y) * 16.0, 0.0, 1.0); // 1 close up
-	if (stuff == 0 && id > 1.5) { // the leaves of a hedge
+	if (stuff == 0 && id > 1.5 && real_leaves > 0.5) { // the leaves of a hedge
+		float leaf = texture(leaf_picture, UV * vec2(0.8, -0.8)).r * 2.0;
+		col *= (0.35 + 0.75 * leaf) * (0.8 + 0.12 * clamp(up, 0.0, 1.5) + 0.1 * noise(UV * 1.3));
+	} else if (stuff == 0 && id > 1.5) {
 		float leaf = noise(mat2(vec2(13.0, 9.0), vec2(-9.0, 13.0)) * UV);
 		float twig = noise(mat2(vec2(3.0, 4.0), vec2(-4.0, 3.0)) * UV);
 		col *= 0.72 + 0.26 * noise(UV * 1.3) + 0.12 * clamp(up, 0.0, 1.5) + fine * (0.75 * (leaf - 0.5) + 0.35 * (twig - 0.5));

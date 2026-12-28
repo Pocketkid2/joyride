@@ -64,7 +64,7 @@ func _ready() -> void:
 		n.position = Vector3(k % 8 - 3.5, k / 8 - 2.5, 0) * 1.2
 		n.scale = Vector3.ONE * 0.3
 		_things.add_child(n)
-	for mesh: Mesh in [TreeKit.near(0, 0), TreeKit.mid(0), TreeKit.far(0), BrushKit.near(BrushKit.BLOOM), Looks.lamp(true), Looks.lamp(false)]:
+	for mesh: Mesh in [TreeKit.near(0, 0), TreeKit.mid(0), PlantKit.near(0, 0), TreeKit.far(0), BrushKit.near(BrushKit.BLOOM), Looks.lamp(true), Looks.lamp(false)]:
 		var many := MultiMesh.new()
 		many.transform_format = MultiMesh.TRANSFORM_3D
 		many.use_colors = true

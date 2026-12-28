@@ -139,6 +139,16 @@ planned for the whole island at once when the map is built (`tools/world/rails.g
 ramp leaves a freeway, the two run into each other. The tests look at every barrier and at a
 part of the crossings, exits and trees.
 
+**Trees are photographed ones, made small.** The models from Poly Haven have up to millions of
+triangles each. `tools/models/plants.gd` keeps the trunk and the big limbs, with 100 to 450
+triangles, and puts pictures of real sprays of leaves on 50 to 170 cards where the leaves were
+thickest. All pictures of all kinds are on one array of textures of 10 MB, so trees share one
+material and one call for each kind. Their shadow is thrown by scraps without a picture that nobody
+sees (`PlantKit.shade`): looking up the holes of every leaf for it had cost a third of everything
+trees cost. Beyond 130 m a tree is two crossed cards with a picture of itself, and on the horizon
+eight triangles. In all that costs what the simple trees cost that were there before. Those stay for
+old graphics cards (`TreeKit`), and Low uses them.
+
 **Sidewalks know their street.** `Streets.walk_of` lays out both sides of every street once:
 slabs square to the curb, as long as they are wide, that come out even at the corners, lie like
 a fan in bends and go round where a street ends. Where houses have gardens the half at the curb

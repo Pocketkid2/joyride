@@ -29,6 +29,7 @@ static func forget() -> void:
 	LootKit.forget()
 	Flights.forget()
 	TreeKit.forget()
+	PlantKit.forget()
 	BrushKit.forget()
 	WorldView.forget()
 	MapView.forget()
