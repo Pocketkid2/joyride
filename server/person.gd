@@ -2,7 +2,7 @@ class_name Person
 extends Ent
 ## Somebody: a player, a passer-by, a police officer or a clerk in a store.
 
-enum { PLAYER, WALKER, OFFICER, CLERK, GUARD } ## the last looks after money, see ArmoredTruck
+enum { PLAYER, WALKER, OFFICER, CLERK, GUARD, CROOK } ## GUARD looks after money, and CROOK would like to have it, see Gang
 const THROWN := 2.0 ## in place of how high up something hit them: out through a windshield
 
 var role := WALKER
@@ -39,6 +39,7 @@ var scare_from := Vector3.ZERO
 # --- a clerk's: behind the counter from a to b
 var room := -1 ## where they work, see Island.posts
 var faces := 0.0 ## towards the customers
+var errand := -1.0 ## of an officer: how far they are on their way out to the power box and back, or -1
 
 # --- an officer's
 var beat: Car = null ## the car they came in

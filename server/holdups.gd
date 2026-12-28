@@ -67,7 +67,7 @@ func step(dt: float) -> void:
 ## The clerk somebody has their gun on.
 func _at_gunpoint(p: ServerPlayer) -> Person:
 	var st := p.body.st
-	if not st.alive or p.body.car != null or st.down > 0.0 or st.held & InputCmd.AIM == 0 or WeaponDB.HOW[st.slot] not in [WeaponDB.BULLET, WeaponDB.LAUNCHED]:
+	if not st.alive or p.job is Duty or p.body.car != null or st.down > 0.0 or st.held & InputCmd.AIM == 0 or WeaponDB.HOW[st.slot] not in [WeaponDB.BULLET, WeaponDB.LAUNCHED]:
 		return null
 	var from := st.pos + Vector3(0, FootMotor.EYE, 0)
 	var ahead := Vector3.FORWARD.rotated(Vector3.RIGHT, st.pitch).rotated(Vector3.UP, st.yaw)

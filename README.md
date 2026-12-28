@@ -89,7 +89,7 @@ processor, graphics, memory and network along the top.
 | Tilt the car in the air | A, D, Shift, Ctrl | Left stick |
 | Get in and out | F | Y |
 | From another seat to the driver's | Space | A |
-| Horn; look behind | H; V | Press the left stick; the right one |
+| Horn, or siren in a patrol car; look behind | H; V | Press the left stick; the right one |
 | Headlights | L | D-pad right |
 | Run | Shift | Press the left stick |
 | Jump, climb, up a ladder | Space | A |
@@ -168,8 +168,8 @@ you can pay to have your last star forgotten, get back cargo the police took fro
 quarter of what it is worth, or your car for $250. Both stand in the yard behind
 the station for ten minutes, and whoever does not want to pay climbs the fence and shoots the
 lock off the gate. The officer at the desk shoots back, and cameras see everything. The power
-box on the outside wall ends that: with the power off, cameras and lights are out for five
-minutes, and that station sends nobody. How fast the police come depends on how far the
+box on the outside wall ends that: with the power off, the cameras are out for five minutes,
+that station sends nobody, and the officer goes out for a minute to look at the box. How fast the police come depends on how far the
 nearest station with power is, so the country is quieter than downtown.
 
 **Stores.** Each kind has its own sign on the map, and somebody works in every one of them.
@@ -237,6 +237,7 @@ waypoint on one. Go there and press E, or B on the controller.
 ![A race down the canal](docs/pictures/race.jpg)
 ![Skydiving onto the beach](docs/pictures/skydive.jpg)
 ![Everything there is to do](docs/pictures/jobs.jpg)
+![Working as police](docs/pictures/duty.jpg)
 
 **Missions** take one to four players. In all of them, and in heists too, you can stop at a
 store or a garage on the way, and everybody in the crew is paid in full.
@@ -251,6 +252,12 @@ store or a garage on the way, and everybody in the crew is paid in full.
   beside the boat.
 - **Mountain Rescue.** Hikers are hurt where no road leads. Land the helicopter close to them,
   and next to a hospital, before nine minutes are over. $350 for everybody you save.
+- **On Duty.** Work as police, in uniform and with a patrol car, from the ring at the station in
+  Exchange or from the front desk of any other. Calls come in: somebody speeds, has stolen a car
+  or robs a store. H, or the left stick pressed, switches on the siren. Get close behind a
+  speeder with it on and they stop: $150 for the ticket. A thief is worth up to $400, and each
+  robber $300 alive or $100 dead. Players with stars are on your map, and worth $150 to $2,000 by
+  how many they have. Harm people who have done nothing, and you lose the badge.
 
 **Heists** pay more, to each of you. Whoever has the money when they die drops it, and any of you
 can pick it up again; whoever is arrested with it has lost it for all. Nobody takes it off your
@@ -266,6 +273,23 @@ hands while the police are after you.
 - **Bank Tower.** The vault is under the roof. Get onto it by parachute or helicopter, see to the
   guards, drill it open, jump off with the money and get away in the boat by the channel. $5,000
   each.
+- **Evidence Room.** What the police have taken lies in their own station behind a locked door.
+  Switch off the power, wait until the officer comes out to look at the box, walk in and pick
+  the lock. If you are gone before they are back, nobody knows for a while that it was you.
+  $3,000 each.
+
+**Crew against crew.** Both sides take one to four players. Start one of these shortly after
+another crew did, and you are their rivals. If no other player does, people from the island
+are, so all of them can be played alone.
+
+- **Rival Crews.** An armored truck has broken down with the money still in it, and both crews
+  know. Get there first, open the doors and bring the money away, or take it from whoever has it.
+  $3,000 for each on the side that gets away with it.
+- **Convoy.** Your crew brings a truck full of money across the island, and the others are out to
+  stop it. $2,500 for each on the side that ends up with the money.
+- **Most Wanted.** There is a price on your head, and everybody on the server sees where you are.
+  Each full minute you last pays more than the one before, and whoever gets you is paid
+  $200, and $200 more for each of them. Hunters who live here come as well.
 
 **On your own or against others:**
 

@@ -240,10 +240,14 @@ func _draw() -> void:
 			continue
 		var row: Dictionary = client.board[eid]
 		var w: Vector3 = client.remotes[eid].pos if client.remotes.has(eid) and not client.remotes[eid].in_car() else row.at
-		var p: Vector2 = spot.call(w, row.cargo)
-		if inside.call(p):
+		var p: Vector2 = spot.call(w, row.cargo or row.hunted)
+		if row.hunted: # everybody is to find them
+			_goal(p, Color("ff5a4a"))
+			if not turns:
+				draw_string(font, p + Vector2(12, 4), "%s, most wanted" % client.names.get(eid, "?"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("ffb0a6"))
+		elif inside.call(p):
 			draw_circle(p, 5.0, Color("10181a"))
-			draw_circle(p, 3.8, Color("ffd36b") if row.cargo else Color("c7e86b"))
+			draw_circle(p, 3.8, Color("ffd36b") if row.cargo else Color("8fbfe6") if row.badge else Color("c7e86b"))
 			if not turns:
 				draw_string(font, p + Vector2(8, 4), client.names.get(eid, "?"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
 	if client.task != null:

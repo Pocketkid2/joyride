@@ -177,7 +177,7 @@ cutting, filling a bag) is a `Works` with a bar, which ends when one walks off.
 tick on a fast machine. If measurements on slow servers ask for it, `Island.push_out`,
 `Island.look` and `CarMotor.step` move to C++ first: they are small, and have tests.
 
-## What works (0.19.0)
+## What works (0.20.0)
 
 - The island: a city, seven towns, farms, forest and mountains; 500 km of roads
 - Playgrounds and trees in the greens of the suburbs, bushes everywhere by what the land is
@@ -224,6 +224,11 @@ tick on a fast machine. If measurements on slow servers ask for it, `Island.push
   vault under the roof. `Mission` brings people, cars and things into the world and takes them
   out again, `Actor` is somebody who follows, gets in and out, or shoots, `Heist` is about
   something that is carried, dropped and lost, and `Parcels` is what falls out of planes
+- Playing as police: uniform, patrol car with a siren, calls, tickets, and arrests of thieves,
+  robbers and players with stars (`server/jobs/duty.gd`)
+- Crew against crew over a truck full of money, broken down or on its way across the island, and
+  one player hunted by all the others (`Contest`, `RivalCrews`, `Convoy`, `MostWanted`). If no
+  other players take part, a `Gang` does: a car full of people who chase, ram, shoot and steal
 - Cargo runs, the tide's cargo, stores, money and weapons that are kept
 - Playing alone, hosting, joining, chat, graphics presets and single settings, a stats bar
 - A map to move about in, with waypoints and directions; in the air the small one is that of
@@ -249,8 +254,8 @@ Each step is a version that can be played, and is done when its last line is tru
 3. **Places.** Stores of six kinds are open. So are police stations and garages. Next the
    hospital, a bar, one's own flat. A dozen landmarks made by hand.
    *Done when players say where to meet without the map.*
-4. **Work.** Races, challenges, police stations, garages, missions and heists are there. Next:
-   playing as police, and crews against each other.
+4. **Work.** Races, challenges, police stations, garages, missions, heists, playing as police and
+   crews against each other are there. Next: what players miss once they have played them.
    *Done when a crew plans its evening around one of them.*
 5. **Together.** Crews with a colour and a shared purse, a server list, joining
    friends without opening a port (relay or hole punching), mute and report.

@@ -14,6 +14,8 @@ var into: Car = null ## the car they are to get into
 var limps := false
 var strolls := false ## there is no hurry
 var lies := false ## they cannot get up by themselves
+var drives := false ## they get behind the wheel, and not next to it
+var yields := false ## they have given up, and stand there with their hands in the air
 var foes: Array[ServerPlayer] = [] ## whom a guard shoots at
 var _strays := 0.0 ## seconds that they have been getting nowhere
 
@@ -46,10 +48,17 @@ func step(dt: float) -> void:
 	if p.st.down > 0.0:
 		game.tumble(p, dt)
 		return
-	if not foes.is_empty() and _fights(dt):
+	if not foes.is_empty() and not yields and _fights(dt):
 		return
 	var cmd := InputCmd.new()
 	cmd.yaw = p.st.yaw
+	if yields:
+		p.st.slot = WeaponDB.FISTS
+		FootMotor.step(p.st, cmd, game.plan, dt)
+		p.st.held = InputCmd.AIM # with nothing in hand that is what one sees of it
+		p.pos = p.st.pos
+		p.yaw = p.st.yaw
+		return
 	if into != null and (into.gone or into.st.dead):
 		into = null
 	if into != null:
@@ -103,14 +112,14 @@ func _walk(cmd: InputCmd, to: Vector3, close: float, dt: float) -> void:
 		cmd.move_x = 90 if int(_strays) % 2 == 0 else -90
 
 
-## Into the nearest seat that is free, but never behind the wheel.
+## Into the nearest seat that is free, and only behind the wheel if that is their place.
 func board(car: Car) -> bool:
 	var free := 0
-	for k in range(1, 4):
+	for k in ([0] if drives else [1, 2, 3]):
 		if car.riders[k] == null and car.folks() >> k & 17 == 0:
 			free |= 1 << k
 	var seat := CarMotor.seat_from(car.st, p.pos, free)
-	if seat < 1 or not game.plan.clear(p.pos + Vector3(0, 1.2, 0), CarMotor.foot(car.st) + Vector3(0, 1.2, 0)):
+	if seat < 0 or not game.plan.clear(p.pos + Vector3(0, 1.2, 0), CarMotor.foot(car.st) + Vector3(0, 1.2, 0)):
 		return false
 	sit(car, seat)
 	return true

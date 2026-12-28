@@ -315,7 +315,7 @@ func _park_near(at: Vector3) -> void:
 				if place.distance_squared_to(at) > PARKED_NEAR * PARKED_NEAR:
 					continue
 				var key := Vector3i(q.x, q.y, k)
-				if _spot_taken.has(key):
+				if _spot_taken.has(key) or game.car_near(place, 1.5) != null: # or somebody has left theirs there
 					continue
 				var h: int = spots[k][2]
 				var car := Car.new()

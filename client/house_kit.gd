@@ -815,7 +815,7 @@ func _bits(hx: float, hz: float, y1: float, floor_y: float, _rise: float, side: 
 		k.column(_t * Transform3D(Basis(Vector3.RIGHT, -1.1), Vector3(-side * hx * 0.8, y1 + 0.35, -hz - 0.2)), 0.05, 0.36, 0.1, 9, _c("b0b4b4"))
 	# A back door with its steps, unless something was built there or the hill is in the way.
 	var out := _t * Vector3(-side * hx * 0.35, 0, hz + 0.8)
-	if isl.ground(out.x, out.z, -1e9).x > floor_y + 0.2 or isl.push_out(out.x, out.z, 0.2, floor_y + 0.3, floor_y + 1.5) != Vector2(out.x, out.z):
+	if isl.ground(out.x, out.z, -1e9).x > floor_y + 0.2 or isl.push_out(out.x, out.z, 0.2, floor_y + 0.3, floor_y + 1.5, false) != Vector2(out.x, out.z):
 		return
 	_stoop(-side * hx * 0.35, hz, floor_y, 0.45, 1.0)
 	_mat(PLASTER)

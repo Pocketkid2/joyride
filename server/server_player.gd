@@ -40,6 +40,8 @@ var said_at := 0 ## when they last wrote something
 var places := 0 ## a bit for a garage, for a boat slip and for a hangar
 var fleet: Array = [] ## Fleet.Kept
 var giving_up := false ## they are looking for something to give up
+var killer: ServerPlayer = null ## who got them last, if that was a player
+var own_clothes := -1 ## what they had chosen to wear before they put on a uniform, or -1
 var drove: Car = null ## the car they sat at the wheel of last
 var had := 0 ## the weapons that were taken from them while they sit in a cell
 var told_empty := -10000 ## when they last heard that there is nothing left in a register
@@ -69,6 +71,11 @@ func owned() -> int:
 
 func level() -> int:
 	return stars(heat)
+
+
+## What they have chosen to wear when they are not on duty.
+func clothes() -> int:
+	return own_clothes if own_clothes >= 0 else body.chosen
 
 
 static func stars(how_hot: float) -> int:

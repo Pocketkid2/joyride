@@ -12,6 +12,8 @@ const AT_WORK := 1.2 ## m/s, along the counter
 const AT_ONCE := 2.4 ## and if there is a customer
 const NOTICES := 14.0 ## metres from which on a customer has a clerk's eye
 const HIRE_TICKS := 60 * 60 ## until somebody else takes over from one who died
+const OUT := 1.6 ## m/s, from the counter to the power box
+const PUZZLES := 48.0 ## metres they could have walked in the time they stand there
 
 var game: GameServer
 var graph: RoadGraph
@@ -63,6 +65,9 @@ func _tend(p: Person, dt: float) -> void:
 			return
 	p.scared = maxf(p.scared - dt, 0.0)
 	p.st.held = InputCmd.AIM if p.scared > 0.0 else 0
+	if p.errand >= 0.0:
+		_errand(p, dt)
+		return
 	var along := p.b - p.a
 	var long := along.length()
 	along /= long
@@ -102,9 +107,93 @@ func _tend(p: Person, dt: float) -> void:
 	p.yaw = p.st.yaw
 
 
+## The lights are out. Whoever works in that room goes to see why.
+func lights_out(r: int) -> void:
+	var p: Person = clerks.get(r)
+	if p != null and p.st.alive and p.errand < 0.0:
+		p.errand = 0.0
+		p.s = clampf((p.st.pos - p.a).dot((p.b - p.a).normalized()), 0.0, p.a.distance_to(p.b))
+
+
+## Whether somebody stands behind the counter in there who would mind what one does.
+func minded(r: int) -> bool:
+	var p: Person = clerks.get(r)
+	return p != null and p.st.alive and p.errand < 0.0
+
+
+## From behind the counter round its far end, through the front door and along the wall to
+## the box with the switches.
+func errand_way(p: Person) -> PackedVector3Array:
+	var plan := game.plan
+	var by := plan.room_plan(p.room)
+	var side := -signf(by.door)
+	var hz := plan.ob_hz[plan.room_ob[p.room]]
+	var way := PackedVector3Array([p.a + (p.b - p.a).normalized() * p.s])
+	for at: Vector2 in [Vector2(side * -11.3, 0.22), Vector2(side * -11.3, -1.9), Vector2(by.door, -hz + 1.4), Vector2(by.door, -hz - 1.3), by.power + Vector2(0, -0.2)]:
+		way.append(plan.in_room(p.room, Vector3(at.x, 0.0, at.y)))
+	return way
+
+
+func _errand(p: Person, dt: float) -> void:
+	var way := errand_way(p)
+	var long := 0.0
+	for k in way.size() - 1:
+		long += way[k].distance_to(way[k + 1])
+	var last := way.size() - 1
+	p.errand += OUT * dt
+	var back := p.errand > long + PUZZLES
+	var d := minf(p.errand, long) if not back else long * 2.0 + PUZZLES - p.errand
+	if d <= 0.0:
+		p.errand = -1.0
+		return
+	var to := way[last]
+	var dir := game.plan.in_room(p.room, Vector3(0, 0, 1)) - game.plan.in_room(p.room, Vector3.ZERO) # to the wall
+	if d < long:
+		for k in last:
+			var leg := way[k].distance_to(way[k + 1])
+			if d <= leg:
+				to = way[k].lerp(way[k + 1], d / leg)
+				dir = (way[k + 1] - way[k]) * (-1.0 if back else 1.0)
+				break
+			d -= leg
+	to.y = game.plan.ground(to.x, to.z, to.y + 0.6).x
+	if Vector2(to.x - p.st.pos.x, to.z - p.st.pos.z).length() > 0.5: # thrown out of their way
+		p.errand -= OUT * dt
+		var cmd := InputCmd.new()
+		cmd.yaw = atan2(p.st.pos.x - to.x, p.st.pos.z - to.z)
+		cmd.move_y = 60
+		cmd.quantize()
+		FootMotor.step(p.st, cmd, game.plan, dt)
+	else:
+		p.st.vel = (to - p.st.pos) / dt
+		p.st.pos = to
+		p.st.yaw = rotate_toward(p.st.yaw, atan2(-dir.x, -dir.z), 6.0 * dt)
+	p.pos = p.st.pos
+	p.yaw = p.st.yaw
+
+
+## An officer does not look on while somebody works at the lock of the evidence room, or
+## comes out of it.
+func _catches(p: Person) -> void:
+	var plan := game.plan
+	if plan.room_at(p.pos) != p.room:
+		return
+	for pl: ServerPlayer in game.players.values():
+		if pl == p.target or pl.job is Duty or not pl.body.st.alive or pl.body.car != null or plan.room_at(pl.body.pos) != p.room:
+			continue
+		var at := plan.to_room(p.room, pl.body.pos)
+		var at_lock := game.works.busy(pl) and Vector2(at.x, at.z).distance_to(plan.room_plan(p.room).lock) < 1.7
+		if (at_lock or plan.behind_lock(p.room, pl.body.pos)) and plan.clear(p.pos + Vector3(0, 1.6, 0), pl.body.pos + Vector3(0, 1.4, 0)):
+			p.target = pl
+			game.police.charge(pl, 36.0, 2)
+
+
 ## The officer at the counter of a police station helps whoever comes in, but shoots at who
-## has attacked them, or has three stars.
+## has attacked them, is at what lies there under lock and key, or has three stars.
 func _defends(p: Person, dt: float) -> bool:
+	if p.target != null and (not p.target.body.st.alive or p.target.job is Jail or p.target.level() == 0 and p.target.body.pos.distance_to(p.pos) > 60.0):
+		p.target = null # that is over
+	_catches(p)
 	var foe: ServerPlayer = null
 	var least := 24.0
 	for pl: ServerPlayer in game.players.values():

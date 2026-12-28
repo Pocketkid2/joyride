@@ -10,7 +10,7 @@ const CLEARS: Array[int] = [0, 100, 300] ## what it costs to have one's stars fo
 const CAR_BACK := 250
 const SHARE := 0.25 ## of what cargo is worth, to get it back
 
-enum { CLEAR = 1, CARGO = 10, CAR = 20 } ## what is picked at the counter
+enum { CLEAR = 1, BADGE = 2, CARGO = 10, CAR = 20 } ## what is picked at the counter
 
 var game: GameServer
 var rooms: PackedInt32Array ## of the stations, which are numbered in this order
@@ -67,8 +67,9 @@ func cut(p: ServerPlayer, s: Desks.Spot) -> void:
 		return
 	game.works.begin(p, "Switching off the power", CUTS, s.at, s.reach + 0.8, func(who: ServerPlayer) -> void:
 		dark[n] = game.tick + DARK
+		game.crowd.lights_out(s.room)
 		game._tell_all(dark_packet(), true)
-		game.note(who, Protocol.NOTE_GOOD, "The station is dark for five minutes. Their cameras are off, and their cars take longer.")
+		game.note(who, Protocol.NOTE_GOOD, "The power is off for five minutes. Their cameras see nothing, their cars take longer, and the officer comes out to look at the box.")
 		game.police.report(who, 12.0, who.body.pos, 40.0, 1))
 
 
@@ -200,6 +201,10 @@ func menu(p: ServerPlayer, s: Desks.Spot) -> DeskMenu:
 		m.note = "There is nothing against you, and nothing of yours in the yard."
 	elif m.note == "" and stars == 0:
 		m.note = "What they took from you is in the yard for ten minutes."
+	if p.job is Duty:
+		m.row(BADGE, "Give back the badge")
+	elif stars == 0 and p.job == null and game.with_police:
+		m.row(BADGE, "Work as police")
 	return m
 
 
@@ -217,6 +222,12 @@ func _cars_of(p: ServerPlayer, s: int) -> Array[Car]:
 
 func pick(p: ServerPlayer, s: Desks.Spot, code: int) -> bool:
 	var n := rooms.find(s.room)
+	if code == BADGE:
+		if p.job is Duty:
+			p.job.quit(p)
+		else:
+			game.jobs.start(p, game.jobs.by_key("duty"), true)
+		return false
 	if code == CLEAR:
 		var stars := p.level()
 		if stars > 0 and stars < CLEARS.size() and p.cash >= CLEARS[stars]:

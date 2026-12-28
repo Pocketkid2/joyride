@@ -519,7 +519,11 @@ func _run_command(p: ServerPlayer, cmd: InputCmd) -> void:
 	p.body.pos = st.pos
 	p.body.yaw = st.yaw
 	if drives:
-		car.horn = cmd.buttons & InputCmd.HORN != 0 or tick < car.alarm_until and tick / 24 % 2 == 0
+		if car.has_siren(): # there the same key is for that
+			if fresh & InputCmd.HORN:
+				car.siren = not car.siren
+		else:
+			car.horn = cmd.buttons & InputCmd.HORN != 0 or tick < car.alarm_until and tick / 24 % 2 == 0
 		if fresh & InputCmd.LIGHTS:
 			car.lights = Car.OFF if car.lit() else Car.ON
 		_after_car(car, was)
@@ -727,6 +731,7 @@ func _leave_car(b: Person) -> void:
 	car.riders[b.st.seat] = null
 	if b.st.seat == 0:
 		car.horn = false
+		car.siren = false
 		car.lights = Car.AUTO
 		if b.owner != null:
 			b.owner.drove = car
@@ -1423,11 +1428,13 @@ func hurt(who: Person, amount: float, by: ServerPlayer, from: Vector3) -> void:
 		transport.send(by.peer, w.data_array, true)
 		if who.guards():
 			who.target = by
-		if who.role == Person.OFFICER or who.guards():
+		if by.job is Duty:
+			(by.job as Duty).harms(by, who, amount, dead)
+		if who.role == Person.OFFICER or who.guards() or who.owner != null and who.owner.job is Duty:
 			police.report(by, 18.0 if dead else 6.0, who.pos, 100.0, 4)
 		elif who.bystander() or who.role == Person.GUARD:
 			police.report(by, 12.0 if dead else 2.0, who.pos, 50.0, 3)
-		elif dead:
+		elif dead and who.owner != null and who.owner.job is not MostWanted: # nor does anybody miss a crook
 			police.report(by, 14.0, who.pos, 50.0, 2)
 	if who.bystander():
 		who.scared = 10.0
@@ -1456,6 +1463,7 @@ func _die(who: Person, by: ServerPlayer) -> void:
 	if p == null:
 		return
 	p.respawn_tick = tick + RESPAWN_TICKS
+	p.killer = by if by != p else null
 	if p.job != null:
 		p.job.died(p)
 	runs.drop(p)
@@ -1466,12 +1474,14 @@ func _die(who: Person, by: ServerPlayer) -> void:
 
 
 ## The police have somebody. It costs them some of their money, and the rest is up to Custody.
-func arrest(p: ServerPlayer) -> void:
+## `by` is a player who is one of them.
+func arrest(p: ServerPlayer, by: ServerPlayer = null) -> void:
 	if not p.body.st.alive or tick < p.protect_until:
 		return
 	var fine := mini(p.cash / 6, 500)
 	p.cash -= fine
 	var had := p.level()
+	p.killer = by
 	if p.job != null:
 		p.job.caught(p)
 	if p.job == null:
@@ -1504,7 +1514,7 @@ func _every_second() -> void:
 		w.put_u16(clampi(p.ping_ms, 0, 65535))
 		w.put_16(int(p.body.pos.x))
 		w.put_16(int(p.body.pos.z))
-		w.put_u8(p.level() | (8 if p.cargo != null else 0))
+		w.put_u8(p.level() | (8 if p.cargo != null else 0) | (16 if p.job is MostWanted else 0) | (32 if p.job is Duty else 0))
 	_tell_all(w.data_array, false)
 	# A server can end at any moment, and nobody asks it first. So what somebody has
 	# earned or bought is on the disk soon, and how many bullets they have left later.
@@ -1939,8 +1949,11 @@ func _wear(p: ServerPlayer, what: int) -> void:
 	var kind := plan.store_at(p.body.pos, 6.0)
 	if not p.body.st.alive or kind not in [Rooms.CLOTHES, Rooms.HAIR] or tick - p.wore_at < RATE / 4:
 		return
+	if p.own_clothes >= 0:
+		note(p, Protocol.NOTE_BAD, "Not in uniform. Give back your badge first.")
+		return
 	var now := Outfit.of(Person.PLAYER, p.body.look, p.body.chosen)
-	var then := Outfit.of(Person.PLAYER, p.body.look, what | 1)
+	var then := Outfit.of(Person.PLAYER, p.body.look, (what | 1) & Outfit.BADGE - 1)
 	var costs := then.price(now, kind)
 	if costs < 0 or then.pack() == now.pack():
 		return

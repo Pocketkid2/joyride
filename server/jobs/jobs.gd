@@ -33,6 +33,11 @@ func _init(p_game: GameServer) -> void:
 	ArmoredTruck.fill(self)
 	NightFlight.fill(self)
 	BankTower.fill(self)
+	EvidenceRoom.fill(self)
+	Duty.fill(self)
+	RivalCrews.fill(self)
+	Convoy.fill(self)
+	MostWanted.fill(self)
 
 
 func offer(o: Offer) -> Offer:
@@ -122,8 +127,8 @@ static func is_at(p: ServerPlayer, o: JobOffer) -> bool:
 	return Job.flat(here, o.place) < o.reach + 1.5 and absf(here.y - o.place.y) < 8.0
 
 
-func start(p: ServerPlayer, o: Offer) -> bool:
-	var why := _bars(p, o)
+func start(p: ServerPlayer, o: Offer, here := false) -> bool:
+	var why := _bars(p, o, here)
 	if why != "":
 		game.note(p, Protocol.NOTE_BAD, why)
 		return false
@@ -131,6 +136,10 @@ func start(p: ServerPlayer, o: Offer) -> bool:
 	for q in p.crew:
 		if who.size() < o.most and (q == p or Job.at(q).distance_to(Job.at(p)) < CLOSE and q.body.st.alive and q.job == null and q.cargo == null):
 			who.append(q)
+	for job in running: # another crew has begun it already
+		if job is Contest and job.offer == o and not job.over and (job as Contest).takes(who):
+			(job as Contest).enters(who)
+			return true
 	if who.size() < o.least:
 		game.note(p, Protocol.NOTE_BAD, "That takes %d players. Ask somebody on the Jobs page to join your crew, and be here together." % o.least)
 		return false
@@ -147,14 +156,15 @@ func begin(job: Job) -> void:
 		_tell(q)
 
 
-func _bars(p: ServerPlayer, o: Offer) -> String:
+## Why they cannot begin that now, or nothing. `here` is for one that begins in several places.
+func _bars(p: ServerPlayer, o: Offer, here := false) -> String:
 	if not p.body.st.alive or o.always:
 		return "Not now."
 	if p.job != null:
 		return "You are at something already. Finish it or give it up first."
 	if p.cargo != null:
 		return "Get rid of your cargo first."
-	if not o.anywhere and not is_at(p, o):
+	if not o.anywhere and not here and not is_at(p, o):
 		return "That begins somewhere else. The Jobs page shows you the way."
 	if not JobOffer.fits(o.wants, p.body.car.st.model if p.body.car != null and p.body.st.seat == 0 else -1):
 		return "You need %s for that." % o.needs() if o.wants != JobOffer.ON_FOOT else "Get out first."

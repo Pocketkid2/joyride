@@ -28,7 +28,7 @@ static func fill(office: Jobs) -> void:
 
 ## The nearest free place for a ring to stand in.
 static func open_ground(plan: Island, about: Vector2) -> Vector3:
-	return Desks._open_ground(plan, about, 120.0, 2.0, func(p: Vector2) -> bool: return plan.road_room(p.x, p.y) > 2.5)
+	return Desks._open_ground(plan, about, 120.0, 2.0, func(p: Vector2) -> bool: return plan.road_room(p.x, p.y) > 2.5 and plan.room_at(Vector3(p.x, plan.ground(p.x, p.y).x, p.y)) < 0)
 
 
 func start() -> void:

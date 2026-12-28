@@ -484,6 +484,11 @@ func at_wheel() -> bool:
 	return state.car != 0 and state.seat == 0
 
 
+## At the wheel of a patrol car, and somebody needs the police.
+func on_a_call() -> bool:
+	return at_wheel() and car != null and my_car != null and car.model == CarDB.POLICE and board.has(my_eid) and board[my_eid].badge and task != null and not task.marks.is_empty()
+
+
 ## In something that is no car: there one has both hands full, and does not shoot.
 func on_boat() -> bool:
 	return state.car != 0 and car != null and CarDB.is_craft(car.model)
@@ -1374,6 +1379,8 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 				var b := r.get_u8()
 				row.level = b & 7
 				row.cargo = b & 8 != 0
+				row.hunted = b & 16 != 0
+				row.badge = b & 32 != 0
 				board[eid] = row
 		Protocol.S_SHOT:
 			_their_shot(r)

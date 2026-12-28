@@ -76,6 +76,7 @@ class Plan:
 	var shelf := Vector2.ZERO ## where cargo is put down there, one beside the other along z
 	var power := Vector2.ZERO ## before the box with the switches, outside
 	var evidence := Vector2.ZERO
+	var lock := Vector2.ZERO ## the door of the room where that is
 
 	# --- a garage's
 	var ring := Vector2.ZERO ## outside, where cars are taken in and brought out
@@ -320,7 +321,8 @@ static func _station(p: Plan, hx: float, hz: float, s: float) -> void:
 	box.call(WALL, -2.6, -1.7, 0.0, HIGH, 2.6, 2.7)
 	box.call(LINTEL, -1.7, -0.6, 2.2, HIGH, 2.6, 2.7)
 	box.call(WALL, -0.6, YARD_AT - W * 2.0, 0.0, HIGH, 2.6, 2.7)
-	p.panes.append(_gate(LOCKED, Vector2(s * -1.15, 2.65), 0.55, 0.0, 2.2, Vector2(0, -1)))
+	p.lock = Vector2(s * -1.15, 2.65)
+	p.panes.append(_gate(LOCKED, p.lock, 0.55, 0.0, 2.2, Vector2(0, -1)))
 	box.call(BOXES, 0.2, YARD_AT - W * 2.0, 0.0, 2.1, back - 0.5, back)
 	box.call(BOXES, YARD_AT - W * 2.0 - 0.5, YARD_AT - W * 2.0, 0.0, 2.1, 2.9, 5.6)
 	p.evidence = Vector2(s * 1.6, 5.4)

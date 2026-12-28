@@ -932,9 +932,11 @@ func _draw_marks() -> void:
 		if r.in_car() and client.remotes.has(r.last.car):
 			at = client.remotes[r.last.car].pos
 		var mate := client.crew.has(eid)
-		if at.distance_to(cam.global_position) < (90.0 if not mate else 1500.0) and not cam.is_position_behind(at):
-			var cargo: bool = client.board.get(eid, {}).get("cargo", false)
-			_text(cam.unproject_position(at + Vector3(0, 2.25, 0)) - Vector2(80, 0), client.names[eid] + ("  ◆" if cargo else ""), 14, UiKit.AMBER if cargo else Color("8fe3ff") if mate else Color("d5efb0"), HORIZONTAL_ALIGNMENT_CENTER, 160)
+		var row: Dictionary = client.board.get(eid, {})
+		var hunted: bool = row.get("hunted", false)
+		if at.distance_to(cam.global_position) < (1500.0 if mate else 400.0 if hunted else 90.0) and not cam.is_position_behind(at):
+			var cargo: bool = row.get("cargo", false)
+			_text(cam.unproject_position(at + Vector3(0, 2.25, 0)) - Vector2(80, 0), client.names[eid] + ("  ◆" if cargo else ""), 14, Color("ff8d7a") if hunted else UiKit.AMBER if cargo else Color("8fe3ff") if mate else Color("d5efb0"), HORIZONTAL_ALIGNMENT_CENTER, 160)
 	var marks: Array = []
 	if client.task != null:
 		_draw_task_marks(cam)
@@ -1053,6 +1055,8 @@ func _hint() -> Array:
 			return _flying_hint()
 		if st.seat == 0 and not afloat and client.car != null and client.car.tipped() and not client.car.dead:
 			return ["steer", "steer left or right to roll it back over"]
+		if st.seat == 0 and client.on_a_call() and client.my_car.last.flags & Protocol.V_SIREN == 0:
+			return ["horn", "switch on the siren"]
 		if st.seat != 0 and client.my_car != null and client.my_car.last.flags & (Protocol.V_DRIVEN | Protocol.V_DEAD) == 0:
 			return ["wheel", "move over to the driver's seat" if not afloat else "take the wheel" if not client.flies() else "take the controls"] if not client.aims_in_car() else []
 		return []
@@ -1079,7 +1083,7 @@ func _hint() -> Array:
 	var best: Remote = null
 	var least := CarMotor.GET_IN
 	for r: Remote in client.remotes.values():
-		if r.kind == Protocol.CAR and r.last != null and not r.armored():
+		if r.kind == Protocol.CAR and r.last != null and not r.locked():
 			var off := CarMotor.off_from(r.cs, st.pos)
 			if off < least:
 				least = off
@@ -1200,7 +1204,7 @@ func _draw_board(mid: Vector2) -> void:
 	var y := r.position.y + 58.0
 	for eid: int in eids:
 		var row: Dictionary = client.board[eid]
-		_text(Vector2(r.position.x + 18, y), client.names.get(eid, "?") + ("  ◆" if row.cargo else ""), 16, UiKit.PAPER if eid != client.my_eid else Color("c7e86b"))
+		_text(Vector2(r.position.x + 18, y), client.names.get(eid, "?") + ("  ◆" if row.cargo else "") + (", most wanted" if row.hunted else ", police" if row.badge else ""), 16, UiKit.PAPER if eid != client.my_eid else Color("c7e86b"))
 		_text(Vector2(r.position.x + 200, y), Money.text(row.cash), 16, UiKit.PAPER, HORIZONTAL_ALIGNMENT_RIGHT, 130)
 		_text(Vector2(r.position.x + 340, y), "%d ms" % row.ping, 16, UiKit.MUTED, HORIZONTAL_ALIGNMENT_RIGHT, 100)
 		y += 26.0

@@ -17,6 +17,7 @@ var slain := 0 ## and on which somebody sits who died there
 var harm := PackedFloat32Array([0, 0, 0, 0]) ## what those have been through; at 100 they are dead
 var struck := 0 ## when it was knocked out of the traffic
 var horn := false
+var siren := false ## of a patrol car or an ambulance with a player at the wheel, who switches it on and off
 var alarm_until := 0 ## its own alarm: the horn goes on and off by itself
 var lights := AUTO ## headlights: when it is dark, unless somebody wants it otherwise
 var glass := 0 ## which windows are broken, see CarGlass
@@ -86,7 +87,7 @@ func awake() -> bool:
 ## that nothing has changed was a third of the server's work. Now and then it is done
 ## all the same, should anything ever be missing from this list.
 func rests(turn: int) -> bool:
-	if mode != LOOSE or horn or st.brakes or glass != _was_glass or folks() != _was_folk or health != _was_health or awake():
+	if mode != LOOSE or horn or siren or st.brakes or glass != _was_glass or folks() != _was_folk or health != _was_health or awake():
 		_was_glass = glass
 		_was_folk = folks()
 		_was_health = health
@@ -130,6 +131,10 @@ func driven() -> bool:
 	return riders[0] != null and riders[0].st.alive or mode == LANE or folk & 1 != 0
 
 
+func has_siren() -> bool:
+	return st.model == CarDB.POLICE or st.model == CarDB.AMBULANCE
+
+
 ## Whether that player sits in it.
 func holds(eid_: int) -> bool:
 	for who in riders:
@@ -169,7 +174,7 @@ func pack(w: StreamPeerBuffer) -> void:
 	var flags := Protocol.CAR
 	if st.brakes:
 		flags |= Protocol.V_BRAKES
-	if mode == POLICE and target != null:
+	if mode == POLICE and target != null or siren:
 		flags |= Protocol.V_SIREN
 	if horn:
 		flags |= Protocol.V_HORN

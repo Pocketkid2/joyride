@@ -16,6 +16,7 @@ const KEYS := {
 	"use": ["F", "Y"],
 	"take": ["E", "B"],
 	"menu": ["Esc", "Menu"],
+	"horn": ["H", "LS (press)"],
 	"steer": ["A D", "LS"],
 	"wheel": ["Space", "A"],
 	"climb": ["Space", "A"],

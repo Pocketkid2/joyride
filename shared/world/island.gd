@@ -162,7 +162,7 @@ var ladders := PackedVector4Array() ## down the walls of quays: where, how high 
 var _ladders := {} ## square of 32 m -> which of those
 var _planted: Array[PackedInt32Array] = []
 var _near_big := PackedByteArray() ## squares of 32 m with a bridge or a freeway in or near them
-var _trees := {} ## square of 32 m -> what trees_in found, for the simulation
+var _trees := {} ## square of 32 m -> what trees_in found, for the simulation and its thread alone
 
 
 ## The one island there is. It takes a moment the first time.
@@ -319,6 +319,16 @@ func room_yaw(r: int, yaw := 0.0) -> float:
 ## What a pane is, see Rooms.
 func pane_kind(n: int) -> int:
 	return _pane_kind[n]
+
+
+## Whether that is in the evidence room of a police station.
+func behind_lock(r: int, p: Vector3) -> bool:
+	var by := room_plan(r)
+	if by.lock == Vector2.ZERO or room_at(p) != r:
+		return false
+	var at := to_room(r, p)
+	var x := at.x * signf(by.evidence.x)
+	return at.z > by.lock.y + 0.05 and x > -2.5 and x < Rooms.YARD_AT
 
 
 ## Just outside the door of a room, and just inside it.
@@ -962,8 +972,10 @@ func in_something(x: float, z: float, r: float) -> bool:
 
 # ------------------------------------------------------------ what is in the way
 
-## Move an upright cylinder out of everything solid between two heights.
-func push_out(x: float, z: float, r: float, y_lo: float, y_hi: float) -> Vector2:
+## Move an upright cylinder out of everything solid between two heights. The threads that
+## build the picture have to say that they are not the simulation: two at once would tear
+## the list of trees it keeps apart, and with it the whole game.
+func push_out(x: float, z: float, r: float, y_lo: float, y_hi: float, in_sim := true) -> Vector2:
 	x = clampf(x, -LIMIT, LIMIT)
 	z = clampf(z, -LIMIT, LIMIT)
 	var x1 := int((x + r + HALF) / CELL)
@@ -1002,7 +1014,7 @@ func push_out(x: float, z: float, r: float, y_lo: float, y_hi: float) -> Vector2
 					lz = (hz + r) * (1.0 if lz >= 0.0 else -1.0)
 				x = ob_x[o] + lx * c - lz * s
 				z = ob_z[o] + lx * s + lz * c
-			var t := _trees_here(cz * CELLS + cx)
+			var t := _trees_here(cz * CELLS + cx) if in_sim else trees_in(cz * CELLS + cx)
 			for q in range(0, t.size(), 5):
 				var thick := TRUNK[int(t[q + 4])]
 				if thick == 0.0 or t[q + 2] + t[q + 3] * 0.7 <= y_lo or t[q + 2] - 0.3 >= y_hi:

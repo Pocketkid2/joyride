@@ -43,6 +43,10 @@ const AT_WORK := {
 	Rooms.GARAGE: [SHIRT, 1, TROUSERS, 5, CAP],
 }
 
+## With this bit in what they have chosen, somebody is in uniform: a player who is on duty
+## as police. The rest of it is what they wear at home.
+const BADGE := 1 << 34
+
 const SKINS: Array[Color] = [Color("f1c9a5"), Color("d9a47c"), Color("b5784f"), Color("8a5636"), Color("5b3823"), Color("e6b790")]
 const UNIFORM_BLUE := Color("263450")
 
@@ -111,6 +115,13 @@ static func of(role: int, look: int, chosen := 0) -> Outfit:
 		o.hat = CAP
 		o.hat_tint = 5
 		o.shoes = 0
+	if role == Person.CROOK: # one is to know them from passers-by
+		o.above = HOODIE if h % 3 > 0 else JACKET
+		o.coat = 2
+		o.below = TROUSERS
+		o.legs = 2
+		o.hat = BEANIE
+		o.hat_tint = 5
 	if chosen != 0 and role != Person.OFFICER:
 		o._choose(chosen)
 	return o
@@ -169,6 +180,11 @@ func _choose(n: int) -> void:
 	shoes %= SHOES.size()
 	hat_tint %= HAT_CLOTH.size()
 	hair_tint %= HAIR.size()
+	if n & BADGE:
+		above = UNIFORM
+		below = TROUSERS
+		shoes = 0
+		hat = PEAKED
 
 
 ## The colours there are of what they wear above.

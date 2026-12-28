@@ -6,7 +6,7 @@ extends Heist
 ## attacked it makes a run for the nearest police station.
 
 const PLACE := Vector2(1180, 2700) ## by Merchant Square
-const PAINT := 1024 ## this number and above, see CarKit.armored
+const PAINT := 1024 ## see CarKit.armored; one more, and it is not locked
 const PAYS := 2500
 const STOPS := 4
 const STANDS := 24.0 ## seconds at each

@@ -689,6 +689,21 @@ func test_crowns_sit_on_their_trunks() -> void:
 			check(clouds.size() > 0 and loose == 0, "%s: %d of %d clouds of leaves float" % [called, loose, clouds.size()])
 
 
+## Squares are built by several threads at once, while the simulation goes on. Only it may
+## write down which trees it has found: when both did, the game was gone now and then.
+func test_threads_leave_the_trees_alone() -> void:
+	WorldView.prepare()
+	var plan := Island.get_it()
+	plan._trees.clear()
+	plan._crests.clear()
+	var built := 0
+	for k in 160:
+		var key := Vector3i(k * 7 % 80, 20 + k / 4, TileBuilder.NEAR)
+		built += int(not TileBuilder.build(key).walls.is_empty())
+	check(built > 60, "%d squares with houses" % built)
+	check(plan._trees.is_empty() and plan._crests.is_empty(), "%d squares of trees written down by them" % plan._trees.size())
+
+
 func test_the_ground_has_no_gaps() -> void:
 	WorldView.prepare()
 	var corners := 0
@@ -1474,7 +1489,7 @@ class Plain extends Island:
 		pass
 	func look(_x: float, _z: float, _y := 1e9, _bare := false) -> Vector3:
 		return Vector3(5.0, ROAD, 0.0)
-	func push_out(x: float, z: float, _r: float, _lo: float, _hi: float) -> Vector2:
+	func push_out(x: float, z: float, _r: float, _lo: float, _hi: float, _in_sim := true) -> Vector2:
 		return Vector2(x, z)
 
 
@@ -2242,7 +2257,7 @@ func test_outfits() -> void:
 		var n := o.pack()
 		wrong += int(n <= 0 or n >= 1 << 34)
 		twice += int(Outfit.of(Person.PLAYER, look, n).pack() != n)
-		var odd := Outfit.of(Person.PLAYER, look, hash([look, 3]) << 5 | 1 | hash(look) << 32)
+		var odd := Outfit.of(Person.PLAYER, look, (hash([look, 3]) << 5 | 1 | hash(look) << 32) & Outfit.BADGE - 1)
 		changed += int(odd.sex != o.sex or odd.skin != o.skin or odd.stout != o.stout)
 		wrong += int(odd.coat >= odd.tops_in().size() or odd.above == Outfit.UNIFORM or odd.hat > Outfit.BEANIE or odd.hair > Outfit.BALD or odd.legs >= Outfit.PANTS_CLOTH.size() or odd.shoes >= Outfit.SHOES.size() or odd.hair_tint >= Outfit.HAIR.size())
 	check(twice == 0 and wrong == 0, "an outfit comes back as it was: %d do not, %d are nothing one can wear" % [twice, wrong])
@@ -4381,7 +4396,7 @@ func test_an_arrest_leads_to_a_cell() -> void:
 		v.wait(0.25)
 	check(v.game.menus.spot(v.p) == spot, "the officer comes to the counter")
 	var m := v.game.custody.menu(v.p, spot)
-	check(m.rows.size() == 2 and m.rows[0].right == "$100" and m.rows[1].right == "$250", "cargo and car can be had back: %s" % [m.rows.map(func(q: DeskMenu.Row) -> String: return q.says + " " + q.right)])
+	check(m.rows.size() == 3 and m.rows[0].right == "$100" and m.rows[1].right == "$250", "cargo and car can be had back: %s" % [m.rows.map(func(q: DeskMenu.Row) -> String: return q.says + " " + q.right)])
 	var cash := v.p.cash
 	v.game.menus.pick(v.p, Custody.CAR + car.bay)
 	check(car.paid and v.p.cash == cash - 250 and v.game.panes.size() == 1, "the gate is open")
@@ -4449,7 +4464,10 @@ func test_front_desk_and_power() -> void:
 	var officer: Person = v.game.crowd.clerks[room]
 	v.p.protect_until = 0
 	var health := v.p.body.st.health
-	v.wait(6.0)
+	for k in 80: # until the first one hits, for the rest of them might kill
+		if v.p.body.st.health < health:
+			break
+		v.wait(0.1)
 	check(officer.st.held & InputCmd.AIM != 0 and officer.st.slot == WeaponDB.PISTOL and v.p.body.st.health < health, "and the officer shoots: %d" % v.p.body.st.health)
 	v.p.body.st.health = 100
 	v.p.heat = 0.0
@@ -5542,6 +5560,525 @@ func test_a_crew_shares_a_heist() -> void:
 	j.caught(q)
 	v.wait(0.2)
 	check(j.over and q.job == null, "whoever is arrested with it has lost it")
+	_over(v)
+
+
+## Starts something that begins wherever one is.
+func _begin_here(v: Visit, p: ServerPlayer, key: String) -> Job:
+	v.game.jobs.asks(p, Jobs.START, _offer(v, key).id)
+	return p.job
+
+
+## Holds still there for a while, and nothing can harm them.
+func _stands(v: Visit, at: Vector3, seconds: float) -> void:
+	for k in int(seconds * 10.0):
+		v.p.body.st.health = 100
+		v.p.body.st.pos = at
+		v.wait(0.1)
+
+
+func test_a_badge_and_a_uniform() -> void:
+	var v := _visit(true)
+	var wore := v.p.body.chosen
+	var j := _begin(v, "duty") as Duty
+	check(j != null, "one can work as police")
+	var o := Outfit.of(Person.PLAYER, v.p.body.look, v.p.body.chosen)
+	check(o.above == Outfit.UNIFORM and o.hat == Outfit.PEAKED, "in uniform")
+	check(v.p.clothes() == wore, "their own clothes are kept")
+	check(j.rides.size() == 1 and j.rides[0].st.model == CarDB.POLICE and j.rides[0].pos.distance_to(v.p.body.pos) < 200.0, "a patrol car stands %.0f m away" % j.rides[0].pos.distance_to(v.p.body.pos))
+	_take_wheel(v, v.p, j.rides[0])
+	check(v.p.level() == 0, "which is theirs to take")
+	v.step(InputCmd.HORN)
+	v.step(InputCmd.HORN)
+	v.step()
+	check(j.rides[0].siren and not j.rides[0].horn, "the horn switches the siren on")
+	v.tap(InputCmd.HORN)
+	check(not j.rides[0].siren, "and off")
+	v.game.police.report(v.p, 40.0, v.p.body.pos, 500.0, 4)
+	v.game.police.charge(v.p, 40.0, 4)
+	check(v.p.level() == 0, "nobody is after the police")
+	v.game._leave_car(v.p.body)
+	for k in 2:
+		var w := v.game.crowd.spawn(v.p.body.pos + Vector3(3, 0.1, 0), 77)
+		v.game.hurt(w, 999.0, v.p, v.p.body.pos)
+		check((v.p.job == j) == (k == 0), "%d dead" % (k + 1))
+	check(v.p.level() == 2 and v.p.body.chosen == wore and v.p.own_clothes < 0, "without the badge one is wanted like anybody else, and wears what one wore")
+	_over(v)
+
+
+func test_a_badge_at_the_counter() -> void:
+	var v := _visit(true)
+	v.at_till(Rooms.POLICE, 1)
+	v.tap(InputCmd.TAKE)
+	var s := v.game.menus.spot(v.p)
+	check(s != null and v.game.custody.menu(v.p, s).rows.any(func(r: DeskMenu.Row) -> bool: return r.code == Custody.BADGE), "every station has a badge")
+	v.game.menus.pick(v.p, Custody.BADGE)
+	check(v.p.job is Duty, "one is on duty")
+	v.game.menus.pick(v.p, Custody.BADGE)
+	check(v.p.job == null and v.p.own_clothes < 0, "and off again")
+	v.p.heat = 40.0
+	check(not v.game.custody.menu(v.p, s).rows.any(func(r: DeskMenu.Row) -> bool: return r.code == Custody.BADGE), "but not with stars")
+	_over(v)
+
+
+func test_a_player_arrests_another() -> void:
+	var v := _visit(true)
+	var j := _begin(v, "duty") as Duty
+	j.next_call = 1 << 40
+	v.p.protect_until = 1 << 40
+	var q := _another(v, 12, v.p.body.pos + Vector3(40, 0, 0))
+	v.wait(0.2)
+	check(j.wanted().is_empty() and j.task(v.p).key == "", "nobody is wanted")
+	q.heat = 50.0
+	q.seen_tick = v.game.tick
+	q.protect_until = 0
+	check(j.task(v.p).marks.size() == 1 and j.task(v.p).marks[0].eid == q.body.eid, "somebody with stars is on the map")
+	q.body.st.pos = v.p.body.pos + Vector3(1.5, 0, 0)
+	q.body.pos = q.body.st.pos
+	check(j.task(v.p).key == "arrest %s" % q.name, "and can be arrested")
+	var had := v.p.cash
+	v.tap(InputCmd.TAKE)
+	v.wait(1.7)
+	check(q.job is Jail and v.p.cash == had + Duty.BOUNTY[2], "two stars are worth %d" % (v.p.cash - had))
+	# A gun is only for the worst of them.
+	v.wait(0.1)
+	var r := _another(v, 13, v.p.body.pos + Vector3(10, 0, 0))
+	r.heat = 40.0
+	had = v.p.cash
+	v.game.hurt(r.body, 999.0, v.p, v.p.body.pos)
+	check(v.p.cash == had and v.p.job == j, "nothing for one with two stars who is dead")
+	v.wait(4.5)
+	r.protect_until = 0
+	r.heat = 70.0
+	v.game.hurt(r.body, 999.0, v.p, v.p.body.pos)
+	check(v.p.cash == had + Duty.BOUNTY[3] / 2, "half of it for one with three")
+	v.game.jobs.asks(v.p, Jobs.QUIT, 0)
+	check(v.p.job == null, "one can give it back")
+	_over(v)
+
+
+func test_a_ticket() -> void:
+	var v := _visit(true)
+	var j := _begin(v, "duty") as Duty
+	v.p.protect_until = 1 << 40
+	var fled := 0
+	var stopped := 0
+	for k in 12:
+		if j.what != Duty.NOTHING:
+			j._lost("")
+		j.next_call = 1 << 40
+		for tries in 20:
+			if j.begin_call(Duty.SPEEDER, v.p):
+				break
+			v.wait(0.3)
+		if j.what != Duty.SPEEDER:
+			continue
+		check(j.about.mode == Car.LANE and j.about.temper > 1.4, "somebody drives too fast")
+		_take_wheel(v, v.p, j.rides[0])
+		j.rides[0].siren = true
+		for n in 200:
+			if j.what != Duty.SPEEDER or j.part != 0:
+				break
+			_set_down(v, j.rides[0], j.about.pos - j.about.st.forward() * 14.0, j.about.yaw)
+		if j.what == Duty.STOLEN:
+			fled += 1
+			check(j.crooks.size() == 1 and j.about.riders[0] == j.crooks[0].p, "some would rather not stop")
+			continue
+		check(j.part == 1, "they pull over")
+		stopped += 1
+		v.wait(6.0)
+		check(j.about.speed < 0.3, "and stand: %.1f m/s" % j.about.speed)
+		v.game._leave_car(v.p.body)
+		v.put(v.game.beside(j.about, -1.0))
+		check(j.task(v.p).key == "write the ticket", "one can write the ticket")
+		var had := v.p.cash
+		v.tap(InputCmd.TAKE)
+		v.wait(3.3)
+		check(v.p.cash == had + Duty.TICKET and j.what == Duty.NOTHING, "that is %d" % (v.p.cash - had))
+		if fled > 0:
+			break
+	check(stopped > 0, "%d stopped, %d did not" % [stopped, fled])
+	_over(v)
+
+
+func test_a_thief_is_caught() -> void:
+	var v := _visit(true)
+	var j := _begin(v, "duty") as Duty
+	v.p.protect_until = 1 << 40
+	j.next_call = 1 << 40
+	for tries in 20:
+		if j.begin_call(Duty.STOLEN, v.p):
+			break
+		v.wait(0.3)
+	check(j.what == Duty.STOLEN and j.crooks[0].p.car == j.about, "somebody has stolen a car")
+	var from := j.about.pos
+	for k in 40: # some have to turn round first
+		if j.about.pos.distance_to(from) > 40.0:
+			break
+		v.wait(0.5)
+	check(j.about.pos.distance_to(from) > 40.0, "and drives off with it: %.0f m" % j.about.pos.distance_to(from))
+	j.about.health = 40.0
+	for k in 100:
+		if j.crooks[0].p.car == null:
+			break
+		v.wait(0.1)
+	check(j.crooks[0].p.car == null, "until it is too much for the car")
+	v.wait(1.5)
+	check(j.crooks[0].p.st.vel.length() > 2.0 and not j.crooks[0].yields, "then they run")
+	v.wait(9.0)
+	var a := j.crooks[0]
+	check(a.yields and a.p.st.vel.length() < 0.5, "but not for ever")
+	v.put(a.p.pos + Vector3(1.0, 0.1, 0))
+	check(j.task(v.p).key == "arrest them", "and one can arrest them")
+	var had := v.p.cash
+	v.tap(InputCmd.TAKE)
+	v.wait(1.7)
+	check(v.p.cash == had + Duty.THIEF and j.what == Duty.NOTHING, "which is worth %d" % (v.p.cash - had))
+	v.put(_road() + Vector3(2000, 0, 0))
+	v.wait(1.0)
+	check(a.p.gone, "somebody comes for them")
+	_over(v)
+
+
+func test_a_robbery_is_stopped() -> void:
+	var v := _visit(true)
+	var j := _begin(v, "duty") as Duty
+	j.next_call = 1 << 40
+	check(j.begin_call(Duty.ROBBERY, v.p) and j.crooks.size() == 2, "a store is robbed")
+	check(j.task(v.p).goal().at.distance_to(j.scene) < 0.1, "the way there is on the map")
+	var a := j.crooks[0]
+	var b := j.crooks[1]
+	v.p.protect_until = 0
+	v.put(j.scene + Vector3(0, 0.2, 0))
+	v.p.body.st.health = 100
+	for k in 60:
+		if v.p.body.st.health < 100:
+			break
+		v.wait(0.1)
+	check(v.p.body.st.health < 100, "they shoot: %d left" % v.p.body.st.health)
+	v.p.protect_until = 1 << 40
+	v.game.hurt(a.p, 50.0, v.p, v.p.body.pos)
+	v.wait(0.2)
+	check(a.yields and not b.yields, "whoever is hit hard gives up")
+	var had := v.p.cash
+	v.game.hurt(b.p, 999.0, v.p, v.p.body.pos)
+	v.wait(0.1)
+	check(v.p.cash == had + Duty.SHOT and v.p.job == j, "less for one who was shot, and that costs no badge")
+	v.put(a.p.pos + Vector3(0.8, 0.1, 0))
+	v.tap(InputCmd.TAKE)
+	v.wait(1.7)
+	check(v.p.cash == had + Duty.SHOT + Duty.ROBBER and j.what == Duty.NOTHING, "that was the last of them")
+	_over(v)
+
+
+func test_the_evidence_room() -> void:
+	for dark: bool in [false, true]:
+		var v := _visit(true)
+		var j := _begin(v, "evidence") as EvidenceRoom
+		v.p.protect_until = 1 << 40
+		if dark:
+			v.game.custody.dark[j.station] = 1 << 40
+		check(j.task(v.p).goal().at.distance_to(v.game.custody.door(j.station)) < 0.1, "first to the station")
+		var way := (j.door - v.game.plan.in_room(j.room, v.game.plan.to_room(j.room, j.door) + Vector3(0, 0, 1))).normalized()
+		v.put(j.door + way * 0.9 + Vector3(0, 0.1, 0))
+		if dark:
+			v.wait(0.5)
+			v.game.crowd.lights_out(j.room)
+			v.wait(22.0)
+		check(j.task(v.p).key == "pick the lock", "one can pick the lock")
+		check(not j._at_bag(v.p) and not j.at_loot(v.p), "but not reach through the wall")
+		v.tap(InputCmd.TAKE)
+		v.wait(EvidenceRoom.PICKS + 0.3)
+		check(not v.game.plan.pane_whole(j.pane), "the door is open")
+		check((v.p.level() == 0) == dark, "%s: %d stars" % ["in the dark nobody sees that" if dark else "the cameras see that", v.p.level()])
+		v.put(j.bag.pos + way * 0.8 + Vector3(0, 0.1, 0))
+		check(j.task(v.p).key == "pack the bag", "there it is")
+		v.tap(InputCmd.TAKE)
+		v.wait(EvidenceRoom.PACKS + 0.3)
+		check(j.stage == EvidenceRoom.AWAY and j.holder == v.p, "one has it")
+		check((v.p.level() == 0) == dark, "%d stars with it" % v.p.level())
+		if dark:
+			v.wait(EvidenceRoom.NOTICED)
+			check(v.p.level() == 2, "sooner or later they notice")
+		v.p.heat = 0.0
+		var had := v.p.cash
+		v.put(j.goal)
+		v.wait(0.2)
+		check(v.p.job == null and v.p.cash == had + EvidenceRoom.PAYS, "away with it")
+		_over(v)
+
+
+func test_the_officer_looks_at_the_box() -> void:
+	for at in 11:
+		var v := _visit(true)
+		var plan := v.game.plan
+		var room := v.game.custody.rooms[at]
+		var power := Desks.near(plan, plan.in_room(room, Vector3(plan.room_plan(room).power.x, 0, plan.room_plan(room).power.y)), null)
+		v.p.protect_until = 1 << 40
+		v.put(v.game.custody.door(at) + (v.game.custody.door(at) - plan.room_door(room)[1]).normalized() * 6.0)
+		v.wait(1.0)
+		var c: Person = v.game.crowd.clerks.get(room)
+		if at == 0:
+			v.game.custody.cut(v.p, power)
+			v.p.protect_until = 1 << 40
+			v.game.works.under[v.p].done.call(v.p)
+			v.game.works.stop(v.p)
+		else:
+			v.game.crowd.lights_out(room)
+		check(c != null and not v.game.crowd.minded(room), "station %d: the officer goes to see" % at)
+		var way := v.game.crowd.errand_way(c)
+		for k in way.size() - 1:
+			check(plan.clear(way[k] + Vector3(0, 1.3, 0), way[k + 1] + Vector3(0, 1.3, 0)) and plan.clear(way[k] + Vector3(0, 0.7, 0), way[k + 1] + Vector3(0, 0.7, 0)), "station %d: nothing in the way, leg %d" % [at, k])
+		var least := INF
+		var gone := 0.0
+		var steps := 0.0
+		var was := c.pos
+		for k in 1000:
+			v.wait(0.1)
+			least = minf(least, Job.flat(c.pos, power.at))
+			steps = maxf(steps, c.pos.distance_to(was))
+			was = c.pos
+			if plan.room_at(c.pos) != room:
+				gone += 0.1
+			if v.game.crowd.minded(room):
+				break
+		check(least < 1.5, "station %d: at the box, %.1f m" % [at, least])
+		check(gone > 40.0 and gone < 60.0, "station %d: outside for %.0f s" % [at, gone])
+		check(steps < 0.4, "station %d: on foot, %.2f m" % [at, steps])
+		check(v.game.crowd.minded(room) and v.game.crowd.serves(Rooms.POLICE, c.pos), "station %d: and back" % at)
+		_over(v)
+
+
+func test_the_officer_minds_the_lock() -> void:
+	for away: bool in [false, true]:
+		var v := _visit(true)
+		var j := _begin(v, "evidence") as EvidenceRoom
+		v.game.custody.dark[j.station] = 1 << 40
+		var way := (j.door - v.game.plan.in_room(j.room, v.game.plan.to_room(j.room, j.door) + Vector3(0, 0, 1))).normalized()
+		v.put(j.door + way * 0.9 + Vector3(0, 0.1, 0))
+		v.wait(1.0)
+		check(v.p.level() == 0 and v.p.body.st.health == 100, "one may stand there")
+		if away:
+			v.game.crowd.lights_out(j.room)
+			v.wait(22.0)
+		check(("officer is out" in j.task(v.p).text) == away, j.task(v.p).text)
+		v.tap(InputCmd.TAKE)
+		v.wait(6.0)
+		check((v.p.level() == 0 and v.p.body.st.health == 100) == away, "%s: %d stars, %d health" % ["nobody sees that" if away else "the officer does not look on", v.p.level(), v.p.body.st.health])
+		_over(v)
+
+
+func test_the_most_wanted() -> void:
+	var v := _visit(true)
+	v.put(_road())
+	var q := _another(v, 12, _road() + Vector3(600, 0, 0))
+	var j := _begin_here(v, v.p, "wanted") as MostWanted
+	check(j != null and _begin_here(v, q, "wanted") == null, "there is only one of them")
+	v.p.protect_until = 1 << 40
+	v.wait(1.0)
+	check(j.lasted > 0.8, "the clock runs")
+	v.p.body.st.pos.y += 60.0
+	v.p.body.pos = v.p.body.st.pos
+	check(not j.in_reach(), "but not up in the air")
+	v.put(_road())
+	for k in 80:
+		if not j.gangs.is_empty():
+			break
+		v.wait(0.5)
+	check(j.gangs.size() == 1, "somebody comes after them")
+	var g := j.gangs[0]
+	for k in 120:
+		if g.at_wheel() == null:
+			break
+		v.wait(0.5)
+	check(g.at_wheel() == null and g.at().distance_to(v.p.body.pos) < 40.0, "and gets out there: %.0f m" % g.at().distance_to(v.p.body.pos))
+	v.p.protect_until = 0
+	v.p.body.st.health = 100
+	for k in 60:
+		if v.p.body.st.health < 100:
+			break
+		v.wait(0.1)
+	check(v.p.body.st.health < 100, "and shoots")
+	v.p.protect_until = 1 << 40
+	v.p.body.st.health = 100
+	for a in g.up():
+		v.game.hurt(a.p, 999.0, v.p, v.p.body.pos)
+	v.wait(0.2)
+	check(not j.gangs.has(g) and v.p.level() == 0, "nobody misses them")
+	j.lasted = 59.5
+	var had := v.p.cash
+	v.wait(1.0)
+	check(v.p.cash == had + MostWanted.FIRST, "a full minute pays")
+	var bounty := j.head()
+	had = q.cash
+	v.p.protect_until = 0
+	v.game.hurt(v.p.body, 999.0, q, q.body.pos)
+	v.wait(0.2)
+	check(v.p.job == null and q.cash == had + bounty and q.level() == 0, "whoever gets them is paid %d" % (q.cash - had))
+	_over(v)
+
+
+func test_rival_crews_without_a_rival() -> void:
+	var v := _visit(true)
+	v.put(_road())
+	var j := _begin_here(v, v.p, "rivals") as RivalCrews
+	v.p.protect_until = 1 << 40
+	v.wait(2.5)
+	check(j.stage == RivalCrews.RACE and j.gangs.size() == 1, "a truck, and some who want it as well")
+	var d0 := Job.flat(v.p.body.pos, j.truck.pos)
+	var d1 := Job.flat(j.gangs[0].at(), j.truck.pos)
+	check(d0 >= RivalCrews.NEAREST and absf(d0 - d1) < 260.0, "as far from it as they are: %.0f and %.0f m" % [d0, d1])
+	for k in 400:
+		if j.stage != RivalCrews.RACE or j.over:
+			break
+		v.wait(0.5)
+	check(j.stage == RivalCrews.AWAY and j.carrier != null and j.carriers == j.gangs[0], "if nobody stops them they have the money")
+	if j.carrier == null:
+		_over(v)
+		return
+	var from := j.carriers.at()
+	v.wait(25.0)
+	check(j.carriers != null and j.carriers.at_wheel() != null and j.carriers.at().distance_to(from) > 60.0, "and drive off with it: %.0f m" % j.carriers.at().distance_to(from))
+	v.put(j.carriers.at() + Vector3(30, 1, 0))
+	v.game.hurt(j.carrier.p, 999.0, v.p, v.p.body.pos)
+	v.wait(0.2)
+	check(j.lies != null and j.carrier == null, "whoever dies drops it")
+	v.put(j.lies.pos + Vector3(1, 0.2, 0))
+	v.tap(InputCmd.TAKE)
+	check(j.holder == v.p, "and one can take it from there")
+	v.p.heat = 0.0
+	var had := v.p.cash
+	v.put(j.goals[0])
+	v.p.heat = 0.0
+	v.wait(0.2)
+	check(v.p.job == null and v.p.cash == had + RivalCrews.PAYS, "away with it")
+	_over(v)
+
+
+func test_rivals_drive_off_with_it() -> void:
+	var v := _visit(true)
+	v.put(_road())
+	var j := _begin_here(v, v.p, "rivals") as RivalCrews
+	v.p.protect_until = 1 << 40
+	v.wait(2.5)
+	for k in 900:
+		if j.over:
+			break
+		v.p.body.st.pos = j.gangs[0].at() + Vector3(0, 60, 0) if not j.gangs.is_empty() else v.p.body.st.pos # somebody watches them
+		v.p.body.pos = v.p.body.st.pos
+		v.wait(0.5)
+	check(j.over and v.p.job == null, "nobody has to win: they were there after %.0f s" % (v.game.tick / 60.0))
+	_over(v)
+
+
+func test_two_rival_crews() -> void:
+	var v := _visit(true)
+	v.put(_road())
+	var q := _another(v, 12, _road() + Vector3(400, 0, 0))
+	var j := _begin_here(v, v.p, "rivals") as RivalCrews
+	check(j.stage == RivalCrews.WAITS, "they wait for another crew")
+	check(_begin_here(v, q, "rivals") == j and j.side(q) == 1, "which comes in by the same button")
+	var r := _another(v, 13, _road() + Vector3(300, 0, 0))
+	r.crew = q.crew
+	q.crew.append(r)
+	v.wait(5.0)
+	check(j.stage == RivalCrews.RACE and j.gangs.is_empty(), "off they go, and nobody else")
+	check(_begin_here(v, r, "rivals") == j and j.side(r) == 1, "somebody of the same crew can still come along")
+	v.p.protect_until = 1 << 40
+	q.protect_until = 1 << 40
+	v.put(j.back() + Vector3(0, 0.2, 0))
+	check(j.task(v.p).key == "open the doors", "one can open it")
+	v.tap(InputCmd.TAKE)
+	v.wait(8.3)
+	check(j.holder == v.p, "and has the money")
+	check(j.task(q).goal().eid == v.p.body.eid, "the others see who")
+	v.p.protect_until = 0
+	v.game.hurt(v.p.body, 999.0, q, q.body.pos)
+	check(j.lies != null and v.p.job == j, "they can take it")
+	q.body.st.pos = j.lies.pos + Vector3(1, 0.2, 0)
+	q.body.pos = q.body.st.pos
+	q.body.st.vel = Vector3.ZERO
+	check(j.press(q) and j.holder == q, "and have")
+	q.heat = 0.0
+	var had := [v.p.cash, q.cash, r.cash]
+	q.body.st.pos = j.goals[1]
+	q.body.pos = q.body.st.pos
+	v.wait(0.2)
+	check(v.p.job == null and q.job == null and r.job == null, "that is the end of it for all")
+	check(v.p.cash == had[0] and q.cash == had[1] + RivalCrews.PAYS and r.cash == had[2] + RivalCrews.PAYS, "one crew is paid, and the other is not")
+	_over(v)
+
+
+func test_a_convoy() -> void:
+	var v := _visit(true)
+	v.put(_road())
+	var j := _begin_here(v, v.p, "convoy") as Convoy
+	v.p.protect_until = 1 << 40
+	check(j.truck.pos.distance_to(v.p.body.pos) < 270.0 and not j.truck.locked, "a truck stands %.0f m away" % j.truck.pos.distance_to(v.p.body.pos))
+	check(Job.flat(j.truck.pos, j.goals[0]) > 2500.0, "it goes %.0f m" % Job.flat(j.truck.pos, j.goals[0]))
+	_take_wheel(v, v.p, j.truck)
+	check(j.task(v.p).goal().at.distance_to(j.goals[0]) < 0.1, "the way is on the map")
+	_set_down(v, j.truck, Mission.kerb(v.game.graph, j.from + Vector3(250, 0, 0)))
+	v.wait(0.2)
+	check(j.stage == Convoy.ROLLS, "off it goes")
+	j.next = v.game.tick
+	for k in 60:
+		if not j.gangs.is_empty():
+			break
+		v.wait(0.5)
+	check(j.gangs.size() == 1 and j.waves == 1, "somebody comes after it")
+	# One sits there and lets them.
+	for k in 400:
+		if j.stage == Convoy.AWAY or j.over:
+			break
+		v.p.body.st.health = 100
+		j.truck.health = 100.0
+		v.wait(0.5)
+	check(j.stage == Convoy.AWAY and j.carrier != null, "who does nothing about it loses the money")
+	v.game.jobs.asks(v.p, Jobs.QUIT, 0)
+	v.wait(0.2)
+	check(j.over and j.cast.is_empty(), "and one can give up")
+	# Again, and this time it gets there.
+	v.game._leave_car(v.p.body)
+	v.put(_road())
+	j = _begin_here(v, v.p, "convoy") as Convoy
+	_take_wheel(v, v.p, j.truck)
+	var had := v.p.cash
+	_set_down(v, j.truck, j.goals[0])
+	v.wait(0.5)
+	check(v.p.job == null and v.p.cash == had + Convoy.PAYS, "it has got there")
+	_over(v)
+
+
+func test_a_convoy_is_raided() -> void:
+	var v := _visit(true)
+	v.put(_road())
+	var q := _another(v, 12, _road() + Vector3(300, 0, 0))
+	var j := _begin_here(v, v.p, "convoy") as Convoy
+	check(_begin_here(v, q, "convoy") == j and j.side(q) == 1, "another crew is after it")
+	v.p.protect_until = 1 << 40
+	q.protect_until = 1 << 40
+	v.put(j.back() + Vector3(0, 0.2, 0))
+	check(j.task(v.p).key == "", "nobody robs their own truck")
+	v.put(_road())
+	q.body.st.pos = j.back() + Vector3(0, 0.2, 0)
+	q.body.pos = q.body.st.pos
+	q.body.st.vel = Vector3.ZERO
+	check(j.task(q).key == "open the doors" and j.press(q), "but the others do")
+	v.wait(8.3)
+	check(j.holder == q and j.stage == Convoy.AWAY, "and have it")
+	check(j.task(v.p).goal().eid == q.body.eid, "one sees who")
+	q.heat = 0.0
+	j.caught(q)
+	check(j.lies != null and q.job == null, "an arrest does not end it")
+	v.put(j.lies.pos + Vector3(1, 0.2, 0))
+	v.tap(InputCmd.TAKE)
+	var had := v.p.cash
+	v.p.heat = 0.0
+	v.put(j.goals[0])
+	v.p.heat = 0.0
+	v.wait(0.2)
+	check(v.p.cash == had + Convoy.PAYS and v.p.job == null, "and one can still bring it home")
 	_over(v)
 
 

@@ -28,10 +28,10 @@ func _init(p_game: GameServer) -> void:
 ## `seen_from` is how far off the deed could be seen. Deeds of a kind never lead to more
 ## than `most` stars, however often one does them.
 func report(p: ServerPlayer, how_bad: float, at: Vector3, seen_from: float, most: int) -> void:
-	if not game.with_police:
+	if not game.with_police or p.job is Duty:
 		return
 	var known := p.level() > 0 and game.tick - p.seen_tick < FORGET_AFTER
-	if not known and not game.crowd.witness(at, seen_from):
+	if not known and not game.crowd.witness(at, seen_from) and not Duty.watches(game, at, seen_from):
 		return
 	p.heat = maxf(p.heat, minf(p.heat + how_bad, ServerPlayer.STARS[most] - 1.0 if most < ServerPlayer.STARS.size() else 100.0))
 	p.seen_tick = game.tick
@@ -39,7 +39,7 @@ func report(p: ServerPlayer, how_bad: float, at: Vector3, seen_from: float, most
 
 ## The same if a camera has seen it.
 func charge(p: ServerPlayer, how_bad: float, most: int) -> void:
-	if not game.with_police:
+	if not game.with_police or p.job is Duty:
 		return
 	p.heat = maxf(p.heat, minf(p.heat + how_bad, ServerPlayer.STARS[most] - 1.0 if most < ServerPlayer.STARS.size() else 100.0))
 	p.seen_tick = game.tick
@@ -341,18 +341,18 @@ func populate(dt: float) -> void:
 			p.next_unit = game.tick + int(game.custody.response(p.body.pos) * 0.2 * GameServer.RATE)
 
 
-## From the side where their station is, if there is a road. True if one is on the way.
-func _send(p: ServerPlayer) -> bool:
+## A place on a road from which somebody could come who is after them, out of their sight and
+## with the nose to them: where it is, which way the road goes there, and how fast one drives
+## on it. Rather from the side where `home` is, seen from them. Empty if there is none.
+func from_afar(at_: Vector3, home := Vector3.ZERO) -> Array:
 	# In the country there are few roads, so they come from further off.
-	var roads := game.traffic.streets_around(p.body.pos, 110.0, 230.0)
+	var roads := game.traffic.streets_around(at_, 110.0, 230.0)
 	if roads[0].size() < 6:
-		roads = game.traffic.streets_around(p.body.pos, 110.0, 380.0)
-	var from := game.custody.nearest(p.body.pos, true)
-	var home := game.custody.door(from) - p.body.pos if from >= 0 else Vector3.ZERO
+		roads = game.traffic.streets_around(at_, 110.0, 380.0)
 	for tries in 24:
 		var e := Traffic.pick(roads, _rng)
 		if e < 0:
-			return false
+			break
 		var lanes := game.graph.lanes_of(e)
 		var l := lanes[_rng.randi() % lanes.size()]
 		var s := _rng.randf_range(minf(4.0, l.length * 0.5), maxf(l.length - 4.0, l.length * 0.5))
@@ -360,26 +360,35 @@ func _send(p: ServerPlayer) -> bool:
 		var off := game.nearest_player(at)
 		if off < 85.0 or off > 390.0 or game.car_near(at, 7.0) != null or tries < 18 and game.in_view(at):
 			continue
-		if tries < 12 and home.length() > 250.0 and (at - p.body.pos).dot(home) < 0.0:
+		if tries < 12 and home.length() > 250.0 and (at - at_).dot(home) < 0.0:
 			continue
 		var ahead := Vector3(-sin(l.heading(s)), 0, -cos(l.heading(s)))
-		if ahead.dot((p.body.pos - at).normalized()) < 0.35:
+		if ahead.dot((at_ - at).normalized()) < 0.35:
 			continue # they were on their way here already
-		var car := Car.new()
-		car.mode = Car.POLICE
-		car.st.model = CarDB.POLICE
-		car.paint = 2
-		car.folk = 1
-		CarMotor.put(car.st, game.plan, at, l.heading(s))
-		car.st.vel = ahead * minf(l.limit * 1.2, 24.0)
-		car.pos = at
-		car.yaw = car.st.yaw
-		car.target = p
-		car.mind = Driver.new(game.graph)
-		car.mind.goal = p.body.pos
-		car.cmd = InputCmd.new()
-		car.left_at = game.tick
-		cars.append(car)
-		game.add(car)
-		return true
-	return false
+		return [at, l.heading(s), l.limit]
+	return []
+
+
+## From the side where their station is, if there is a road. True if one is on the way.
+func _send(p: ServerPlayer) -> bool:
+	var from := game.custody.nearest(p.body.pos, true)
+	var place := from_afar(p.body.pos, game.custody.door(from) - p.body.pos if from >= 0 else Vector3.ZERO)
+	if place.is_empty():
+		return false
+	var car := Car.new()
+	car.mode = Car.POLICE
+	car.st.model = CarDB.POLICE
+	car.paint = 2
+	car.folk = 1
+	CarMotor.put(car.st, game.plan, place[0], place[1])
+	car.st.vel = Vector3(-sin(place[1]), 0, -cos(place[1])) * minf(place[2] * 1.2, 24.0)
+	car.pos = place[0]
+	car.yaw = car.st.yaw
+	car.target = p
+	car.mind = Driver.new(game.graph)
+	car.mind.goal = p.body.pos
+	car.cmd = InputCmd.new()
+	car.left_at = game.tick
+	cars.append(car)
+	game.add(car)
+	return true

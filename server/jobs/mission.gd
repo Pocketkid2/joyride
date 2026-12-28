@@ -53,6 +53,39 @@ func somebody(role: int, at: Vector3, yaw := 0.0, look := -1) -> Actor:
 	return a
 
 
+## The nearest place at the curb where a car can stand, so far from there: where it is, and
+## which way the car looks. In the country that is the side of the road.
+func curb(at: Vector3, least: float, most: float) -> Array:
+	var best: Array = []
+	var near := INF
+	var c := Vector2i(floori(at.x / 64.0), floori(at.z / 64.0))
+	var n := int(most / 64.0) + 1
+	for dx in range(-n, n + 1):
+		for dz in range(-n, n + 1):
+			for s: Array in game.graph.parking_in(c + Vector2i(dx, dz)):
+				var d := Job.flat(s[0], at)
+				if d > least and d < most and d < near and _is_free(s[0]):
+					near = d
+					best = [s[0], s[1]]
+	return best if not best.is_empty() else _roadside(at, least)
+
+
+## Neither in front of a store nor taken by something that has to stay there.
+func _is_free(at: Vector3) -> bool:
+	var car := game.car_near(at, 2.5)
+	return game.plan.road_room(at.x, at.z) <= 1.0 and (car == null or not car.driven() and car.riders == [null, null, null, null] and car.kept == null and not car.wanted and car.mode == Car.LOOSE)
+
+
+func _roadside(at: Vector3, least: float) -> Array:
+	var l := game.graph.closest_lane(at)
+	var s := game.graph.lane_s(l, game.graph.road_near(at)[1])
+	s = s + least if s + least < l.length - 4.0 else maxf(s - least, 4.0)
+	var yaw := l.heading(s)
+	var to := l.place(s) + Vector3(cos(yaw), 0, -sin(yaw)) * 2.4
+	to.y = game.plan.ground(to.x, to.z, to.y + 1.0).x
+	return [to, yaw]
+
+
 ## A car, a boat or a plane, for whoever takes it. Nobody else can put it away in a garage.
 func vehicle(model: int, paint: int, at: Vector3, yaw: float) -> Car:
 	for car: Car in game.loose + game.traffic.cars:
@@ -69,41 +102,53 @@ func bring(car: Car) -> Car:
 
 
 ## Drives a car of its own there, along the roads. Whoever is at its wheel has to be one of
-## the cast.
-func steer(car: Car, to: Vector3, hurry: float, dt: float) -> void:
+## the cast. It drives round everything but the car it is to run into.
+func steer(car: Car, to: Vector3, hurry: float, dt: float, rams: Car = null) -> void:
 	if car.mind == null:
 		car.mind = Driver.new(game.graph)
 	car.mind.goal = to
 	car.mind.hurry = hurry
 	var others: Array[CarState] = []
 	for c in game.cars_around(car.pos):
-		if c != car:
+		if c != car and c != rams:
 			others.append(c.st)
 	car.mind.blocked = Driver.in_the_way(car.st, others)
 	car.cmd = car.mind.drive(car.st, dt)
 
 
 func end() -> void:
-	for a in cast:
-		var p := a.p
-		if p.gone:
-			continue
-		a.gets_out()
-		p.st.down = minf(p.st.down, 1.0)
-		if not p.st.alive:
-			game.bodies.append(p)
-		elif game.in_view(p.pos):
-			game.crowd.adopt(p)
-		else:
-			game.remove(p)
-	for car in rides:
-		car.wanted = false
-		car.mind = null
-		car.cmd = null
-		car.armor = 1.0
-		car.picks = Callable()
-		car.halts = Callable()
-		car.left_at = game.tick
+	for a in cast.duplicate():
+		dismiss(a)
+	for car in rides.duplicate():
+		give_up(car)
+
+
+## They have nothing to do with it any more: they walk away, or are gone if nobody looks.
+func dismiss(a: Actor) -> void:
+	cast.erase(a)
+	var p := a.p
+	if p.gone:
+		return
+	a.gets_out()
+	p.st.down = minf(p.st.down, 1.0)
+	if not p.st.alive:
+		game.bodies.append(p)
+	elif game.in_view(p.pos):
+		game.crowd.adopt(p)
+	else:
+		game.remove(p)
+
+
+## From now on it is a car like any other.
+func give_up(car: Car) -> void:
+	rides.erase(car)
+	car.wanted = false
+	car.mind = null
+	car.cmd = null
+	car.armor = 1.0
+	car.picks = Callable()
+	car.halts = Callable()
+	car.left_at = game.tick
 
 
 # ------------------------------------------------------------ how it goes
@@ -152,10 +197,12 @@ func closest(to: Vector3) -> ServerPlayer:
 	return best
 
 
-## How far off the closest one is.
+## How far off the closest one is. Whoever has just died counts where they lie.
 func off(from: Vector3) -> float:
-	var p := closest(from)
-	return Job.at(p).distance_to(from) if p != null else INF
+	var least := INF
+	for p in who:
+		least = minf(least, Job.at(p).distance_to(from))
+	return least
 
 
 ## Whether the police are after any of them.
@@ -209,14 +256,15 @@ func _other_ride(a: Actor, but: Car) -> Car:
 	return null
 
 
-## A place on the road some way from here, for somewhere to go.
-func somewhere(from: Vector3, least: float, most: float) -> Vector3:
+## A place on the road some way from here, for somewhere to go. Whoever drives already looks for
+## one `ahead`, so as not to turn round in the road at once.
+func somewhere(from: Vector3, least: float, most: float, ahead := Vector3.ZERO) -> Vector3:
 	var spots := game.plan.spots
 	var best := Vector3.INF
 	for k in 60:
 		var at := spots[office.rng.randi() % spots.size()]
 		var d := Job.flat(at, from)
-		if d > least and d < most:
+		if d > least and d < most and (ahead == Vector3.ZERO or k > 50 or (at - from).slide(Vector3.UP).normalized().dot(ahead) > 0.6):
 			return by_the_road(at)
 		if best == Vector3.INF or absf(d - least) < absf(Job.flat(best, from) - least):
 			best = at

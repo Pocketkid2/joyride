@@ -161,7 +161,9 @@ func _show() -> void:
 		facts.append("Needs %s" % o.needs())
 	if o.least > 1:
 		facts.append("%d to %d players" % [o.least, o.most])
-	elif o.group in [JobOffer.MISSION, JobOffer.HEIST]:
+	elif o.group == JobOffer.RIVALS and o.most > 1:
+		facts.append("1 to %d players on either side" % o.most)
+	elif o.group in [JobOffer.MISSION, JobOffer.HEIST, JobOffer.RIVALS]:
 		facts.append("1 to %d players" % o.most if o.most > 1 else "For one player")
 	if o.of > 0:
 		facts.append("%d of %d done" % [o.done, o.of])

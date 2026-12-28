@@ -42,7 +42,7 @@ func load_into(p: ServerPlayer) -> bool:
 ## Whether they have earned, spent or bought something since they were last stored.
 func is_news(p: ServerPlayer) -> bool:
 	var row: Variant = _rows.get(p.token)
-	return p.token != "" and (row == null or int(row.get("cash", 0)) != p.cash or int(row.get("owned", 0)) != p.owned() or int(row.get("wears", 0)) != p.body.chosen or int(row.get("places", 0)) != p.places or row.get("fleet", []) != Fleet.to_row(p))
+	return p.token != "" and (row == null or int(row.get("cash", 0)) != p.cash or int(row.get("owned", 0)) != p.owned() or int(row.get("wears", 0)) != p.clothes() or int(row.get("places", 0)) != p.places or row.get("fleet", []) != Fleet.to_row(p))
 
 
 func store(p: ServerPlayer) -> void:
@@ -51,7 +51,7 @@ func store(p: ServerPlayer) -> void:
 	var ammo: Array = []
 	for k in WeaponDB.COUNT:
 		ammo.append(p.body.st.spare[k] + p.body.st.mag[k])
-	_rows[p.token] = {"name": p.name, "cash": p.cash, "owned": p.owned(), "ammo": ammo, "wears": p.body.chosen,
+	_rows[p.token] = {"name": p.name, "cash": p.cash, "owned": p.owned(), "ammo": ammo, "wears": p.clothes(),
 			"medals": p.medals.duplicate(), "jumps": p.jumps, "bridges": p.bridges, "places": p.places, "fleet": Fleet.to_row(p)}
 	_dirty = true
 
