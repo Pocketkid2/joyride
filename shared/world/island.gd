@@ -231,7 +231,7 @@ func _furnish() -> void:
 					_room_cells[c] = PackedInt32Array()
 				_room_cells[c].append(r)
 	room_panes.append(pane_ob.size())
-	_print = hash([ob_x, ob_z, ob_y1, h, fine_h, pt_x, pt_y, clinics, spots]) & 0xFFFFFFFF
+	_print = hash([ob_x, ob_z, ob_y1, h, fine_h, pt_x, pt_y, clinics, spots, tree_x, tree_z, tree_kind]) & 0xFFFFFFFF
 
 
 func room_plan(r: int) -> Rooms.Plan:

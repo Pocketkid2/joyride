@@ -57,6 +57,7 @@ var _nrm := PackedVector3Array()
 var _d0 := PackedFloat32Array()
 var _d1 := PackedFloat32Array()
 var _road := PackedInt32Array()
+var _at_point := PackedInt32Array() ## and behind which point of it
 var _u := PackedFloat32Array()
 var _s := PackedFloat32Array()
 var _lit := PackedFloat32Array()
@@ -73,6 +74,7 @@ var _from := {} ## road -> where along it the markings of this square begin to c
 var p_d0 := 0.0
 var p_d1 := 0.0
 var p_road := -1
+var p_point := -1
 var p_u := 0.0
 var p_s := 0.0
 var p_deck := -1e9
@@ -104,6 +106,8 @@ static func build(key: Vector3i) -> Built:
 		b._ground()
 		b._banks()
 		b._lines()
+		if key.z == NEAR:
+			b._tree_pits()
 	b._bridges()
 	if key.z != FAR:
 		b._gores()
@@ -134,6 +138,7 @@ func _lattice() -> void:
 		a.resize(all)
 	_nrm.resize(all)
 	_road.resize(all)
+	_at_point.resize(all)
 	_under.resize(all)
 	_made.resize(all)
 	_made.fill(-1)
@@ -159,6 +164,7 @@ func _lattice() -> void:
 				_d0[q] = p_d0
 				_d1[q] = p_d1
 				_road[q] = p_road
+				_at_point[q] = p_point
 				_u[q] = p_u
 				_s[q] = p_s
 				_up[q] = l.z if p_d0 >= 0.0 and level == NEAR else 0.0
@@ -242,6 +248,7 @@ func _probe(x: float, z: float, c: int, y: float) -> void:
 						if road < isl.edge_a.size():
 							p_road = e
 							var p := seg + e
+							p_point = p
 							p_u = signf(cross) * d
 							p_s = lerpf(st.s_at[p], st.s_at[p + 1], at)
 						else: # a place to turn round
@@ -567,10 +574,26 @@ func _cell(q: int, hard: bool) -> void:
 		_probe(x, z, _square_at(x, z), _y[q])
 		var off0 := absf(p_d0 - (_d0[q] + _d0[b] + _d0[c] + _d0[d]) * 0.25)
 		var off1 := absf(p_d1 - (_d1[q] + _d1[b] + _d1[c] + _d1[d]) * 0.25)
-		if off0 > 0.15 and absf(p_d0) < 3.0 or off1 > 0.15 and absf(p_d1) < 3.0:
+		if off0 > 0.15 and absf(p_d0) < 3.0 or off1 > 0.15 and absf(p_d1) < 3.0 \
+				or _notched(q, d) or _notched(b, c) or _notched(q, b) or _notched(d, c):
 			_finely(q, hard)
 			return
 	_piece(PackedInt32Array([q, b, c, d]), hard)
+
+
+## Whether the kerb looks in over the side of a square and goes out again between two of its
+## corners, as it does where a street opens into the circle at its end. The square on the other
+## side of that line finds the same, so that both are cut finely and no gap is left.
+func _notched(a: int, b: int) -> bool:
+	if (_d0[a] < 0.0) != (_d0[b] < 0.0) or absf(_d0[a]) + absf(_d0[b]) > G:
+		return false
+	for m in range(1, 4):
+		var x := lerpf(_x[a], _x[b], m * 0.25)
+		var z := lerpf(_z[a], _z[b], m * 0.25)
+		_probe(x, z, _square_at(x, z), _y[a])
+		if (p_d0 < 0.0) != (_d0[a] < 0.0):
+			return true
+	return false
 
 
 ## Whether corners of a square lie on two roads (or their pavements) that run beside each
@@ -732,6 +755,7 @@ func _finely(q: int, hard: bool) -> void:
 			_d0[p] = p_d0
 			_d1[p] = p_d1
 			_road[p] = p_road
+			_at_point[p] = p_point
 			_u[p] = p_u
 			_s[p] = p_s
 			_up[p] = l.z if p_d0 >= 0.0 and level == NEAR else 0.0
@@ -766,14 +790,15 @@ func _carve(q: int, c: Streets.Nook, hard: bool) -> bool:
 		lines.append(way)
 		lines.append(mid + way * (Island.ROAD_HALF[cls] + Island.ROAD_WALK[cls]))
 		walks.append(Island.ROAD_WALK[cls])
-	var first := _split(ring, lines[0], lines[1], 1)
-	var second := _split(first[0], lines[3], lines[4], 1)
+	var on_kerb: Array[Dictionary] = [{}, {}] # the corners of pieces that stand on each of the two kerbs
+	var first := _split_true(ring, lines[0], lines[1], 1, on_kerb, 0)
+	var second := _split_true(first[0], lines[3], lines[4], 1, on_kerb, 1)
 	var road: Array[PackedInt32Array] = [first[1], second[1]]
 	var paved: Array[PackedInt32Array] = []
 	var rest := second[0]
 	for m in 2:
 		if walks[m] > 0.0:
-			var parts := _split(rest, lines[m * 3 + 2], lines[m * 3 + 1], 2)
+			var parts := _split_true(rest, lines[m * 3 + 2], lines[m * 3 + 1], 2, on_kerb, -1)
 			rest = parts[0]
 			paved.append(parts[1])
 	# Is it all as it should be there?
@@ -788,6 +813,13 @@ func _carve(q: int, c: Streets.Nook, hard: bool) -> bool:
 	for piece in road:
 		if _area(piece) > 0.0004:
 			_face(piece, 0, hard)
+	if level == NEAR: # beside the end of a pavement the ground comes down to the road
+		for m in rest.size():
+			var a := rest[m]
+			var b := rest[(m + 1) % rest.size()]
+			for on in on_kerb:
+				if on.has(a) and on.has(b) and _up[a] + _up[b] > 0.01:
+					_kerb(b, a)
 	for piece in paved:
 		if _area(piece) <= 0.0004:
 			continue
@@ -797,16 +829,69 @@ func _carve(q: int, c: Streets.Nook, hard: bool) -> bool:
 		for m in piece.size():
 			var a := piece[m]
 			var b := piece[(m + 1) % piece.size()]
-			for l: int in [0, 3]:
-				if absf(_off(a, lines[l], lines[l + 1])) < 0.006 and absf(_off(b, lines[l], lines[l + 1])) < 0.006:
+			for on in on_kerb:
+				if on.has(a) and on.has(b):
 					_kerb(b, a, Island.KERB, Island.KERB)
 	if _area(rest) > 0.0004:
 		_face(rest, 2, hard)
 	return true
 
 
-func _off(q: int, at: Vector2, way: Vector2) -> float:
-	return (_x[q] - at.x) * way.x + (_z[q] - at.y) * way.y
+## Cuts a square at a corner along a straight line, as _split does. But on the sides of the
+## square the cut goes where the square next to it has it: in a bend the straight line is a
+## little off there, and the kerb would gape. Remembers which corners stand on which kerb.
+func _split_true(ring: PackedInt32Array, at: Vector2, way: Vector2, what: int, on_kerb: Array[Dictionary], mine: int) -> Array[PackedInt32Array]:
+	var known := _x.size()
+	var parts := _split(ring, at, way, what)
+	for m in parts[0].size():
+		var p := parts[0][m]
+		if mine >= 0 and absf((_x[p] - at.x) * way.x + (_z[p] - at.y) * way.y) < 0.006:
+			on_kerb[mine][p] = true
+		if p < known:
+			continue
+		# Between which corners it was made.
+		var n := ring.size()
+		for r in n:
+			var a := ring[r]
+			var b := ring[(r + 1) % n]
+			var long := Vector2(_x[b] - _x[a], _z[b] - _z[a])
+			var to := Vector2(_x[p] - _x[a], _z[p] - _z[a])
+			if absf(long.cross(to)) > 0.0005 * long.length() or to.dot(long) < 0.0 or to.length_squared() > long.length_squared():
+				continue
+			for on in on_kerb:
+				if on.has(a) and on.has(b):
+					on[p] = true
+			_to_side(p, a, b, what == 1)
+			break
+	return parts
+
+
+## Moves a new corner on the side of a square to where the kerb (or the far side of the
+## pavement) really crosses that side.
+func _to_side(p: int, a: int, b: int, kerb: bool) -> void:
+	var along_x := absf(_z[a] - _z[b]) < 0.0001
+	if not along_x and absf(_x[a] - _x[b]) > 0.0001:
+		return
+	var i := (_x[p] - x0) / G + 1.0
+	var j := (_z[p] - z0) / G + 1.0
+	if absf((j if along_x else i) - roundf(j if along_x else i)) > 0.0001:
+		return
+	var from := int(floorf(i)) + roundi(j) * _w if along_x else roundi(i) + int(floorf(j)) * _w
+	var to := from + (1 if along_x else _w)
+	var by := _d0 if kerb else _d1
+	if (by[from] < 0.0) == (by[to] < 0.0) or by[from] == 0.0 or by[to] == 0.0:
+		return
+	var t := _where(from, to, by[from], by[to], kerb)
+	var x := lerpf(_x[from], _x[to], t)
+	var z := lerpf(_z[from], _z[to], t)
+	var off := absf(x - _x[p]) + absf(z - _z[p])
+	var low := minf(_x[a], _x[b]) if along_x else minf(_z[a], _z[b])
+	var high := maxf(_x[a], _x[b]) if along_x else maxf(_z[a], _z[b])
+	if off < 0.0005 or off > 0.6 or (x if along_x else z) < low + 0.002 or (x if along_x else z) > high - 0.002:
+		return
+	_x[p] = x
+	_z[p] = z
+	_y[p] = isl.look(x, z, -1e9).x
 
 
 ## Whether a piece is all road (0), pavement (1) or neither (2): its corners and its middle.
@@ -880,15 +965,16 @@ func _cut(ring: PackedInt32Array, by: PackedFloat32Array, kerb: bool) -> Array[P
 ## How far along from one corner to another the edge of the road lies, or that of its
 ## pavement. Where they belong to different roads it has to be looked for.
 func _where(a: int, b: int, da: float, db: float, kerb: bool) -> float:
-	if _road[a] == _road[b] and (level == MID or _past_a_crossing(a) and _past_a_crossing(b)):
-		return _part(da, db)
+	var least := 0.01 / maxf(absf(_x[a] - _x[b]) + absf(_z[a] - _z[b]), 0.1) # as near to a corner in a big square as in a small one
+	if _road[a] == _road[b] and (level == MID or _on_the_straight(a, b)):
+		return clampf(da / (da - db), least, 1.0 - least)
 	if _x[a] > _x[b] or _x[a] == _x[b] and _z[a] > _z[b]: # the same from both sides
 		return 1.0 - _where(b, a, db, da, kerb)
 	var t0 := 0.0
 	var t1 := 1.0
 	var t := 0.5
 	for turn in (7 if level == NEAR else 2):
-		t = clampf(t0 + (t1 - t0) * da / (da - db), t0 + (t1 - t0) * 0.02, t1 - (t1 - t0) * 0.02)
+		t = clampf(t0 + (t1 - t0) * da / (da - db), t0 + (t1 - t0) * 0.005, t1 - (t1 - t0) * 0.005)
 		var x := lerpf(_x[a], _x[b], t)
 		var z := lerpf(_z[a], _z[b], t)
 		_probe(x, z, _square_at(x, z), lerpf(_y[a], _y[b], t))
@@ -903,7 +989,15 @@ func _where(a: int, b: int, da: float, db: float, kerb: bool) -> float:
 			t1 = t
 			db = d
 			da *= 0.6
-	return clampf(t, 0.02, 0.98)
+	return clampf(t, least, 1.0 - least)
+
+
+## Whether the road beside both of two corners runs straight, so that nothing has to be looked for.
+func _on_the_straight(a: int, b: int) -> bool:
+	var p := _at_point[a]
+	if p != _at_point[b] or _road[a] < 0 or _u[a] * _u[b] <= 0.0 or not _past_a_crossing(a) or not _past_a_crossing(b):
+		return false
+	return minf(_s[a], _s[b]) > st.s_at[p] + 0.1 and maxf(_s[a], _s[b]) < st.s_at[p + 1] - 0.1
 
 
 func _past_a_crossing(q: int) -> bool:
@@ -936,12 +1030,14 @@ func _between(a: int, b: int, t: float, kerb: bool) -> int:
 	_x.append(x)
 	_z.append(z)
 	var road := _road[a] if absf(_d0[a]) < absf(_d0[b]) else _road[b]
+	var point := _at_point[a] if t < 0.5 else _at_point[b]
 	var u := lerpf(_u[a], _u[b], t)
 	var s := lerpf(_s[a], _s[b], t)
 	if _road[a] != _road[b]:
 		_probe(x, z, _square_at(x, z), lerpf(_y[a], _y[b], t))
 		if p_road != -1:
 			road = p_road
+			point = p_point
 			u = p_u
 			s = p_s
 	# Along the kerb, and along the far side of a pavement: whichever road that belongs to,
@@ -968,6 +1064,7 @@ func _between(a: int, b: int, t: float, kerb: bool) -> int:
 	_d0.append(0.0 if kerb else lerpf(_d0[a], _d0[b], t))
 	_d1.append(out)
 	_road.append(road)
+	_at_point.append(point)
 	_u.append(u)
 	_s.append(s)
 	_lit.append(lerpf(_lit[a], _lit[b], t))
@@ -1012,22 +1109,263 @@ func _face(ring: PackedInt32Array, what: int, hard: bool) -> void:
 	if what == 0:
 		_roadway(ring)
 		return
-	var from := k.v.size()
-	var col := Color()
 	if what == 1:
-		col = MeshKit.hex("9a988f")
-		col.a = 0.5
-	var nrm := _normal(ring) if what == 1 else Vector3.UP
+		_sidewalk(ring)
+		return
+	var from := k.v.size()
 	for q in ring:
-		var up := _up[q] if what == 2 else (Island.KERB if what == 1 and level == NEAR and _under[q] < 2 else 0.0)
-		k.v.append(Vector3(_x[q], _y[q] + up, _z[q]))
-		k.n.append(nrm if what < 2 else _nrm[q])
+		k.v.append(Vector3(_x[q], _y[q] + _up[q], _z[q]))
+		k.n.append(_nrm[q])
 		k.glow.append(_lit[q])
 		_cover = 0.0
-		k.c.append(col if what < 2 else _nature(_x[q], _z[q], _nrm[q].y, _d0[q], _road[q], hard))
+		k.c.append(_nature(_x[q], _z[q], _nrm[q].y, _d0[q], _road[q], hard))
 		k.uv.append(Vector2(_cover, 0))
 		k.uv2.append(Vector2.ZERO)
 	_fan(from, n)
+
+
+# ------------------------------------------------------------ sidewalks
+
+const STONE := "9a988f"
+
+## A piece of pavement. Its slabs lie square to the kerb of the road it belongs to; where
+## those of two roads meet, it is cut along the line between them.
+func _sidewalk(ring: PackedInt32Array) -> void:
+	var one := _road[ring[0]]
+	for q in ring:
+		if _road[q] != one:
+			one = -1
+			break
+	if one >= 0:
+		_slabs(ring, one)
+		return
+	var nodes := PackedInt32Array()
+	for q in ring:
+		var r := _road[q]
+		if r == -1:
+			continue
+		var e := r if r >= 0 else -2 - r
+		for n: int in [isl.edge_a[e], isl.edge_b[e]]:
+			if not nodes.has(n) and Vector2(isl.node_x[n] - _x[q], isl.node_z[n] - _z[q]).length_squared() < 45.0 * 45.0:
+				nodes.append(n)
+	var parts: Array[PackedInt32Array] = [ring]
+	for n in (nodes if level == NEAR else PackedInt32Array()):
+		for seam in st.seams_of(n):
+			var next: Array[PackedInt32Array] = []
+			for part in parts:
+				if _on_seam(part, seam):
+					for half in _split(part, Vector2(seam.x, seam.y), Vector2(-seam.w, seam.z)):
+						if _area(half) > 0.0004:
+							next.append(half)
+				else:
+					next.append(part)
+			parts = next
+	for part in parts:
+		var x := 0.0
+		var z := 0.0
+		for q in part:
+			x += _x[q] / part.size()
+			z += _z[q] / part.size()
+		_probe(x, z, _square_at(x, z), _y[part[0]])
+		var whose := p_road
+		if whose >= 0 and Island.ROAD_WALK[isl.edge_cls[whose]] == 0.0: # a freeway exit has none, it belongs to the street it meets
+			var best := 1e9
+			for n in nodes:
+				for e in st._graph.edges_at(n):
+					var on := st.along(e, x, z) if Island.ROAD_WALK[isl.edge_cls[e]] > 0.0 else PackedFloat32Array()
+					if not on.is_empty() and absf(on[0]) - Island.ROAD_HALF[isl.edge_cls[e]] < best:
+						best = absf(on[0]) - Island.ROAD_HALF[isl.edge_cls[e]]
+						whose = e
+		_slabs(part, whose)
+
+
+## Whether the line from the corner of a kerb outwards passes through a piece.
+func _on_seam(ring: PackedInt32Array, seam: Vector4) -> bool:
+	var n := ring.size()
+	for m in n:
+		var a := Vector2(_x[ring[m]] - seam.x, _z[ring[m]] - seam.y)
+		var b := Vector2(_x[ring[(m + 1) % n]] - seam.x, _z[ring[(m + 1) % n]] - seam.y)
+		var way := Vector2(seam.z, seam.w)
+		var da := way.cross(a)
+		var db := way.cross(b)
+		if (da > 0.004 and db < -0.004 or da < -0.004 and db > 0.004) and way.dot(a.lerp(b, da / (da - db))) > -0.02:
+			return true
+	return false
+
+
+## The part of a pavement that belongs to one road; below -1 to the place at its end where
+## one turns round.
+func _slabs(ring: PackedInt32Array, r: int) -> void:
+	if r == -1 or r < 0 and level != NEAR:
+		_stones(ring, PackedVector2Array(), Vector2.ZERO)
+		return
+	var e := r if r >= 0 else -2 - r
+	var walk: float = Island.ROAD_WALK[isl.edge_cls[e]]
+	var mx := 0.0
+	var mz := 0.0
+	for q in ring:
+		mx += _x[q] / ring.size()
+		mz += _z[q] / ring.size()
+	var uv := PackedVector2Array()
+	if r < 0: # round and round, counted from where the street does not come in
+		var n := isl.edge_a[e]
+		if Vector2(isl.node_x[n] - mx, isl.node_z[n] - mz).length() > Vector2(isl.node_x[isl.edge_b[e]] - mx, isl.node_z[isl.edge_b[e]] - mz).length():
+			n = isl.edge_b[e]
+		var p := isl.edge_first[e] if n == isl.edge_a[e] else isl.edge_first[e + 1] - 1
+		var away := Vector2(isl.pt_x[p], isl.pt_z[p])
+		p += 1 if n == isl.edge_a[e] else -1
+		away = away - Vector2(isl.pt_x[p], isl.pt_z[p])
+		# They come out even where the pavement of the street begins.
+		var half_way := PI - asin(Island.ROAD_HALF[isl.edge_cls[e]] / Island.BULB)
+		var many := roundf(half_way * (Island.BULB + walk * 0.5) / Streets.slab_of(walk))
+		var lean := acos(Island.ROAD_HALF[isl.edge_cls[e]] / Island.BULB) * 0.5 # how far the seam between them leans from the way out
+		for q in ring:
+			var off := Vector2(_x[q] - isl.node_x[n], _z[q] - isl.node_z[n])
+			var to_seam := half_way - lean + asin(minf(Island.BULB / off.length(), 1.0) * sin(lean))
+			uv.append(Vector2(off.length() - Island.BULB, away.angle_to(off) / to_seam * many + 32.0))
+		_stones(ring, uv, Vector2(1.0, walk))
+		return
+	var known := true # whether all its corners know already where along the road they are
+	for q in ring:
+		known = known and _road[q] == e and _u[q] != 0.0
+	var on := PackedFloat32Array() if known else st.along(e, mx, mz)
+	if on.is_empty() and not known or walk == 0.0:
+		_stones(ring, PackedVector2Array(), Vector2.ZERO)
+		return
+	var side := signf(_u[ring[0]] if known else on[0])
+	var half: float = Island.ROAD_HALF[isl.edge_cls[e]]
+	var lay := st.walk_of(e, side > 0.0)
+	if level != NEAR and lay.green.is_empty(): # from there one sees no grooves
+		_stones(ring, PackedVector2Array(), Vector2.ZERO)
+		return
+	# Where grass begins or ends in it, it is cut.
+	var parts: Array[PackedInt32Array] = [ring]
+	if not lay.green.is_empty():
+		var least := 1e9
+		var most := -1e9
+		for q in ring:
+			var s := _on_walk(q, e, side, half, on).y
+			least = minf(least, s)
+			most = maxf(most, s)
+		for g in lay.green:
+			for s: float in [g.x, g.y]:
+				if s <= least + 0.01 or s >= most - 0.01:
+					continue
+				if on.is_empty():
+					on = st.along(e, mx, mz)
+					if on.is_empty():
+						continue
+				var way := Vector2(on[4], on[5])
+				var next: Array[PackedInt32Array] = []
+				var at := Vector2(on[2], on[3]) + way * (s - on[1])
+				for part in parts:
+					for piece in _split(part, at, way):
+						if _area(piece) > 0.0004:
+							next.append(piece)
+				parts = next
+	for part in parts:
+		uv = PackedVector2Array()
+		var mid := 0.0
+		for q in part:
+			var at := _on_walk(q, e, side, half, on)
+			mid += at.y / part.size()
+			uv.append(Vector2(at.x, lay.number(at.x, at.y)))
+		var green := false
+		for g in lay.green:
+			green = green or mid > g.x and mid < g.y
+		_stones(part, uv, Vector2(2.0 if green else 1.0, walk))
+
+
+## Where on the pavement of a road a corner lies: metres out from the kerb and along it. `on`
+## is what Streets.along knows about a place nearby; a corner that lies on the road's own
+## count does without.
+func _on_walk(q: int, e: int, side: float, half: float, on: PackedFloat32Array) -> Vector2:
+	if _road[q] == e and _u[q] != 0.0:
+		return Vector2(absf(_u[q]) - half, st.fanned(e, _at_point[q], _x[q], _z[q]))
+	return Vector2(Vector2(on[4], on[5]).cross(Vector2(_x[q] - on[2], _z[q] - on[3])) * side - half, st.fanned(e, int(on[6]), _x[q], _z[q]))
+
+
+## What the shader needs to draw slabs: UV is metres from the kerb and the number of slabs
+## along it, UV2 is 1, or 2 where grass grows by the kerb, and how wide the pavement is. The
+## colour is that of the grass.
+func _stones(ring: PackedInt32Array, uv: PackedVector2Array, tag: Vector2) -> void:
+	var from := k.v.size()
+	var col := MeshKit.hex(STONE)
+	var nrm := _normal(ring)
+	# Small numbers, but the same ones for all squares.
+	var base := floorf(uv[0].y / 64.0) * 64.0 if not uv.is_empty() else 0.0
+	for m in ring.size():
+		var q := ring[m]
+		k.v.append(Vector3(_x[q], _y[q] + (Island.KERB if level == NEAR and _under[q] < 2 else 0.0), _z[q]))
+		k.n.append(nrm)
+		k.glow.append(_lit[q])
+		if tag.x > 1.5:
+			col = LandColours.at(isl, _x[q], _z[q], 1.0)
+		col.a = 0.5
+		k.c.append(col)
+		k.uv.append(uv[m] - Vector2(0, base) if not uv.is_empty() else Vector2.ZERO)
+		k.uv2.append(tag)
+	_fan(from, ring.size())
+
+
+## Where a tree stands in pavement a round piece of it is left out, with earth and a ring of
+## stone; and where it stands in grass by the kerb there is bare earth round its foot.
+func _tree_pits() -> void:
+	const SIDES := 14
+	var earth := MeshKit.hex("6f5a41")
+	earth.a = 0.0
+	var stone := MeshKit.hex("85837b")
+	stone.a = 0.45
+	for j in range(int((z0 + Island.HALF) / Island.CELL), int((z0 + size + Island.HALF) / Island.CELL)):
+		for i in range(int((x0 + Island.HALF) / Island.CELL), int((x0 + size + Island.HALF) / Island.CELL)):
+			for t in isl._planted[j * Island.CELLS + i]:
+				var kind := isl.tree_kind[t]
+				if kind == Island.T_BUSH or kind == Island.T_BOULDER:
+					continue
+				var x := isl.tree_x[t]
+				var z := isl.tree_z[t]
+				_probe(x, z, _square_at(x, z), isl.look(x, z, -1e9).x)
+				var on_walk := p_d0 > 0.0 and p_d1 < 0.0
+				var hard: bool = LandColours.HARD[isl.use_at(x, z)] > 0.5 and not LandColours.is_tarmac(isl.use_at(x, z))
+				if not on_walk and not (hard and p_d1 >= 0.0) or p_deck > -1e8:
+					continue
+				var r := 0.8
+				var ringed := true
+				if on_walk:
+					r = clampf(p_d0 - 0.13, 0.3, 0.62)
+					if p_road >= 0:
+						for g in st.walk_of(p_road, p_u > 0.0).green:
+							if p_s > g.x and p_s < g.y:
+								ringed = false
+								r = minf(r, 0.5)
+				var y := isl.ground(x, z, -1e9).x
+				var dx := (isl.ground(x + 0.4, z, y + 0.5).x - isl.ground(x - 0.4, z, y + 0.5).x) / 0.8
+				var dz := (isl.ground(x, z + 0.4, y + 0.5).x - isl.ground(x, z - 0.4, y + 0.5).x) / 0.8
+				if absf(dx) + absf(dz) > 0.6:
+					dx = 0.0
+					dz = 0.0
+				var up := Vector3(-dx, 1.0, -dz).normalized()
+				var lit := _lit[clampi(roundi((z - z0) / G) + 1, 0, _w - 1) * _w + clampi(roundi((x - x0) / G) + 1, 0, _w - 1)]
+				var from := k.v.size()
+				for ring in (4 if ringed else 2):
+					for m in SIDES:
+						var a := TAU * m / SIDES
+						var out: float = [0.0, r, r, r + 0.07][ring] if ringed else [0.0, r * (0.88 + 0.12 * sin(a * 3.0 + t))][ring]
+						var ox := cos(a) * out
+						var oz := sin(a) * out
+						k.v.append(Vector3(x + ox, y + dx * ox + dz * oz + 0.012, z + oz))
+						k.n.append(up)
+						var c := stone if ring > 1 else (earth if ring == 1 else earth.darkened(0.25))
+						c.a = 0.45 if ring > 1 else 0.0
+						k.c.append(c)
+						k.uv.append(Vector2.ZERO)
+						k.uv2.append(Vector2(13.0, 0.0))
+						k.glow.append(lit)
+				for ring in ([0, 2] if ringed else [0]):
+					for m in SIDES:
+						var a: int = from + ring * SIDES + m
+						var b: int = from + ring * SIDES + (m + 1) % SIDES
+						k.idx.append_array(PackedInt32Array([a, a + SIDES, b, b, a + SIDES, b + SIDES]))
 
 
 func _fan(from: int, n: int) -> void:
@@ -1268,6 +1606,7 @@ func _on_line(a: int, b: int, t: float) -> int:
 	_d0.append(-1.0)
 	_d1.append(-1.0)
 	_road.append(_road[a])
+	_at_point.append(_at_point[a])
 	_u.append(0.0)
 	_s.append(0.0)
 	_under.append(_under[a])
@@ -1455,8 +1794,16 @@ func _deck(s: int) -> void:
 			if walk > 0.0:
 				var lit_l := (lit[0] + lit_was[0]) * 0.5
 				var lit_r := (lit[1] + lit_was[1]) * 0.5
-				_pave([row[0] + up, before[0] + up, before[1] + up, row[1] + up], ways, stone, lit_l)
-				_pave([row[2] + up, before[2] + up, before[3] + up, row[3] + up], ways, stone, lit_r)
+				for right: bool in [false, true]:
+					var lay := st.walk_of(e, right)
+					var foot := before[2 if right else 1]
+					var goes := row[2 if right else 1] - foot
+					var number := fposmod((s0 - lay.from) / lay.each, 64.0)
+					var on := [Vector2(foot.x, foot.z), Vector2(goes.x, goes.z).normalized(), number, lay.each, walk]
+					if right:
+						_pave([row[2] + up, before[2] + up, before[3] + up, row[3] + up], ways, stone, lit_r, on)
+					else:
+						_pave([row[0] + up, before[0] + up, before[1] + up, row[1] + up], ways, stone, lit_l, on)
 				_wall(before[1], row[1], Vector3.ZERO, up, ways, stone, lit_l)
 				_wall(row[2], before[2], Vector3.ZERO, up, ways, stone, lit_r)
 			var lift := up if walk > 0.0 else Vector3.ZERO
@@ -1475,7 +1822,9 @@ func _strip(a: Vector3, b: Vector3, c: Vector3, d: Vector3, col: Color, lit: flo
 
 
 ## A piece of pavement without what lies on the roadways of others.
-func _pave(face: Array[Vector3], ways: Array[Array], col: Color, lit: float) -> void:
+## `on` says where its slabs lie: a place at its kerb, the way along the road, the number of
+## the slab there, how long one is, and how wide the pavement.
+func _pave(face: Array[Vector3], ways: Array[Array], col: Color, lit: float, on: Array) -> void:
 	var pieces: Array[Array] = [face]
 	for q in ways:
 		var d: Vector2 = q[2]
@@ -1495,8 +1844,13 @@ func _pave(face: Array[Vector3], ways: Array[Array], col: Color, lit: float) -> 
 		pieces = rest
 	for piece in pieces:
 		for i in range(1, piece.size() - 1):
+			var from := k.v.size()
 			k.tri(piece[0], piece[i], piece[i + 1], col)
 			k.glow.append_array(PackedFloat32Array([lit, lit, lit]))
+			for q in range(from, from + 3):
+				var off := Vector2(k.v[q].x, k.v[q].z) - (on[0] as Vector2)
+				k.uv[q] = Vector2(absf((on[1] as Vector2).cross(off)), on[2] + (on[1] as Vector2).dot(off) / on[3])
+				k.uv2[q] = Vector2(1.0, on[4])
 
 
 ## The part of a flat face on one side of a line.

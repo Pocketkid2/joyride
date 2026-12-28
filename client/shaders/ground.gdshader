@@ -9,6 +9,9 @@ shader_type spatial;
 // Airfields are pavement with UV2.x of 20 to 22: runway, taxiway and apron. Lines on them have
 // 9 to 12, yellow, white, red and the black of tires, with UV metres across them and half of
 // how wide they are, and UV2.y says which of the three they lie on.
+// On a sidewalk UV2.x is 1, or 2 where a strip of grass runs along its kerb, and then COLOR is
+// that of the grass; UV2.y is how wide it is, and UV is metres from the kerb and the number of
+// slabs along it. What has 13 there is a hole in the pavement round the foot of a tree.
 
 global uniform float night;
 global uniform float wet;
@@ -23,7 +26,7 @@ varying float lamp;
 const float HALF_WIDE[9] = float[](0.0, 5.4, 3.3, 8.5, 5.6, 4.7, 4.3, 3.0, 13.0);
 
 void vertex() {
-	if (UV2.x > 8.5 && UV2.x < 15.0) { // it lies on the two of them: a little nearer, but in the same place in the picture
+	if (UV2.x > 8.5 && UV2.x < 15.0) { // it lies on what is below it: a little nearer, but in the same place in the picture
 		VERTEX = mix(VERTEX, (inverse(MODEL_MATRIX) * vec4(CAMERA_POSITION_WORLD, 1.0)).xyz, 0.0015);
 	}
 	where = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -60,6 +63,47 @@ vec3 tarmac(vec3 col, vec2 at, float what, float far, float grain) {
 		col *= 0.955 + 0.09 * hash(vec2(floor(at.x / 4.0), 3.0));
 		col *= 1.0 - 0.09 * smoothstep(0.6, 0.65, noise(floor(at * vec2(0.25, 0.061)) * 3.7)) * step(0.55, noise(at * 0.021 + 3.0));
 		col *= 0.95 + 0.1 * noise(at * vec2(2.1, 0.16));
+	}
+	return col;
+}
+
+// Slabs of concrete between grooves that run square to the kerb, and grass in place of the
+// row next to it where houses have gardens.
+vec3 sidewalk(vec3 grass, vec2 uv, float strip, float wide, float far, float grain) {
+	float one = wide < 2.4 ? wide : wide * 0.5;
+	float out_ = uv.x;
+	vec2 at = vec2(out_ / one, uv.y);
+	vec2 soft = fwidth(at) + 0.0001;
+	const float groove = 0.012;
+	vec3 col = vec3(0.604, 0.596, 0.561) * (0.9 + 0.13 * grain);
+	// Where a bend squeezes slabs to nothing there is none.
+	vec2 wx = dFdx(where.xz);
+	vec2 wz = dFdy(where.xz);
+	float turns = wx.x * wz.y - wx.y * wz.x;
+	vec2 by = vec2(dFdx(at.y), dFdy(at.y));
+	float per_metre = length(vec2(by.x * wz.y - by.y * wx.y, by.y * wx.x - by.x * wz.x)) / max(abs(turns), 1e-9);
+	float real = smoothstep(0.35, 0.6, per_metre * one);
+	float along = abs(fract(at.y + 0.5) - 0.5);
+	float line = (1.0 - smoothstep(groove / one, groove / one + soft.y, along)) * min(1.0, 2.5 * groove / one / soft.y + 0.25) * real;
+	if (wide > 2.4) {
+		line = max(line, (1.0 - smoothstep(groove / one, groove / one + soft.x, abs(at.x - 1.0))) * min(1.0, 2.5 * groove / one / soft.x + 0.25));
+	}
+	line = max(line, (1.0 - smoothstep(groove, groove + soft.x * one, abs(out_ - 0.15))) * 0.7); // the kerb is a stone of its own
+	float seen = exp(-far * 0.022);
+	col *= 1.0 - 0.34 * line * seen * step(0.05, out_);
+	vec2 slab = vec2(min(floor(at.x), 1.0), mod(floor(at.y), 64.0));
+	col *= 0.965 + 0.06 * hash(slab) * seen;
+	col *= 0.97 + 0.06 * noise(where.xz * 2.7) * seen;
+	if (strip > 1.5) {
+		float ragged = (noise(where.xz * 7.0) - 0.5) * 0.05;
+		float side = fwidth(out_) + 0.01;
+		float on = smoothstep(0.15 - side, 0.15 + side, out_ + ragged) * (1.0 - smoothstep(one - side, one + side, out_ + ragged));
+		float tufts = noise(where.xz * 6.3) * exp(-far * 0.035) + 0.9 * (noise(where.xz * 17.0) - 0.5) * exp(-far * 0.09);
+		vec3 green = grass * (0.9 + 0.06 * grain + 0.13 * (tufts - 0.35));
+		// It is trodden down along its edges.
+		float worn = 1.0 - smoothstep(0.02, 0.22, min(out_ - 0.15, one - out_) - 0.12 * noise(where.xz * 1.3));
+		green = mix(green, vec3(0.45, 0.375, 0.275), worn * 0.45);
+		col = mix(col, green, on);
 	}
 	return col;
 }
@@ -170,7 +214,7 @@ void fragment() {
 			col *= 1.0 - 0.16 * band(ax, 1.15, 0.4, 0.3);
 		}
 		puddle = smoothstep(0.6, 0.75, noise(where.xz * 0.4)) * wet;
-	} else if (paved > 0.5 && UV2.x > 8.5) {
+	} else if (paved > 0.5 && UV2.x > 8.5 && (UV2.x < 12.5 || UV2.x > 15.0)) {
 		bool line = UV2.x < 15.0;
 		col = tarmac(col, where.xz, line ? UV2.y : UV2.x - 20.0, far, grain);
 		if (line) {
@@ -186,12 +230,13 @@ void fragment() {
 		}
 		puddle = smoothstep(0.6, 0.78, noise(where.xz * 0.13 + 7.0)) * wet;
 	} else if (paved > 0.5) {
-		col *= 0.9 + 0.13 * grain;
-		if (COLOR.a > 0.48) {
-			vec2 slab = abs(fract(where.xz / 1.6) - 0.5);
-			float line = smoothstep(0.47, 0.5, max(slab.x, slab.y)) * exp(-far * 0.03);
-			col *= 1.0 - 0.16 * line;
-			col *= 0.97 + 0.05 * hash(floor(where.xz / 1.6 + 0.5)) * exp(-far * 0.02);
+		if (UV2.x > 0.5 && UV2.x < 3.0) {
+			col = sidewalk(col, UV, UV2.x, UV2.y, far, grain);
+		} else {
+			col *= 0.9 + 0.13 * grain;
+			if (COLOR.a > 0.48) { // a lot: poured in one go
+				col *= 0.965 + 0.07 * noise(where.xz * 1.9) * exp(-far * 0.03);
+			}
 		}
 	} else {
 		// Grass, stones and earth: rougher the nearer one looks, and of one colour from afar.

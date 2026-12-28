@@ -787,6 +787,171 @@ func test_nothing_lies_across_a_road() -> void:
 	check(keys.size() > 300 and worst < 8.0, "%d squares: at most %.1f m² of something else lie on a road, near %s; more than 2 m² at %d places" % [keys.size(), worst, at, spots])
 
 
+## The kerb goes round every block without a hole, also where streets meet, bend and end.
+func test_no_kerb_has_a_hole() -> void:
+	WorldView.prepare()
+	var size := TileBuilder.SIZE[TileBuilder.NEAR]
+	var keys: Array[Vector3i] = []
+	var seen := {}
+	for n in _plan.node_x.size():
+		var e: int = _graph.edges_at(n)[0]
+		if Island.ROAD_WALK[_plan.edge_cls[e]] == 0.0 or n % (2 if _graph.ways_at(n) == 1 else 11) != 0:
+			continue
+		var key := Vector3i(int((_plan.node_x[n] + Island.HALF) / size), int((_plan.node_z[n] + Island.HALF) / size), TileBuilder.NEAR)
+		if not seen.has(key):
+			seen[key] = true
+			keys.append(key)
+	var found := PackedInt32Array()
+	var ends := PackedInt32Array()
+	found.resize(keys.size())
+	ends.resize(keys.size())
+	var lock := Mutex.new()
+	WorkerThreadPool.wait_for_group_task_completion(WorkerThreadPool.add_group_task(func(m: int) -> void:
+		var got := _kerb_holes(keys[m])
+		lock.lock()
+		found[m] = got.x
+		ends[m] = got.y
+		lock.unlock(), keys.size()))
+	var holes := 0
+	var all := 0
+	var worst := 0
+	for m in keys.size():
+		holes += found[m]
+		all += ends[m]
+		if found[m] > found[worst]:
+			worst = m
+	check(keys.size() > 100 and all > 10000 and holes < all / 500, "%d open ends among %d pieces of kerb, most of them in square %s" % [holes, all, keys[worst]])
+
+
+## How many ends of kerbs in a square stand up without another piece going on there, and how
+## many pieces there are.
+func _kerb_holes(key: Vector3i) -> Vector2i:
+	var size := TileBuilder.SIZE[key.z]
+	var b := TileBuilder.new()
+	b.isl = _plan
+	b.st = Streets.get_it()
+	b.size = size
+	b.x0 = key.x * size - Island.HALF
+	b.z0 = key.y * size - Island.HALF
+	b._lattice()
+	b._ground()
+	var stone := MeshKit.hex("a9a79d")
+	stone.a = 0.45
+	var v := b.k.v
+	var ends := {}
+	var many := 0
+	var k := 0
+	while k + 3 < v.size():
+		if b.k.c[k] != stone or b.k.c[k + 3] != stone or Vector2(v[k].x - v[k + 3].x, v[k].z - v[k + 3].z).length() > 0.001:
+			k += 1
+			continue
+		many += 1
+		for m in 2:
+			var p := v[k + m]
+			var at := Vector2i(roundi(p.x * 25.0), roundi(p.z * 25.0))
+			if p.x > b.x0 + 0.05 and p.x < b.x0 + size - 0.05 and p.z > b.z0 + 0.05 and p.z < b.z0 + size - 0.05:
+				var was: Vector2 = ends.get(at, Vector2.ZERO) # how many end there, and how high
+				ends[at] = Vector2(was.x + 1.0, maxf(was.y, v[k + 3 - m].y - p.y))
+		k += 4
+	var holes := 0
+	for at: Vector2i in ends:
+		if ends[at].x == 1.0 and ends[at].y > 0.05:
+			var others := 0
+			for j in range(-1, 2):
+				for i in range(-1, 2):
+					others += int((i != 0 or j != 0) and ends.has(at + Vector2i(i, j)))
+			holes += int(others == 0)
+	return Vector2i(holes, many)
+
+
+## Slabs lie along their street: a groove begins at its kerb and goes straight out from it,
+## and no slab is much longer or shorter than the others.
+func test_slabs_follow_their_street() -> void:
+	var st := Streets.get_it()
+	var worst := 0.0
+	var short := 9.0
+	var long := 0.0
+	var many := 0
+	for e in _plan.edge_a.size():
+		var walk: float = Island.ROAD_WALK[_plan.edge_cls[e]]
+		if walk == 0.0 or st.long[e] < 40.0:
+			continue
+		for right: bool in [false, true]:
+			var w := st.walk_of(e, right)
+			many += 1
+			short = minf(short, w.each / Streets.slab_of(walk))
+			long = maxf(long, w.each / Streets.slab_of(walk))
+			# A groove meets the kerb at a right angle, but for bends, where it halves the angle.
+			for p in range(_plan.edge_first[e] + 1, _plan.edge_first[e + 1] - 1):
+				var a := Vector2(_plan.pt_x[p] - _plan.pt_x[p - 1], _plan.pt_z[p] - _plan.pt_z[p - 1])
+				var c := Vector2(_plan.pt_x[p + 1] - _plan.pt_x[p], _plan.pt_z[p + 1] - _plan.pt_z[p])
+				var out := (a.normalized() + c.normalized()).normalized().orthogonal() * (-1.0 if right else 1.0)
+				if a.length() < 14.0 or c.length() < 14.0 or absf(a.angle_to(c)) > 0.5:
+					continue
+				var at := Vector2(_plan.pt_x[p], _plan.pt_z[p]) + out * (Island.ROAD_HALF[_plan.edge_cls[e]] + walk)
+				worst = maxf(worst, absf(st.fanned(e, p - 1, at.x, at.y) - st.fanned(e, p, at.x, at.y)))
+	check(many > 3000 and short > 0.6 and long < 1.6, "slabs are %.2f to %.2f times as long as wide along %d sidewalks" % [short, long, many])
+	check(worst < 0.05, "grooves go on round a bend: at most %.3f m off" % worst)
+
+
+## Trees on sidewalks have a hole in the pavement, and none stands in a driveway or right
+## beside a lamp.
+func test_street_trees_stand_well() -> void:
+	WorldView.prepare()
+	var st := Streets.get_it()
+	var size := TileBuilder.SIZE[TileBuilder.NEAR]
+	var on := {}
+	var bad := 0
+	var many := 0
+	for t in _plan.tree_x.size():
+		if _plan.tree_kind[t] == Island.T_BUSH or _plan.tree_kind[t] == Island.T_BOULDER:
+			continue
+		var x := _plan.tree_x[t]
+		var z := _plan.tree_z[t]
+		if _plan.ground(x, z, -1e9).y == Island.PAVING:
+			var key := Vector3i(int((x + Island.HALF) / size), int((z + Island.HALF) / size), TileBuilder.NEAR)
+			on[key] = on.get(key, 0) + 1
+			many += 1
+	for e in _plan.edge_a.size():
+		if _plan.edge_cls[e] != Island.STREET or e % 9 != 0:
+			continue
+		for lamp: Array in st.lamps_of(e):
+			for t in _plan._planted[_plan._cell(lamp[0].x, lamp[0].z)]:
+				if _plan.tree_kind[t] != Island.T_BUSH:
+					bad += int(Vector2(_plan.tree_x[t] - lamp[0].x, _plan.tree_z[t] - lamp[0].z).length() < 2.0)
+		for side: float in [-1.0, 1.0]:
+			for g in st._drives_to(e, side):
+				var at := st.on(e, (g.x + g.y) * 0.5)
+				var d: Vector2 = at[1]
+				var p := Vector2(at[0].x, at[0].z) + Vector2(-d.y, d.x) * side * (Island.ROAD_HALF[Island.STREET] + 0.75)
+				for t in _plan._planted[_plan._cell(p.x, p.y)]:
+					if _plan.tree_kind[t] != Island.T_BUSH:
+						bad += int(Vector2(_plan.tree_x[t] - p.x, _plan.tree_z[t] - p.y).length() < 1.3)
+	check(many > 5000 and bad < 3, "%d of %d stand in a driveway or at a lamp" % [bad, many])
+	var holes := 0
+	var trees := 0
+	for key: Vector3i in on:
+		if (key.x + key.y * 3) % 12 != 0:
+			continue
+		var b := TileBuilder.new()
+		b.isl = _plan
+		b.st = st
+		b.size = size
+		b.x0 = key.x * size - Island.HALF
+		b.z0 = key.y * size - Island.HALF
+		b._lattice()
+		b._tree_pits()
+		trees += on[key]
+		var k := 0
+		while k + 13 < b.k.v.size():
+			if b.k.uv2[k].x == 13.0 and b.k.v[k] == b.k.v[k + 13]:
+				holes += 1
+				k += 14
+			else:
+				k += 1
+	check(trees > 300 and holes >= trees, "%d holes in the pavement for %d trees on it" % [holes, trees])
+
+
 ## Whatever road one stands on at a crossing is drawn as that road, up to its very edge,
 ## and so are the pavements between them.
 func test_crossings_are_drawn_as_they_are() -> void:
@@ -863,7 +1028,8 @@ func _square_right(tile: Vector2i, spots: Array) -> Vector3:
 		if absf(det) < 0.0001:
 			continue
 		var col := k.c[k.idx[t]]
-		var shown := 0 if col.a > 0.6 else (1 if absf(col.r - paving.r) + absf(col.g - paving.g) + absf(col.b - paving.b) < 0.01 else 2)
+		var walk := k.uv2[k.idx[t]].x # with slabs, or with slabs and grass
+		var shown := 0 if col.a > 0.6 else (1 if walk > 0.5 and walk < 2.5 or absf(col.r - paving.r) + absf(col.g - paving.g) + absf(col.b - paving.b) < 0.01 else 2)
 		for j in range(ceili(minf(p.z, minf(q.z, r.z)) / D - 0.5), floori(maxf(p.z, maxf(q.z, r.z)) / D - 0.5) + 1):
 			for i in range(ceili(minf(p.x, minf(q.x, r.x)) / D - 0.5), floori(maxf(p.x, maxf(q.x, r.x)) / D - 0.5) + 1):
 				var x := (i + 0.5) * D

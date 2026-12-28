@@ -1076,12 +1076,26 @@ func _garage(o: int, hx: float, hz: float, y0: float, y1: float, look: int) -> v
 	_drive(o, hx, hz)
 
 
+const DRIVE_MOST := 24.0 ## metres that a driveway is long at most
+
+
+## Half the width of the driveway of box `o`, or 0 if it has none.
+static func drive_of(on: Island, o: int) -> float:
+	match on.ob_kind[o]:
+		Island.OB_GARAGE:
+			return minf(on.ob_hx[o] - 0.35, 2.7)
+		Island.OB_HOUSE:
+			if on.ob_look[o] & 15 == STILTS and on.ob_look[o] & PART == 0 and floor_at(on, o).z > 1.0:
+				return minf(minf(on.ob_hx[o] * 0.7, 2.6), 2.7)
+	return 0.0
+
+
 ## The way from a garage down to the street, laid on the ground.
 func _drive(o: int, hx: float, hz: float) -> void:
 	var half := minf(hx - 0.35, 2.7)
 	var w := FrontWalk.before(isl, o)
 	var far := w.reach(0.0, -hz)
-	if far < 0.0 or far > 24.0:
+	if far < 0.0 or far > DRIVE_MOST:
 		return
 	var n := maxi(ceili(far / (1.2 if level == 0 else 3.0)), 1)
 	_mat(CONCRETE)

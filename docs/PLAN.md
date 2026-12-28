@@ -139,6 +139,13 @@ planned for the whole island at once when the map is built (`tools/world/rails.g
 ramp leaves a freeway, the two run into each other. The tests look at every barrier and at a
 part of the crossings, exits and trees.
 
+**Sidewalks know their street.** `Streets.walk_of` lays out both sides of every street once:
+slabs square to the curb, as long as they are wide, that come out even at the corners, lie like
+a fan in bends and go round where a street ends. Where houses have gardens the half at the curb
+is grass, with a gap at every driveway. `tools/world/street_trees.gd` goes over the finished map
+and moves street trees out of the way of driveways, doors and lamps, and each has an opening in
+the pavement with earth in it.
+
 **People are one mesh each, bent by their shader.** It is told where hands and feet are to
 be and finds out how elbows and knees bend for that (`person.gdshader`). Walking and
 running it works out by itself from how far they have come, so a foot on the ground stays

@@ -339,9 +339,12 @@ func has_pavement(e: int) -> bool:
 	return Island.ROAD_WALK[plan.edge_cls[e]] > 0.0
 
 
+## How far from the middle of a road people walk. Trees, lamps and grass have the half of a
+## wide pavement that lies at the kerb.
 func _off(e: int, side: int) -> float:
 	var cls := plan.edge_cls[e]
-	return (Island.ROAD_HALF[cls] + Island.ROAD_WALK[cls] * 0.56) * (1.0 if side == 1 else -1.0)
+	var walk: float = Island.ROAD_WALK[cls]
+	return (Island.ROAD_HALF[cls] + walk * (0.56 if walk < 2.4 else 0.74)) * (1.0 if side == 1 else -1.0)
 
 
 ## The way along a road's middle at some metres: the place and the direction.
