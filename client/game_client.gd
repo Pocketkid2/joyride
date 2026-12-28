@@ -70,6 +70,7 @@ var bound_for := Vector3.ZERO
 var works := 0.0 ## how much is done of something that takes a moment, 0 to 1, how long all of it takes, and what it is
 var works_for := 0.0
 var works_at := ""
+var dark := 0 ## a bit for each police station that has no power, in the order of Island.rooms_of
 var cash := 0
 var heat := 0.0
 var seen := false ## the police have me in view
@@ -547,7 +548,7 @@ func _needs_both() -> void:
 
 
 func _take_or_shop() -> void:
-	if hud.shop_near() >= 0 and not has_job and task == null:
+	if hud.shop_open() or hud.shop_near() >= 0 and hud.shop_near() not in Stores.DESKS and not has_job and task == null:
 		hud.toggle_shop()
 	else:
 		_presses |= InputCmd.TAKE
@@ -1470,6 +1471,16 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 			works_for = r.get_u16() / 1000.0
 			works_at = Protocol.get_text(r)
 			works = 0.0
+		Protocol.S_MENU:
+			hud.serve(DeskMenu.read(r))
+		Protocol.S_DARK:
+			var before := dark
+			dark = r.get_u16()
+			var all := plan.rooms_of(Rooms.POLICE)
+			for k in all.size():
+				if (dark & ~before) >> k & 1:
+					sfx.at("rack", plan.in_room(all[k], Vector3(plan.room_plan(all[k]).power.x, 1.2, plan.room_plan(all[k]).power.y)), 6.0, 0.7)
+				glazing.unlit[all[k]] = dark >> k & 1 == 1
 		Protocol.S_RESULT:
 			var tone := r.get_u8()
 			var title := Protocol.get_text(r)
@@ -1519,6 +1530,10 @@ func _panes(r: StreamPeerBuffer) -> void:
 		var p := RoomGlass.corners(plan, n)
 		var mid := (p[0] + p[2]) * 0.5
 		if mid.distance_squared_to(cam.global_position) < 6400.0:
+			if plan.pane_kind(n) != Rooms.GLASS: # a gate that gives way, or a lock that has been shot off
+				sfx.at("crash_%d" % randi_range(1, 3), mid, 6.0 if plan.pane_kind(n) == Rooms.GATE else 0.0, randf_range(0.9, 1.0) if plan.pane_kind(n) == Rooms.GATE else 1.5)
+				fx.hit(mid)
+				continue
 			fx.glass(p, Vector3.ZERO)
 			sfx.at("glass_%d" % randi_range(1, 3), mid, 11.0, randf_range(0.86, 1.0))
 	for k: int in rooms:
@@ -1738,6 +1753,13 @@ func _their_shot(r: StreamPeerBuffer) -> void:
 
 func buy(what: int) -> void:
 	transport.send(NetTransport.SERVER_PEER, PackedByteArray([Protocol.C_BUY, what]), true)
+
+
+## A row of what is offered at one of the Desks.
+func pick(code: int) -> void:
+	var w := Protocol.writer(Protocol.C_PICK)
+	w.put_u16(code)
+	transport.send(NetTransport.SERVER_PEER, w.data_array, true)
 
 
 ## See Jobs: `what` is one of its START, QUIT and so on, and `which` an offer or a player.

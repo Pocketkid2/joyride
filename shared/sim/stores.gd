@@ -3,15 +3,17 @@ extends RefCounted
 ## What one can buy, and where. Every kind of store is a kind of building one can go
 ## into, see Rooms, and one buys at its till.
 
-const KINDS: Array[int] = [Rooms.GUNS, Rooms.DINER, Rooms.BURGERS, Rooms.PETROL, Rooms.CLOTHES, Rooms.HAIR]
+const KINDS: Array[int] = [Rooms.GUNS, Rooms.DINER, Rooms.BURGERS, Rooms.PETROL, Rooms.CLOTHES, Rooms.HAIR, Rooms.POLICE, Rooms.GARAGE]
 
-const NAMES := {Rooms.GUNS: "Gun store", Rooms.DINER: "Diner", Rooms.BURGERS: "Burger bar", Rooms.PETROL: "Gas station", Rooms.CLOTHES: "Clothing store", Rooms.HAIR: "Hair salon"}
-const HINTS := {Rooms.GUNS: "see what the gun store sells", Rooms.DINER: "see the menu", Rooms.BURGERS: "see the menu", Rooms.PETROL: "see what the gas station sells", Rooms.CLOTHES: "try on some clothes", Rooms.HAIR: "get a haircut"}
+const NAMES := {Rooms.GUNS: "Gun store", Rooms.DINER: "Diner", Rooms.BURGERS: "Burger bar", Rooms.PETROL: "Gas station", Rooms.CLOTHES: "Clothing store", Rooms.HAIR: "Hair salon", Rooms.POLICE: "Police station", Rooms.GARAGE: "Garage"}
+const HINTS := {Rooms.GUNS: "see what the gun store sells", Rooms.DINER: "see the menu", Rooms.BURGERS: "see the menu", Rooms.PETROL: "see what the gas station sells", Rooms.CLOTHES: "try on some clothes", Rooms.HAIR: "get a haircut", Rooms.POLICE: "talk to the officer", Rooms.GARAGE: "talk about your cars"}
 
 ## Here one goes up to whoever stands behind the counter. For clothes and haircuts it is
 ## enough to be in the store.
-const AT_COUNTER: Array[int] = [Rooms.GUNS, Rooms.DINER, Rooms.BURGERS, Rooms.PETROL]
+const AT_COUNTER: Array[int] = [Rooms.GUNS, Rooms.DINER, Rooms.BURGERS, Rooms.PETROL, Rooms.POLICE, Rooms.GARAGE]
 const REACH := 2.8 ## metres between the two
+## And here nothing is for sale from a list: the server says what they can do for one, see Desks.
+const DESKS: Array[int] = [Rooms.POLICE, Rooms.GARAGE]
 
 ## Name, price, the weapon it is (-1 for none), ammunition, and health it gives back. What
 ## is no weapon but has ammunition is ammunition for all the weapons one has, but for
@@ -49,7 +51,14 @@ const GOODS := {
 	],
 	Rooms.CLOTHES: [], # what one wears is not picked from a list, see Outfit
 	Rooms.HAIR: [],
+	Rooms.POLICE: [],
+	Rooms.GARAGE: [],
 }
+
+
+## Whether somebody stands at the counter of that store, on whichever side of it.
+static func by_counter(plan: Island, r: int, at: Vector3) -> bool:
+	return Geometry3D.get_closest_point_to_segment(at, plan.posts[r * 3], plan.posts[r * 3 + 1]).distance_to(at) < 2.3
 
 
 ## Rockets alone are only for those who can fire them.

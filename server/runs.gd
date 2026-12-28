@@ -120,24 +120,29 @@ func take(p: ServerPlayer) -> void:
 		return
 	for c in crates:
 		if c.pos.distance_to(p.body.pos) < 4.5:
-			crates.erase(c)
-			game.remove(c)
-			p.cargo = c
-			p.cargo_until = game.tick + int(c.time) * NetConfig.TICK_RATE
-			game.note(p, Protocol.NOTE_GOOD, "%s if it gets there in time. Everybody can see that you have it." % Money.text(c.pay))
-			game.send_job(p)
-			game.send_drops()
+			if c.yard >= 0:
+				game.custody.steals(p, c.yard)
+				c.yard = -1
+			hand(p, c)
 			return
+
+
+## Now they have it, and the clock runs from the beginning.
+func hand(p: ServerPlayer, c: Crate) -> void:
+	crates.erase(c)
+	game.remove(c)
+	c.lost_by = null
+	p.cargo = c
+	p.cargo_until = game.tick + int(c.time) * NetConfig.TICK_RATE
+	game.note(p, Protocol.NOTE_GOOD, "%s if it gets there in time. Everybody can see that you have it." % Money.text(c.pay))
+	game.send_job(p)
+	game.send_drops()
 
 
 func drop(p: ServerPlayer) -> void:
 	if p.cargo == null:
 		return
-	var c := Crate.new()
-	c.tide = p.cargo.tide
-	c.goal = p.cargo.goal
-	c.pay = p.cargo.pay
-	c.time = p.cargo.time
+	var c := p.cargo.again()
 	c.pos = p.body.pos
 	if game.plan.ground(c.pos.x, c.pos.z, c.pos.y + 0.5).y == Island.WATER:
 		c.pos.y = Island.WATER_Y

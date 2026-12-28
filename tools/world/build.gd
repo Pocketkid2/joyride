@@ -34,6 +34,7 @@ var count := {}
 var _rng := RandomNumberGenerator.new()
 var _wood := FastNoiseLite.new()
 var _rooms: Array[Array] = [] ## buildings one can go into: box, height of its floor, lowest ground
+var _halls: Array[Array] = [] ## and those of them that were there first: police stations and garages
 var _fixed := {} ## corners of the 4 m grid that belong to a house and stay as they are
 var _beds := {} ## house -> how high the ground was made for it, whether it was filled up, too, and how wide its slopes are
 var _dug := {} ## what _dig has changed last: corner -> how high it was
@@ -61,6 +62,7 @@ func _init(p_isl: I, p_grade: Grade, p_seed: int) -> void:
 	_use_land()
 	lay.land.fields.build(self)
 	_rails()
+	_great_halls()
 	var order := range(isl.edge_a.size())
 	order.sort_custom(func(a: int, b: int) -> bool: return [isl.edge_cls[a], a] < [isl.edge_cls[b], b])
 	for e: int in order:
@@ -83,6 +85,7 @@ func _init(p_isl: I, p_grade: Grade, p_seed: int) -> void:
 	_plant()
 	_landmarks()
 	_gun_stores()
+	_rooms.append_array(_halls)
 	_places()
 	_clear_ways()
 	_open_rooms()
@@ -835,6 +838,67 @@ func _jumps() -> void:
 			y += up
 		made += 1
 	print("  %d ramps to jump off" % made)
+
+
+## Where there is to be a police station and where a garage, each somewhere near: they need
+## so much room that they come first, and all the houses go round them.
+const HALLS: Array[Array] = [
+	[Rooms.POLICE, [Vector2(-4328, -642), Vector2(-566, -1690), Vector2(-1796, -3228), Vector2(638, -3758), Vector2(3127, -2871), Vector2(2800, -446), Vector2(3787, 952),
+			Vector2(-2926, 2845), Vector2(1213, 3846), Vector2(-285, 2544), Vector2(3421, 3567), Vector2(1745, 2001), Vector2(-1997, 1037)]],
+	[Rooms.GARAGE, [Vector2(-2100, 2350), Vector2(760, 1650), Vector2(420, 3620), Vector2(2900, 2450), Vector2(-4180, -560), Vector2(720, -3700), Vector2(2900, -540), Vector2(3700, 760), Vector2(2950, -3050)]],
+]
+
+func _great_halls() -> void:
+	for kind in HALLS:
+		var style: int = kind[0]
+		var half := Vector2(14.0, 7.0) if style == Rooms.POLICE else Vector2(9.0, 6.0)
+		for want: Vector2 in kind[1]:
+			var spots: Array[Array] = [] # how far off, road, how far along it, side
+			for e in isl.edge_a.size():
+				if isl.edge_cls[e] not in [I.AVENUE, I.STREET, I.LANE] or Vector2(isl.pt_x[isl.edge_first[e]], isl.pt_z[isl.edge_first[e]]).distance_to(want) > 900.0:
+					continue
+				var s := 10.0
+				var l := _long(e) - half.x * 2.0 - 12.0
+				while s < l:
+					var off := (_place(e, s + half.x)[0] as Vector2).distance_to(want)
+					if off < 480.0:
+						spots.append([off, e, s, 1.0])
+						spots.append([off + 0.1, e, s, -1.0])
+					s += 7.0
+			spots.sort()
+			var done := false
+			for q in spots:
+				if _hall(style, half, q[1], q[2], q[3]):
+					print("  %s at %s, %.0f m from where it was wanted" % [["police station", "garage"][int(style == Rooms.GARAGE)], _halls[-1][3], q[0]])
+					done = true
+					break
+			if not done:
+				print("  NO ROOM for a hall of style %d at %s" % [style, want])
+
+
+func _hall(style: int, half: Vector2, e: int, s: float, side: float) -> bool:
+	var at := _place(e, s)
+	var end := _place(e, s + half.x * 2.0)
+	var t: Vector2 = at[1]
+	if at[2] or end[2] or t.dot(end[1]) < 0.9995:
+		return false
+	var n := Vector2(-t.y, t.x) * side
+	var edge: Vector2 = at[0] + n * (I.ROAD_HALF[isl.edge_cls[e]] + I.ROAD_WALK[isl.edge_cls[e]])
+	for off: float in [0.0, half.x, half.x * 2.0]:
+		var inside := edge + t * off + n * half.y
+		if isl.use_at(inside.x, inside.y) in [I.PARK, I.SEA] or zone_at(inside.x, inside.y) == Layout.WILD:
+			return false
+	for h in _halls:
+		if isl.ob_look[h[0]] & 15 == style and (h[3] as Vector2).distance_to(edge) < 900.0:
+			return false
+	var before := _rooms.size()
+	_rng.seed = hash([style, roundi(edge.x), roundi(edge.y)])
+	var o := _room(edge, n, t, half.x + 0.3, half.y + (0.35 if style == Rooms.POLICE else 10.0), half.x, half.y, 4.4, style, half.x + 0.6, style == Rooms.POLICE)
+	if o < 0:
+		return false
+	_halls.append(_rooms.pop_back() + [edge + t * half.x])
+	assert(_rooms.size() == before)
+	return true
 
 
 ## So far each of them was a solid box, which kept everything else away. Now that is
@@ -2055,6 +2119,11 @@ func _tree(p: Vector2, kind: int, off := 0.4) -> void:
 		return
 	if off > 0.0 and isl.road_room(p.x, p.y) < off:
 		return
+	for h in _halls: # cars come and go before those
+		var o: int = h[0]
+		var d := p - Vector2(isl.ob_x[o], isl.ob_z[o])
+		if absf(d.x * isl.ob_c[o] + d.y * isl.ob_s[o]) < isl.ob_hx[o] + 0.5 and absf(d.y * isl.ob_c[o] - d.x * isl.ob_s[o] + isl.ob_hz[o] + 8.0) < 8.0:
+			return
 	isl.tree_x.append(roundf(p.x * 8.0) / 8.0)
 	isl.tree_z.append(roundf(p.y * 8.0) / 8.0)
 	isl.tree_kind.append(kind)
@@ -2183,12 +2252,20 @@ func _places() -> void:
 					pavements.append([Vector3(p.x, g.x, p.y), zone_at(p.x, p.y), lay.region[lay.cell(p)], cls])
 			s += 45.0
 	var order := range(pavements.size())
-	order.sort_custom(func(a: int, b: int) -> bool: return hash([a, 3]) < hash([b, 3]))
+	# By where they are, so that a new house somewhere does not deal all of them anew.
+	var luck := order.map(func(k: int) -> int: return hash([roundi(pavements[k][0].x), roundi(pavements[k][0].z), 3]))
+	order.sort_custom(func(a: int, b: int) -> bool: return luck[a] < luck[b])
 	# Every town gets one of each, and the city some at a distance from each other.
 	var tills := PackedVector3Array()
 	for r in _rooms:
 		tills.append(_till(r))
-	for want: Array in [["clinics", 1650.0], ["stations", 1900.0]]:
+	for r in _halls: # in front of the door
+		var o: int = r[0]
+		if isl.ob_look[o] & 15 == Rooms.POLICE:
+			var door := Rooms.of(Rooms.POLICE, isl.ob_hx[o], isl.ob_hz[o], (isl.ob_look[o] >> 16) & 255).door
+			var p := Vector2(isl.ob_x[o], isl.ob_z[o]) + Vector2(isl.ob_c[o], isl.ob_s[o]) * door - Vector2(-isl.ob_s[o], isl.ob_c[o]) * (isl.ob_hz[o] + 1.4)
+			isl.stations.append(Vector3(p.x, isl.ground(p.x, p.y, -1e9).x, p.y))
+	for want: Array in [["clinics", 1650.0]]:
 		var list := PackedVector3Array()
 		for t in Layout.TOWNS:
 			for k: int in order:

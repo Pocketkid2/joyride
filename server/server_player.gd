@@ -28,11 +28,21 @@ const STARS: Array[float] = [10.0, 35.0, 65.0, 92.0]
 var heat := 0.0
 var seen_tick := 0
 
+var next_unit := -1 ## and the tick at which another car gets to where they are
+
 ## The cargo they carry.
 var cargo: Crate = null
 var cargo_until := 0
 var wore_at := -1000 ## when they last bought something to wear
 var said_at := 0 ## when they last wrote something
+
+# --- what is theirs, see Fleet
+var places := 0 ## a bit for a garage, for a boat slip and for a hangar
+var fleet: Array = [] ## Fleet.Kept
+var giving_up := false ## they are looking for something to give up
+var drove: Car = null ## the car they sat at the wheel of last
+var had := 0 ## the weapons that were taken from them while they sit in a cell
+var told_empty := -10000 ## when they last heard that there is nothing left in a register
 
 # --- what they are at, see Jobs
 var job: Job = null
@@ -50,6 +60,11 @@ var near: Array[Ent] = [] ## the nearest first
 var stride := PackedByteArray()
 var going := PackedInt32Array() ## what they have to be told is gone
 var met := 0 ## when they joined
+
+
+## The weapons that are theirs, even if somebody else has them right now.
+func owned() -> int:
+	return body.st.owned | had
 
 
 func level() -> int:

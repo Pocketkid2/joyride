@@ -11,6 +11,9 @@ var _menu: PauseMenu
 var _shop: PanelContainer
 var _shop_list: VBoxContainer
 var fits: Fitting ## the other kind of store
+var _served := false ## what is open is what the server offers at one of the Desks, and where one was then
+var _served_at := Vector3.ZERO
+var _served_in := 0
 var _line: LineEdit
 var wheel: WeaponWheel
 var _notes: Array = [] ## [text, colour, seconds left]
@@ -128,6 +131,53 @@ func _fill_shop(kind: int) -> void:
 	_shop_list.add_child(UiKit.button("Done", toggle_shop))
 
 
+## What the server offers at a counter or in a ring, or null if there is nothing any more.
+func serve(m: DeskMenu) -> void:
+	if m == null:
+		if _served and _shop.visible:
+			toggle_shop()
+		return
+	if _menu.visible or _line.visible or not client.state.alive:
+		return
+	var had := get_viewport().gui_get_focus_owner()
+	var on := had.get_index() if had != null and _served and _shop_list.is_ancestor_of(had) else -1
+	for c in _shop_list.get_children():
+		_shop_list.remove_child(c)
+		c.queue_free()
+	_shop_list.add_child(UiKit.label(m.title, 24, UiKit.AMBER))
+	if m.note != "":
+		var l := UiKit.label(m.note, 15, UiKit.MUTED)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.custom_minimum_size.x = 440.0
+		_shop_list.add_child(l)
+	for r in m.rows:
+		var b := UiKit.button(r.says + ("   —   " + r.right if r.right != "" else ""), func() -> void: client.pick(r.code))
+		b.disabled = not r.on
+		b.focus_mode = Control.FOCUS_ALL if r.on else Control.FOCUS_NONE
+		_shop_list.add_child(b)
+	_shop_list.add_child(UiKit.button("Done", toggle_shop))
+	if not _shop.visible or not _served:
+		_served_at = client.state.pos
+		_served_in = client.state.car
+	_served = true
+	fits.visible = false
+	_shop.visible = true
+	if on > 0 and on < _shop_list.get_child_count() and (_shop_list.get_child(on) as Control).focus_mode == Control.FOCUS_ALL:
+		(_shop_list.get_child(on) as Control).grab_focus()
+	else:
+		UiKit.focus_first(_shop)
+	_mouse()
+
+
+## One has left whoever had something to offer.
+func _walked_off() -> bool:
+	if not client.state.alive:
+		return true
+	if _served and _shop.visible:
+		return client.state.car != _served_in or client.state.pos.distance_to(_served_at) > (3.0 if _served_in == 0 else 14.0) or client.task != null
+	return shop_near() < 0
+
+
 func _centre(panel: Control, from := 0.0) -> void:
 	var c := CenterContainer.new()
 	c.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -191,13 +241,14 @@ func toggle_shop() -> void:
 	if shop_open():
 		if fits.visible: # whoever has not paid gives it back
 			client.me.dress(client.wears)
+		_served = false
 		_shop.visible = false
 		fits.visible = false
 	elif kind in [Rooms.CLOTHES, Rooms.HAIR]:
 		client.face_me(kind)
 		fits.open(kind, toggle_shop)
 		UiKit.focus_first(fits)
-	elif kind >= 0:
+	elif kind >= 0 and kind not in Stores.DESKS:
 		_shop.visible = true
 		_fill_shop(kind)
 		UiKit.focus_first(_shop)
@@ -363,7 +414,7 @@ func _process(delta: float) -> void:
 			list[k][-1] -= delta
 			if list[k][-1] <= 0.0:
 				list.remove_at(k)
-	if shop_open() and (shop_near() < 0 or not client.state.alive):
+	if shop_open() and _walked_off():
 		toggle_shop()
 	_face.queue_redraw()
 
@@ -978,13 +1029,17 @@ func _hint() -> Array:
 	var falls := _falling_hint()
 	if not falls.is_empty():
 		return falls
-	if client.works_for > 0.0:
+	if client.works_for > 0.0 or shop_open():
 		return []
 	if client.task != null and client.task.key != "":
 		return ["take", client.task.key]
 	var begins := _starting_hint()
 	if not begins.is_empty():
 		return begins
+	if client.task == null and not shop_open() and (st.car == 0 or client.at_wheel()):
+		var desk := Desks.near(client.plan, st.pos if client.car == null else client.car.pos, client.car)
+		if desk != null:
+			return _desk_hint(desk)
 	if st.car != 0:
 		var afloat := client.on_boat()
 		if client.flies() and client.at_wheel():
@@ -1008,8 +1063,12 @@ func _hint() -> Array:
 		if store < 0 and client.plan.store_at(st.pos, 2.0) in Stores.AT_COUNTER:
 			var clerk := _clerk_near(st.pos, 8.0)
 			if clerk == null:
+				var room := client.plan.room_at(st.pos)
+				var kind := client.plan.store_at(st.pos, 2.0)
+				if room >= 0 and kind not in Stores.DESKS and Stores.by_counter(client.plan, room, st.pos):
+					return ["take", "empty the register"]
 				return ["", "There is nobody behind the counter"]
-			elif not clerk.serves():
+			elif not clerk.serves() and kind_sells(clerk):
 				return ["", "They are too scared to sell anything"]
 	var best: Remote = null
 	var least := CarMotor.GET_IN
@@ -1036,6 +1095,21 @@ func _hint() -> Array:
 	if seat != 0:
 		return ["use", "%s of the %s" % [SEATS[seat], CarDB.NAMES[best.model]]]
 	return ["use", "%s the %s" % ["take" if best.last.flags & Protocol.V_DRIVEN else "drive", CarDB.NAMES[best.model]]]
+
+
+static func kind_sells(clerk: Remote) -> bool:
+	return Outfit.store_of(clerk.look) not in Stores.DESKS
+
+
+## At a garage, a marina, an airfield, or before the power box of a police station.
+func _desk_hint(s: Desks.Spot) -> Array:
+	if s.kind == Desks.POWER:
+		if client.dark >> Desks.station_of(client.plan, s.room) & 1 == 1:
+			return ["", "The power is off"]
+		return ["take", "switch off their power"]
+	if client.car != null:
+		return ["take", "put the %s away" % CarDB.NAMES[client.car.model]]
+	return ["take", ["see your cars", "see your boats", "see your planes and helicopters"][s.keeps]]
 
 
 ## In the ring where something begins.

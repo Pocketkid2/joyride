@@ -95,10 +95,12 @@ var room_ob := PackedInt32Array()
 var room_y := PackedFloat32Array() ## its floor
 var room_low := PackedFloat32Array() ## the lowest ground round it
 var room_top := PackedFloat32Array() ## and its roof
+var _room_in: Array[Rect2] = [] ## as much of each as has a roof
 var room_panes := PackedInt32Array() ## the first pane of each, and one more at the end
 var pane_ob := PackedInt32Array() ## the box of every pane
 var pane_room := PackedInt32Array()
 var _pane_y := PackedFloat32Array() ## where a pane belongs: its lower and upper edge
+var _pane_kind := PackedByteArray()
 var _room_cells := {} ## square of 32 m -> the rooms that reach into it
 var _print := 0
 
@@ -212,10 +214,12 @@ func _furnish() -> void:
 		posts.append(in_room(r, Vector3(p.clerk_from.x, 0.0, p.clerk_from.y)))
 		posts.append(in_room(r, Vector3(p.clerk_to.x, 0.0, p.clerk_to.y)))
 		posts.append(in_room(r, Vector3(p.clerk_way.x, 0.0, p.clerk_way.y)) - in_room(r, Vector3.ZERO))
+		_room_in.append(p.inside if p.inside.has_area() else Rect2(-ob_hx[o], -ob_hz[o], ob_hx[o] * 2.0, ob_hz[o] * 2.0))
 		room_panes.append(pane_ob.size())
 		for q in p.panes:
 			pane_ob.append(ob_x.size())
 			pane_room.append(r)
+			_pane_kind.append(q.kind)
 			var y := room_y[r] + q.at.y
 			_pane_y.append_array([y - q.high, y + q.high])
 			_put(OB_PANE, r, Vector2(q.at.x, q.at.z), q.wide if q.out.x == 0.0 else 0.03, q.wide if q.out.x != 0.0 else 0.03, y - q.high, y + q.high)
@@ -287,9 +291,34 @@ func room_at(p: Vector3) -> int:
 	for r in rooms_near(p.x, p.z):
 		var q := to_room(r, p)
 		var o := room_ob[r]
-		if absf(q.x) < ob_hx[o] and absf(q.z) < ob_hz[o] and q.y > -0.6 and q.y < Rooms.HIGH:
+		if _room_in[r].has_point(Vector2(q.x, q.z)) and q.y > -0.6 and q.y < Rooms.HIGH:
 			return r
 	return -1
+
+
+## The middle of as much of a room as has a roof, in its own directions.
+func room_middle(r: int) -> Vector2:
+	return _room_in[r].get_center()
+
+
+## The rooms of one kind.
+func rooms_of(style: int) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for r in room_ob.size():
+		if ob_look[room_ob[r]] & 15 == style:
+			out.append(r)
+	return out
+
+
+## Which way somebody looks who looks along `yaw` in the directions of a room.
+func room_yaw(r: int, yaw := 0.0) -> float:
+	var o := room_ob[r]
+	return wrapf(yaw - atan2(ob_s[o], ob_c[o]), -PI, PI)
+
+
+## What a pane is, see Rooms.
+func pane_kind(n: int) -> int:
+	return _pane_kind[n]
 
 
 ## Just outside the door of a room, and just inside it.

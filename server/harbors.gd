@@ -70,8 +70,89 @@ func _moor(k: int) -> void:
 	game.add(boat)
 
 
+## What somebody has kept is brought out here: to the nearest place that is free and large
+## enough. A plane for which there is none stands at the end of the runway. Null if there
+## is nothing at all.
+func berth_for(model: int, paint: int, s: Desks.Spot) -> Car:
+	var plan := game.plan
+	var many := plan.berths.size()
+	var fits: Array[Vector2] = [] ## how good it is, and which
+	var here := Vector2(s.at.x, s.at.z)
+	if CarDB.KIND[model] == CarDB.BOAT:
+		for k in s.slots:
+			var long := plan.berth_long[k]
+			if long >= {CarDB.HADDOCK: 14.0, CarDB.MERIDIAN: 20.0}.get(model, CarDB.HALF_LONG[model] * 2.0 - 0.5) and (long < 20.0 or model == CarDB.MERIDIAN):
+				fits.append(Vector2(Vector2(plan.berths[k].x, plan.berths[k].y).distance_to(here), k))
+	else:
+		for k in s.floats if AirDB.floats(model) else s.slots:
+			var kind := plan.stand_kind[k]
+			var pad := kind in [Island.S_HELI, Island.S_HELI_BIG]
+			if AirDB.floats(model) or pad != AirDB.wings(model) and (pad or model not in [CarDB.SHEARWATER, CarDB.PEREGRINE] or kind in [Island.S_PROP, Island.S_JET]):
+				fits.append(Vector2(Vector2(plan.stands[k].x, plan.stands[k].y).distance_to(here), many + k))
+	fits.sort()
+	for f in fits:
+		var k := int(f.y)
+		var at := _place(k)
+		if not _empty_out(k, at, model):
+			continue
+		var it := _craft(model, paint)
+		if k < many:
+			BoatMotor.put(it.st, plan, Vector3(at.x, Island.WATER_Y, at.y), at.z)
+		else:
+			AirMotor.put(it.st, plan, Vector2(at.x, at.y), at.z)
+		it.berth = k
+		_taken[k] = it
+		return _out(it)
+	if s.kind != Desks.APRON:
+		return null
+	for r: Array in plan.runways:
+		if r[0] == s.name:
+			for end: float in [1.0, -1.0]:
+				var way := Vector2(0, end) if r[4] > r[3] else Vector2(end, 0)
+				var at := Vector2(r[1], r[2]) + way * (maxf(r[3], r[4]) - 12.0 - CarDB.HALF_LONG[model] * 2.0)
+				if not game.make_room(Vector3(at.x, plan.ground(at.x, at.y).x, at.y), CarDB.reach(model) + 6.0):
+					continue
+				var it := _craft(model, paint)
+				AirMotor.put(it.st, plan, at, atan2(way.x, way.y))
+				return _out(it)
+	return null
+
+
+## Whether a place is free, once a boat or a plane that nobody has touched is out of the way.
+func _empty_out(k: int, at: Vector3, model: int) -> bool:
+	var there: Car = _taken.get(k)
+	if there != null and not there.gone and there.berth == k and not there.touched and there.riders == [null, null, null, null] and there.kept == null:
+		game.remove(there)
+	var spot := Vector3(at.x, game.plan.ground(at.x, at.y).x if k >= game.plan.berths.size() else Island.WATER_Y, at.y)
+	var need := CarDB.HALF_WIDE[model] + 0.6
+	for car: Car in game.loose:
+		if car.gone or car.berth >= 0 and car.berth != k and not car.touched: # the neighbors
+			continue
+		if absf(car.pos.y - spot.y) < 6.0 and CarMotor.off_from(car.st, spot) < need:
+			return false
+	return true
+
+
+static func _craft(model: int, paint: int) -> Car:
+	var it := Car.new()
+	it.st.model = model
+	it.paint = paint
+	return it
+
+
+func _out(it: Car) -> Car:
+	it.pos = it.st.pos
+	it.yaw = it.st.yaw
+	it.left_at = game.tick
+	game.loose.append(it)
+	game.add(it)
+	return it
+
+
 ## It is gone for good. Its place is filled again once nobody watches.
 func forget(boat: Car) -> void:
+	if _taken.get(boat.berth) != boat: # something else lies there by now
+		return
 	_taken.erase(boat.berth)
 	if boat.touched and game.in_view(_seen_at(boat.berth)):
 		_taken[boat.berth] = null

@@ -1,11 +1,13 @@
 class_name JobMarks
 extends Node3D
-## What there is to see of jobs in the world: rings of light where one can begin something,
-## the gates of a race, hoops in the air, and the target of a skydiver on the ground.
+## What there is to see of jobs in the world: rings of light where one can begin something
+## or put a car, a boat or a plane away, the gates of a race, hoops in the air, and the
+## target of a skydiver on the ground.
 
 const SEEN := 320.0 ## metres from which on a ring to begin in is there
 const ROUND := 48
 const COLOURS: Array[Color] = [Color("ffd23f"), Color("7fd6ff"), Color("ffa04d"), Color("ff6a55"), Color("e08bff")] ## by JobOffer's groups
+const KEEPS := Color("d9e4e8") ## where one keeps cars, boats and planes
 const NEXT := Color("ffb52e")
 const AFTER := Color("cfe9f2")
 const FINISH := Color("7dff9a")
@@ -13,7 +15,7 @@ const TARGET := Color("ff5a3c")
 
 var client: GameClient
 
-var _starts := {} ## number of an offer -> its ring
+var _starts := {} ## number of an offer, or one of the Desks -> its ring
 var _shown: Array = [] ## of the task: [what it was made for, node]
 var _due := 0.0
 var _of: JobTask
@@ -43,19 +45,29 @@ func _process(delta: float) -> void:
 ## The rings that are near enough. While one is at something there are none.
 func _find_starts() -> void:
 	var here := client.cam.global_position
-	for id: int in _starts.keys():
-		if client.task != null or not client.offers.has(id) or not _near(client.offers[id], here):
+	for id: Variant in _starts.keys():
+		var at := Vector3.INF
+		if id is Desks.Spot:
+			at = (id as Desks.Spot).at
+		elif client.offers.has(id):
+			at = client.offers[id].place
+		if client.task != null or not _near(at, here):
 			_starts[id].queue_free()
 			_starts.erase(id)
 	if client.task != null:
 		return
 	for o: JobOffer in client.offers.values():
-		if not _starts.has(o.id) and not o.anywhere and not o.always and _near(o, here):
+		if not _starts.has(o.id) and not o.anywhere and not o.always and _near(o.place, here):
 			_starts[o.id] = _put(wall(client.plan, o.place, o.reach, 1.7 + o.reach * 0.13), Color(COLOURS[o.group], 0.75))
 
 
-static func _near(o: JobOffer, here: Vector3) -> bool:
-	return Vector2(o.place.x - here.x, o.place.z - here.z).length() < SEEN and absf(o.place.y - here.y) < 220.0
+	for s in Desks.all(client.plan):
+		if s.kind in [Desks.RING, Desks.DOCK, Desks.APRON] and not _starts.has(s) and _near(s.at, here):
+			_starts[s] = _put(wall(client.plan, s.at, s.reach, 1.4), Color(KEEPS, 0.55))
+
+
+static func _near(at: Vector3, here: Vector3) -> bool:
+	return Vector2(at.x - here.x, at.z - here.z).length() < SEEN and absf(at.y - here.y) < 220.0
 
 
 ## Something else is to be done now. What stays the same keeps its shape.

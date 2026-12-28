@@ -259,7 +259,7 @@ func _show_crew() -> void:
 func _why_a_crew() -> String:
 	for o: JobOffer in client.offers.values():
 		if o.group in [JobOffer.MISSION, JobOffer.HEIST]:
-			return "A crew does missions and heists together and splits the pay."
+			return "A crew does missions and heists together, and each of you is paid in full."
 	return "You see each other's names from far away, and nobody has to look for the others."
 
 

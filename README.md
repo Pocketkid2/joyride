@@ -13,6 +13,8 @@ clock, lose the police, and be on the shore when the tide leaves something worth
 ![Down on a parachute](docs/pictures/parachute.jpg)
 ![A diner](docs/pictures/store.jpg)
 ![Trying on clothes](docs/pictures/clothes.jpg)
+![In a cell of the police station](docs/pictures/cell.jpg)
+![A garage, for a car you keep](docs/pictures/garage.jpg)
 ![The weapon wheel](docs/pictures/wheel.jpg)
 
 The map is 10 by 10 km, two thirds of it land: a city with towers, a harbour, old
@@ -95,7 +97,7 @@ processor, graphics, memory and network along the top.
 | Reload | R | X |
 | Weapon wheel | Hold Tab | Hold LB |
 | Next weapon; the last one; one kind | Wheel; Tab; 1 to 8 | LB, RB |
-| Cargo; buy in a store; begin a race | E | B |
+| Cargo; counters, garages, marinas; begin a job; pick a lock, cut the power | E | B |
 | Map; who is here | M; Z | View; D-pad up |
 | In the map: move | Drag, or W A S D | Left stick |
 | closer, further | Wheel, or E, Q | RT, LT or RB, LB |
@@ -155,7 +157,18 @@ chart: how deep the water is, where the harbors are, and a way that stays on the
 car or a broken window never makes more than one, and the fourth takes a small war. While
 the stars blink, no officer sees you; stay out of sight, and they go out one by one.
 From three stars on officers shoot. With one or two they want to arrest you, which costs
-your cargo and a sixth of your money, but never more than $500.
+your cargo and a sixth of your money, but never more than $500. Then you wake up in a cell of
+the nearest **police station**. Wait a minute, pay the bail at the desk, or have a friend shoot
+the lock open. That is a jailbreak, and worth two stars.
+
+**Police stations.** There are eleven, and one can walk into all of them. At the front desk
+you can pay to have your last star forgotten, get back cargo the police took from you for a
+quarter of what it is worth, or your car for $250. Both stand in the yard behind
+the station for ten minutes, and whoever does not want to pay climbs the fence and shoots the
+lock off the gate. The officer at the desk shoots back, and cameras see everything. The power
+box on the outside wall ends that: with the power off, cameras and lights are out for five
+minutes, and that station sends nobody. How fast the police come depends on how far the
+nearest station with power is, so the country is quieter than downtown.
 
 **Stores.** Each kind has its own sign on the map, and somebody works in every one of them.
 Walk up to the counter and they come over and sell you something; start shooting, and they
@@ -167,6 +180,16 @@ wounds heal by themselves only half way. In a **clothing store** you see yoursel
 try on, from the shirt to the color of the shoes, and pay for what you keep. A **hair salon**
 has ten haircuts in thirteen colors, and takes beards off or puts them on. The others see you
 as you look, and you still look like that the next day.
+
+**Robbing a store.** Aim a gun at whoever stands behind the counter, and they fill a bag,
+which takes eight seconds. After four the alarm goes off. With nobody behind the counter
+you can empty the register yourself. It holds $150 to $600, and then nothing for ten minutes.
+
+**Cars, boats and planes you keep.** Nine **garages** on the map sell you room for six cars for
+$2,500, a **marina** four boat slips for $4,000, and an **airfield** a hangar for four planes or
+helicopters for $10,000. Drive into the ring and press E, or B on the controller, to put away
+what you sit in. It is repaired there, and you can take it out at any garage, marina or airfield, today or next week. What
+is lost or in a police yard you get back for a fee. The big airliner fits into no hangar.
 
 **Weapons.** Eight kinds on one wheel: fists, bats and knives, handguns, submachine guns,
 shotguns, rifles, grenades, and heavy ones like the rocket launcher. Each is loaded the way

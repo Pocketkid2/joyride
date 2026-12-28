@@ -167,11 +167,17 @@ to go next. The client draws any task without knowing which job it belongs to, s
 is a file in `server/jobs/` and nothing else. Courses are lists of corners by hand, and the way
 between them comes from the roads; `test_every_race_can_be_driven` goes along each.
 
+**A desk is a menu the server writes.** Garages, marinas, airfields and police stations all send
+the same thing: a title and rows with a price (`DeskMenu`). The client shows it without knowing
+what it is for and sends back the number of the row. `Desks` finds out from the island where they
+all are, on both sides, so nothing about them goes over the wire. What takes a few seconds (picking,
+cutting, filling a bag) is a `Works` with a bar, which ends when one walks off.
+
 **GDScript until it hurts.** 16 players, the most a server takes, need about a third of a
 tick on a fast machine. If measurements on slow servers ask for it, `Island.push_out`,
 `Island.look` and `CarMotor.step` move to C++ first: they are small, and have tests.
 
-## What works (0.17.0)
+## What works (0.18.0)
 
 - The island: a city, seven towns, farms, forest and mountains; 500 km of roads
 - Playgrounds and trees in the greens of the suburbs, bushes everywhere by what the land is
@@ -207,6 +213,11 @@ tick on a fast machine. If measurements on slow servers ask for it, `Island.push
   helicopter, alone or against each other; skydives through rings onto a target; sixteen
   stunt jumps, flying under bridges, landing short, surviving four stars. Medals are kept,
   and the best on the server are shown. Crews of up to four
+- Police stations with a front desk, cells, a yard for cars and cargo they took, and a power
+  box (`server/custody.gd`). How fast the police come depends on how far the nearest station with
+  power is
+- Garages, boat slips and hangars for what one keeps (`server/fleet.gd`)
+- Stores one can rob, with a gun at the counter (`server/holdups.gd`)
 - Cargo runs, the tide's cargo, stores, money and weapons that are kept
 - Playing alone, hosting, joining, chat, graphics presets and single settings, a stats bar
 - A map to move about in, with waypoints and directions; in the air the small one is that of
@@ -229,12 +240,12 @@ Each step is a version that can be played, and is done when its last line is tru
    people at the wheel. Damage one can see, tire marks, motorbikes and a lorry, recorded
    engines for the cars as well.
    *Done when people drive around for no reason.*
-3. **Places.** Stores of six kinds are open. Next the hospital, the police station, a bar,
-   one's own flat and garage. A dozen landmarks made by hand.
+3. **Places.** Stores of six kinds are open. So are police stations and garages. Next the
+   hospital, a bar, one's own flat. A dozen landmarks made by hand.
    *Done when players say where to meet without the map.*
-4. **Work.** Races and challenges are there. Next: police stations and garages one can go
-   into, and stores to rob; then missions and heists for one to four players; then playing
-   as police, and crews against each other.
+4. **Work.** Races, challenges, police stations, garages and stores to rob are there. Next:
+   missions and heists for one to four players; then playing as police, and crews against
+   each other.
    *Done when a crew plans its evening around one of them.*
 5. **Together.** Crews with a colour and a shared purse, a server list, joining
    friends without opening a port (relay or hole punching), mute and report.

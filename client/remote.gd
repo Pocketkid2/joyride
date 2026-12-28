@@ -552,8 +552,9 @@ func _draw_person(plan: Island, delta: float, from: Vector3) -> void:
 	if up and (not moves.idle() or flies or _aloft > 0.0 or aims or holds or _dives + _hangs > 0.0):
 		var in_air := (flies or _aloft > 0.0 or in_sky) and dry
 		var stands := 1.0 - smoothstep(0.3, 1.6, _pace)
-		moves.on_foot(delta, stands, aims and not holds and role != Person.CLERK, in_air)
-		if role == Person.CLERK:
+		var gives_up := role == Person.CLERK and Outfit.store_of(look) != Rooms.POLICE # the officer at a counter does not
+		moves.on_foot(delta, stands, aims and not holds and not gives_up, in_air)
+		if gives_up:
 			moves.surrender(delta, aims)
 		if holds:
 			if eid != 0:

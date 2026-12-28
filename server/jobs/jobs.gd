@@ -25,6 +25,7 @@ func _init(p_game: GameServer) -> void:
 	stunts = Stunts.new(self)
 	stunts.fill()
 	Survive.fill(self)
+	game.holdups.fill(self)
 
 
 func offer(o: Offer) -> Offer:
@@ -292,7 +293,7 @@ func tell_crew(p: ServerPlayer) -> void:
 ## They have left the island.
 func gone(p: ServerPlayer) -> void:
 	if p.job != null:
-		p.job.quit(p)
+		p.job.gone(p)
 	part(p)
 	stunts.forget(p)
 	for q: ServerPlayer in game.players.values():

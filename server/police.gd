@@ -37,6 +37,14 @@ func report(p: ServerPlayer, how_bad: float, at: Vector3, seen_from: float, most
 	p.seen_tick = game.tick
 
 
+## The same if a camera has seen it.
+func charge(p: ServerPlayer, how_bad: float, most: int) -> void:
+	if not game.with_police:
+		return
+	p.heat = maxf(p.heat, minf(p.heat + how_bad, ServerPlayer.STARS[most] - 1.0 if most < ServerPlayer.STARS.size() else 100.0))
+	p.seen_tick = game.tick
+
+
 ## Every tick: the cars.
 func drive(dt: float) -> void:
 	for car in cars:
@@ -289,14 +297,22 @@ func _act(o: Person, t: ServerPlayer, off: float, sees: bool, cmd: InputCmd, dt:
 	cmd.buttons |= InputCmd.AIM
 	var d := t.body.pos + Vector3(0, 1.1, 0) - o.pos - Vector3(0, FootMotor.EYE, 0)
 	cmd.pitch = atan2(d.y, Vector2(d.x, d.z).length())
+	if shoot(o, t, off, dt):
+		cmd.buttons |= InputCmd.FIRE
+
+
+## One of them who has somebody in their sights. True when they pull the trigger.
+func shoot(o: Person, t: ServerPlayer, off: float, dt: float) -> bool:
+	var d := t.body.pos + Vector3(0, 1.1, 0) - o.pos - Vector3(0, FootMotor.EYE, 0)
 	o.trigger -= dt
 	if o.trigger <= 0.0:
 		o.trigger = _rng.randf_range(0.45, 0.95)
-		cmd.buttons |= InputCmd.FIRE
 		# Worse the faster one moves and the further off one is.
 		var spread := 0.02 + off * 0.0012 + t.body.st.vel.length() * 0.007
 		var dir := d.normalized() + Vector3(_rng.randfn(0, spread), _rng.randfn(0, spread * 0.7), _rng.randfn(0, spread))
 		game.fire(o, null, WeaponDB.PISTOL, o.pos + Vector3(0, FootMotor.EYE, 0), [dir.normalized()], -1.0, 0.45)
+		return true
+	return false
 
 
 func _units_on(p: ServerPlayer) -> int:
@@ -310,29 +326,41 @@ func _units_on(p: ServerPlayer) -> int:
 ## Four times a second: heat goes down, and more of them come.
 func populate(dt: float) -> void:
 	for p: ServerPlayer in game.players.values():
+		if p.level() == 0:
+			p.next_unit = -1
 		if p.heat <= 0.0:
 			continue
 		if game.tick - p.seen_tick > FORGET_AFTER:
 			p.heat = maxf(p.heat - FORGET * dt, 0.0)
-		if p.body.st.alive and p.level() > 0 and _units_on(p) < UNITS[p.level()]:
-			_send(p)
+		if not p.body.st.alive or p.level() == 0 or _units_on(p) >= UNITS[p.level()]:
+			continue
+		# The first one takes as long as it is from the station, and the others are not far behind.
+		if p.next_unit < 0:
+			p.next_unit = game.tick + int(game.custody.response(p.body.pos) * GameServer.RATE)
+		if game.tick >= p.next_unit and _send(p):
+			p.next_unit = game.tick + int(game.custody.response(p.body.pos) * 0.2 * GameServer.RATE)
 
 
-func _send(p: ServerPlayer) -> void:
+## From the side where their station is, if there is a road. True if one is on the way.
+func _send(p: ServerPlayer) -> bool:
 	# In the country there are few roads, so they come from further off.
 	var roads := game.traffic.streets_around(p.body.pos, 110.0, 230.0)
 	if roads[0].size() < 6:
 		roads = game.traffic.streets_around(p.body.pos, 110.0, 380.0)
-	for tries in 16:
+	var from := game.custody.nearest(p.body.pos, true)
+	var home := game.custody.door(from) - p.body.pos if from >= 0 else Vector3.ZERO
+	for tries in 24:
 		var e := Traffic.pick(roads, _rng)
 		if e < 0:
-			return
+			return false
 		var lanes := game.graph.lanes_of(e)
 		var l := lanes[_rng.randi() % lanes.size()]
 		var s := _rng.randf_range(minf(4.0, l.length * 0.5), maxf(l.length - 4.0, l.length * 0.5))
 		var at := l.place(s)
 		var off := game.nearest_player(at)
-		if off < 85.0 or off > 390.0 or game.car_near(at, 7.0) != null or tries < 12 and game.in_view(at):
+		if off < 85.0 or off > 390.0 or game.car_near(at, 7.0) != null or tries < 18 and game.in_view(at):
+			continue
+		if tries < 12 and home.length() > 250.0 and (at - p.body.pos).dot(home) < 0.0:
 			continue
 		var ahead := Vector3(-sin(l.heading(s)), 0, -cos(l.heading(s)))
 		if ahead.dot((p.body.pos - at).normalized()) < 0.35:
@@ -353,4 +381,5 @@ func _send(p: ServerPlayer) -> void:
 		car.left_at = game.tick
 		cars.append(car)
 		game.add(car)
-		return
+		return true
+	return false

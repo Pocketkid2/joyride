@@ -57,6 +57,10 @@ func step(dt: float) -> void:
 ## A clerk goes along the counter to where a customer is and looks at them. With nobody
 ## there they find something to do, and when they are afraid they put their hands up.
 func _tend(p: Person, dt: float) -> void:
+	if p.guards():
+		p.scared = 0.0
+		if _defends(p, dt):
+			return
 	p.scared = maxf(p.scared - dt, 0.0)
 	p.st.held = InputCmd.AIM if p.scared > 0.0 else 0
 	var along := p.b - p.a
@@ -98,6 +102,34 @@ func _tend(p: Person, dt: float) -> void:
 	p.yaw = p.st.yaw
 
 
+## The officer at the counter of a police station helps whoever comes in, but shoots at who
+## has attacked them, or has three stars.
+func _defends(p: Person, dt: float) -> bool:
+	var foe: ServerPlayer = null
+	var least := 24.0
+	for pl: ServerPlayer in game.players.values():
+		var off := pl.body.pos.distance_to(p.pos)
+		if off < least and pl.body.st.alive and pl.body.car == null and pl.job is not Jail and (pl == p.target or pl.level() >= 3) and game.plan.clear(p.pos + Vector3(0, 1.6, 0), pl.body.pos + Vector3(0, 1.2, 0)):
+			least = off
+			foe = pl
+	if foe == null:
+		p.st.slot = WeaponDB.FISTS
+		p.st.pitch = 0.0
+		p.trigger = 0.8
+		return false
+	var d := foe.body.pos + Vector3(0, 1.1, 0) - p.pos - Vector3(0, FootMotor.EYE, 0)
+	p.st.slot = WeaponDB.PISTOL
+	p.st.vel = Vector3.ZERO
+	p.st.pitch = atan2(d.y, Vector2(d.x, d.z).length())
+	p.st.yaw = rotate_toward(p.st.yaw, atan2(-d.x, -d.z), 9.0 * dt)
+	p.yaw = p.st.yaw
+	p.st.held = InputCmd.AIM
+	if game.police.shoot(p, foe, least, dt):
+		p.st.held |= InputCmd.FIRE
+		p.fired_until = game.tick + 20
+	return true
+
+
 ## The nearest player in the store.
 func _customer(p: Person) -> Person:
 	var best: Person = null
@@ -114,7 +146,7 @@ func _customer(p: Person) -> Person:
 func serves(kind: int, at: Vector3) -> bool:
 	for r: int in clerks:
 		var p: Person = clerks[r]
-		if p.st.alive and p.st.down <= 0.0 and p.scared <= 0.0 and p.pos.distance_squared_to(at) < (Stores.REACH + 0.8) * (Stores.REACH + 0.8) and game.plan.ob_look[game.plan.room_ob[r]] & 15 == kind:
+		if p.st.alive and p.st.down <= 0.0 and p.scared <= 0.0 and p.st.held & InputCmd.AIM == 0 and p.pos.distance_squared_to(at) < (Stores.REACH + 0.8) * (Stores.REACH + 0.8) and game.plan.ob_look[game.plan.room_ob[r]] & 15 == kind:
 			return true
 	return false
 

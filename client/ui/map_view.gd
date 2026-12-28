@@ -365,8 +365,8 @@ func _draw_compass(mid: Vector2, font: Font) -> void:
 
 
 ## The signs of the places that matter, some 13 dots across.
-enum { GUNS, FOOD, GAS, HOSPITAL, POLICE, SHIRT, SCISSORS, BOATS, PLANES, RACE, CHALLENGE, MISSION, HEIST }
-const SIGN_COLOURS: Array[Color] = [Color("ff8d7a"), Color("ffcf70"), Color("8fd0c8"), Color("f4f1e8"), Color("8fbfe6"), Color("b9d98a"), Color("e3a6cf"), Color("9fd8f0"), Color("f1f4f5"), Color("ffd23f"), Color("7fd6ff"), Color("ffa04d"), Color("ff6a55")]
+enum { GUNS, FOOD, GAS, HOSPITAL, POLICE, SHIRT, SCISSORS, BOATS, PLANES, RACE, CHALLENGE, MISSION, HEIST, GARAGE }
+const SIGN_COLOURS: Array[Color] = [Color("ff8d7a"), Color("ffcf70"), Color("8fd0c8"), Color("f4f1e8"), Color("8fbfe6"), Color("b9d98a"), Color("e3a6cf"), Color("9fd8f0"), Color("f1f4f5"), Color("ffd23f"), Color("7fd6ff"), Color("ffa04d"), Color("ff6a55"), Color("d9e4e8")]
 
 static func symbol(on: CanvasItem, what: int, p: Vector2) -> void:
 	var col := SIGN_COLOURS[what]
@@ -423,6 +423,11 @@ static func symbol(on: CanvasItem, what: int, p: Vector2) -> void:
 			on.draw_rect(Rect2(p + Vector2(-5.4, -2.2), Vector2(10.8, 7.2)), col)
 			on.draw_polyline(PackedVector2Array([p + Vector2(-2.2, -2.4), p + Vector2(-2.2, -4.8), p + Vector2(2.2, -4.8), p + Vector2(2.2, -2.4)]), col, 1.5)
 			on.draw_line(p + Vector2(-5.4, 0.8), p + Vector2(5.4, 0.8), Color(0.06, 0.1, 0.11), 1.0)
+		GARAGE: # a roof over a door that rolls up
+			on.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -5.8), p + Vector2(6.2, -2.0), p + Vector2(6.2, 5.2), p + Vector2(-6.2, 5.2), p + Vector2(-6.2, -2.0)]), col)
+			on.draw_rect(Rect2(p + Vector2(-4.0, -0.8), Vector2(8.0, 6.0)), Color(0.06, 0.1, 0.11))
+			for k in 3:
+				on.draw_line(p + Vector2(-3.4, 0.6 + k * 1.7), p + Vector2(3.4, 0.6 + k * 1.7), col, 0.9)
 		HEIST: # a mask
 			on.draw_colored_polygon(PackedVector2Array([p + Vector2(-6.2, -3.6), p + Vector2(6.2, -3.6), p + Vector2(5.4, 1.6), p + Vector2(2.4, 3.6), p + Vector2(0, 1.2), p + Vector2(-2.4, 3.6), p + Vector2(-5.4, 1.6)]), col)
 			for x: float in [-2.9, 2.9]:
@@ -476,7 +481,7 @@ func _doors(here: Vector2) -> Array[Array]:
 		_near.clear()
 		var reach := size.length() / 0.26 + 100.0
 		var tills := client.plan.tills
-		for list: Array in [[tills[Rooms.PETROL], GAS, 0.19], [tills[Rooms.DINER], FOOD, 0.19], [tills[Rooms.BURGERS], FOOD, 0.19], [tills[Rooms.CLOTHES], SHIRT, 0.19], [tills[Rooms.HAIR], SCISSORS, 0.19], [client.plan.clinics, HOSPITAL, 0.1], [client.plan.stations, POLICE, 0.1], [tills[Rooms.GUNS], GUNS, 0.0], [_airfields().values(), PLANES, 0.0], [_floats(), PLANES, 0.35], [_harbors(true), BOATS, 0.1], [_harbors(false), BOATS, 0.35]]:
+		for list: Array in [[tills[Rooms.PETROL], GAS, 0.19], [tills[Rooms.DINER], FOOD, 0.19], [tills[Rooms.BURGERS], FOOD, 0.19], [tills[Rooms.CLOTHES], SHIRT, 0.19], [tills[Rooms.HAIR], SCISSORS, 0.19], [client.plan.clinics, HOSPITAL, 0.1], [client.plan.stations, POLICE, 0.1], [tills[Rooms.GUNS], GUNS, 0.0], [tills[Rooms.GARAGE], GARAGE, 0.1], [_airfields().values(), PLANES, 0.0], [_floats(), PLANES, 0.35], [_harbors(true), BOATS, 0.1], [_harbors(false), BOATS, 0.35]]:
 			for q: Vector3 in list[0]:
 				if not turns or Vector2(q.x, q.z).distance_to(here) < reach:
 					_near.append([q, list[1], list[2]])
@@ -490,21 +495,9 @@ static var _havens: Array[PackedVector3Array] = [] ## the middles of the marinas
 func _harbors(many: bool) -> PackedVector3Array:
 	if _havens.is_empty():
 		_havens = [PackedVector3Array(), PackedVector3Array()]
-		var left := client.plan.berths.duplicate()
-		while not left.is_empty():
-			var group := PackedVector3Array([left[-1]])
-			left.remove_at(left.size() - 1)
-			var k := 0
-			while k < group.size():
-				for m in range(left.size() - 1, -1, -1):
-					if Vector2(left[m].x - group[k].x, left[m].y - group[k].y).length() < 90.0:
-						group.append(left[m])
-						left.remove_at(m)
-				k += 1
-			var mid := Vector3.ZERO
-			for b in group:
-				mid += Vector3(b.x, 0, b.y) / group.size()
-			_havens[0 if group.size() >= 6 else 1].append(mid)
+		for group in Desks.harbors(client.plan):
+			var mid := Desks.middle(client.plan, group)
+			_havens[0 if group.size() >= Desks.MARINA else 1].append(Vector3(mid.x, 0, mid.y))
 	return _havens[0 if many else 1]
 
 

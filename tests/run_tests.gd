@@ -1258,13 +1258,15 @@ func test_stores_stand_on_level_ground() -> void:
 				most = maxf(most, y)
 		check(most - least < 0.36 and absf(most - _plan.room_y[r]) < 0.35, "the ground before %d is level: %.2f to %.2f, the floor at %.2f" % [r, least, most, _plan.room_y[r]])
 	check(by.get(Rooms.PETROL, 0) >= 12 and by.get(Rooms.DINER, 0) >= 9 and by.get(Rooms.BURGERS, 0) >= 9 and by.get(Rooms.CLOTHES, 0) >= 9 and by.get(Rooms.HAIR, 0) >= 9, "there are enough of each: %s" % by)
-	check(_plan.room_ob.size() <= 85 and _plan.clinics.size() <= 18 and _plan.stations.size() <= 16, "and not so many that they clutter the map: %d stores, %d hospitals, %d police stations" % [_plan.room_ob.size(), _plan.clinics.size(), _plan.stations.size()])
+	var stores: int = _plan.room_ob.size() - by.get(Rooms.POLICE, 0) - by.get(Rooms.GARAGE, 0)
+	check(stores <= 80 and by.get(Rooms.GARAGE, 0) <= 12 and _plan.clinics.size() <= 18 and _plan.stations.size() <= 16, "and not so many that they clutter the map: %d stores, %d garages, %d hospitals, %d police stations" % [stores, by.get(Rooms.GARAGE, 0), _plan.clinics.size(), _plan.stations.size()])
 	for a in _plan.room_ob.size():
 		for b in a:
 			var p := _plan.room_ob[a]
 			var q := _plan.room_ob[b]
 			var off := Vector2(_plan.ob_x[p] - _plan.ob_x[q], _plan.ob_z[p] - _plan.ob_z[q]).length()
-			check(off > (400.0 if _plan.ob_look[p] & 15 == _plan.ob_look[q] & 15 else 150.0), "stores %d and %d are %.0f m apart" % [a, b, off])
+			var least := 400.0 if _plan.ob_look[p] & 15 == _plan.ob_look[q] & 15 else 45.0 if _plan.ob_look[p] & 15 in Stores.DESKS or _plan.ob_look[q] & 15 in Stores.DESKS else 150.0
+			check(off > least, "stores %d and %d are %.0f m apart" % [a, b, off])
 
 
 var _stood := Vector3.ZERO ## where the last walk ended
@@ -4206,6 +4208,470 @@ func test_what_one_earns_is_kept() -> void:
 	var row: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(Ledger.path))[v.p.token]
 	check(int(row.cash) == 1234, "and it is on the disk soon, for a server that is switched off: %d" % row.cash)
 	_over(v)
+
+
+# ------------------------------------------------------------ police stations, and what one keeps
+
+func test_stations_and_garages_are_sound() -> void:
+	var odd := PackedStringArray()
+	for r in _plan.rooms_of(Rooms.POLICE):
+		var p := _plan.room_plan(r)
+		var say := func(what: String) -> void: odd.append("station %d at %s: %s" % [r, _plan.in_room(r, Vector3.ZERO).round(), what])
+		var there := func(q: Vector2) -> Vector3: return _plan.in_room(r, Vector3(q.x, 0.05, q.y))
+		for q: Vector2 in p.cells + ([p.evidence, p.power, p.shelf, p.till] as Array[Vector2]):
+			var at: Vector3 = there.call(q)
+			if _plan.push_out(at.x, at.z, 0.34, at.y + 0.5, at.y + 1.7).distance_to(Vector2(at.x, at.z)) > 0.02:
+				say.call("no room to stand at %s" % q)
+		# Out of a cell nobody gets by walking and jumping about.
+		for k in 2:
+			for way in 8:
+				var st := ActorState.new()
+				st.pos = there.call(p.cells[k])
+				var cmd := InputCmd.new()
+				cmd.yaw = way * TAU / 8.0
+				cmd.move_y = 127
+				cmd.buttons = InputCmd.SPRINT
+				for t in 150:
+					cmd.buttons ^= InputCmd.JUMP if t % 20 == 0 else 0
+					cmd.quantize()
+					FootMotor.step(st, cmd, _plan, DT)
+				var q := _plan.to_room(r, st.pos)
+				if Vector2(q.x, q.z).distance_to(p.cells[k]) > Jail.INSIDE:
+					say.call("out of cell %d towards %d: %s" % [k, way, q])
+		# Nor into the yard, but over its wall one can.
+		var before: Vector3 = _plan.in_room(r, Vector3(signf(p.shelf.x) * 10.0, 0.1, -_plan.ob_hz[_plan.room_ob[r]] - 4.0))
+		for jumps: bool in [false, true]:
+			var st := ActorState.new()
+			st.pos = before
+			var cmd := InputCmd.new()
+			cmd.yaw = _plan.room_yaw(r, PI)
+			cmd.move_y = 127
+			for t in 240:
+				cmd.buttons = InputCmd.JUMP if jumps and t % 30 < 15 else 0
+				cmd.quantize()
+				FootMotor.step(st, cmd, _plan, DT)
+			var q := _plan.to_room(r, st.pos)
+			if (q.z > -_plan.ob_hz[_plan.room_ob[r]] + 0.3) != jumps:
+				say.call("%s over the gate: %s" % ["not" if jumps else "walked", q])
+		# A car gets out by the gate and onto the road, once that is open.
+		var gate := -1
+		for n in range(_plan.room_panes[r], _plan.room_panes[r + 1]):
+			if _plan.pane_kind(n) == Rooms.GATE:
+				gate = n
+		_plan.break_pane(gate, true)
+		for bay in p.bays:
+			var c := CarState.new()
+			c.model = CarDB.HERON
+			CarMotor.put(c, _plan, there.call(bay), _plan.room_yaw(r))
+			var cmd := InputCmd.new()
+			cmd.move_y = 90
+			var gate_x := signf(p.shelf.x) * 10.0
+			for t in 260:
+				var q := _plan.to_room(r, c.pos)
+				var to := Vector2(gate_x - q.x, -_plan.ob_hz[_plan.room_ob[r]] - 3.0 - q.z)
+				if q.z < -_plan.ob_hz[_plan.room_ob[r]] - 1.0:
+					break
+				var goal := _plan.room_yaw(r, atan2(-to.x, -to.y))
+				cmd.move_x = clampi(int(-angle_difference(c.yaw, goal) * 260.0), -127, 127)
+				cmd.quantize()
+				CarMotor.step(c, cmd, _plan, DT)
+			if _plan.to_room(r, c.pos).z > -_plan.ob_hz[_plan.room_ob[r]] - 0.8:
+				say.call("a car does not get out of the bay at %s: %s" % [bay, _plan.to_room(r, c.pos)])
+		_plan.break_pane(gate, false)
+	var kinds := {}
+	for s in Desks.all(_plan):
+		kinds[s.kind] = kinds.get(s.kind, 0) + 1
+		var g := _plan.ground(s.at.x, s.at.z, s.at.y + 1.0)
+		if absf(g.x - s.at.y) > 0.15 or g.y == Island.WATER or _plan.push_out(s.at.x, s.at.z, 0.34, s.at.y + 0.5, s.at.y + 1.7).distance_to(Vector2(s.at.x, s.at.z)) > 0.02:
+			odd.append("nobody can stand at %s, %s" % [s.at, s.name])
+		if s.kind == Desks.RING: # room for the largest car, and from there straight onto the street
+			var fwd := Vector3(-sin(s.out), 0, -cos(s.out))
+			var c := CarState.new()
+			c.model = CarDB.BARROW
+			CarMotor.put(c, _plan, s.at, s.out)
+			var cmd := InputCmd.new()
+			cmd.move_y = 127
+			for t in 200:
+				CarMotor.step(c, cmd, _plan, DT)
+				if (c.pos - s.at).dot(fwd) > 6.0:
+					break
+			if (c.pos - s.at).dot(fwd) < 6.0:
+				odd.append("a truck does not get away from the garage at %s" % s.at)
+	check(odd.is_empty(), "stations and garages: %s" % ["; ".join(odd)])
+	check(kinds.get(Desks.FRONT, 0) >= 9 and kinds.get(Desks.RING, 0) >= 7 and kinds.get(Desks.DOCK, 0) == 6 and kinds.get(Desks.APRON, 0) == 5, "enough of each: %s" % kinds)
+
+
+func test_an_arrest_leads_to_a_cell() -> void:
+	var v := _visit(true)
+	v.put(_plan.room_door(_plan.rooms_of(Rooms.POLICE)[2])[0] + Vector3(60, 0, 60))
+	v.put(_plan.clinics[3])
+	v.p.cash = 1000
+	v.p.body.st.owned = 0b1111
+	var car := _give_car(v, CarDB.HERON)
+	v.tap(InputCmd.USE)
+	v.wait(1.5)
+	v.tap(InputCmd.USE)
+	v.wait(1.2)
+	check(v.p.body.car == null and v.p.drove == car, "they came by car")
+	v.p.cargo = Crate.new()
+	v.p.cargo.pay = 400
+	v.p.cargo.goal = _plan.spots[0]
+	v.p.heat = 40.0
+	v.game.arrest(v.p)
+	var s := v.game.custody.nearest(v.p.body.pos)
+	var r := v.game.custody.rooms[s]
+	check(v.p.job is Jail and v.p.cash == 1000 - 1000 / 6 and v.p.heat == 0.0, "arrested, and fined")
+	check(v.p.body.st.owned == 1 and v.p.owned() == 0b1111, "without weapons, which are theirs all the same")
+	check(_plan.room_at(v.p.body.pos) == r and v.p.cargo == null, "in the station")
+	check(car.yard == s and absf(_plan.to_room(r, car.pos).z - 2.2) < 0.3, "the car stands in the yard: %s" % _plan.to_room(r, car.pos))
+	check(v.game.runs.crates.any(func(c: Crate) -> bool: return c.yard == s and c.pay == 400), "and the cargo lies there")
+	var t := v.p.job.task(v.p)
+	check(t.clock == JobTask.DOWN and t.key.contains("$300"), "the clock runs, and bail is known: %s" % t.key)
+	v.wait(5.0)
+	check(v.p.job is Jail, "nobody gets out by waiting a little")
+	v.game.jobs.asks(v.p, Jobs.QUIT, 0)
+	check(v.p.job is Jail, "nor by giving up")
+	v.wait(56.0)
+	check(v.p.job == null and v.p.body.st.owned == 0b1111 and v.p.body.pos.distance_to(v.game.custody.door(s)) < 3.0, "after a minute they are before the door, with what is theirs")
+	# At the counter one gets both back.
+	v.game.crowd._open_stores(v.p.body.pos)
+	var spot: Desks.Spot = null
+	for q in Desks.all(_plan):
+		if q.kind == Desks.FRONT and q.room == r:
+			spot = q
+	v.put(spot.at)
+	for k in 40:
+		if v.game.menus.spot(v.p) == spot:
+			break
+		v.wait(0.25)
+	check(v.game.menus.spot(v.p) == spot, "the officer comes to the counter")
+	var m := v.game.custody.menu(v.p, spot)
+	check(m.rows.size() == 2 and m.rows[0].right == "$100" and m.rows[1].right == "$250", "cargo and car can be had back: %s" % [m.rows.map(func(q: DeskMenu.Row) -> String: return q.says + " " + q.right)])
+	var cash := v.p.cash
+	v.game.menus.pick(v.p, Custody.CAR + car.bay)
+	check(car.paid and v.p.cash == cash - 250 and v.game.panes.size() == 1, "the gate is open")
+	v.game.menus.pick(v.p, Custody.CARGO)
+	check(v.p.cargo != null and v.p.cargo.pay == 400 and v.p.cash == cash - 350, "and the cargo is theirs again")
+	v.p.heat = 0.0
+	v.put(car.pos + Basis(Vector3.UP, car.yaw) * Vector3(-1.6, 0.2, 0.0))
+	v.tap(InputCmd.USE)
+	check(v.p.body.car == car and v.p.heat == 0.0 and car.yard == -1, "one's own car is no theft")
+	_over(v)
+
+
+func test_friends_get_one_out() -> void:
+	var v := _visit(true)
+	v.put(_plan.clinics[2])
+	v.p.body.st.owned = 0b11
+	v.game.arrest(v.p)
+	var job: Jail = v.p.job
+	var r := v.game.custody.rooms[job.station]
+	var q := _plan.room_plan(r).cells[job.cell]
+	var friend := _another(v, 12, _plan.in_room(r, Vector3(q.x, 0.05, q.y - 3.4)))
+	friend.body.st.owned = 0b11
+	v.wait(0.2)
+	var eye := friend.body.pos + Vector3(0, 1.5, 0)
+	var lock := _plan.in_room(r, Vector3(q.x, 1.1, 3.6))
+	v.game.fire(friend.body, friend, WeaponDB.FISTS, eye, [(lock - eye).normalized()], -1.0, 1.0)
+	check(_plan.pane_whole(job.pane), "a fist does nothing to the bars")
+	for k in GameServer.LOCKS[Rooms.CELL]:
+		check(_plan.pane_whole(job.pane), "bullet %d does not do it" % k)
+		v.game.fire(friend.body, friend, WeaponDB.PISTOL, eye, [(lock - eye).normalized()], -1.0, 0.0)
+	v.wait(0.2)
+	check(not _plan.pane_whole(job.pane) and v.p.job == null and v.p.body.st.owned == 0b11, "but a few bullets open the door")
+	check(v.p.level() == 2, "and then one is wanted: %.0f" % v.p.heat)
+	var st := v.p.body.st
+	for k in 90:
+		v.step(InputCmd.SPRINT, 127, 0, _plan.room_yaw(r))
+	check(_plan.to_room(r, st.pos).z < 3.4, "the way out is free: %s" % _plan.to_room(r, st.pos))
+	# Whoever is arrested next finds the door mended.
+	v.p.protect_until = 0
+	v.game.arrest(v.p)
+	check(v.p.job is Jail and _plan.pane_whole((v.p.job as Jail).pane), "the door is mended for the next one")
+	v.p.cash = 500
+	v.p.job.press(v.p)
+	check(v.p.job == null and v.p.cash == 200, "with bail one leaves at once: %d" % v.p.cash)
+	_over(v)
+
+
+func test_front_desk_and_power() -> void:
+	var v := _visit(true)
+	var spot := Desks.all(_plan)[0]
+	var box := Desks.all(_plan)[1]
+	check(spot.kind == Desks.FRONT and box.kind == Desks.POWER, "the first station")
+	v.put(spot.at)
+	for k in 40:
+		if v.game.menus.spot(v.p) == spot:
+			break
+		v.wait(0.25)
+	v.p.cash = 1000
+	v.p.heat = 40.0
+	v.game.menus.pick(v.p, Custody.CLEAR)
+	check(v.p.heat == 0.0 and v.p.cash == 700, "two stars cost $300")
+	v.p.heat = 70.0
+	check(v.game.custody.menu(v.p, spot).rows.is_empty(), "three cannot be paid for")
+	var room := spot.room
+	var officer: Person = v.game.crowd.clerks[room]
+	v.p.protect_until = 0
+	var health := v.p.body.st.health
+	v.wait(6.0)
+	check(officer.st.held & InputCmd.AIM != 0 and officer.st.slot == WeaponDB.PISTOL and v.p.body.st.health < health, "and the officer shoots: %d" % v.p.body.st.health)
+	v.p.body.st.health = 100
+	v.p.heat = 0.0
+	v.game.police.cars.clear()
+	# The power.
+	v.put(box.at)
+	v.tap(InputCmd.TAKE)
+	check(v.game.works.busy(v.p), "one is busy with the switches")
+	v.wait(3.0)
+	check(v.game.custody.dark.is_empty(), "for a while")
+	v.put(box.at + Vector3(0, 0, 0) + (box.at - _plan.in_room(room, Vector3.ZERO)).normalized() * 6.0)
+	v.wait(4.0)
+	check(v.game.custody.dark.is_empty() and not v.game.works.busy(v.p), "whoever goes away has to begin again")
+	v.put(box.at)
+	v.tap(InputCmd.TAKE)
+	v.wait(6.4)
+	check(v.game.custody.dark.has(0), "then it is dark")
+	var with := clampf(v.game.custody.door(0).distance_to(v.p.body.pos) / 55.0, 2.0, 20.0)
+	check(v.game.custody.response(v.p.body.pos) > with + 10.0, "and they come from further off: %.0f s" % v.game.custody.response(v.p.body.pos))
+	v.p.heat = 0.0
+	v.game.crowd.clerks.values().map(func(q: Person) -> void: v.game.remove(q))
+	v.game.crowd.walkers.map(func(q: Person) -> void: v.game.remove(q))
+	v.wait(0.1)
+	v.game.crowd.walkers.clear()
+	v.game.crowd.clerks.clear()
+	v.game.custody.seen(v.p, 0, 36.0, 2)
+	check(v.p.heat == 0.0, "its cameras see nothing")
+	v.game.custody.dark.clear()
+	v.game.custody.seen(v.p, 0, 36.0, 2)
+	check(v.p.level() == 2, "with power they do")
+	_over(v)
+
+
+func _spot(kind: int, which := 0) -> Desks.Spot:
+	return Desks.all(_plan).filter(func(s: Desks.Spot) -> bool: return s.kind == kind)[which]
+
+
+func test_garages_keep_cars() -> void:
+	var word := "somebody with a garage"
+	var v := _visit(true, word)
+	var ring := _spot(Desks.RING, 1)
+	v.put(ring.at)
+	check(v.game.menus.spot(v.p) == ring, "on foot one is there")
+	v.p.cash = 2000
+	v.game.menus.pick(v.p, Fleet.BUY)
+	check(v.p.places == 0 and v.p.cash == 2000, "a garage is not for nothing")
+	v.p.cash = 3000
+	v.game.menus.pick(v.p, Fleet.BUY)
+	check(v.p.places == 1 and v.p.cash == 500, "but one has it for good")
+	var car := _give_car(v, CarDB.SKIFF)
+	car.paint = 7
+	car.health = 40.0
+	v.tap(InputCmd.USE)
+	v.wait(1.5)
+	check(v.p.body.car == car and v.game.menus.spot(v.p) == ring, "with a car, too")
+	var m := v.game.fleet.menu(v.p, ring)
+	check(m.rows[0].code == Fleet.AWAY and m.rows[0].on, "it can be put away: %s" % m.rows[0].right)
+	v.p.heat = 20.0
+	check(not v.game.fleet.menu(v.p, ring).rows[0].on, "but not with the police behind one")
+	v.p.heat = 0.0
+	v.game.menus.pick(v.p, Fleet.AWAY)
+	v.wait(0.1)
+	check(v.p.body.car == null and car.gone and v.p.fleet.size() == 1, "then it is gone, and theirs")
+	# Another garage.
+	var other := _spot(Desks.RING, 4)
+	v.put(other.at)
+	v.game.menus.pick(v.p, Fleet.TAKE)
+	v.wait(0.1)
+	var out := v.p.body.car
+	check(out != null and out.st.model == CarDB.SKIFF and out.paint == 7 and out.health == 100.0 and v.p.body.st.seat == 0, "at any other it comes out again, repaired")
+	check(out != null and out.pos.distance_to(other.at) < 1.0 and absf(angle_difference(out.yaw, other.out)) < 0.05, "in the ring, and it faces the street")
+	v.game.menus.pick(v.p, Fleet.TAKE)
+	check(v.p.body.car == out, "it is not there twice")
+	# Wrecked it costs something, lost it does not.
+	v.put(other.at + Vector3(0, 0, 0))
+	v.game._leave_car(v.p.body)
+	v.put(other.at + Vector3(30, 0, 30))
+	v.game._explode(out)
+	v.put(other.at)
+	v.p.cash = 5000
+	var pays := Fleet.repair(CarDB.SKIFF)
+	v.game.menus.pick(v.p, Fleet.PAY_FOR)
+	check(v.p.cash == 5000 - pays and v.p.fleet[0].state == Fleet.IN, "a wreck is repaired for %d" % pays)
+	v.game.make_room(other.at, 6.0)
+	v.game.remove(out)
+	v.game.menus.pick(v.p, Fleet.TAKE)
+	out = v.p.body.car
+	check(out != null, "and drives again")
+	v.game._leave_car(v.p.body)
+	v.put(Vector3(0, 60, -4000))
+	v.wait(1.0)
+	check(out.gone and v.game.fleet.look(v.p.fleet[0]) == Fleet.IN, "what was left somewhere comes home")
+	# From one visit to the next.
+	v.game._on_gone(11)
+	v.game.ledger.save()
+	v.game.queue_free()
+	v = _visit(false, word)
+	check(v.p.places == 1 and v.p.fleet.size() == 1 and v.p.fleet[0].model == CarDB.SKIFF and v.p.fleet[0].paint == 7, "and is there another day")
+	# Full is full, and one can give something up.
+	while v.p.fleet.size() < Fleet.ROOM[0]:
+		var k := Fleet.Kept.new()
+		k.model = CarDB.WREN
+		v.p.fleet.append(k)
+	v.put(ring.at)
+	_give_car(v, CarDB.TERN)
+	v.tap(InputCmd.USE)
+	v.wait(1.5)
+	check(not v.game.fleet.menu(v.p, ring).rows[0].on, "six are enough")
+	v.game.menus.pick(v.p, Fleet.GIVE_UP)
+	v.game.menus.pick(v.p, Fleet.LET_GO)
+	check(v.p.fleet.size() == 5 and v.game.fleet.menu(v.p, ring).rows[0].on, "but one of them can go")
+	# Nobody puts away what somebody else keeps.
+	v.game.menus.pick(v.p, Fleet.AWAY)
+	v.game.menus.pick(v.p, Fleet.TAKE + 5)
+	var mine := v.p.body.car
+	var thief := _another(v, 12, ring.at)
+	thief.places = 7
+	v.game._leave_car(v.p.body)
+	v.game.seat(thief, mine)
+	check(not v.game.fleet.menu(thief, ring).rows[0].on, "that is somebody else's: %s" % v.game.fleet.menu(thief, ring).rows[0].right)
+	_over(v)
+
+
+func test_slips_and_hangars() -> void:
+	var v := _visit()
+	v.p.places = 7
+	for model in range(CarDB.COUNT, CarDB.ALL):
+		if model != CarDB.CONDOR:
+			var k := Fleet.Kept.new()
+			k.model = model
+			k.paint = 3
+			v.p.fleet.append(k)
+	for s in Desks.all(_plan):
+		if s.kind not in [Desks.DOCK, Desks.APRON]:
+			continue
+		var mine := Fleet.of(v.p, s.keeps)
+		for n in mine.size():
+			v.game._leave_car(v.p.body)
+			v.put(s.at)
+			v.wait(0.4) # all that lies and stands there is there
+			var it: Fleet.Kept = mine[n]
+			var called := "%s at %s %s" % [CarDB.NAMES[it.model], s.name, s.at.round()]
+			var may := true
+			if it.model == CarDB.PELICAN:
+				may = not s.floats.is_empty()
+			elif it.model == CarDB.MERIDIAN:
+				may = Array(s.slots).any(func(q: int) -> bool: return _plan.berth_long[q] > 20.0)
+			v.game.menus.pick(v.p, Fleet.TAKE + n)
+			var car := v.p.body.car
+			check((car != null) == may, "%s comes out: %s" % [called, car != null])
+			if car == null:
+				continue
+			v.wait(1.0)
+			check(not car.st.dead and car.health > 99.0 and car.st.vel.length() < 0.5 and absf(car.pos.y - car.st.pos.y) < 2.0, "%s lies there quietly: %.0f, %.1f m/s" % [called, car.health, car.st.vel.length()])
+			var near: Array = v.game.loose.filter(func(c: Car) -> bool: return c != car and not c.gone and Vector2(c.pos.x - car.pos.x, c.pos.z - car.pos.z).length() < minf(CarDB.HALF_LONG[c.st.model], CarDB.HALF_LONG[car.st.model]) * 0.6)
+			check(near.is_empty(), "%s is alone in its place" % called)
+			if car.pos.distance_to(s.at) < 60.0:
+				check(v.game.menus.spot(v.p) == s, "%s can go back in from there" % called)
+				v.game.menus.pick(v.p, Fleet.AWAY)
+			else: # it stands at the end of the runway
+				v.game.fleet.put_away(v.p, car)
+			v.wait(0.1)
+			check(car.gone and it.state == Fleet.IN and v.p.body.car == null, "%s is back in" % called)
+			check(v.p.body.st.pos.y > Island.WATER_Y - 2.0 and v.p.body.st.alive, "and whoever was in it is fine")
+	# An airliner is too much.
+	var strip := _spot(Desks.APRON)
+	v.put(strip.at)
+	var big := v.game.harbors.berth_for(CarDB.FINCH, 0, strip)
+	big.st.model = CarDB.CONDOR
+	check(v.game.fleet._bars(v.p, strip, big) != "", "no hangar holds an airliner")
+	_over(v)
+
+
+func test_stores_can_be_robbed() -> void:
+	var v := _visit(true)
+	v.at_till(Rooms.PETROL)
+	v.wait(1.0)
+	var room := _plan.room_at(v.p.body.pos)
+	var clerk: Person = v.game.crowd.clerks[room]
+	v.p.cash = 100
+	v.p.body.st.owned = 0b11
+	v.p.body.st.mag[WeaponDB.PISTOL] = 12
+	v.p.body.st.slot = WeaponDB.PISTOL
+	var aim := func(seconds: float) -> void:
+		for k in int(seconds * 60.0):
+			var d := clerk.pos - v.p.body.pos
+			v.step(InputCmd.AIM, 0, 0, atan2(-d.x, -d.z))
+	aim.call(3.0)
+	check(clerk.scared > 0.0 and v.p.cash == 100, "they put their hands up and fill the bag")
+	v.wait(2.0)
+	aim.call(6.0)
+	check(v.p.cash == 100, "whoever lets go has to begin again")
+	aim.call(2.6)
+	check(v.p.cash >= 350 and v.p.cash <= 500, "eight seconds and it is theirs: %d" % v.p.cash)
+	check(v.p.level() == 2, "and the police know: %.0f" % v.p.heat)
+	var had := v.p.cash
+	v.p.heat = 0.0
+	aim.call(10.0)
+	check(v.p.cash == had, "there is nothing more")
+	v.game.tick += Holdups.AGAIN
+	# Nobody there: one helps oneself, and a friend of the crew has the same.
+	v.game.hurt(clerk, 500.0, null, v.p.body.pos)
+	var friend := _another(v, 12, v.p.body.pos + Vector3(0.5, 0, 0.5))
+	v.p.crew.append(friend)
+	friend.crew = v.p.crew
+	friend.cash = 0
+	v.wait(0.1)
+	v.tap(InputCmd.TAKE)
+	check(v.game.works.busy(v.p), "with nobody behind the counter one empties it oneself")
+	v.wait(5.4)
+	check(v.p.cash > had and friend.cash == v.p.cash - had, "each of the crew gets %d" % friend.cash)
+	# The officer at a counter is no clerk.
+	v.at_till(Rooms.POLICE)
+	clerk = v.game.crowd.clerks[_plan.room_at(v.p.body.pos)]
+	v.p.heat = 0.0
+	aim.call(1.0)
+	check(clerk.scared <= 0.0 and not v.game.holdups.under.has(v.p), "an officer does not put their hands up")
+	_over(v)
+
+
+func test_police_come_from_their_station() -> void:
+	var v := _visit(true)
+	var c := v.game.custody
+	var near := c.door(3) + Vector3(40, 0, 40)
+	check(c.response(near) < 4.0 and c.nearest(near) == 3, "next to a station they are there at once: %.0f s" % c.response(near))
+	var far := Vector3.ZERO
+	var most := 0.0
+	for p in _plan.spots:
+		var d := c.door(c.nearest(p)).distance_to(p)
+		if d > most:
+			most = d
+			far = p
+	check(c.response(far) > 12.0 and c.response(far) <= 20.0, "far from all of them it takes them a while: %.0f s for %.0f m" % [c.response(far), most])
+	v.put(far)
+	v.p.heat = 20.0
+	v.p.seen_tick = v.game.tick
+	var took := 0.0
+	while took < 60.0 and v.game.police.cars.is_empty():
+		v.wait(0.5)
+		took += 0.5
+		v.p.heat = 20.0
+	check(took >= c.response(far) - 1.0 and took < 45.0, "the first car is there after %.0f s" % took)
+	_over(v)
+
+
+func test_menus_go_over_the_wire() -> void:
+	var m := DeskMenu.new()
+	m.title = "Garage, Orchard Park"
+	m.note = "Room for 6, 2 taken."
+	m.row(Fleet.TAKE + 3, "Take out the Skiff")
+	m.row(Fleet.PAY_FOR + 1, "Repair the Wren", "$210", false)
+	var w := StreamPeerBuffer.new()
+	m.write(w)
+	w.seek(0)
+	var n := DeskMenu.read(w)
+	check(n.title == m.title and n.note == m.note and n.rows.size() == 2 and n.rows[1].code == Fleet.PAY_FOR + 1 and n.rows[1].right == "$210" and not n.rows[1].on and n.rows[0].on, "all of it arrives")
+	check(DeskMenu.read(Protocol.reader(PackedByteArray([DeskMenu.CLOSED]))) == null, "and so does that there is none")
 
 
 # ------------------------------------------------------------ cheats and rubbish

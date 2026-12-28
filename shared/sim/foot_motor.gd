@@ -242,7 +242,11 @@ static func _climb(st: ActorState, ladder: Vector4, dt: float) -> void:
 
 ## How far up the edge is that somebody pushing this way could climb, or 0.
 static func _edge_ahead(st: ActorState, dir: Vector3, plan: Island) -> float:
-	var p := st.pos + dir * (RADIUS + 0.35)
+	var near := _edge_at(st, st.pos + dir * (RADIUS + 0.12), plan) # what is thin is over again further on
+	return near if near > 0.0 else _edge_at(st, st.pos + dir * (RADIUS + 0.35), plan)
+
+
+static func _edge_at(st: ActorState, p: Vector3, plan: Island) -> float:
 	var top := maxf(plan.top_under(p.x, p.z, 0.1, st.pos.y + CLIMB), plan.ground(p.x, p.z, st.pos.y + CLIMB).x)
 	var up := top - st.pos.y
 	if up < STEP or up > CLIMB:

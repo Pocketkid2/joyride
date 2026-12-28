@@ -1891,6 +1891,9 @@ func room(r: int) -> void:
 	_in_town = Rooms.in_town(isl.ob_look[o])
 	if level < 2:
 		_apron(hx, hz, y)
+	if _style == Rooms.POLICE or _style == Rooms.GARAGE:
+		_hall(r, hx, hz, y, top)
+		return
 	if level > 0:
 		_shop(hx, hz, isl.room_low[r] - (4.0 if level == 2 else 0.0), top, 1)
 		return
@@ -2005,6 +2008,220 @@ func room(r: int) -> void:
 	_box(Vector3(plan.door, y + 0.01, -hz + 0.8), Vector3(0.75, 0.012, 0.5), _c("2c3436"))
 
 
+## A police station with its yard, or a garage. Part of either has a roof and can be gone into.
+func _hall(r: int, hx: float, hz: float, y: float, top: float) -> void:
+	var plan := isl.room_plan(r)
+	var police := _style == Rooms.POLICE
+	var low := isl.room_low[r] - (4.0 if level == 2 else 0.0)
+	var out := _c("c9c4b6") if police else _c("cfc9b8")
+	var band := _c("2f5fb0") if police else _of(SIGNS, _pal)
+	var under := plan.inside if police else Rect2(-hx, -hz, hx * 2.0, hz * 2.0)
+	var wide := under.size.x * 0.5
+	var whole := _t
+	_mat(CONCRETE)
+	_ring(-hx, -hz, hx, hz, low, y, y, _c("9a9890"))
+	if police:
+		_flat(hx, hz, y, _c("9a9890"))
+	# From here on x is measured from the middle of what has a roof.
+	var off := Vector3(under.get_center().x, 0, 0)
+	_t = whole.translated_local(off)
+	_parapet(wide, hz, top, 0.8, out.darkened(0.12), _c("9b9a94"))
+	if level > 0:
+		_mat(PLASTER)
+		_ring(-wide, -hz, wide, hz, y, top, y, out)
+		_mat(PLASTER, SHOP)
+		var a := plan.inside.position.x - off.x
+		_wall(Vector2(a + plan.inside.size.x, -hz - 0.02), Vector2(a, -hz - 0.02), y, y + Rooms.HIGH, y, out, 4.0)
+	_mat(PLASTER)
+	k.tag.y = 0.0
+	if level < 2:
+		_box(Vector3(0, top - 0.3, -hz - 0.05), Vector3(wide + 0.03, 0.42, 0.08), band)
+		FieldKit._words(self, "POLICE" if police else "GARAGE", Vector3(0.0 if police else plan.ring.x, top - 0.53, -hz - 0.14), 0.46, _c("ffffff"))
+	for p in plan.parts:
+		var at := p.at + Vector3(0, y, 0) - off
+		match p.what:
+			Rooms.YARD:
+				_mat(CONCRETE)
+				_box(at, p.half, _c("a9a79d"))
+				if level == 0:
+					_slab(at + Vector3(0, p.half.y, 0), Vector3(p.half.x + 0.03, 0.05, p.half.z + 0.03), _c("8b9090"))
+			Rooms.SOLID:
+				for s: float in [-1.0, 1.0]:
+					_garage_door(at.x + s * p.half.x * 0.49, -hz, y, p.half.x * 0.42, 2.75, _c("e8e4d8") if _chance & 2 else _c("8b9090"))
+	if level > 0:
+		for q in plan.panes:
+			if q.kind == Rooms.GATE: # nearer by it is a thing of its own, see RoomGlass
+				_mat(PLASTER)
+				k.tag.y = 0.0
+				_box(q.at + Vector3(0, y, 0) - off, Vector3(q.wide, q.high, 0.04), _c("7f8b8f"))
+		return
+	_inside_hall(plan, y, off, wide, hz, top, out, band)
+	if police: # lines for the cars they have taken away
+		_mat(PLASTER)
+		k.tag.y = 0.0
+		var x := (plan.bays[0].x + plan.bays[1].x) * 0.5 - off.x
+		for s: float in [-1.0, 0.0, 1.0]:
+			var m := x + s * absf(plan.bays[1].x - plan.bays[0].x)
+			_quad(Vector3(m - 0.05, y + 0.015, 5.4), Vector3(m + 0.05, y + 0.015, 5.4), Vector3(m + 0.05, y + 0.015, -1.6), Vector3(m - 0.05, y + 0.015, -1.6), _c("f4f1e8"))
+		_mat(GLOW) # a blue lamp on either side of the door
+		for s: float in [-1.0, 1.0]:
+			_box(Vector3(plan.door - off.x + s * (Rooms.DOOR + 0.3), y + 2.2, -hz - 0.14), Vector3(0.1, 0.2, 0.1), _c("2f78c4"))
+	_mat(PLASTER)
+	k.tag.y = 0.0
+	_box(Vector3(plan.door - off.x, y + 0.01, -hz + 0.8), Vector3(0.75, 0.012, 0.5), _c("2c3436"))
+	_t = whole
+
+
+func _inside_hall(plan: Rooms.Plan, y: float, off: Vector3, wide: float, hz: float, top: float, out: Color, band: Color) -> void:
+	var paint := _c("e8e4d8")
+	var up := y + Rooms.HIGH
+	_mat(PLASTER)
+	_ring(-wide, -hz, wide, hz, up, top, y, out)
+	var x0 := plan.inside.position.x - off.x
+	var x1 := x0 + plan.inside.size.x
+	_mat(CONCRETE, INDOORS)
+	_quad(Vector3(x0, y + 0.012, hz), Vector3(x1, y + 0.012, hz), Vector3(x1, y + 0.012, -hz), Vector3(x0, y + 0.012, -hz), _c("b0b4b4"), Vector2(x0, hz), Vector2(x1, hz), Vector2(x1, -hz), Vector2(x0, -hz))
+	_mat(PLASTER, INDOORS)
+	_quad(Vector3(x0, up, -hz), Vector3(x1, up, -hz), Vector3(x1, up, hz), Vector3(x0, up, hz), paint)
+	_mat(GLOW)
+	var n := maxi(int(plan.inside.size.x / 4.4), 1)
+	for m in n:
+		var x := x0 + (m + 0.5) * plan.inside.size.x / n
+		for z: float in [-hz * 0.6, hz * 0.1, hz * 0.7]:
+			_quad(Vector3(x - 0.6, up - 0.02, z - 0.15), Vector3(x + 0.6, up - 0.02, z - 0.15), Vector3(x + 0.6, up - 0.02, z + 0.15), Vector3(x - 0.6, up - 0.02, z + 0.15), _c("ffffff"))
+	for p in plan.parts:
+		var at := p.at + Vector3(0, y, 0) - off
+		match p.what:
+			Rooms.WALL, Rooms.LINTEL:
+				var frame := p.half.y <= 0.05 or minf(p.half.x, p.half.z) <= 0.04
+				_two_faced(at, p.half, wide, hz, PLASTER, _c("3d4244") if frame else out, paint, y)
+			Rooms.SOLID: # the wall of the office, and those outside
+				_mat(PLASTER)
+				_ring(at.x - p.half.x, -hz, at.x + p.half.x, hz, y, up, y, out)
+				_mat(PLASTER, INDOORS)
+				var x := x1 if at.x > 0.0 else x0
+				var s := -signf(at.x) * 0.01
+				_wall(Vector2(x + s, hz * s * 100.0), Vector2(x + s, hz * -s * 100.0), y, up, y, paint)
+			Rooms.COUNTER:
+				_mat(PLANKS, INDOORS)
+				_box(at, p.half, _c("8d7358"), false)
+				_mat(PLASTER, INDOORS)
+				_slab(at + Vector3(0, p.half.y, 0), Vector3(p.half.x + 0.04, 0.03, p.half.z + 0.04), _c("3d4244"))
+				_till(Vector3(plan.till.x - off.x, y + 1.08, plan.till.y), at, p.half)
+			Rooms.SHELF:
+				_mat(PLASTER, GOODS)
+				_box(at, p.half, _c("cfc9b8"))
+			Rooms.BOXES:
+				_boxes(at, p.half, y)
+			Rooms.BENCH:
+				_mat(PLASTER, INDOORS)
+				_box(at, p.half, band.darkened(0.3))
+			Rooms.BIN:
+				_mat(PLASTER, INDOORS)
+				_box(at, p.half, _c("4a5558"))
+			Rooms.DESK:
+				_mat(PLANKS, INDOORS)
+				_slab(at + Vector3(0, p.half.y - 0.03, 0), Vector3(p.half.x, 0.03, p.half.z), _c("a57d63"))
+				_mat(PLASTER, INDOORS)
+				for s: float in [-1.0, 1.0]:
+					_box(at + Vector3(s * (p.half.x - 0.2), -0.03, 0), Vector3(0.18, p.half.y - 0.03, p.half.z - 0.05), _c("5f6a6c"))
+				_slab(at + Vector3(0.1, p.half.y + 0.24, 0.12), Vector3(0.28, 0.18, 0.03), _c("2c3436"))
+				_box(at + Vector3(0.1, p.half.y + 0.03, 0.12), Vector3(0.04, 0.04, 0.04), _c("2c3436"))
+				_box(at + Vector3(0.1, p.half.y + 0.015, -0.14), Vector3(0.2, 0.015, 0.07), _c("4a5558"))
+				_mat(GLOW)
+				_box(at + Vector3(0.1, p.half.y + 0.24, 0.08), Vector3(0.25, 0.15, 0.012), _c("40666a"))
+				_mat(PLASTER, INDOORS) # and a chair
+				_slab(at + Vector3(0, 0.08, -0.75), Vector3(0.23, 0.04, 0.22), _c("2c3436"))
+				_slab(at + Vector3(0, 0.42, -0.98), Vector3(0.22, 0.25, 0.03), _c("2c3436"))
+				_post(Vector3(at.x, y, at.z - 0.75), 0.04, 0.42, _c("9da3a4"))
+			Rooms.BUNK:
+				_mat(PLASTER, INDOORS)
+				_box(at, p.half, _c("9da3a4"))
+				_slab(at + Vector3(0, p.half.y + 0.05, 0), Vector3(p.half.x - 0.04, 0.05, p.half.z - 0.04), _c("4a5558"))
+				_slab(at + Vector3(p.half.x - 0.35, p.half.y + 0.13, 0), Vector3(0.24, 0.05, p.half.z - 0.12), _c("e8e4d8"))
+			Rooms.BARS:
+				_mat(PLASTER, INDOORS)
+				_bars(at, p.half.x, p.half.y)
+			Rooms.POWER:
+				_mat(PLASTER)
+				k.tag.y = 0.0
+				_box(at, p.half, _c("7f8b8f"))
+				_slab(at + Vector3(0, p.half.y + 0.03, 0), Vector3(p.half.x + 0.05, 0.03, p.half.z + 0.05), _c("5f6a6c"))
+				_box(at + Vector3(0, 0, -p.half.z), Vector3(0.012, p.half.y - 0.06, 0.008), _c("2c3436"))
+				_box(at + Vector3(0.09, 0, -p.half.z - 0.02), Vector3(0.025, 0.1, 0.025), _c("2c3436"))
+				_post(Vector3(at.x - p.half.x + 0.12, at.y + p.half.y, at.z + p.half.z - 0.08), 0.045, top - at.y - p.half.y - 0.6, _c("8b9090"))
+				_mat(GLOW) # a flash on yellow
+				var on := at + Vector3(-0.25, 0.25, -p.half.z - 0.012)
+				_quad(on + Vector3(0.16, -0.12, 0), on + Vector3(-0.16, -0.12, 0), on + Vector3(0, 0.17, 0), on + Vector3(0, 0.17, 0), _c("e9b51c"))
+				_quad(on + Vector3(0.02, -0.08, -0.005), on + Vector3(-0.01, -0.08, -0.005), on + Vector3(-0.03, 0.06, -0.005), on + Vector3(0.02, 0.06, -0.005), _c("2c3436"))
+
+
+## Round bars from floor to ceiling, with a rail across them.
+func _bars(at: Vector3, half: float, high: float) -> void:
+	var iron := _c("5f6a6c")
+	var n := maxi(roundi(half * 2.0 / 0.13), 2)
+	for m in n + 1:
+		_post(Vector3(at.x - half + 0.02 + m * (half * 2.0 - 0.04) / n, at.y - high, at.z), 0.018, high * 2.0, iron)
+	for y: float in [-high + 0.05, 0.0, high - 0.05]:
+		_slab(at + Vector3(0, y, 0), Vector3(half, 0.03, 0.022), iron)
+
+
+## Boards on posts, full of cartons.
+func _boxes(at: Vector3, half: Vector3, y: float) -> void:
+	_mat(PLASTER, INDOORS)
+	var along := half.x > half.z
+	var long := maxf(half.x, half.z)
+	var deep := minf(half.x, half.z)
+	for m in 4:
+		_slab(Vector3(at.x, y + 0.12 + m * 0.6, at.z), half * Vector3(1, 0, 1) + Vector3(0, 0.02, 0), _c("7f8b8f"))
+		if m == 3:
+			continue
+		var s := -long + 0.05
+		while s < long - 0.3:
+			var h := hash([_id, m, roundi(s * 20.0)])
+			var w := 0.17 + (h & 7) * 0.02
+			if s + w * 2.0 > long:
+				break
+			if h % 5 > 0:
+				var high := 0.12 + (h >> 4 & 7) * 0.016
+				var mid := Vector3(at.x, y + 0.14 + m * 0.6 + high, at.z) + (Vector3(s + w, 0, 0) if along else Vector3(0, 0, s + w))
+				_box(mid, Vector3(w - 0.01, high, deep - 0.05) if along else Vector3(deep - 0.05, high, w - 0.01), [_c("a57d63"), _c("a68f70"), _c("9c8567"), _c("cfc9b8")][h >> 8 & 3])
+			s += w * 2.0
+	for s: float in [-1.0, 1.0]:
+		_box(Vector3(at.x + (s * (half.x - 0.02) if along else 0.0), y + 1.0, at.z + (0.0 if along else s * (half.z - 0.02))), Vector3(0.02, 1.0, deep) if along else Vector3(deep, 1.0, 0.02), _c("5f6a6c"))
+
+
+## A gate of the police yard, the door of a cell or of their store room, as something by itself.
+func gate(p: Rooms.Pane) -> void:
+	_t = Transform3D.IDENTITY
+	_id = 0.4
+	k.tag1 = Vector2.ZERO
+	match p.kind:
+		Rooms.CELL:
+			_mat(PLASTER, INDOORS)
+			_bars(p.at, p.wide - 0.02, p.high)
+			_slab(p.at + Vector3(p.wide * 0.8, 0, -0.03), Vector3(0.09, 0.12, 0.05), _c("2c3436"))
+		Rooms.LOCKED:
+			_mat(PLASTER, INDOORS)
+			_slab(p.at, Vector3(p.wide, p.high, 0.03), _c("4a5558"))
+			_slab(p.at + Vector3(p.wide * 0.78, -0.05, 0), Vector3(0.05, 0.02, 0.08), _c("9da3a4"))
+			_mat(GLOW)
+			_box(p.at + Vector3(0, 0.55, -0.035), Vector3(0.24, 0.05, 0.005), _c("e9b51c"))
+		_:
+			_mat(PLASTER)
+			k.tag.y = 0.0
+			var iron := _c("7f8b8f")
+			for y: float in [-p.high + 0.05, p.high - 0.05]:
+				_slab(p.at + Vector3(0, y, 0), Vector3(p.wide, 0.05, 0.04), iron)
+			var n := roundi(p.wide * 2.0 / 0.16)
+			for m in n + 1:
+				var x := -p.wide + 0.03 + m * (p.wide * 2.0 - 0.06) / n
+				_box(p.at + Vector3(x, 0, 0), Vector3(0.045 if m % 11 == 0 else 0.016, p.high - 0.08, 0.02), iron)
+			_mat(GLOW)
+			_box(p.at + Vector3(0, 0.1, -0.05), Vector3(0.45, 0.16, 0.012), _c("c43a2e"))
+			_box(p.at + Vector3(0, 0.1, -0.065), Vector3(0.33, 0.035, 0.004), _c("ffffff"))
+
+
 ## A rail on two posts, and clothes on hangers all along it.
 func _hangers(at: Vector3, half: Vector3, y: float) -> void:
 	_mat(PLASTER, INDOORS)
@@ -2112,7 +2329,7 @@ func _till(from: Vector3, at: Vector3, half: Vector3) -> void:
 func _apron(hx: float, hz: float, y: float) -> void:
 	var petrol := _style == Rooms.PETROL
 	var wide := 18.0 if petrol else (hx if _in_town else hx + 3.0)
-	var from := -26.6 if petrol else (-hz - 0.95 if _in_town else -14.6)
+	var from := -26.6 if petrol else (-hz - 0.95 if _in_town else -hz - 9.6)
 	var to := hz + 1.4
 	var nx := 12 if level == 0 else 4
 	var nz := 11 if level == 0 else 4
@@ -2133,7 +2350,7 @@ func _apron(hx: float, hz: float, y: float) -> void:
 			var c := j * (nx + 1) + i
 			_quad(Vector3(x0, high[c + nx + 1], z1), Vector3(x1, high[c + nx + 2], z1), Vector3(x1, high[c + 1], z0), Vector3(x0, high[c], z0), col,
 					Vector2(x0, z1), Vector2(x1, z1), Vector2(x1, z0), Vector2(x0, z0))
-	if level > 0 or _in_town:
+	if level > 0 or _in_town or _style == Rooms.GARAGE:
 		return
 	_mat(PLASTER)
 	k.tag.y = 0.0

@@ -39,6 +39,8 @@ const AT_WORK := {
 	Rooms.PETROL: [TEE, 12, TROUSERS, 3, CAP],
 	Rooms.CLOTHES: [SUIT, 1, TROUSERS, 3, NO_HAT],
 	Rooms.HAIR: [APRON, 10, TROUSERS, 2, NO_HAT],
+	Rooms.POLICE: [UNIFORM, 0, TROUSERS, 0, NO_HAT],
+	Rooms.GARAGE: [SHIRT, 1, TROUSERS, 5, CAP],
 }
 
 const SKINS: Array[Color] = [Color("f1c9a5"), Color("d9a47c"), Color("b5784f"), Color("8a5636"), Color("5b3823"), Color("e6b790")]

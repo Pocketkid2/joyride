@@ -1,7 +1,7 @@
 class_name Rooms
 extends RefCounted
 ## Buildings one can go into: gas stations, diners, burger bars, gun stores, clothing
-## stores and hair salons. What they sell is in Stores.
+## stores, hair salons, police stations and garages. What they sell is in Stores.
 ##
 ## The island keeps only where each stands and how large it is. What it is made of
 ## follows from that, here, for whoever asks: the island gets boxes to walk on and to
@@ -11,7 +11,8 @@ extends RefCounted
 ## are measured from its floor.
 
 ## What a part is.
-enum { FLOOR, WALL, LINTEL, ROOF, COUNTER, SHELF, COOLER, TABLE, BENCH, STOOL, KITCHEN, BIN, RACK, HANGERS, MIRROR, CHAIR, DUMMY }
+enum { FLOOR, WALL, LINTEL, ROOF, COUNTER, SHELF, COOLER, TABLE, BENCH, STOOL, KITCHEN, BIN, RACK, HANGERS, MIRROR, CHAIR, DUMMY,
+		DESK, BUNK, BARS, YARD, POWER, SOLID, BOXES }
 
 ## Styles, as in tools/world/build.gd.
 const DINER := 1
@@ -20,6 +21,10 @@ const PETROL := 4
 const GUNS := 9
 const CLOTHES := 10
 const HAIR := 11
+const POLICE := 12
+const GARAGE := 13
+
+const FENCE := 2.3 ## how high the wall round a police yard is: one can just climb over
 
 const W := 0.09 ## half as thick as a wall
 const HIGH := 3.0 ## to the ceiling
@@ -42,8 +47,13 @@ class Part:
 		half = Vector3(x1 - x0, y1 - y0, z1 - z0) * 0.5
 
 
-## A sheet of glass: its middle, half its width and height, and the way it faces.
+## What a pane is. Glass breaks at a touch, the others take a bullet, a blast or a car.
+enum { GLASS, GATE, CELL, LOCKED }
+
+## A sheet of glass, or a door that is no way in until it is broken: its middle, half its
+## width and height, and the way it faces.
 class Pane:
+	var kind := GLASS
 	var at := Vector3.ZERO
 	var wide := 0.0
 	var high := 0.0
@@ -58,6 +68,17 @@ class Plan:
 	var clerk_from := Vector2.ZERO ## whoever works there goes to and fro between these two places
 	var clerk_to := Vector2.ZERO
 	var clerk_way := Vector2(0, -1) ## and that is where the customers are
+	var inside := Rect2() ## as much of it as has a roof one can stand under; all of it if this is empty
+
+	# --- a police station's
+	var cells: Array[Vector2] = [] ## where somebody sits who was arrested
+	var bays: Array[Vector2] = [] ## where a car stands in the yard, its nose to the gate
+	var shelf := Vector2.ZERO ## where cargo is put down there, one beside the other along z
+	var power := Vector2.ZERO ## before the box with the switches, outside
+	var evidence := Vector2.ZERO
+
+	# --- a garage's
+	var ring := Vector2.ZERO ## outside, where cars are taken in and brought out
 
 
 static var _made := {}
@@ -80,6 +101,12 @@ static func plan(style: int, hx: float, hz: float, chance: int) -> Plan:
 static func of(style: int, hx: float, hz: float, chance: int) -> Plan:
 	var p := Plan.new()
 	var side := 1.0 if chance & 1 else -1.0
+	if style == POLICE:
+		_station(p, hx, hz, side)
+		return p
+	if style == GARAGE:
+		_garage(p, hx, hz, side)
+		return p
 	p.door = side * hx * (0.12 if style == PETROL else 0.3)
 	_add(p, FLOOR, -hx, hx, -2.2, 0.0, -hz, hz)
 	_add(p, ROOF, -hx, hx, HIGH, HIGH + 1.2, -hz, hz)
@@ -242,3 +269,106 @@ static func _diner(p: Plan, hx: float, hz: float, side: float, style: int) -> vo
 		x += 2.05
 
 
+
+
+# ------------------------------------------------------------ where the police are, and where cars are kept
+
+const YARD_AT := 4.5 ## from there on, to one side, the lot of a police station has no roof
+
+## A hall with a long counter, behind it cells and a locked room, and beside all that a yard
+## with a wall and a gate for what they have taken away. `s` is the side of the yard.
+static func _station(p: Plan, hx: float, hz: float, s: float) -> void:
+	var back := hz - W * 2.0
+	p.door = s * -3.0
+	p.inside = Rect2(minf(-hx * s, YARD_AT * s), -hz, hx + YARD_AT, hz * 2.0)
+	var box := func(what: int, x0: float, x1: float, y0: float, y1: float, z0: float, z1: float) -> void:
+		_add(p, what, s * x0, s * x1, y0, y1, z0, z1)
+	_add(p, FLOOR, -hx, hx, -2.2, 0.0, -hz, hz)
+	box.call(ROOF, -hx, YARD_AT, HIGH, HIGH + 1.2, -hz, hz)
+	# The front, from the outer corner to the door and from there to the yard.
+	var z := -hz + W
+	for part: Vector2 in [Vector2(-hx, -3.0 - DOOR), Vector2(-3.0 + DOOR, YARD_AT)]:
+		var a := minf(part.x * s, part.y * s)
+		var b := maxf(part.x * s, part.y * s)
+		_windows(p, Vector2(a, z), Vector2(b, z), Vector2(0, -1))
+	box.call(LINTEL, -3.0 - DOOR, -3.0 + DOOR, HEAD, HIGH, -hz, -hz + W * 2.0)
+	box.call(WALL, -hx, YARD_AT, 0.0, HIGH, back, hz)
+	box.call(WALL, -hx, -hx + W * 2.0, 0.0, HIGH, -hz + W * 2.0, back)
+	box.call(WALL, YARD_AT - W * 2.0, YARD_AT, 0.0, HIGH, -hz + W * 2.0, back)
+	# The counter. Past its far end one gets to the cells.
+	box.call(COUNTER, -10.4, YARD_AT - W * 2.0, 0.0, 1.08, -1.0, -0.4)
+	p.till = Vector2(s * -4.0, -1.75)
+	p.clerk_from = Vector2(s * -7.0, 0.22)
+	p.clerk_to = Vector2(s * 1.0, 0.22)
+	box.call(BENCH, 0.2, 3.6, 0.0, 0.48, -hz + 0.45, -hz + 0.95)
+	box.call(BIN, -5.0, -4.6, 0.0, 0.8, -hz + 0.45, -hz + 0.85)
+	# Two cells side by side, their doors to the passage.
+	for k in 2:
+		var x := -hx + W * 2.0 + k * 2.9
+		box.call(BARS, x, x + 0.9, 0.0, HIGH, 3.56, 3.64)
+		box.call(BARS, x + 1.9, x + 2.8, 0.0, HIGH, 3.56, 3.64)
+		box.call(LINTEL, x + 0.9, x + 1.9, 2.2, HIGH, 3.56, 3.64)
+		box.call(WALL, x + 2.8, x + 2.9, 0.0, HIGH, 3.56, back)
+		box.call(BUNK, x + 0.25, x + 2.55, 0.0, 0.46, back - 0.8, back)
+		p.panes.append(_gate(CELL, Vector2(s * (x + 1.4), 3.6), 0.5, 0.0, 2.2, Vector2(0, -1)))
+		p.cells.append(Vector2(s * (x + 1.4), 4.9))
+	# Two desks between that and the room nobody but them has a key to.
+	for x: float in [-6.6, -4.2]:
+		box.call(DESK, x - 0.75, x + 0.75, 0.0, 0.76, 4.5, 5.25)
+	box.call(SHELF, -7.6, -3.2, 0.0, 1.9, back - 0.4, back)
+	box.call(WALL, -2.6, -2.5, 0.0, HIGH, 2.6, back)
+	box.call(WALL, -2.6, -1.7, 0.0, HIGH, 2.6, 2.7)
+	box.call(LINTEL, -1.7, -0.6, 2.2, HIGH, 2.6, 2.7)
+	box.call(WALL, -0.6, YARD_AT - W * 2.0, 0.0, HIGH, 2.6, 2.7)
+	p.panes.append(_gate(LOCKED, Vector2(s * -1.15, 2.65), 0.55, 0.0, 2.2, Vector2(0, -1)))
+	box.call(BOXES, 0.2, YARD_AT - W * 2.0, 0.0, 2.1, back - 0.5, back)
+	box.call(BOXES, YARD_AT - W * 2.0 - 0.5, YARD_AT - W * 2.0, 0.0, 2.1, 2.9, 5.6)
+	p.evidence = Vector2(s * 1.6, 5.4)
+	# The yard, and beside its gate the box with the switches.
+	box.call(YARD, YARD_AT, 6.6, 0.0, FENCE, -hz, -hz + 0.2)
+	box.call(YARD, 13.4, hx, 0.0, FENCE, -hz, -hz + 0.2)
+	box.call(YARD, hx - 0.2, hx, 0.0, FENCE, -hz + 0.2, hz - 0.2)
+	box.call(YARD, YARD_AT, hx, 0.0, FENCE, hz - 0.2, hz)
+	p.panes.append(_gate(GATE, Vector2(s * 10.0, -hz + 0.1), 3.4, 0.06, FENCE - 0.1, Vector2(0, -1)))
+	box.call(POWER, 5.05, 6.05, 0.25, 1.75, -hz - 0.3, -hz)
+	p.power = Vector2(s * 5.55, -hz - 0.8)
+	p.bays = [Vector2(s * 8.5, 2.2), Vector2(s * 12.0, 2.2)]
+	p.shelf = Vector2(s * 5.5, 5.6)
+
+
+static func _gate(kind: int, at: Vector2, wide: float, y0: float, y1: float, out: Vector2) -> Pane:
+	var q := Pane.new()
+	q.kind = kind
+	q.at = Vector3(at.x, (y0 + y1) * 0.5, at.y)
+	q.wide = wide
+	q.high = (y1 - y0) * 0.5
+	q.out = out
+	return q
+
+
+## An office with somebody in it, and beside that two doors that roll up. What is behind
+## them nobody gets to see.
+static func _garage(p: Plan, hx: float, hz: float, s: float) -> void:
+	var back := hz - W * 2.0
+	var ends := -hx + 5.8
+	p.door = s * (ends - 1.35)
+	p.inside = Rect2(minf(-hx * s, ends * s), -hz, 5.8, hz * 2.0)
+	var box := func(what: int, x0: float, x1: float, y0: float, y1: float, z0: float, z1: float) -> void:
+		_add(p, what, s * x0, s * x1, y0, y1, z0, z1)
+	_add(p, FLOOR, -hx, hx, -2.2, 0.0, -hz, hz)
+	_add(p, ROOF, -hx, hx, HIGH, HIGH + 1.2, -hz, hz)
+	box.call(SOLID, ends, hx, 0.0, HIGH, -hz, hz)
+	var z := -hz + W
+	var a := minf(-hx * s, (ends - 1.35 - DOOR) * s)
+	_windows(p, Vector2(a, z), Vector2(a + 5.8 - 1.35 - DOOR, z), Vector2(0, -1))
+	box.call(LINTEL, ends - 1.35 - DOOR, ends - 1.35 + DOOR, HEAD, HIGH, -hz, -hz + W * 2.0)
+	box.call(WALL, ends - 1.35 + DOOR, ends, 0.0, HIGH, -hz, -hz + W * 2.0)
+	box.call(WALL, -hx, -hx + W * 2.0, 0.0, HIGH, -hz + W * 2.0, back)
+	box.call(WALL, -hx, ends, 0.0, HIGH, back, hz)
+	box.call(COUNTER, -hx + W * 2.0, ends - 1.3, 0.0, 1.05, 0.9, 1.5)
+	box.call(SHELF, -hx + 0.6, ends - 1.4, 0.0, 2.0, back - 0.4, back)
+	box.call(BENCH, -hx + 0.35, -hx + 0.85, 0.0, 0.48, -hz + 1.0, -hz + 3.2)
+	p.till = Vector2(s * (ends - 2.6), 0.2)
+	p.clerk_from = Vector2(s * (-hx + 1.0), 2.3)
+	p.clerk_to = Vector2(s * (ends - 1.9), 2.3)
+	p.ring = Vector2(s * (ends + hx) * 0.5, -hz - 5.0)

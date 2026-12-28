@@ -54,7 +54,12 @@ func _init() -> void:
 
 ## Neither a player nor the police.
 func bystander() -> bool:
-	return role == WALKER or role == CLERK
+	return role == WALKER or role == CLERK and not guards()
+
+
+## Whether it is the officer at the counter of a police station.
+func guards() -> bool:
+	return role == CLERK and Outfit.store_of(look) == Rooms.POLICE
 
 
 ## Several pellets in one tick add up.

@@ -28,6 +28,13 @@ var last_hit_by: ServerPlayer = null
 var touched := false ## a player has driven it
 var astray := 0 ## since when a plane or helicopter flies with nobody at the controls, see Crash.pedals
 var veers := 1.0 ## and to which side
+var kept: RefCounted = null ## what it is in somebody's garage, see Fleet.Kept
+var wanted := false ## it belongs to a mission, and cannot be put away anywhere
+var yard := -1 ## the police station in whose yard it stands, in which of the two places, until when, who drove it, and whether they have paid
+var bay := 0
+var yard_until := 0
+var lost_by: ServerPlayer = null
+var paid := false
 
 var _was_glass := 0
 var _was_folk := 0

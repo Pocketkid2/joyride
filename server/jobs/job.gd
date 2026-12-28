@@ -49,6 +49,11 @@ func quit(p: ServerPlayer) -> void:
 	leave(p)
 
 
+## They have left the island.
+func gone(p: ServerPlayer) -> void:
+	quit(p)
+
+
 ## Somebody is no longer at it. The last one ends it.
 func leave(p: ServerPlayer) -> void:
 	if who.has(p):

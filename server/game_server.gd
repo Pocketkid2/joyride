@@ -47,6 +47,11 @@ var police: Police
 var crash: Crash
 var harbors: Harbors
 var runs: Runs
+var works: Works
+var holdups: Holdups
+var fleet: Fleet
+var custody: Custody
+var menus: Menus
 var jobs: Jobs
 var ledger: Ledger
 var tick := 0
@@ -58,6 +63,7 @@ var _stirred: Array[Car] = [] ## and those that may in the next one
 var bodies: Array[Person] = [] ## officers who fell; walkers look after their own
 var runs_done := 0
 var panes := {} ## broken window of a building -> tick when it broke
+var _dents := {} ## gate or locked door -> how many bullets have hit it
 
 var _greeting := {} ## peer -> tick by which it has to say hello
 var _next_eid := 1
@@ -92,6 +98,11 @@ func _ready() -> void:
 	crash = Crash.new(self)
 	police = Police.new(self)
 	runs = Runs.new(self)
+	works = Works.new(self)
+	holdups = Holdups.new(self)
+	fleet = Fleet.new(self)
+	custody = Custody.new(self)
+	menus = Menus.new(self)
 	jobs = Jobs.new(self)
 	if keeps_ledger:
 		ledger = Ledger.new()
@@ -136,6 +147,8 @@ func _nobody_here() -> void:
 			remove(e)
 		runs.crates.clear()
 		jobs.clear()
+		holdups.clear()
+		custody.clear()
 		loose.clear()
 		_moving.clear()
 		_stirred.clear()
@@ -202,6 +215,9 @@ func step() -> void:
 			t1 = _spent("look", t1)
 		0:
 			police.step(NetConfig.SLOW_DT)
+			works.step()
+			holdups.step(NetConfig.SLOW_DT)
+			custody.step()
 			jobs.step(NetConfig.SLOW_DT)
 			_burn(NetConfig.SLOW_DT)
 			t1 = _spent("police", t1)
@@ -267,6 +283,8 @@ func remove(e: Ent) -> void:
 		for k in 4:
 			if car.riders[k] != null:
 				_leave_car(car.riders[k])
+		fleet.lost(car)
+		car.lost_by = null
 		traffic.forget(car)
 		loose.erase(car)
 		if car.officer != null:
@@ -284,6 +302,53 @@ func _let_loose(car: Car) -> void:
 func _stir(car: Car) -> void:
 	if not _stirred.has(car):
 		_stirred.append(car)
+
+
+## A car that stands there as if it had always done so.
+func put_car(model: int, paint: int, at: Vector3, yaw: float) -> Car:
+	var car := Car.new()
+	car.st.model = model
+	car.paint = paint
+	CarMotor.put(car.st, plan, at, yaw)
+	car.pos = car.st.pos
+	car.yaw = car.st.yaw
+	car.left_at = tick
+	loose.append(car)
+	add(car)
+	return car
+
+
+## Takes away what stands about there. False if somebody sits in it, or it is theirs.
+func make_room(at: Vector3, reach: float) -> bool:
+	var there: Array[Car] = []
+	for car: Car in loose + police.cars + traffic.cars:
+		if not car.gone and absf(car.pos.y - at.y) < 6.0 and CarMotor.off_from(car.st, at) < reach:
+			if car.driven() or car.riders != [null, null, null, null] or car.mode != Car.LOOSE or car.kept != null or car.wanted or car.yard >= 0:
+				return false
+			there.append(car)
+	for car in there:
+		remove(car)
+	return true
+
+
+## At the wheel of it at once. For whoever it happens to that is a cut, as in put_down.
+func seat(p: ServerPlayer, car: Car) -> void:
+	var b := p.body
+	_leave_car(b)
+	car.riders[0] = b
+	b.car = car
+	b.st.car = car.eid
+	b.st.seat = 0
+	b.st.busy = 0.0
+	b.st.down = 0.0
+	b.st.packed = false
+	b.st.open = 0.0
+	b.st.reload_left = 0.0
+	b.st.spawns = (b.st.spawns + 1) & 255
+	PlayerSim.ride(b.st, car.st)
+	b.pos = b.st.pos
+	p.near.clear()
+	_stir(car)
 
 
 func nearest_player(at: Vector3) -> float:
@@ -472,8 +537,9 @@ func _run_command(p: ServerPlayer, cmd: InputCmd) -> void:
 		_use(p)
 	elif car != null and st.seat != 0 and fresh & InputCmd.JUMP:
 		_move_over(p)
-	if fresh & InputCmd.TAKE and st.down <= 0.0 and not jobs.press(p):
-		runs.take(p)
+	if fresh & InputCmd.TAKE and st.down <= 0.0 and not works.busy(p):
+		if not jobs.press(p) and not menus.press(p) and not holdups.press(p):
+			runs.take(p)
 	if shot != null:
 		_shoot(p, shot, cmd)
 
@@ -598,6 +664,7 @@ func _use(p: ServerPlayer) -> void:
 		crash.haul_out(car, seat)
 		takes = GET_IN + DRAG
 	car.touched = true
+	custody.takes_car(p, car)
 	car.riders[seat] = b
 	_stir(car)
 	b.car = car
@@ -650,6 +717,8 @@ func _leave_car(b: Person) -> void:
 	if b.st.seat == 0:
 		car.horn = false
 		car.lights = Car.AUTO
+		if b.owner != null:
+			b.owner.drove = car
 	b.car = null
 	if AirDB.is_air(car.st.model):
 		b.st.pos = AirMotor.outside(car.st, plan, b.st.seat)
@@ -933,7 +1002,13 @@ func _clear_wrecks() -> void:
 				if far > NetConfig.SEE_ALOFT + NetConfig.HYSTERESIS:
 					remove(car)
 				continue
-		if car.parked and not car.touched and not car.st.dead:
+		if car.yard >= 0:
+			if tick > car.yard_until and far > 60.0:
+				remove(car)
+		elif car.kept != null and not car.st.dead: # one's own waits longer than what one has picked up somewhere
+			if far > NetConfig.SEE_CARS and not (CarDB.is_craft(car.st.model) and far < NetConfig.SEE_CRAFT):
+				remove(car)
+		elif car.parked and not car.touched and not car.st.dead:
 			if far > (Traffic.PARKED_NEAR if car.berth < 0 else NetConfig.SEE_CRAFT) + 45.0:
 				remove(car)
 		elif far > NetConfig.SEE_CARS and not (AirDB.is_air(car.st.model) and far < NetConfig.SEE_CRAFT) or (far > 60.0 and since > (60 if not AirDB.is_air(car.st.model) else 300) * RATE or car.st.dead and since > 40 * RATE) and not in_view(car.pos):
@@ -1136,10 +1211,25 @@ func _shatter(from: Vector3, dir: Vector3, far: float, weapon: int, by: ServerPl
 			which = plan.panes_near(from + Vector3(dir.x, -0.3, dir.z) * 0.9, 0.35).slice(0, 1)
 	else:
 		for q in plan.panes_on(from, dir, far):
-			which.append(q[0])
+			if plan.pane_kind(q[0]) == Rooms.GLASS or _dent(q[0]):
+				which.append(q[0])
+	which = PackedInt32Array(Array(which).filter(func(n: int) -> bool: return not blow or plan.pane_kind(n) == Rooms.GLASS))
 	if _break_panes(which) and by != null and blow:
 		crowd.scare(from, 14.0)
 		police.report(by, 3.0, from, 40.0, 1)
+
+
+const LOCKS: Array[int] = [1, 7, 4, 4] ## how many bullets a pane of each kind takes, see Rooms
+
+
+## Bullets on something that is not glass. True for the one that does it.
+func _dent(n: int) -> bool:
+	var had: int = _dents.get(n, 0) + 1
+	_dents[n] = had
+	if had < LOCKS[plan.pane_kind(n)]:
+		return false
+	_dents.erase(n)
+	return true
 
 
 ## A car that has run into a building takes the windows there with it.
@@ -1161,6 +1251,22 @@ func _break_panes(which: PackedInt32Array) -> bool:
 	return not fresh.is_empty()
 
 
+## A gate that is opened for somebody: the same as one that is broken, but for the noise.
+func open_pane(n: int) -> void:
+	if plan.pane_whole(n):
+		plan.break_pane(n, true)
+		panes[n] = tick
+		_tell_all(_panes_packet(2, PackedInt32Array([n])), true)
+
+
+func mend_pane(n: int) -> void:
+	_dents.erase(n)
+	if not plan.pane_whole(n):
+		plan.break_pane(n, false)
+		panes.erase(n)
+		_tell_all(_panes_packet(0, PackedInt32Array([n])), true)
+
+
 ## New ones, some minutes later and when nobody is there to see it.
 func _mend_panes(all := false) -> void:
 	var done := PackedInt32Array()
@@ -1171,6 +1277,7 @@ func _mend_panes(all := false) -> void:
 	for n in done:
 		plan.break_pane(n, false)
 		panes.erase(n)
+		_dents.erase(n)
 	if not done.is_empty():
 		_tell_all(_panes_packet(0, done), true)
 
@@ -1303,7 +1410,9 @@ func hurt(who: Person, amount: float, by: ServerPlayer, from: Vector3) -> void:
 		w.put_u8(clampi(int(amount), 1, 255))
 		w.put_u8(int(dead))
 		transport.send(by.peer, w.data_array, true)
-		if who.role == Person.OFFICER:
+		if who.guards():
+			who.target = by
+		if who.role == Person.OFFICER or who.guards():
 			police.report(by, 18.0 if dead else 6.0, who.pos, 100.0, 4)
 		elif who.bystander():
 			police.report(by, 12.0 if dead else 2.0, who.pos, 50.0, 3)
@@ -1345,18 +1454,17 @@ func _die(who: Person, by: ServerPlayer) -> void:
 	note(p, Protocol.NOTE_BAD, "%s The hospital takes %s." % [how, Money.text(fee)])
 
 
-## The police have somebody. It costs them their cargo and some of their money.
+## The police have somebody. It costs them some of their money, and the rest is up to Custody.
 func arrest(p: ServerPlayer) -> void:
 	if not p.body.st.alive or tick < p.protect_until:
 		return
 	var fine := mini(p.cash / 6, 500)
 	p.cash -= fine
-	p.cargo = null
-	send_job(p)
+	var had := p.level()
 	if p.job != null:
 		p.job.caught(p)
-	_leave_car(p.body)
-	_spawn(p, plan.stations)
+	if p.job == null:
+		custody.book(p, had)
 
 
 # ------------------------------------------------------------ now and then
@@ -1644,6 +1752,8 @@ func _on_gone(peer: int) -> void:
 		return
 	runs.drop(p)
 	jobs.gone(p)
+	works.stop(p)
+	p.drove = null
 	if ledger:
 		ledger.store(p)
 		ledger.save()
@@ -1676,6 +1786,9 @@ func _on_packet(peer: int, data: PackedByteArray) -> void:
 			if data.size() >= 4:
 				var what := r.get_u8()
 				jobs.asks(p, what, r.get_u16())
+		Protocol.C_PICK:
+			if data.size() >= 3:
+				menus.pick(p, r.get_u16())
 		Protocol.C_WEAR:
 			if data.size() >= 9:
 				_wear(p, r.get_u64())
@@ -1767,6 +1880,8 @@ func _hello(peer: int, r: StreamPeerBuffer) -> void:
 	transport.send(peer, _drops_packet(), true)
 	jobs.show(p, jobs.offers)
 	jobs.tell_crew(p)
+	if not custody.dark.is_empty():
+		transport.send(peer, custody.dark_packet(), true)
 	if not panes.is_empty():
 		transport.send(peer, _panes_packet(2, PackedInt32Array(panes.keys())), true)
 	for q: ServerPlayer in players.values():

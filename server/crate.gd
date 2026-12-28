@@ -7,11 +7,23 @@ var pay := 0
 var time := 120.0 ## seconds there are to get it there
 var tide := false
 var until := 0 ## when it is cleared away; 0 for never
+var yard := -1 ## the police station whose yard it lies in
+var lost_by: ServerPlayer = null ## and who had it when they were arrested
 
 
 func _init() -> void:
 	super()
 	kind = Protocol.CRATE
+
+
+## The same goods in another crate, for the one that was carried is gone.
+func again() -> Crate:
+	var c := Crate.new()
+	c.goal = goal
+	c.pay = pay
+	c.time = time
+	c.tide = tide
+	return c
 
 
 func describe() -> void:
