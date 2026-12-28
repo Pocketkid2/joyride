@@ -6,18 +6,23 @@ extends RefCounted
 ## mountains and the map all ask here, so that nothing changes colour on the way.
 
 ## By use of the land, see Island.
-const USE: Array[String] = ["9a8a66", "d9c79a", "ab9466", "6a8444", "6a8444", "a08a60", "a69064", "ab9672", "b39c62", "bda363", "86694a", "83837d", "7d7b74", "98958c", "a18a66", "aa9468", "9c875f", "6a8444"]
+const USE: Array[String] = ["9a8a66", "d9c79a", "ab9466", "6a8444", "6a8444", "a08a60", "a69064", "ab9672", "b39c62", "bda363", "86694a", "83837d", "7d7b74", "98958c", "a18a66", "aa9468", "9c875f", "6a8444",
+		"a59566", "a59566", "a59566", "a59566", "cdb591"]
 ## How much of the ground there is hidden by bushes. It is what BrushKit plants, and what
 ## is seen of them from further off than they are drawn.
-const COVER: Array[float] = [0.0, 0.0, 0.06, 0.0, 0.0, 0.2, 0.42, 0.18, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.2, 0.14, 0.0]
+const COVER: Array[float] = [0.0, 0.0, 0.06, 0.0, 0.0, 0.2, 0.42, 0.18, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.2, 0.14, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 const BUSH := "62693d"
 ## Bare earth and sandstone, where a slope is cut.
 const EARTH := "ad9570"
 ## How much of the use is pavement rather than anything that grows.
-const HARD: Array[float] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0]
+const HARD: Array[float] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0]
+## Runways, taxiways and aprons end in sharp edges, so for the land round them they are grass,
+## and this is what they are themselves.
+const TARMAC: Array[String] = ["5f6162", "6c6e6f", "9f9f9a"]
 
 static var _colours := PackedColorArray()
 static var _earth := Color.WHITE
+static var _tarmac := PackedColorArray()
 
 
 ## Has to be called once before threads ask.
@@ -27,11 +32,22 @@ static func prepare() -> void:
 		_earth = Color(MeshKit.hex(EARTH), 0.15)
 		for n in USE.size():
 			all.append(Color(MeshKit.hex(USE[n]), COVER[n]))
+		for hex in TARMAC:
+			_tarmac.append(MeshKit.hex(hex))
 		_colours = all
 
 
 static func of(use: int) -> Color:
 	return _colours[use]
+
+
+## The pavement of an airfield; `use` has to be one of RUNWAY, TAXIWAY and APRON.
+static func tarmac(use: int) -> Color:
+	return _tarmac[use - Island.RUNWAY]
+
+
+static func is_tarmac(use: int) -> bool:
+	return use >= Island.RUNWAY and use <= Island.APRON
 
 
 ## The land at a place, flowing from one use into the next. `up` is how level it is,

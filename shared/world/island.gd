@@ -11,10 +11,16 @@ extends RefCounted
 enum { ROAD, PAVING, LOT, GRASS, WATER, SAND, DIRT }
 ## What the land is used for, in squares of 16 m.
 ## DRY is golden grass, SAGE low grey bushes, SCRUB the thick dark ones higher up, FOREST
-## the oaks in the canyons and COMMON the open green between the houses of a suburb.
-enum { SEA, BEACH, DRY, LAWN, PARK, FOREST, SCRUB, ROCK, FIELD_A, FIELD_B, FIELD_C, CITY, YARD, PLAZA, BARE, SAGE, PINES, COMMON }
+## the oaks in the canyons and COMMON the open green between the houses of a suburb. TURF is
+## mown short round a runway, RUNWAY to APRON are the pavement there, and AIRSTRIP is bare earth.
+enum { SEA, BEACH, DRY, LAWN, PARK, FOREST, SCRUB, ROCK, FIELD_A, FIELD_B, FIELD_C, CITY, YARD, PLAZA, BARE, SAGE, PINES, COMMON, TURF, RUNWAY, TAXIWAY, APRON, AIRSTRIP }
 enum { HIGHWAY, RAMP, AVENUE, STREET, LANE, RURAL, TRACK, PIER }
-enum { OB_TOWER, OB_BLOCK, OB_HOUSE, OB_GARAGE, OB_SHOP, OB_SHED, OB_BOX, OB_BARN, OB_SILO, OB_TANK, OB_TRAILER, OB_CANOPY, OB_CHURCH, OB_RAIL, OB_WALL, OB_LEG, OB_SIGN, OB_CRANE, OB_ROOM, OB_PANE, OB_HEDGE, OB_PLAY, OB_STEPS, OB_BANK, OB_CUSHION, OB_QUAY, OB_DOCK }
+enum { OB_TOWER, OB_BLOCK, OB_HOUSE, OB_GARAGE, OB_SHOP, OB_SHED, OB_BOX, OB_BARN, OB_SILO, OB_TANK, OB_TRAILER, OB_CANOPY, OB_CHURCH, OB_RAIL, OB_WALL, OB_LEG, OB_SIGN, OB_CRANE, OB_ROOM, OB_PANE, OB_HEDGE, OB_PLAY, OB_STEPS, OB_BANK, OB_CUSHION, OB_QUAY, OB_DOCK, OB_FIELD }
+## Lines on the ground of an airfield, and its lights.
+enum { YELLOW, WHITE, RED, BLACK }
+enum { L_WHITE, L_BLUE, L_GREEN, L_RED, L_AMBER, L_BEACON, L_MARK, L_SLOPE }
+## Who stands where on an airfield, see CraftDB.PARKS.
+enum { S_SMALL, S_BUSH, S_FARM, S_PROP, S_JET, S_LINER, S_FLOATS, S_HELI, S_HELI_BIG }
 enum { T_BROAD, T_PALM, T_PINE, T_CYPRESS, T_OAK, T_BLOSSOM, T_BUSH, T_DEAD, T_GUM, T_BOULDER, TREES }
 
 const FILE := "res://world/island.bin"
@@ -114,6 +120,12 @@ var crane_yaws := PackedFloat32Array()
 var lighthouses := PackedVector3Array()
 var berths := PackedVector3Array() ## where boats lie: x, z, and which way the bow points
 var berth_long := PackedFloat32Array() ## and for how long a boat there is room
+var stands := PackedVector3Array() ## where planes and helicopters stand: x, z of the nose, or of the middle on a pad, and which way that points
+var stand_kind := PackedByteArray() ## and which of them
+var bays := PackedVector3Array() ## where cars park beside no street: x, z, which way they look
+var paint := PackedFloat32Array() ## lines on airfields, six numbers each: colour, from x, z, to x, z, how wide
+var lights := PackedFloat32Array() ## and lights there, three each: kind, x, z
+var runways: Array = [] ## [name of the airfield, x, z, half of it east to west, half of it north to south, whether it is paved]
 var names: Array = [] ## [name, x, z, how far it reaches, whether it is a town]
 
 # Worked out from the above. The pieces of the roads, for looking them up:
@@ -751,7 +763,7 @@ func look(x: float, z: float, y := 1e9, bare := false) -> Vector3:
 	return Vector3(out, KIND_OF[use[c]], KERB * most * kerbs)
 
 
-const KIND_OF: Array[int] = [SAND, SAND, GRASS, GRASS, GRASS, GRASS, GRASS, GRASS, GRASS, GRASS, GRASS, LOT, LOT, LOT, DIRT, GRASS, GRASS, GRASS]
+const KIND_OF: Array[int] = [SAND, SAND, GRASS, GRASS, GRASS, GRASS, GRASS, GRASS, GRASS, GRASS, GRASS, LOT, LOT, LOT, DIRT, GRASS, GRASS, GRASS, GRASS, LOT, LOT, LOT, DIRT]
 
 
 func ground_y(x: float, z: float, y := 1e9) -> float:
@@ -890,7 +902,7 @@ func _in_big_road(x: float, z: float, foot: float, tall: float, kind: int) -> bo
 
 
 ## Trees in every 14 places of a square, by use.
-const WILD: Array[float] = [0.0, 0.09, 0.15, 0.0, 0.5, 1.0, 0.5, 0.3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.2, 0.75, 0.3]
+const WILD: Array[float] = [0.0, 0.09, 0.15, 0.0, 0.5, 1.0, 0.5, 0.3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.2, 0.75, 0.3, 0.0, 0.0, 0.0, 0.0, 0.0]
 
 
 func _trees_here(c: int) -> PackedFloat32Array:
@@ -966,6 +978,28 @@ func push_out(x: float, z: float, r: float, y_lo: float, y_hi: float) -> Vector2
 					x = t[q] + dx * k
 					z = t[q + 1] + dz * k
 	return Vector2(x, z)
+
+
+var _crests := PackedFloat32Array() ## by square of 32 m, once somebody has asked
+
+## The highest top of anything there: over that one flies freely.
+func crest(x: float, z: float) -> float:
+	if absf(x) > HALF - 1.0 or absf(z) > HALF - 1.0:
+		return WATER_Y
+	if _crests.is_empty():
+		_crests.resize(CELLS * CELLS)
+		_crests.fill(NAN)
+	var c := _cell(x, z)
+	var top := _crests[c]
+	if is_nan(top):
+		top = WATER_Y
+		for o in cells[c]:
+			top = maxf(top, ob_y1[o])
+		var t := _trees_here(c)
+		for q in range(0, t.size(), 5):
+			top = maxf(top, t[q + 2] + t[q + 3])
+		_crests[c] = top
+	return top
 
 
 ## The highest top of anything solid under a circle, no higher than `below`.

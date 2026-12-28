@@ -1,6 +1,7 @@
 class_name CraftDB
 extends RefCounted
-## What only boats have, a column for each, beginning with the first of them. What
+## What only boats have, a column for each, beginning with the first of them; the functions
+## below answer for planes and helicopters too, whose columns are in AirDB. What
 ## they share with cars, such as their size and seats, is in CarDB. How they move is in
 ## BoatMotor, and how they look in client/craft_kit.gd.
 ##
@@ -63,6 +64,8 @@ const CLIMB := 1.65 ## metres from its side somebody can still get in
 
 
 static func paint(model: int, number: int) -> Color:
+	if model >= AirDB.FIRST:
+		return AirDB.paint(model, number)
 	var all := PAINTS[model - FIRST]
 	return Color(all[number % all.size()])
 
@@ -72,19 +75,26 @@ static func is_boat(model: int) -> bool:
 
 
 static func seat(model: int, k: int) -> Vector3:
-	return SEATS[model - FIRST][k]
+	return SEATS[model - FIRST][k] if model < AirDB.FIRST else AirDB.SEATS[model - AirDB.FIRST][k]
 
 
 static func pose(model: int, k: int) -> int:
-	return POSES[model - FIRST][k]
+	return POSES[model - FIRST][k] if model < AirDB.FIRST else SITS
 
 
 static func turned(model: int, k: int) -> float:
-	return TURNS[model - FIRST][k]
+	return TURNS[model - FIRST][k] if model < AirDB.FIRST else 0.0
+
+
+## How far up it is solid.
+static func tall(model: int) -> float:
+	return TALL[model - FIRST] if model < AirDB.FIRST else AirDB.ROOF[model - AirDB.FIRST]
 
 
 ## How wide it is so far ahead of its middle: from there on it narrows towards the bow.
 static func wide_at(model: int, ahead: float) -> float:
+	if model >= AirDB.FIRST:
+		return AirDB.wide_at(model, ahead)
 	var l := CarDB.HALF_LONG[model]
 	var t := clampf((ahead / l - 0.1) / 0.9, 0.0, 1.0)
 	return CarDB.HALF_WIDE[model] * (1.0 - t * t * 0.8)
@@ -96,6 +106,9 @@ static func moored(long: float, n: int) -> int:
 		return [CarDB.SPRAT, CarDB.MINNOW, CarDB.MINNOW, CarDB.SPRAT][n & 3]
 	if long < 9.0:
 		return [CarDB.HERRING, CarDB.MARLIN, CarDB.MARLIN, CarDB.HERRING, CarDB.MINNOW, CarDB.MARLIN, CarDB.HERRING, CarDB.SPRAT][n & 7]
+	if long < 10.0: # in a marina small ones lie between the large
+		return [CarDB.SPRAT, CarDB.HERRING, CarDB.MARLIN, CarDB.GROUPER, CarDB.BARRACUDA, CarDB.HALYARD, CarDB.MARLIN, CarDB.MINNOW,
+				CarDB.GROUPER, CarDB.BARRACUDA, CarDB.HALYARD, CarDB.HERRING, CarDB.SPRAT, CarDB.MARLIN, CarDB.HALYARD, CarDB.BARRACUDA][n & 15]
 	if long < 13.5:
 		return [CarDB.HALYARD, CarDB.GROUPER, CarDB.BARRACUDA, CarDB.HALYARD, CarDB.GROUPER, CarDB.HALYARD, CarDB.MARLIN, CarDB.BARRACUDA][n & 7]
 	if long < 22.0:

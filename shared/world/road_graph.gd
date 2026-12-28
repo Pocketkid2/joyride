@@ -750,4 +750,10 @@ func parking_in(c: Vector2i) -> Array:
 					continue
 				var way := front if h >> 8 & 1 == 0 else -front
 				out.append([Vector3(p.x, g.x, p.y), atan2(-way.x, -way.y), h])
+	# And on the parking lots of the airport.
+	for k in plan.bays.size():
+		var b := plan.bays[k]
+		var h := hash([k, 77])
+		if h % 100 < 34 and b.x >= lo.x and b.y >= lo.y and b.x < lo.x + SQUARE and b.y < lo.y + SQUARE:
+			out.append([Vector3(b.x, plan.ground(b.x, b.y).x, b.y), b.z, h])
 	return out

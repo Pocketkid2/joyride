@@ -8,9 +8,9 @@ var vel := Vector3.ZERO ## of its middle of weight
 var rot := Quaternion.IDENTITY
 var turn := Vector3.ZERO ## how fast that turns, about which way
 var steer := 0.0 ## where the front wheels point: -1 all the way left .. 1 right
-var power := 0.0 ## what a boat's engines give, of all they can: -1 astern .. 1 ahead
+var power := 0.0 ## what a boat's engines or those of a plane give, of all they can: -1 astern .. 1 ahead. Of a helicopter, how fast its rotor turns
 var grounded := true
-var slides := false ## some tyre has let go
+var slides := false ## some tyre has let go, or a plane is about to stall
 var brakes := false
 var dead := false ## burnt out or drowned: it rolls, but nothing drives it
 

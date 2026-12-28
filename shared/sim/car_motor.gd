@@ -60,6 +60,12 @@ static func _measure() -> void:
 		var l := CarDB.HALF_LONG[m] * 2.0
 		var w := CarDB.HALF_WIDE[m] * 2.0
 		var h := CarDB.HIGH[m]
+		if CarDB.KIND[m] >= CarDB.PLANE: # most of its weight is near its middle
+			var span := AirDB.reach(m) * (2.0 if AirDB.wings(m) else 0.9)
+			ease.append(Vector3(1.0 / (l * l * 0.024), 1.0 / ((l * l + span * span) * 0.0125), 1.0 / (span * span * 0.0096)))
+			edges.append(PackedVector3Array())
+			all.append(AirMotor.rings(m))
+			continue
 		ease.append(Vector3(1.0 / ((l * l + h * h) * 0.072), 1.0 / ((l * l + w * w) * 0.075), 1.0 / ((w * w + h * h) * 0.085)))
 		var from := Vector3(0, CarDB.CENTRE[m], -CarDB.AHEAD[m])
 		var box := m == CarDB.BARROW or m == CarDB.AMBULANCE or m == CarDB.DRAY
@@ -117,7 +123,10 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 		_measure()
 	var m := c.model
 	if CarDB.is_craft(m):
-		BoatMotor.step(c, cmd, plan, dt)
+		if CarDB.KIND[m] == CarDB.BOAT:
+			BoatMotor.step(c, cmd, plan, dt)
+		else:
+			AirMotor.step(c, cmd, plan, dt)
 		return
 	var b := Basis(c.rot)
 	var up := b.y
@@ -563,7 +572,7 @@ const TOPPLE := 5.0 ## and from here on they do not land on them again
 static func keep_out(st: ActorState, c: CarState) -> void:
 	var d := st.pos - c.pos
 	if CarDB.is_craft(c.model):
-		var far := CarDB.HALF_LONG[c.model] + 1.0
+		var far := CarDB.reach(c.model) + 1.0
 		if d.y < CarDB.HIGH[c.model] * 0.8 and d.y > -1.8 and d.x * d.x + d.z * d.z < far * far:
 			_out_of_hull(st, c)
 		return
@@ -632,12 +641,12 @@ static func fall_over(st: ActorState) -> void:
 
 ## Close enough to be in each other's way.
 static func near(c: CarState, at: Vector3) -> bool:
-	var far := maxf(CarDB.HALF_LONG[c.model] + 1.5, 6.0)
+	var far := maxf(CarDB.reach(c.model) + 1.5, 6.0)
 	return c.pos.distance_squared_to(at) < far * far
 
 
 static func may_touch(a: CarState, b: CarState) -> bool:
-	var far := maxf(CarDB.HALF_LONG[a.model] + CarDB.HALF_LONG[b.model], 6.5) + 0.5
+	var far := maxf(CarDB.reach(a.model) + CarDB.reach(b.model), 6.5) + 0.5
 	return a.pos.distance_squared_to(b.pos) < far * far
 
 
@@ -652,6 +661,8 @@ const GET_IN := 2.6
 
 static func off_from(c: CarState, at: Vector3) -> float:
 	var fwd := c.forward()
+	if CarDB.KIND[c.model] >= CarDB.PLANE:
+		return AirDB.off_from(c, at)
 	if CarDB.is_craft(c.model): # from its side, and one can climb down into it, or out of the water
 		at -= c.pos
 		var a := at.dot(fwd)
@@ -668,8 +679,8 @@ static func off_from(c: CarState, at: Vector3) -> float:
 static func collide(a: CarState, b: CarState, fixed := false) -> float:
 	if _ease.is_empty():
 		_measure()
-	var la := CarDB.HALF_LONG[a.model]
-	var lb := CarDB.HALF_LONG[b.model]
+	var la := CarDB.reach(a.model)
+	var lb := CarDB.reach(b.model)
 	var gap := b.pos - a.pos
 	if absf(gap.y) > 2.6 or gap.x * gap.x + gap.z * gap.z > (la + lb) * (la + lb):
 		return 0.0

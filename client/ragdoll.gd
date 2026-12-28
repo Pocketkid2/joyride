@@ -344,7 +344,7 @@ func _meet_car(c: Remote) -> void:
 		var q := b.transposed() * (_p[k] - at)
 		if craft: # nobody ends up lying on a deck: over the side
 			var out := CraftDB.wide_at(m, -q.z) + r - absf(q.x)
-			if out > 0.0 and absf(q.z) < long and q.y < CraftDB.TALL[m - CraftDB.FIRST] and q.y > -1.0:
+			if out > 0.0 and absf(q.z) < long and q.y < CraftDB.tall(m) and q.y > -1.0:
 				_shift(k, b.x * minf(out, 0.2) * signf(q.x), c.vel)
 			continue
 		if absf(q.x) > wide + r or absf(q.z) > long + r or q.y < 0.05:

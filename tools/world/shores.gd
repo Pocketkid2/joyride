@@ -112,6 +112,8 @@ func _stand() -> void:
 	var deep := Quays.WIDE * 0.5
 	var many := 0
 	for k in line.size() - 1:
+		if k == quays.city:
+			continue
 		var a := line[k]
 		var b := line[k + 1]
 		var t := (b - a).normalized()
@@ -120,7 +122,7 @@ func _stand() -> void:
 		var more := PackedFloat32Array([0.0, 0.0])
 		for end: int in [0, 1]:
 			var o := k - 1 if end == 0 else k + 1
-			if o >= 0 and o < line.size() - 1:
+			if o >= 0 and o < line.size() - 1 and o != quays.city:
 				var turn := (line[o + 1] - line[o]).normalized().angle_to(t) * (1.0 if end == 0 else -1.0)
 				if turn > 0.0:
 					more[end] = minf(Quays.WIDE * tan(turn * 0.5), Quays.WIDE)
@@ -192,7 +194,7 @@ func build_docks() -> void:
 		along += int(_at_the_wall(end[0]))
 	# And where no street ends for a while.
 	var gone := 0.0
-	for k in quays.line.size() - 1:
+	for k in quays.city:
 		var d := quays.line[k].distance_to(quays.line[k + 1])
 		gone += d
 		if gone > 130.0 and quays.wet[k] == 1 and _landing(k, d * 0.5, 170.0):
@@ -230,7 +232,7 @@ func _at_the_wall(p: Vector2) -> bool:
 	var best := 1e9
 	var where := -1
 	var far := 0.0
-	for k in quays.line.size() - 1:
+	for k in quays.city:
 		var d := quays.line[k + 1] - quays.line[k]
 		var t := clampf((p - quays.line[k]).dot(d) / d.length_squared(), 0.0, 1.0)
 		var off := p.distance_to(quays.line[k] + d * t)
@@ -290,10 +292,10 @@ func _along(k: int, far: float) -> Vector2:
 		if k < 0:
 			return Vector2.INF
 		far += line[k].distance_to(line[k + 1])
-	while k < line.size() - 1 and far > line[k].distance_to(line[k + 1]):
+	while k < quays.city and far > line[k].distance_to(line[k + 1]):
 		far -= line[k].distance_to(line[k + 1])
 		k += 1
-	if k >= line.size() - 1:
+	if k >= quays.city:
 		return Vector2.INF
 	return line[k] + (line[k + 1] - line[k]).normalized() * far
 
@@ -398,5 +400,12 @@ func _pier(from: Vector2, way: Vector2, y: float, marina: bool) -> bool:
 				_berth(root + t * (at - 0.6 - wide * 0.5) + n * side * (1.9 + fl * 0.55), n * side, fl + 1.5)
 				at += wide
 			turn += 1
-	_berth(root + t * (MAIN + 2.6), n, 22.0)
+	# At its head there is room for a yacht or, at every other one, a plane on floats comes
+	# alongside. Its nose lies as far beyond its middle as in Airfields.
+	if isl.stand_kind.count(I.S_FLOATS) <= isl.berth_long.count(22.0):
+		var nose := root + t * (MAIN + 3.4) + n * 4.6
+		isl.stands.append(Vector3(nose.x, nose.y, atan2(-n.x, -n.y)))
+		isl.stand_kind.append(I.S_FLOATS)
+	else:
+		_berth(root + t * (MAIN + 2.6), n, 22.0)
 	return true

@@ -192,6 +192,8 @@ func add(o: int) -> void:
 			_quay(hx, hz, y1, look)
 		Island.OB_DOCK:
 			_dock(hx, hz, y0, y1, look)
+		Island.OB_FIELD:
+			FieldKit.add(self, hx, hz, y0, y1, floors, look)
 
 
 ## A box that nothing can be seen through.

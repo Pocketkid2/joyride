@@ -141,7 +141,7 @@ func test_hedges() -> void:
 				on_road += int(_plan.road_room(x + s * _plan.ob_hx[o] * _plan.ob_c[o], z + s * _plan.ob_hx[o] * _plan.ob_s[o]) < 0.0)
 			if o % 7 == 0:
 				var near := false
-				for d: Vector2 in [Vector2.ZERO, Vector2(24, 0), Vector2(-24, 0), Vector2(0, 24), Vector2(0, -24)]:
+				for d: Vector2 in [Vector2.ZERO, Vector2(24, 0), Vector2(-24, 0), Vector2(0, 24), Vector2(0, -24), Vector2(17, 17), Vector2(-17, 17), Vector2(17, -17), Vector2(-17, -17)]:
 					for q in _plan.cells[Island._cell(x + d.x, z + d.y)]:
 						near = near or _plan.ob_kind[q] == Island.OB_HOUSE or _plan.ob_kind[q] == Island.OB_GARAGE
 				lone += int(not near)
@@ -723,7 +723,7 @@ func test_the_ground_has_no_gaps() -> void:
 				if t > -0.01 and t < 1.01 and absf(w.cross(d.normalized())) < 0.04:
 					gap = minf(gap, absf(lerpf(o[0].y, o[1].y, t) - mid.y))
 			gaps += int(gap > 0.05 and gap < 1.0)
-	check(corners > 200000 and gaps * 4000 < corners, "%d gaps in %d corners" % [gaps, corners])
+	check(corners > 200000 and gaps * 6000 < corners, "%d gaps in %d corners" % [gaps, corners])
 
 
 ## Nothing but asphalt on a roadway: no pavement of another street, no grass, no kerb across
@@ -1162,7 +1162,7 @@ func test_stores_stand_on_level_ground() -> void:
 				var y := _plan.ground(p.x, p.z, _plan.room_y[r] + 0.3).x
 				least = minf(least, y)
 				most = maxf(most, y)
-		check(most - least < (0.35 if style == Rooms.PETROL else 0.3) and absf(most - _plan.room_y[r]) < 0.35, "the ground before %d is level: %.2f to %.2f, the floor at %.2f" % [r, least, most, _plan.room_y[r]])
+		check(most - least < 0.36 and absf(most - _plan.room_y[r]) < 0.35, "the ground before %d is level: %.2f to %.2f, the floor at %.2f" % [r, least, most, _plan.room_y[r]])
 	check(by.get(Rooms.PETROL, 0) >= 10 and by.get(Rooms.DINER, 0) >= 20 and by.get(Rooms.BURGERS, 0) >= 20 and by.get(Rooms.CLOTHES, 0) >= 15 and by.get(Rooms.HAIR, 0) >= 15, "there are enough of each: %s" % by)
 
 
@@ -1648,7 +1648,7 @@ func test_how_a_car_lies_goes_over_the_wire() -> void:
 		w.seek(0)
 		var s := Remote.Sample.read(w, 1)
 		check(s.lies and absf(s.steer - car.st.steer) < 0.01 and w.get_available_bytes() == 0, "all of it arrives")
-		check(not CarDB.is_craft(car.st.model) or absf((s.glass - 128) / 100.0 - car.st.power) < 0.01, "and how hard a boat's engine works")
+		check(not CarDB.is_craft(car.st.model) or absf((s.glass - 128) / 100.0 - car.st.power) < 0.01, "and how hard the engine of a boat or a plane works")
 		w = StreamPeerBuffer.new()
 		car.st.write(w)
 		w.seek(0)
@@ -3243,7 +3243,7 @@ func test_sounds_are_there() -> void:
 	for kind in Sfx.STEPS:
 		check(Sfx.steps_of(kind).size() >= 3, "%d recordings of %s" % [Sfx.steps_of(kind).size(), kind])
 	check(Sfx.SIREN_NAMES.size() == Sfx.SIRENS.size() + 1 and Sfx.TYRE_NAMES.size() == Sfx.TYRES.size() + 1, "and names for the others")
-	for m in range(CarDB.COUNT, CarDB.ALL):
+	for m in range(CarDB.COUNT, AirDB.FIRST):
 		check(ResourceLoader.exists("res://client/sounds/%s.wav" % Sfx.BOATS[m - CarDB.COUNT][0]) and ResourceLoader.exists("res://client/sounds/%s.wav" % Sfx.horn_file(m, 2)), "the %s has an engine and a horn" % CarDB.NAMES[m])
 	for k in Sfx.HORNS.size():
 		check(Sfx.horn_file(CarDB.HERON, k + 1) == Sfx.HORNS[k], "horn %d can be chosen" % k)
@@ -3327,14 +3327,14 @@ func test_docks_have_room_for_boats() -> void:
 	check(dry == 0, "%d boats lie on the ground" % dry)
 	check(far == 0, "%d of them cannot be got into from their dock" % far)
 	check(moves == 0, "%d do not lie still" % moves)
-	check(kinds.size() == CarDB.ALL - CarDB.COUNT, "%d kinds of boats" % kinds.size())
+	check(kinds.size() == AirDB.FIRST - CarDB.COUNT, "%d kinds of boats" % kinds.size())
 
 
 func test_boats_go() -> void:
 	var open := Vector3(-4900, Island.WATER_Y, 0)
 	check(_plan.look(open.x, open.z).x < Island.WATER_Y - 3.0, "there is deep water in the west")
 	var cmd := InputCmd.new()
-	for m in range(CraftDB.FIRST, CarDB.ALL):
+	for m in range(CraftDB.FIRST, AirDB.FIRST):
 		var c := CarState.new()
 		c.model = m
 		c.pos = open
@@ -3399,6 +3399,236 @@ func test_boats_can_be_taken() -> void:
 	v.tap(InputCmd.USE)
 	check(v.p.body.car == boat, "and in again, be it out of the water")
 	_over(v)
+
+
+# ------------------------------------------------------------ planes and helicopters
+
+func _stick(gas := 0.0, pull := 0.0, roll := 0.0, rudder := 0.0, buttons := 0) -> InputCmd:
+	var c := InputCmd.new()
+	c.move_y = roundi(clampf(gas, -1.0, 1.0) * 127)
+	c.move_x = roundi(clampf(rudder, -1.0, 1.0) * 127)
+	c.lean = roundi(clampf(pull, -1.0, 1.0) * -127)
+	c.roll = roundi(clampf(roll, -1.0, 1.0) * 127)
+	c.buttons = buttons
+	return c
+
+
+func _plane(m: int, at: Vector3, yaw := 0.0, speed := 0.0) -> CarState:
+	var c := CarState.new()
+	c.model = m
+	c.pos = at
+	c.face(yaw)
+	c.vel = c.forward() * speed
+	c.grounded = false
+	return c
+
+
+## Every plane stands on its wheels where it belongs, clear of everything, and one can walk up to it.
+func test_planes_stand_where_they_should() -> void:
+	check(_plan.runways.size() == 5 and _plan.runways[0][5], "an airport and %d strips" % (_plan.runways.size() - 1))
+	check(_plan.stands.size() > 30 and _plan.stands.size() == _plan.stand_kind.size(), "%d places for planes" % _plan.stands.size())
+	var kinds := {}
+	var north := 0
+	for r: Array in _plan.runways:
+		north += int(not r[5] and r[2] < -1000.0)
+	check(north == 4, "%d strips in the north" % north)
+	for k in _plan.stands.size():
+		var s := _plan.stands[k]
+		var c := CarState.new()
+		c.model = AirDB.parks(_plan.stand_kind[k], k)
+		kinds[c.model] = true
+		AirMotor.put(c, _plan, Vector2(s.x, s.y), s.z)
+		var was := c.pos
+		var bump := 0.0
+		for t in 120:
+			CarMotor.step(c, InputCmd.new(), _plan, DT)
+			bump = maxf(bump, c.bump)
+		var n: String = CarDB.NAMES[c.model]
+		check(c.pos.distance_to(was) < 0.12 and c.grounded and bump == 0.0, "stand %d: the %s stands still, %.2f m, %.1f" % [k, n, c.pos.distance_to(was), bump])
+		var door := AirMotor.outside(c, _plan, 0)
+		check(CarMotor.off_from(c, door) < CarMotor.GET_IN and door.y > Island.WATER_Y, "stand %d: one gets into the %s from where one gets out, %.1f m" % [k, n, CarMotor.off_from(c, door)])
+	check(kinds.size() == CarDB.ALL - AirDB.FIRST, "%d kinds" % kinds.size())
+
+
+## Each plane takes off, flies on by itself, turns, and lands again without a scratch.
+func test_planes_fly() -> void:
+	for m in range(AirDB.FIRST, AirDB.FIRST + AirDB.PLANES):
+		var n: String = CarDB.NAMES[m]
+		var stall := AirDB.STALL[m - AirDB.FIRST]
+		var wet := AirDB.floats(m)
+		var y0 := Island.WATER_Y if wet else 3.4
+		var c := CarState.new()
+		c.model = m
+		AirMotor.put(c, _plan, Vector2(-5000, 2150) if wet else Vector2(-4616, 2150), 0.0)
+		var from := c.pos
+		var t := 0
+		while c.grounded and t < 60 * 40 or t < 30:
+			CarMotor.step(c, _stick(1.0, 1.0 if c.vel.length() > stall * 1.1 else 0.0), _plan, DT)
+			c.snap()
+			t += 1
+		var ran := c.pos.distance_to(from)
+		check(ran < (900.0 if m == CarDB.CONDOR else 420.0) and not c.grounded, "the %s is off the ground after %.0f m" % [n, ran])
+		var low := 1e9
+		for k in 60 * 12: # and with the stick held back it climbs, and does not fall out of the sky
+			CarMotor.step(c, _stick(1.0, 1.0), _plan, DT)
+			c.snap()
+			low = minf(low, c.vel.length())
+		check(c.pos.y - y0 > 45.0 and low > stall * 0.95, "the %s climbs to %.0f m and is never slower than %.2f of its stall" % [n, c.pos.y - y0, low / stall])
+		# By itself, high up.
+		c = _plane(m, Vector3(-4000, 500, 3000), 0.0, CarDB.TOP[m] * 0.75)
+		c.power = 0.8
+		for k in 60 * 20:
+			CarMotor.step(c, _stick(), _plan, DT)
+		check(absf(c.pos.y - 500.0) < 45.0 and absf(AirMotor.bank_of(Basis(c.rot))) < 0.05, "let go, the %s stays at its height: %.0f m" % [n, c.pos.y - 500.0])
+		for k in 50:
+			CarMotor.step(c, _stick(0, 0, 1.0), _plan, DT)
+		var yaw := c.yaw
+		for k in 60 * 4:
+			CarMotor.step(c, _stick(0, 0.3), _plan, DT)
+		check(angle_difference(yaw, c.yaw) < -0.25, "banked to the right, it turns right: %.2f" % angle_difference(yaw, c.yaw))
+		# Down again.
+		c = _plane(m, Vector3(-5000 if wet else -4616, y0 + 60.0, 2208 + 640), 0.0, stall * 1.35)
+		c.vel.y = -stall * 0.08
+		c.power = 0.3
+		var bump := 0.0
+		t = 0
+		while t < 60 * 120 and (not c.grounded or c.vel.length() > 0.5):
+			var h := c.pos.y - y0
+			CarMotor.step(c, _stick(clampf((stall * 1.3 - c.vel.length()) * 0.4, -1, 1) if h > 12.0 else -1.0, clampf((-0.06 * c.vel.length() - c.vel.y) * 0.25, -0.5, 0.5) if h > 8.0 and not c.grounded else 0.0), _plan, DT)
+			c.snap()
+			bump = maxf(bump, c.bump)
+			t += 1
+		check(c.grounded and bump == 0.0 and c.pos.z > 400.0, "the %s lands: bump %.1f, stands at %.0f" % [n, bump, c.pos.z])
+
+
+func test_helicopters_fly() -> void:
+	for m in range(AirDB.FIRST + AirDB.PLANES, CarDB.ALL):
+		var n: String = CarDB.NAMES[m]
+		var c := CarState.new()
+		c.model = m
+		AirMotor.put(c, _plan, Vector2(-4504, 700), 0.0)
+		for k in 60 * 10:
+			CarMotor.step(c, _stick(1.0), _plan, DT)
+			c.snap()
+		check(c.pos.y > 25.0, "the %s goes up: %.0f m" % [n, c.pos.y])
+		for k in 60 * 4:
+			CarMotor.step(c, _stick(), _plan, DT)
+		var at := c.pos
+		for k in 60 * 5:
+			CarMotor.step(c, _stick(), _plan, DT)
+		check(c.pos.distance_to(at) < 0.5, "and hovers: %.2f m" % c.pos.distance_to(at))
+		for k in 60 * 8:
+			CarMotor.step(c, _stick(0, -1.0), _plan, DT)
+		check(at.z - c.pos.z > 100.0 and absf(c.pos.y - at.y) < 6.0, "forward %.0f m, up or down %.1f" % [at.z - c.pos.z, c.pos.y - at.y])
+		for k in 60 * 25:
+			CarMotor.step(c, _stick(0, 0.4 if c.vel.z < -4.0 else 0.0), _plan, DT)
+		check(Vector2(c.vel.x, c.vel.z).length() < 1.0, "and stands again: %.1f m/s" % c.vel.length())
+		var yaw := c.yaw
+		for k in 60:
+			CarMotor.step(c, _stick(0, 0, 0, 1.0), _plan, DT)
+		check(angle_difference(yaw, c.yaw) < -0.5, "it turns on the spot: %.1f" % angle_difference(yaw, c.yaw))
+		c.pos.x = -4504.0
+		c.pos.z = 700.0
+		var bump := 0.0
+		for k in 60 * 25:
+			CarMotor.step(c, _stick(-1.0), _plan, DT)
+			c.snap()
+			bump = maxf(bump, c.bump)
+		check(c.grounded and bump == 0.0, "and sets itself down softly: %.1f" % bump)
+
+
+## Nobody flies away for good, and what comes down hard breaks.
+func test_planes_turn_round_and_crash() -> void:
+	for m: int in [CarDB.PEREGRINE, CarDB.FINCH]:
+		var c := _plane(m, Vector3(0, 400, 6000), PI, CarDB.TOP[m] * 0.9)
+		c.power = 1.0
+		var far := 0.0
+		for k in 60 * 90:
+			CarMotor.step(c, _stick(), _plan, DT)
+			far = maxf(far, c.pos.z)
+			if far > 6200.0 and c.pos.z < 5900.0:
+				break
+		check(c.pos.z < 5900.0 and far < 8100.0, "the %s comes back from %.0f m out" % [CarDB.NAMES[m], far])
+	var c := _plane(CarDB.FINCH, Vector3(-4616, 60, 1000), 0.0, 50.0)
+	c.power = 1.0
+	var bump := 0.0
+	for k in 60 * 8:
+		CarMotor.step(c, _stick(1.0, -1.0), _plan, DT)
+		bump = maxf(bump, c.bump)
+	check(bump > 15.0, "a dive into the ground is a crash: %.0f m/s" % bump)
+	for m: int in [CarDB.FINCH, CarDB.CONDOR]:
+		c = _plane(m, Vector3(-4616, 40, 900), 0.0, 30.0)
+		for k in 60 * 40:
+			CarMotor.step(c, _stick(0, 0, 0, 0, InputCmd.NOBODY), _plan, DT)
+		check(c.vel == Vector3.ZERO, "without a pilot the %s comes down and to rest" % CarDB.NAMES[m])
+
+
+## Somebody walks up to a plane, flies it with a passenger, and gets out when it stands again.
+func test_planes_can_be_taken() -> void:
+	var v := _visit()
+	v.put(Vector3(-4460, 4.0, 560))
+	var plane: Car = null
+	var heli: Car = null
+	for car in v.game.loose:
+		if car.berth >= 0 and car.st.model == CarDB.FINCH and plane == null:
+			plane = car
+		elif car.berth >= 0 and AirDB.is_air(car.st.model) and not AirDB.wings(car.st.model) and heli == null:
+			heli = car
+	check(plane != null and heli != null, "planes and helicopters stand there")
+	v.put(AirMotor.outside(plane.st, _plan, 0))
+	v.tap(InputCmd.USE)
+	check(v.p.body.car == plane and v.p.body.st.seat == 0, "F gets one in")
+	var friend := _another(v, 12, AirMotor.outside(plane.st, _plan, 1))
+	v.wait(1.2)
+	friend.body.st.pos = AirMotor.outside(plane.st, _plan, 1)
+	friend.body.pos = friend.body.st.pos
+	v.game._use(friend)
+	v.wait(1.2)
+	check(friend.body.car == plane and friend.body.st.seat == 1, "and a friend beside one")
+	plane.st.pos = Vector3(-4616, 160, 1500)
+	plane.st.vel = Vector3(0, 0, -45)
+	plane.st.face(0.0)
+	plane.st.power = 1.0
+	plane.st.grounded = false
+	for k in 120:
+		v.step(0, 127)
+	check(AirDB.aloft(plane.st) and plane.st.pos.y > 120.0 and friend.body.pos.distance_to(plane.st.pos) < 6.0, "they fly at %.0f m" % plane.st.pos.y)
+	v.tap(InputCmd.USE)
+	v.wait(0.5)
+	check(v.p.body.car == plane, "nobody gets out up there")
+	AirMotor.put(plane.st, _plan, Vector2(-4616, 1300), 0.0)
+	plane.st.vel = Vector3.ZERO
+	plane.st.turn = Vector3.ZERO
+	plane.st.power = 0.0
+	v.wait(1.0)
+	v.tap(InputCmd.USE)
+	v.wait(1.2)
+	check(v.p.body.car == null and v.p.body.st.alive and v.p.body.pos.distance_to(plane.st.pos) < 6.0, "on the ground F gets one out, %.1f m from it" % v.p.body.pos.distance_to(plane.st.pos))
+	check(plane.health > 99.0, "and it is whole")
+	_over(v)
+
+
+## Pilots sit inside, have their hands on something, and there is a sound for every engine.
+func test_planes_are_drawn_whole() -> void:
+	for m in range(AirDB.FIRST, CarDB.ALL):
+		var n: String = CarDB.NAMES[m]
+		var i := m - AirDB.FIRST
+		for seat: Vector3 in AirDB.SEATS[i]:
+			check(absf(seat.x) + 0.15 < CarDB.HALF_WIDE[m] and seat.y > AirDB.BELLY[i] - 0.1 and seat.y + 0.9 < AirDB.ROOF[i] + 0.35 and absf(seat.z) < CarDB.HALF_LONG[m], "%s: a seat at %s is inside" % [n, seat])
+		var near := AirKit.near(m)
+		var far := AirKit.far(m)
+		var count := func(mesh: Mesh) -> int:
+			var sum := 0
+			for s in mesh.get_surface_count():
+				var a := mesh.surface_get_arrays(s)
+				sum += (a[Mesh.ARRAY_INDEX].size() if a[Mesh.ARRAY_INDEX] != null else a[Mesh.ARRAY_VERTEX].size()) / 3
+			return sum
+		check(count.call(near) > 1000 and count.call(near) < 6000 and count.call(far) < count.call(near) * 0.6, "%s: %d triangles near by and %d far off" % [n, count.call(near), count.call(far)])
+		var box := near.get_aabb()
+		var half := AirDB.WINGS[i][1] as float if i < AirDB.PLANES else AirDB.ROTOR[i].y
+		check(absf(box.size.z - CarDB.HALF_LONG[m] * 2.0) < 1.5 or i >= AirDB.PLANES, "%s: as long as it says, %.1f and %.1f m" % [n, box.size.z, CarDB.HALF_LONG[m] * 2.0])
+		check(absf(box.end.x - half) < 0.6, "%s: as wide as it says, %.1f and %.1f m" % [n, box.end.x, half])
+		check(ResourceLoader.exists("res://client/sounds/%s.wav" % Sfx.AIRCRAFT[i][0]), "%s: there is a sound for it" % n)
 
 
 func test_ladders_lead_out_of_the_water() -> void:

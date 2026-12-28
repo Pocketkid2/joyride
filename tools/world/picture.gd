@@ -29,6 +29,11 @@ func _init() -> void:
 				for i in range(maxi(int(x) - 6, 0), mini(int(x) + 7, SIZE)):
 					var d := Vector2(i + 0.5 - x, j + 0.5 - y).length_squared()
 					_glow[j * SIZE + i] += 0.85 * maxf(1.0 / (1.0 + d * per * per * 0.045) - 0.0714, 0.0)
+	for p in st.masts: # and on the airport, see TileBuilder._masts
+		for j in range(maxi(int((p.y + Island.HALF) / per) - 18, 0), mini(int((p.y + Island.HALF) / per) + 19, SIZE)):
+			for i in range(maxi(int((p.x + Island.HALF) / per) - 18, 0), mini(int((p.x + Island.HALF) / per) + 19, SIZE)):
+				var d2 := Vector2((i + 0.5) * per - Island.HALF, (j + 0.5) * per - Island.HALF).distance_squared_to(p)
+				_glow[j * SIZE + i] += 1.1 * maxf(1.0 / (1.0 + d2 * 0.0009) - 0.1206, 0.0)
 	_rows.resize(SIZE)
 	var task := WorkerThreadPool.add_group_task(_row, SIZE)
 	WorkerThreadPool.wait_for_group_task_completion(task)
@@ -70,12 +75,14 @@ func _row(j: int) -> void:
 					col = road
 				Island.PAVING:
 					col = walk
+				Island.LOT when LandColours.is_tarmac(_isl.use_at(x, z)):
+					col = LandColours.tarmac(_isl.use_at(x, z))
 				Island.WATER:
 					col = shallow.lerp(deep, clampf((Island.WATER_Y - g.x) / 14.0, 0.0, 1.0))
 				_:
 					var e := 6.0
 					var up := Vector3(_isl.land_y(x - e, z) - _isl.land_y(x + e, z), 2.0 * e, _isl.land_y(x, z - e) - _isl.land_y(x, z + e)).normalized().y
-					col = track if g.y == Island.DIRT and _isl.use_at(x, z) != Island.BARE else _grown(LandColours.at(_isl, x, z, up))
+					col = track if g.y == Island.DIRT and _isl.use_at(x, z) not in [Island.BARE, Island.AIRSTRIP] else _grown(LandColours.at(_isl, x, z, up))
 			sum += col * 0.25
 		out[i * 4] = clampi(roundi(sum.r * 255.0), 0, 255)
 		out[i * 4 + 1] = clampi(roundi(sum.g * 255.0), 0, 255)

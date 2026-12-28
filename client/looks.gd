@@ -22,6 +22,7 @@ static func material(shader: String) -> ShaderMaterial:
 static func forget() -> void:
 	CarKit.forget()
 	CraftKit.forget()
+	AirKit.forget()
 	BodyKit.forget()
 	GunKit.forget()
 	Flights.forget()

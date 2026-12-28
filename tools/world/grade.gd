@@ -287,6 +287,12 @@ func _solve() -> void:
 				if _from_ring(where[v]) < CLEAR:
 					y[v] = ring_height(where[v])
 					fixed[v] = 1
+	for s in land.fields.strips: # the ways to the airstrips end there, and not below them
+		var gate: Vector2 = land.fields.gate_of(s)
+		for k in total:
+			if where[k].distance_squared_to(gate) < 9.0:
+				y[k] = land.height(where[k].x, where[k].y) + 0.05
+				fixed[k] = 1
 	# Over or under the highway.
 	var crossings := 0
 	var high := {}
@@ -645,6 +651,8 @@ func _dig() -> void:
 	for v in N * N:
 		var h := land.h[v]
 		if land.coast[v] < -12.0 and lo[v] < h: # only a road's own bank goes out into the sea
+			continue
+		if land.fields.keeps(Vector2(v % N, v / N) * Land.STEP - Vector2(Land.HALF, Land.HALF)):
 			continue
 		var out := h
 		if lo[v] > hi[v]:

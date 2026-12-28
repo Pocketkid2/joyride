@@ -15,14 +15,16 @@ const HORN := 128
 const PICK := 256 ## this bit and the three above it, as a number: which weapon to take in hand, plus one
 const PICK_ANY := PICK * 15
 const LIGHTS := 4096 ## headlights on or off
+const NOBODY := 8192 ## never sent: there is nobody at the controls, so the engine stops
 
-const WIRE_SIZE := 18
+const WIRE_SIZE := 19
 
 var seq := 0
 var buttons := 0
-var move_x := 0 ## to the right of `yaw`, -127..127. In a car, the wheel
-var move_y := 0 ## ahead, -127..127. In a car, the pedals
-var lean := 0 ## in a car that is in the air: the nose goes down, -127..127. `move_x` rolls it then
+var move_x := 0 ## to the right of `yaw`, -127..127. In a car, the wheel; in a plane, the rudder
+var move_y := 0 ## ahead, -127..127. In a car, the pedals; in a plane, more or less throttle
+var lean := 0 ## in a car that is in the air, or a plane: the nose goes down, -127..127. In a car `move_x` rolls it then
+var roll := 0 ## in a plane or a helicopter: to the right, -127..127
 var yaw := 0.0
 var pitch := 0.0
 ## Which server tick the client was drawing others at. For lag compensation.
@@ -51,6 +53,7 @@ func write(w: StreamPeerBuffer) -> void:
 	w.put_8(move_x)
 	w.put_8(move_y)
 	w.put_8(lean)
+	w.put_8(roll)
 	w.put_float(yaw)
 	w.put_float(pitch)
 	var whole := int(render_tick)
@@ -61,10 +64,11 @@ func write(w: StreamPeerBuffer) -> void:
 static func read(r: StreamPeerBuffer, p_seq: int) -> InputCmd:
 	var c := InputCmd.new()
 	c.seq = p_seq
-	c.buttons = r.get_u16()
+	c.buttons = r.get_u16() & ~NOBODY
 	c.move_x = maxi(r.get_8(), -127)
 	c.move_y = maxi(r.get_8(), -127)
 	c.lean = maxi(r.get_8(), -127)
+	c.roll = maxi(r.get_8(), -127)
 	c.yaw = r.get_float()
 	c.pitch = r.get_float()
 	var whole := r.get_u32()
@@ -82,4 +86,5 @@ func quantize() -> void:
 	move_x = clampi(move_x, -127, 127)
 	move_y = clampi(move_y, -127, 127)
 	lean = clampi(lean, -127, 127)
+	roll = clampi(roll, -127, 127)
 	render_tick = floorf(maxf(render_tick, 0.0) * 256.0) / 256.0

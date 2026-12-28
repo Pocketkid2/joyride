@@ -28,6 +28,12 @@ const STEPS: Array[String] = ["step_asphalt", "step_concrete", "step_grass"] ## 
 ## how loud. A sailing boat has none: there it is the water along its side.
 const BOATS: Array[Array] = [["boat_fast", 1.28, -2.0], ["boat_fast", 1.12, -4.0], ["boat_fast", 1.0, 0.0], ["boat_fast", 0.94, 0.0], ["boat_fast", 0.82, 3.0],
 		["boat_diesel", 1.25, -1.0], ["boat_water", 1.0, -3.0], ["boat_diesel", 0.8, 2.0], ["boat_diesel", 0.95, 1.0]]
+## The same for planes and helicopters. One hears those from a long way off, and higher while
+## they come nearer than when they fly away.
+const AIRCRAFT: Array[Array] = [["plane_prop", 1.08, -2.0], ["plane_prop", 1.2, -3.0], ["plane_turbine", 0.92, 1.0], ["plane_turbine", 1.0, 1.0], ["plane_jet", 1.12, 1.0],
+		["plane_prop", 0.82, 1.0], ["plane_jet", 0.85, 4.0], ["heli_small", 1.1, 0.0], ["heli_small", 0.96, 1.0], ["heli_big", 1.0, 3.0]]
+const AIR_REACH := 1500.0 ## metres
+const SOUND := 340.0 ## m/s, how fast it is
 ## What the menus call the choices. The first is a mix, and what the game comes with.
 const SIREN_NAMES: Array[String] = ["Both, by car", "Wail", "Lower wail"]
 const TYRE_NAMES: Array[String] = ["Both, by size", "Long squeal", "Hard squeal", "Burnout"]
@@ -343,6 +349,7 @@ class Heard:
 	var horn := false
 	var slides := 0.0 ## how hard its tyres drag over a road, 0 to 1
 	var off := 0.0 ## metres to the ear
+	var nears := 0.0 ## m/s at which it comes nearer
 
 
 ## A few players for one kind of loop. Each stays with its car for as long as that
@@ -377,6 +384,25 @@ class Voices:
 					whose[k] = 0
 
 
+## `gas` is how fast its propeller or rotor turns. An airliner is heard three times as far.
+func _hear_aircraft(c: Heard) -> void:
+	var kind: Array = AIRCRAFT[c.model - AirDB.FIRST]
+	var p := _engines.of(c.eid, recorded(kind[0]), randf() * 2.0)
+	if p == null:
+		return
+	p.unit_size = 26.0 if CarDB.MASS[c.model] < 10.0 else 60.0
+	p.max_distance = AIR_REACH
+	p.position = c.at
+	var rotor := not AirDB.wings(c.model)
+	var turns := clampf(c.gas, 0.0, 1.0)
+	var pitch: float = kind[1] * (0.35 + 0.65 * turns if rotor else 0.72 + 0.32 * turns)
+	if rotor: # it beats harder when it is quick
+		pitch *= 1.0 + 0.05 * minf(c.speed / CarDB.TOP[c.model], 1.0)
+	pitch *= SOUND / (SOUND - clampf(c.nears, -150.0, 150.0))
+	p.pitch_scale = lerpf(p.pitch_scale, pitch, 0.3)
+	p.volume_db = lerpf(p.volume_db, kind[2] + (lerpf(-26.0, 0.0, sqrt(turns)) if rotor else lerpf(-15.0, 0.0, turns)), 0.4)
+
+
 ## Engines, tyres, sirens and horns. `cars` has the nearest first; called 20 times a
 ## second.
 func hear(cars: Array[Heard]) -> void:
@@ -387,6 +413,9 @@ func hear(cars: Array[Heard]) -> void:
 	for c in cars:
 		if run.size() < _engines.players.size():
 			run.append(c.eid)
+			if AirDB.is_air(c.model):
+				_hear_aircraft(c)
+				continue
 			var boat: Array = BOATS[c.model - CraftDB.FIRST] if CarDB.is_craft(c.model) else []
 			var p := _engines.of(c.eid, _sounds["engine"] if boat.is_empty() else recorded(boat[0]), randf() * 0.4)
 			if p != null:

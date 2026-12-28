@@ -209,9 +209,9 @@ func _draw_face() -> void:
 		far = "%s by road" % Hud.miles(client.guide.to_mark.length())
 		_face.draw_string(font, Vector2(size.x - 318.0, size.y - 12.0), far, HORIZONTAL_ALIGNMENT_RIGHT, 300, 14, MapView.MARK.lightened(0.35))
 	# And what the signs mean.
-	var y := size.y - 34.0 - 10 * 21.0 - 12.0
-	_face.draw_rect(Rect2(size.x - 128.0, y - 6.0, 128.0, 10 * 21.0 + 12.0), Color(0.03, 0.06, 0.07, 0.72))
-	for row: Array in [[MapView.GUNS, Color.WHITE, "Gun store"], [MapView.FOOD, Color.WHITE, "Food"], [MapView.GAS, Color.WHITE, "Gas station"], [MapView.SHIRT, Color.WHITE, "Clothing"], [MapView.SCISSORS, Color.WHITE, "Hair salon"], [MapView.HOSPITAL, Color.WHITE, "Hospital"], [MapView.POLICE, Color.WHITE, "Police"], [MapView.BOATS, Color.WHITE, "Boats"], ["◆", Color("ffd36b"), "Cargo"], ["●", Color("c7e86b"), "Players"]]:
+	var y := size.y - 34.0 - 11 * 21.0 - 12.0
+	_face.draw_rect(Rect2(size.x - 128.0, y - 6.0, 128.0, 11 * 21.0 + 12.0), Color(0.03, 0.06, 0.07, 0.72))
+	for row: Array in [[MapView.GUNS, Color.WHITE, "Gun store"], [MapView.FOOD, Color.WHITE, "Food"], [MapView.GAS, Color.WHITE, "Gas station"], [MapView.SHIRT, Color.WHITE, "Clothing"], [MapView.SCISSORS, Color.WHITE, "Hair salon"], [MapView.HOSPITAL, Color.WHITE, "Hospital"], [MapView.POLICE, Color.WHITE, "Police"], [MapView.BOATS, Color.WHITE, "Boats"], [MapView.PLANES, Color.WHITE, "Planes"], ["◆", Color("ffd36b"), "Cargo"], ["●", Color("c7e86b"), "Players"]]:
 		y += 21.0
 		if row[0] is int:
 			MapView.symbol(_face, row[0], Vector2(size.x - 109.0, y - 11.0))

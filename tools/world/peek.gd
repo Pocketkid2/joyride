@@ -60,20 +60,20 @@ static func part(l: RefCounted, path: String, net: RefCounted, lo: Vector2, size
 static func from_above(isl: RefCounted, path: String, mid: Vector2, size: Vector2i, px: float) -> void:
 	var img := Image.create_empty(size.x, size.y, false, Image.FORMAT_RGB8)
 	var kinds: Array[Color] = [Color("4a4e52"), Color("b9b5a8"), Color("a09c90"), Color("7d8f55"), Color("2f5d70"), Color("dcc995"), Color("9a7c55")]
-	var uses := {5: Color("4d6b3a"), 6: Color("6d7040"), 7: Color("d8c8a8"), 8: Color("b8a555"), 9: Color("8fa04c"), 10: Color("a5803f"), 3: Color("79a052"), 4: Color("6a9a4a"), 2: Color("c2aa62"), 15: Color("9a9a78"), 16: Color("3f6048"), 17: Color("86b85a")}
+	var uses := {5: Color("4d6b3a"), 6: Color("6d7040"), 7: Color("d8c8a8"), 8: Color("b8a555"), 9: Color("8fa04c"), 10: Color("a5803f"), 3: Color("79a052"), 4: Color("6a9a4a"), 2: Color("c2aa62"), 15: Color("9a9a78"), 16: Color("3f6048"), 17: Color("86b85a"), 18: Color("a59566"), 19: Color("3c4044"), 20: Color("565a5c"), 21: Color("a9a69c"), 22: Color("c2a67c")}
 	var lo := mid - Vector2(size) / px * 0.5
 	for y in size.y:
 		for x in size.x:
 			var p := lo + Vector2(x, y) / px
 			var g: Vector2 = isl.ground(p.x, p.y)
 			var c: Color = kinds[int(g.y)]
-			if g.y == 3.0:
+			if g.y == 3.0 or isl.use_at(p.x, p.y) in [19, 20, 21, 22]:
 				c = uses.get(isl.use_at(p.x, p.y), c)
 			var g2: float = isl.land_y(p.x + 6.0, p.y + 6.0) - isl.land_y(p.x - 6.0, p.y - 6.0)
 			if g.y != 4.0:
 				c *= clampf(0.95 + g2 * 0.05, 0.45, 1.3)
 			img.set_pixel(x, y, c)
-	var obs: Array[Color] = [Color("e8ecf2"), Color("d8b08a"), Color("c8553d"), Color("8a4a3c"), Color("e0c040"), Color("8898a8"), Color("3f7fbf"), Color("a02c20"), Color("d0d0d0"), Color("e8e8e8"), Color("d8e0d0"), Color("ffffff"), Color("f0f0ff"), Color("ff3020"), Color("ffff60"), Color("202020"), Color("ff40ff"), Color("ff8000"), Color("c0c0c0"), Color("80c0ff"), Color("1f4a1a"), Color("ff50a0"), Color("6080ff"), Color("b04a30"), Color("ffcc00"), Color("8f98a0"), Color("e8b070")]
+	var obs: Array[Color] = [Color("e8ecf2"), Color("d8b08a"), Color("c8553d"), Color("8a4a3c"), Color("e0c040"), Color("8898a8"), Color("3f7fbf"), Color("a02c20"), Color("d0d0d0"), Color("e8e8e8"), Color("d8e0d0"), Color("ffffff"), Color("f0f0ff"), Color("ff3020"), Color("ffff60"), Color("202020"), Color("ff40ff"), Color("ff8000"), Color("c0c0c0"), Color("80c0ff"), Color("1f4a1a"), Color("ff50a0"), Color("6080ff"), Color("b04a30"), Color("ffcc00"), Color("8f98a0"), Color("e8b070"), Color("d06030")]
 	for o: int in isl.ob_x.size():
 		var at := Vector2(isl.ob_x[o], isl.ob_z[o])
 		var r := Vector2(isl.ob_hx[o], isl.ob_hz[o]).length()
@@ -99,4 +99,18 @@ static func from_above(isl: RefCounted, path: String, mid: Vector2, size: Vector
 						var a := Vector2i(p) + Vector2i(x, y)
 						if x * x + y * y <= r * r and a.x >= 0 and a.y >= 0 and a.x < size.x and a.y < size.y:
 							img.set_pixelv(a, Color("2f5a2a") if t[q + 4] != 6.0 else Color("55702f"))
+	# Airfields: the lines on the ground, and which way planes and parked cars look.
+	var box := Rect2(Vector2.ZERO, size)
+	var draw := func(from: Vector2, to: Vector2, col: Color) -> void:
+		var many := maxi(int(from.distance_to(to) * px * 1.5), 1)
+		for k in many + 1:
+			var q := (from.lerp(to, float(k) / many) - lo) * px
+			if box.has_point(q):
+				img.set_pixelv(Vector2i(q), col)
+	for k in range(0, isl.paint.size(), 6):
+		draw.call(Vector2(isl.paint[k + 1], isl.paint[k + 2]), Vector2(isl.paint[k + 3], isl.paint[k + 4]), [Color.YELLOW, Color.WHITE, Color.RED][int(isl.paint[k])])
+	for s: Vector3 in isl.stands:
+		var on := Vector2(-sin(s.z), -cos(s.z))
+		draw.call(Vector2(s.x, s.y) - on * 5.0, Vector2(s.x, s.y) + on * 5.0, Color.MAGENTA)
+		draw.call(Vector2(s.x, s.y) - on.orthogonal() * 5.0, Vector2(s.x, s.y) + on.orthogonal() * 5.0, Color.MAGENTA)
 	img.save_png(path)

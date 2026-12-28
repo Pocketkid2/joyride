@@ -254,7 +254,7 @@ static func _aboard(m: int, seat_: int) -> Pose:
 	var spot := CraftDB.seat(m, seat_)
 	var pose := CraftDB.pose(m, seat_)
 	var turned := CraftDB.turned(m, seat_)
-	var helm: Vector4 = CraftKit.HELM[m - CraftDB.FIRST]
+	var helm: Vector4 = CraftKit.HELM[m - CraftDB.FIRST] if m < AirDB.FIRST else Vector4.ZERO
 	var p := Pose.new()
 	p.yaw = turned
 	var from := func(x: float, y: float, z: float) -> Vector3:
@@ -291,7 +291,14 @@ static func _aboard(m: int, seat_: int) -> Pose:
 			p.fist_l = 0.2
 			p.fist_r = 0.2
 	if seat_ == 0:
-		if helm.w > 0.0:
+		if m >= AirDB.FIRST: # at its wheel, or one hand on the stick and one on the throttle
+			var hands := AirKit.hands(m)
+			p.hand_l = spot + hands[0]
+			p.hand_r = spot + hands[1]
+			p.fist_l = 0.85
+			p.fist_r = 0.85
+			p.chest = Vector4(-0.02, 0, 0, 0.0)
+		elif helm.w > 0.0:
 			p.hand_l = Vector3(helm.x - helm.w * 0.5, helm.y + 0.03, helm.z + 0.02)
 			p.hand_r = Vector3(helm.x + helm.w * 0.5, helm.y + 0.03, helm.z + 0.02)
 			p.fist_l = 0.85
@@ -342,6 +349,23 @@ func get_in(in_it: Remote, seat_: int, from: Pose, taken: bool, over: bool) -> v
 		from.low = from.at.y - HIPS
 		_keys = [from]
 		_times = [0.0]
+		if m >= AirDB.FIRST:
+			var step := _at_hatch(m, from.at.x)
+			_go(step, clampf(from.at.distance_to(step.at) / 5.0, 0.1, 0.8))
+			if on.low - step.low > 1.6: # up to a door that is higher than they are
+				var above_ := _copy(step)
+				above_.at.y = on.low + HIPS
+				above_.low = on.low
+				_go(above_, 0.5)
+			var inside := step.to(on, 0.5)
+			inside.at.y = maxf(inside.at.y, on.at.y + 0.1)
+			inside.low = on.low
+			inside.chest.x = 0.5
+			inside.feet = 0.3
+			_go(inside, 0.3)
+			_go(on, 0.35)
+			_t = 0.0
+			return
 		var hop := from.to(on, 0.55)
 		hop.at.y = maxf(from.at.y, on.at.y) + 0.3
 		hop.low = maxf(from.low, on.low) + 0.1
@@ -397,6 +421,24 @@ func get_in(in_it: Remote, seat_: int, from: Pose, taken: bool, over: bool) -> v
 	_t = 0.0
 
 
+## Upright on the ground at the door of a plane or a helicopter, on the side they are.
+static func _at_hatch(m: int, side: float) -> Pose:
+	var i := m - AirDB.FIRST
+	var door: Vector2 = AirDB.DOORS[i][0]
+	var p := Pose.new()
+	var x := absf(door.x) + 0.1
+	p.at = Vector3(x if side > 0.0 and AirDB.DOORS[i][1] else -x, HIPS, door.y)
+	p.low = 0.0
+	if AirDB.floats(m): # they stand on the float
+		p.low = 0.49
+		p.at.y += 0.49
+	p.yaw = PI * 0.5 * signf(p.at.x)
+	p.left = 0.0
+	p.right = 0.0
+	p.feet = 0.0
+	return p
+
+
 ## Across to another seat of the same car.
 func slide(seat_: int) -> void:
 	var from := sitting(car.model, seat)
@@ -435,6 +477,10 @@ func get_out(of: Remote, seat_: int, side: float) -> void:
 		up.feet = 0.2
 		up.chest = Vector4(0.2, 0, 0, 0)
 		_go(up, 0.25)
+		if m >= AirDB.FIRST:
+			up = _at_hatch(m, side)
+			up.feet = 0.2
+			_go(up, 0.4)
 		var gone := _copy(up)
 		gone.feet = 0.0
 		_go(gone, 0.45)

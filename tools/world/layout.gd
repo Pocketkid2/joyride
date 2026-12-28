@@ -88,8 +88,8 @@ const ROUTES: Array[Array] = [
 	[Vector2(650, 1400), Vector2(-620, -1720), 5], [Vector2(3180, 620), Vector2(2560, 1500), 5], [Vector2(3180, 620), Vector2(2750, -520), 5],
 	[Vector2(-3500, -330), Vector2(-3020, 1500), 5], [Vector2(-3020, 1500), Vector2(-1500, 250), 5], [Vector2(-3500, -330), Vector2(-2050, -2850), 5],
 	# Between the farms
-	[Vector2(-3500, -330), Vector2(-2700, -900), 5], [Vector2(-2700, -900), Vector2(-3150, -1900), 5], [Vector2(-3500, -330), Vector2(-2450, 300), 5], [Vector2(-3950, 700), Vector2(-2450, 300), 5],
-	[Vector2(-3950, 700), Vector2(-4330, -420), 5], [Vector2(-4300, 1720), Vector2(-3950, 700), 5], [Vector2(-2450, 300), Vector2(-1820, 1450), 5],
+	[Vector2(-3500, -330), Vector2(-2700, -900), 5], [Vector2(-2700, -900), Vector2(-3150, -1900), 5], [Vector2(-3500, -330), Vector2(-2450, 300), 5], [Vector2(-3800, 747), Vector2(-2450, 300), 5],
+	[Vector2(-3800, 747), Vector2(-4330, -420), 5], [Vector2(-3900, 1699), Vector2(-3800, 747), 5], [Vector2(-2450, 300), Vector2(-1820, 1450), 5],
 	[Vector2(-1200, -2900), Vector2(520, -3300), 5], [Vector2(-1200, -2900), Vector2(-1950, -3250), 5], [Vector2(480, -3050), Vector2(1500, -2650), 5], [Vector2(1500, -2650), Vector2(2650, -2550), 5], [Vector2(-1850, -3580), Vector2(500, -3900), 5],
 	[Vector2(500, -3900), Vector2(3000, -3650), 5], [Vector2(3000, -3650), Vector2(4150, -2550), 5], [Vector2(4150, -2550), Vector2(4300, -380), 5], [Vector2(4300, -380), Vector2(4000, 860), 5], [Vector2(4150, -2550), Vector2(2900, -2950), 5],
 	[Vector2(2750, -520), Vector2(3200, -1700), 5], [Vector2(3200, -1700), Vector2(4200, -1600), 5], [Vector2(2200, -560), Vector2(2150, 500), 5], [Vector2(2150, 500), Vector2(3180, 620), 5], [Vector2(2150, 500), Vector2(1450, 1400), 5], [Vector2(3180, 620), Vector2(3250, 1560), 5],
@@ -128,7 +128,12 @@ func _init(p_land: Land, p_seed: int) -> void:
 		ring_at.append(ring_long)
 		ring_long += ring[k].distance_to(ring[(k + 1) % ring.size()])
 	for a in AVENUES:
-		net.lay(Net.smooth(PackedVector2Array(a), 15.0), Net.AVENUE, 60.0, 0.0, net.add_node(a[0]))
+		var line := Net.smooth(PackedVector2Array(a), 15.0)
+		if a == AVENUES[0]: # it comes from the airport
+			while line[0].x < land.fields.ROAD[-1].x + 14.0:
+				line.remove_at(0)
+			line = Net.smooth(PackedVector2Array(land.fields.ROAD), 15.0) + line
+		net.lay(line, Net.AVENUE, 60.0, 0.0, net.add_node(line[0]))
 	for t in TOWNS:
 		net.lay(Net.smooth(PackedVector2Array(t[8]), 15.0), Net.RURAL, 60.0, 0.0, net.add_node(t[8][0]))
 	_say("skeleton")
@@ -137,6 +142,7 @@ func _init(p_land: Land, p_seed: int) -> void:
 		_route(r[0], r[1], r[2], r[3] if r.size() > 3 else 0.72)
 		if net.edges.size() == before:
 			print("  nothing new from ", r[0], " to ", r[1])
+	_ways_to_strips()
 	_say("mountain roads")
 	_highway()
 	_say("highway")
@@ -161,6 +167,24 @@ func _say(what: String) -> void:
 			l += e.length()
 			n += 1
 	print("  %s: %d roads, %.0f km" % [what, n, l / 1000.0])
+
+
+## A track from every airstrip to the road that is nearest, or to one far down below.
+func _ways_to_strips() -> void:
+	for s in land.fields.strips:
+		var gate: Vector2 = land.fields.gate_of(s)
+		var near := net.nearest(gate, 340.0)
+		if near == Vector2.INF or absf(land.height(near.x, near.y) - s.y) > near.distance_to(gate) * 0.09:
+			_route(Vector2(900, -900), gate, Net.TRACK)
+			print("  a long way to ", s.name)
+			continue
+		var way := (near - gate).normalized()
+		var pts := PackedVector2Array([gate])
+		for k in range(1, 6):
+			pts.append(gate.lerp(near, k / 5.0))
+		pts.append(near + way * 7.0)
+		if net.lay(Net.smooth(pts, 14.0), Net.TRACK, 20.0, 10.0, net.add_node(gate)).is_empty():
+			print("  no way to ", s.name, ": ", net.why)
 
 
 # ------------------------------------------------------------ the highway
@@ -575,7 +599,7 @@ func _survey() -> void:
 		var c := Vector2i(k % G, k / G)
 		_tall[k] = _height(c)
 		var p := Vector2(c) * 32.0 - Vector2(HALF - 16.0, HALF - 16.0)
-		if c.x < 4 or c.y < 4 or c.x >= G - 4 or c.y >= G - 4 or land.inland(p.x, p.y) < 70.0:
+		if c.x < 4 or c.y < 4 or c.x >= G - 4 or c.y >= G - 4 or land.inland(p.x, p.y) < 70.0 or land.fields.blocks(p):
 			_rough[k] = -1.0
 			continue
 		var off := 1e9
@@ -596,7 +620,7 @@ func district_at(p: Vector2) -> int:
 
 
 func in_city(p: Vector2) -> bool:
-	if absf(p.x) > 4050.0 or land.inland(p.x, p.y) < 38.0:
+	if absf(p.x) > 4050.0 or land.inland(p.x, p.y) < 38.0 or land.fields.takes(p, 20.0):
 		return false
 	return p.y > 1500.0 - 760.0 * (1.0 - smoothstep(2300.0, 2900.0, absf(p.x + 100.0)))
 
@@ -688,6 +712,7 @@ func _fill() -> void:
 			print("  nothing left for ", spec[0])
 			continue
 		net.why = {}
+		_rng.seed = hash(spec[0]) # what is changed in one of them leaves the others as they are
 		var had := net.edges.size()
 		var cls: int = Net.STREET if spec[3 + shift] in [DOWNTOWN, MIDTOWN, OLDTOWN, STEEP, INDUSTRY, BEACH, TOWN] else Net.LANE
 		match pattern:

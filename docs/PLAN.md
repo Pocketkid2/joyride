@@ -75,6 +75,19 @@ points, the propeller pushes at the stern, and the keel keeps them from sliding.
 measures, from the length to the height of the sides, are those of real boats. How they rock
 at the dock is only drawn, so a boat nobody uses costs nothing.
 
+**Planes are cars that fly.** Here too only the way of moving is another one (`AirMotor`). A
+plane has lift by its angle to the air and the square of its speed, a stall, drag, thrust that
+gets less with speed, and wheels on springs. What the stick asks for is not a position of the
+rudders but how hard to turn, and what is left alone is held: level flight, or a turn, as far
+as the speed allows. A helicopter holds its height and slows to a hover. The numbers of all
+ten (`air_db.gd`) are those of real ones: span, length, speed at which they stall, distance
+they need to take off. Only the top speeds of the jets are half of what they should be, or the
+island would be crossed in 40 seconds. Beyond the coast the wind turns everybody round.
+
+**The airport is made of the same squares as the city.** `tools/world/airfields.gd` levels the
+land, lays runways, taxiways and aprons, joins them to the freeway and the avenue, and says
+where planes stand (`Island.stands`). Nothing tall is built where planes come down.
+
 **The mountains are always in sight.** Fog begins at 1 km on Low, 1.6 on Medium and 2.6
 on High. Near by, houses have porches, gutters and window frames; further off they are
 simpler and drawn by the square; at the horizon the land is a picture with the larger
@@ -157,6 +170,8 @@ tick on a fast machine. If measurements on slow servers ask for it, `Island.push
   numbers of each model are in `car_db.gd`)
 - Nine kinds of boats at docks, piers and marinas: take one, drive it with up to four
   aboard, run it on a beach, sink it
+- Seven kinds of planes and three of helicopters, at an airport, on four strips in the north
+  and at the marinas: fly them with up to four aboard, land them, or do not
 - Police: they need a witness, chase, get out, arrest, and shoot from three stars of four on
 - Cargo runs, the tide's cargo, stores, money and weapons that are kept
 - Playing alone, hosting, joining, chat, graphics presets and single settings, a stats bar

@@ -54,16 +54,20 @@ func _init(p_isl: I, p_grade: Grade, p_seed: int) -> void:
 	var shores := Shores.new(self)
 	shores.walls()
 	_use_land()
+	lay.land.fields.build(self)
 	_rails()
 	var order := range(isl.edge_a.size())
 	order.sort_custom(func(a: int, b: int) -> bool: return [isl.edge_cls[a], a] < [isl.edge_cls[b], b])
 	for e: int in order:
 		if isl.edge_cls[e] in [I.AVENUE, I.STREET, I.LANE]:
+			_seed(e)
 			for side: float in [1.0, -1.0]:
 				_along(e, side)
 		elif isl.edge_cls[e] == I.RURAL:
+			_seed(e)
 			for side: float in [1.0, -1.0]:
 				_country(e, side)
+	_rng.seed = 7
 	_harbour()
 	shores.build_docks()
 	_stairs()
@@ -82,6 +86,13 @@ func _init(p_isl: I, p_grade: Grade, p_seed: int) -> void:
 
 func f(a: float, b: float) -> float:
 	return _rng.randf_range(a, b)
+
+
+## Along each road the same is built as long as that road is where it is, whatever changes
+## elsewhere on the island.
+func _seed(e: int) -> void:
+	var p: Vector2 = _place(e, _long(e) * 0.5)[0]
+	_rng.seed = hash(Vector2i((p / 4.0).round()))
 
 
 func _in_the_city(p: Vector2) -> bool:
@@ -215,7 +226,9 @@ static func _rim(x: float, z: float, hx: float, hz: float, ax: Vector2) -> Packe
 
 
 func fits(x: float, z: float, hx: float, hz: float, ax: Vector2, room: float, off_road := 0.8, but := -1) -> bool:
-	if absf(x) > 5000.0 or absf(z) > 5000.0 or _in_a_loop(Vector2(x, z), 3.0):
+	if absf(x) > 5000.0 or absf(z) > 5000.0 or _in_a_loop(Vector2(x, z), 3.0) or lay.land.fields.takes(Vector2(x, z), hx + hz):
+		return false
+	if hx + hz > 4.0 and lay.land.fields.below_planes(Vector2(x, z), hx + hz):
 		return false
 	for p in _rim(x, z, hx + off_road, hz + off_road, ax):
 		if isl.road_room(p.x, p.y) < 0.05 or isl.land_y(p.x, p.y) < I.WATER_Y + 1.1:
@@ -1514,6 +1527,18 @@ func _nothing_at(p: Vector2, hx: float, hz: float, ax: Vector2, but: int, not_ev
 	return true
 
 
+## Takes away a house, and what was built on to it right after it. Its lot stays free.
+func _leave_out(o: int) -> void:
+	var q := o
+	while q < isl.ob_x.size() and (q == o or isl.ob_kind[q] == I.OB_STEPS or isl.ob_look[q] & PART != 0 and isl.ob_kind[q] in [I.OB_HOUSE, I.OB_GARAGE]):
+		var y := isl.land_y(isl.ob_x[q], isl.ob_z[q])
+		isl.ob_kind[q] = I.OB_STEPS
+		isl.ob_look[q] = 0
+		isl.ob_y0[q] = y - 9.0
+		isl.ob_y1[q] = y - 8.0
+		q += 1
+
+
 ## The last box again, as if it had never been.
 func _undo() -> void:
 	var o := isl.ob_x.size() - 1
@@ -1774,6 +1799,7 @@ func _stairs() -> void:
 			if _settle(o, lie(isl.ob_x[o], isl.ob_z[o], isl.ob_hx[o], isl.ob_hz[o], Vector2(isl.ob_c[o], isl.ob_s[o]))):
 				w = FrontWalk.of(isl, o)
 		if w == null:
+			_leave_out(o)
 			lost += 1
 			continue
 		var ax := Vector2(isl.ob_c[o], isl.ob_s[o])
@@ -1815,7 +1841,7 @@ func _stairs() -> void:
 					pair = part
 				else:
 					_solid_step(o, part, ax)
-	print("  %d boxes of stairs and porches, %d houses without a way" % [isl.ob_x.size() - before, lost])
+	print("  %d boxes of stairs and porches, %d lots left empty because no way leads to the street" % [isl.ob_x.size() - before, lost])
 
 
 func _solid_step(o: int, t: PackedFloat32Array, ax: Vector2) -> void:
@@ -2135,6 +2161,8 @@ func _places() -> void:
 		var d: Array = lay.districts[k]
 		var town := k >= Layout.DISTRICTS.size()
 		isl.names.append([d[0], d[1].x, d[1].y, d[2] if town else 420.0, town])
+	for r in isl.runways:
+		isl.names.append([r[0], r[1] + (130.0 if r[5] else 0.0), r[2], maxf(r[3], r[4]) + (60.0 if r[5] else 40.0), true])
 	print("  %d clinics, %d stations, %d drops, %d at the water, %d starts" % [isl.clinics.size(), isl.stations.size(), isl.spots.size(), isl.quay_spots.size(), isl.starts.size()])
 
 

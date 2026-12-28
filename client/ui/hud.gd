@@ -411,6 +411,8 @@ func _draw_face() -> void:
 	if client.car != null:
 		_text(Vector2(size.x - 250, size.y - 222), "%d" % int(Vector2(client.car.vel.x, client.car.vel.z).length() * 2.23694), 34, UiKit.PAPER, HORIZONTAL_ALIGNMENT_RIGHT, 168)
 		_text(Vector2(size.x - 58, size.y - 222), "mph", 14, UiKit.MUTED)
+		if client.flies():
+			_draw_flight(size)
 
 	_draw_bend(size)
 	if not fitting():
@@ -426,6 +428,57 @@ func _draw_face() -> void:
 		_text(Vector2(0, mid.y - 20), "Somebody fetches you from the hospital …", 28, UiKit.PAPER, HORIZONTAL_ALIGNMENT_CENTER, size.x)
 	if (Input.is_physical_key_pressed(KEY_Z) or Pad.down(JOY_BUTTON_DPAD_UP)) and not client.typing and not client.paused:
 		_draw_board(mid)
+
+
+const FEET := 3.28084 ## in a metre
+
+## Of a plane or a helicopter: how high it is above what lies under it, how its nose points
+## and how far over it is, and how much its engines give.
+func _draw_flight(size: Vector2) -> void:
+	var c := client.car
+	var m := c.model
+	var up := maxf(AirMotor.above(c, client.plan), 0.0)
+	_text(Vector2(size.x - 250, size.y - 254), "%d" % int(up * FEET), 26, UiKit.PAPER, HORIZONTAL_ALIGNMENT_RIGHT, 168)
+	_text(Vector2(size.x - 58, size.y - 254), "ft", 14, UiKit.MUTED)
+	var b := Basis(c.rot)
+	var at := Vector2(size.x - 262.0, size.y - 236.0)
+	const R := 27.0
+	_face.draw_circle(at, R + 3.0, Color(0.04, 0.08, 0.09, 0.72))
+	var bank := AirMotor.bank_of(b)
+	var nose := clampf(asin(clampf(-b.z.y, -1.0, 1.0)) * 40.0, -R + 4.0, R - 4.0)
+	var line := Vector2(cos(bank), -sin(bank))
+	var down := Vector2(sin(bank), cos(bank))
+	var middle := at + down * nose
+	var half := sqrt(maxf(R * R - nose * nose, 0.0))
+	var ground := PackedVector2Array()
+	for k in 13: # the ground, below the horizon
+		var a := lerpf(-1.0, 1.0, k / 12.0) * acos(clampf(nose / R, -1.0, 1.0))
+		ground.append(at + (down * cos(a) + line * sin(a)) * R)
+	_face.draw_circle(at, R, Color("4a7f9d"))
+	if half > 1.0:
+		_face.draw_colored_polygon(ground, Color("8a6a42"))
+	_face.draw_line(middle - line * half, middle + line * half, UiKit.PAPER, 1.5)
+	for s: float in [-1.0, 1.0]:
+		_face.draw_line(at + Vector2(s * 6.0, 0), at + Vector2(s * 16.0, 0), UiKit.AMBER, 3.0)
+	_face.draw_circle(at, 2.0, UiKit.AMBER)
+	# Its engines.
+	var bar := Rect2(size.x - 306.0, size.y - 264.0, 8.0, 56.0)
+	_face.draw_rect(bar.grow(2.0), Color(0.04, 0.08, 0.09, 0.72))
+	var share := clampf(c.power, 0.0, 1.0)
+	_face.draw_rect(Rect2(bar.position + Vector2(0, bar.size.y * (1.0 - share)), Vector2(bar.size.x, bar.size.y * share)), UiKit.AMBER)
+	var says := ""
+	if not client.at_wheel() or c.dead:
+		pass
+	elif c.slides and not c.grounded:
+		says = "Too slow! Nose down and more power"
+	elif maxf(absf(c.pos.x), absf(c.pos.z)) > AirMotor.EDGE:
+		says = "Nothing but ocean out here. Turning back"
+	elif c.pos.y > AirMotor.CEILING - 15.0:
+		says = "It goes no higher than this"
+	elif not AirDB.wings(m) and c.grounded and c.power < 0.9:
+		says = "The rotor is getting up to speed"
+	if says != "":
+		_text(Vector2(0, size.y * 0.27), says, 20, UiKit.AMBER, HORIZONTAL_ALIGNMENT_CENTER, size.x)
 
 
 ## Where shots go. For a grenade it is a ring, for buckshot a wider one. In a car it is
@@ -598,10 +651,12 @@ func _hint() -> Array:
 		return []
 	if st.car != 0:
 		var afloat := client.on_boat()
+		if client.flies() and client.at_wheel():
+			return _flying_hint()
 		if st.seat == 0 and not afloat and client.car != null and client.car.tipped() and not client.car.dead:
 			return ["steer", "steer left or right to roll it back over"]
 		if st.seat != 0 and client.my_car != null and client.my_car.last.flags & (Protocol.V_DRIVEN | Protocol.V_DEAD) == 0:
-			return ["wheel", "move over to the driver's seat" if not afloat else "take the wheel"] if not client.aims_in_car() else []
+			return ["wheel", "move over to the driver's seat" if not afloat else "take the wheel" if not client.flies() else "take the controls"] if not client.aims_in_car() else []
 		return []
 	if not st.grounded and client.plan.ladder_at(st.pos) >= 0:
 		return ["climb", "climb the ladder"]
@@ -637,11 +692,39 @@ func _hint() -> Array:
 	var seat := CarMotor.seat_from(best.cs, st.pos, free)
 	if seat < 0:
 		return []
+	if AirDB.is_air(best.model):
+		var about: String = CarDB.ABOUT[best.model]
+		return ["use", "%s the %s, %s %s" % ["fly" if seat == 0 else "get in", CarDB.NAMES[best.model], "an" if about[0] in "aeiou" else "a", about]]
 	if CarDB.is_craft(best.model):
 		return ["use", "%s the %s, a %s" % [ABOARD.get(best.model, "drive") if seat == 0 else "get on", CarDB.NAMES[best.model], CarDB.ABOUT[best.model]]]
 	if seat != 0:
 		return ["use", "%s of the %s" % [SEATS[seat], CarDB.NAMES[best.model]]]
 	return ["use", "%s the %s" % ["take" if best.last.flags & Protocol.V_DRIVEN else "drive", CarDB.NAMES[best.model]]]
+
+
+const BACKS := 6.0 ## m/s
+
+## Whether there is a building right in front of a plane, as at the gates.
+func _blocked(c: CarState) -> bool:
+	var fwd := c.forward()
+	var nose := c.pos + fwd * CarDB.HALF_LONG[c.model] + Vector3(0, 1.2, 0)
+	return client.plan.ray(nose, fwd, 45.0) < 45.0
+
+
+## How it goes up, for whoever has just sat down in one.
+func _flying_hint() -> Array:
+	var c := client.car
+	if c.dead or not c.grounded:
+		return []
+	if not AirDB.wings(c.model):
+		return ["throttle", "hold to go up"] if c.power >= 0.9 else []
+	var speed := c.vel.length()
+	if speed < BACKS and c.power < 0.3 and _blocked(c):
+		return ["brake", "hold to back up"]
+	var needs := AirDB.STALL[c.model - AirDB.FIRST] * 1.08
+	if c.power < 0.95 and speed < needs:
+		return ["throttle", "hold for full power"]
+	return ["pull", "pull the nose up"] if speed > needs * 0.92 else []
 
 
 ## What one does with a boat, if that is not to drive it.

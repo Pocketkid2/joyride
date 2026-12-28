@@ -234,8 +234,8 @@ static func wild(isl: Island, c: int, heaps: Array) -> void:
 
 
 ## By use of the land: how many of the places are taken, and how patchy it is.
-const GROWTH: Array[float] = [0.0, 0.32, 0.75, 0.12, 0.22, 0.6, 1.0, 0.45, 0.05, 0.05, 0.03, 0.0, 0.14, 0.0, 0.3, 0.85, 0.42, 0.2]
-const CLUMPS: Array[float] = [0.0, 0.05, -0.12, 0.12, 0.05, -0.3, -0.42, -0.1, -0.2, -0.2, -0.2, 0.0, -0.05, 0.0, -0.05, -0.28, -0.12, 0.1]
+const GROWTH: Array[float] = [0.0, 0.32, 0.75, 0.12, 0.22, 0.6, 1.0, 0.45, 0.05, 0.05, 0.03, 0.0, 0.14, 0.0, 0.3, 0.85, 0.42, 0.2, 0.0, 0.0, 0.0, 0.0, 0.0]
+const CLUMPS: Array[float] = [0.0, 0.05, -0.12, 0.12, 0.05, -0.3, -0.42, -0.1, -0.2, -0.2, -0.2, 0.0, -0.05, 0.0, -0.05, -0.28, -0.12, 0.1, 0.0, 0.0, 0.0, 0.0, 0.0]
 
 const CHAPARRAL: Array[String] = ["5b6638", "515d33", "69713f", "5f6841", "75743f", "4b5731"]
 const SAGE_GREY: Array[String] = ["7f8a63", "8c9369", "737f58", "98966a", "828655"]

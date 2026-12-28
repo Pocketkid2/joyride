@@ -143,7 +143,14 @@ const WALKS_AT := 3.1 ## and below which they walk again
 var _strides := false ## they run
 var _run := 0.0 ## and how far they are with the change from the one to the other
 var _doors := Vector4.ZERO ## of a car: how far each is open
-var power := 0.0 ## of a boat: what its engines give, see CarState
+var power := 0.0 ## of a boat or a plane: what its engines give, see CarState
+var stick := Vector3.ZERO ## of a plane that is flown here: to the right, back, and the rudder
+var spins := 0.0 ## how fast its propeller or rotor turns, 0 to 1
+var _round := 0.0 ## and how far round it is
+var _gear := 0.0 ## how far its wheels are folded away
+var _folds := false
+var _moves := Vector4.ZERO ## how its rudders are set, as one sees it
+var _faced := Basis.IDENTITY
 var _bobs := false ## it lies in the water, close enough to be seen rocking
 var _sails := false ## and has them up
 var _wind := 0.0 ## the side on which they are
@@ -234,7 +241,7 @@ func serves() -> bool:
 ## Whether this frame can do without it. Most cars stand parked: once one is drawn as it
 ## stands, it is only looked at again now and then, for the camera may have moved.
 func rests(frame: int) -> bool:
-	return still > RESTS_AFTER and not _bobs and (frame + eid) % 16 != 0
+	return still > RESTS_AFTER and not _bobs and spins == 0.0 and (frame + eid) % 16 != 0
 
 
 ## Work out where it is at a tick, between the snapshots either side of it.
@@ -297,7 +304,7 @@ func make_node(parent: Node3D) -> void:
 			node.scale = Vector3.ONE * _tall
 		Protocol.CAR:
 			var craft := CarDB.is_craft(model)
-			node.mesh = CarKit.near(model) if not craft else CraftKit.near(model)
+			node.mesh = CarKit.near(model) if not craft else AirKit.near(model) if AirDB.is_air(model) else CraftKit.near(model)
 			node.set_instance_shader_parameter("paint", CarDB.PAINTS[paint % CarDB.PAINTS.size()] if not craft else CraftDB.paint(model, paint))
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		_:
@@ -361,7 +368,9 @@ func draw(plan: Island, delta: float, from: Vector3) -> void:
 		Protocol.PERSON:
 			_draw_person(plan, delta, from)
 		Protocol.CAR:
-			if CarDB.is_craft(model):
+			if AirDB.is_air(model):
+				_draw_aircraft(plan, delta, from)
+			elif CarDB.is_craft(model):
 				_draw_craft(plan, delta, from)
 			else:
 				_draw_car(plan, delta, from)
@@ -640,7 +649,7 @@ func _change_over(up: bool) -> void:
 
 ## So far from its middle whoever stands next to it can be.
 func _reach(least: float) -> float:
-	return maxf(CarDB.HALF_LONG[model] + 4.0, least)
+	return maxf(CarDB.reach(model) + 4.0, least)
 
 
 ## Whether a player sits there.
@@ -751,7 +760,14 @@ func _draw_craft(plan: Island, delta: float, from: Vector3) -> void:
 		_plain = far
 		_sails = sails
 		node.mesh = CraftKit.far(model, sails) if far else CraftKit.near(model, sails)
-	var speed := vel.length()
+	_settle(plan, delta, off, sails)
+	node.transform = _rocks(off)
+	_tell(&"drive", Vector4(0.0, snappedf(steer, 0.01), snappedf(power, 0.01), snappedf(_wind, 0.01)))
+	_tell(&"state", Vector4(1.0 if dead else 0.0, last.hp / 100.0, 1.0 if last.flags & Protocol.V_LIT else 0.0, 0.0))
+
+
+## Where it is and how it lies, a little smoother than it comes over the wire.
+func _settle(plan: Island, delta: float, off: float, sails: bool) -> void:
 	if still < RESTS_AFTER or not _stood or (_frame + eid) % 64 == 0:
 		_want = Basis(rot) if lies else Basis(Vector3.UP, yaw)
 		if not _stood or exact:
@@ -770,8 +786,13 @@ func _draw_craft(plan: Island, delta: float, from: Vector3) -> void:
 		_bobs = false
 	elif not _bobs and (_frame + eid) % 4 == 0:
 		_bobs = _floats(plan)
+
+
+## Rocking on the waves, if it lies there close enough for that to be seen.
+func _rocks(off: float) -> Transform3D:
 	var place := Transform3D(shown_basis, Vector3(pos.x, _high, pos.z))
 	if _bobs:
+		var speed := vel.length()
 		var how := (1.0 - 0.8 * smoothstep(1.5, 9.0, speed)) * (1.0 - smoothstep(ROCKS_TO * 0.7, ROCKS_TO, off))
 		var t := Time.get_ticks_msec() * 0.001
 		var wide := CarDB.HALF_WIDE[model]
@@ -779,14 +800,64 @@ func _draw_craft(plan: Island, delta: float, from: Vector3) -> void:
 		var n := eid * 1.7
 		place.basis = place.basis * Basis(Vector3.BACK, sin(t * pace + n) * 0.034 / wide * how) * Basis(Vector3.RIGHT, sin(t * pace * 0.77 + n * 2.0) * 0.032 / CarDB.HALF_LONG[model] * how)
 		place.origin.y += (sin(t * 1.1 + n * 3.0) + sin(t * 0.7 + n)) * 0.028 / (1.0 + wide * 0.25) * how
-	node.transform = place
-	_tell(&"drive", Vector4(0.0, snappedf(steer, 0.01), snappedf(power, 0.01), snappedf(_wind, 0.01)))
+	return place
+
+
+const FOLDS_AT := 22.0 ## metres up on the way up, from where its wheels go in
+const LETS_DOWN := 70.0 ## and on the way down out again
+
+## Of planes and helicopters. What turns and what is set by the stick is all in the shader:
+## of others one only sees how they turn, and what they do for that follows from it.
+func _draw_aircraft(plan: Island, delta: float, from: Vector3) -> void:
+	var off := pos.distance_to(from)
+	var dead := last.flags & Protocol.V_DEAD != 0
+	var runs := last.flags & Protocol.V_DRIVEN != 0 and not dead
+	var far := off > (AirKit.FAR_FROM + CarDB.HALF_LONG[model] * 6.0) * (0.9 if _plain else 1.0)
+	if far != _plain:
+		_plain = far
+		node.mesh = AirKit.far(model) if far else AirKit.near(model)
+	_settle(plan, delta, off, false)
+	node.transform = _rocks(off)
+	if AirDB.wings(model):
+		spins = move_toward(spins, 0.36 + 0.64 * power if runs else 0.0, delta * (0.7 if runs else 0.22))
+	else:
+		spins = clampf(power, 0.0, 1.0)
+	_round = fmod(_round + spins * (38.0 if AirDB.wings(model) else 26.0) * delta, TAU * 100.0)
+	var up := maxf(pos.y - plan.ground(pos.x, pos.z, pos.y + 1.0).x, 0.0) if exact or (_frame + eid) % 6 == 0 else -1.0
+	if delta > 0.0 and _fell_y != INF:
+		_falls = lerpf(_falls, (_fell_y - pos.y) / delta, 1.0 - exp(-4.0 * delta))
+	_fell_y = pos.y
+	if up >= 0.0 and AirKit.folds(model):
+		if not _folds:
+			_folds = up > FOLDS_AT and _falls < -0.8 and not dead
+		elif up < 8.0 or up < LETS_DOWN and _falls > 1.0:
+			_folds = false
+	_gear = move_toward(_gear, 1.0 if _folds else 0.0, delta * 0.4)
+	_tell(&"drive", Vector4(_round if spins > 0.0 else snappedf(_round, 0.01), 0.0, spins, _gear))
 	_tell(&"state", Vector4(1.0 if dead else 0.0, last.hp / 100.0, 1.0 if last.flags & Protocol.V_LIT else 0.0, 0.0))
+	if off > 260.0 or delta <= 0.0:
+		_faced = shown_basis
+		return
+	var does := Vector3.ZERO
+	if exact:
+		does = stick
+	elif runs and spins > 0.0:
+		var turn := (shown_basis * _faced.transposed()).get_rotation_quaternion()
+		var rate := Vector3(turn.x, turn.y, turn.z) * 2.0 / delta
+		does = Vector3(rate.dot(-shown_basis.z) * 1.4, rate.dot(shown_basis.x) * 2.0, -rate.dot(shown_basis.y) * 1.2).clamp(-Vector3.ONE, Vector3.ONE)
+	_faced = shown_basis
+	var flaps := 1.0 if AirDB.wings(model) and runs and power < 0.25 and vel.length() < AirDB.STALL[model - AirDB.FIRST] * 1.7 else 0.0
+	var f := 1.0 - exp(-9.0 * delta)
+	_moves = Vector4(lerpf(_moves.x, does.x, f), lerpf(_moves.y, does.y, f), lerpf(_moves.z, does.z, f), move_toward(_moves.w, flaps, delta * 0.5))
+	_tell(&"stick", _moves.snappedf(0.01))
 
 
 ## Whether there is water under it, and it lies in that as it should.
 func _floats(plan: Island) -> bool:
-	return absf(pos.y - Island.WATER_Y) < 0.5 and shown_basis.y.y > 0.9 and plan.look(pos.x, pos.z, pos.y - 0.2, true).x < Island.WATER_Y - CraftDB.DRAFT[model - CraftDB.FIRST] * 0.8
+	if AirDB.is_air(model) and not AirDB.floats(model):
+		return false
+	var deep := CraftDB.DRAFT[model - CraftDB.FIRST] if model < AirDB.FIRST else 0.42
+	return absf(pos.y - Island.WATER_Y) < 0.5 and shown_basis.y.y > 0.9 and plan.look(pos.x, pos.z, pos.y - 0.2, true).x < Island.WATER_Y - deep * 0.8
 
 
 ## Who can be seen in it besides `players`, which says who of them sits where. In traffic

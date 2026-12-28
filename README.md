@@ -1,14 +1,15 @@
 ![Joyride](assets/logo/start.png)
 
 A free, open-source, open-world action game on an island with one big city, alone or
-with up to 16 players on one server. Take any car or boat, run cargo against the clock, lose
-the police, and be on the shore when the tide leaves something worth fighting over.
+with up to 16 players on one server. Take any car, boat or plane, run cargo against the
+clock, lose the police, and be on the shore when the tide leaves something worth fighting over.
 
 ![The city from the sea](docs/pictures/island.jpg)
 ![In the hills above it](docs/pictures/day.jpg)
 ![Night drive](docs/pictures/night.jpg)
 ![Getting into a car](docs/pictures/car.jpg)
 ![Boats at a marina](docs/pictures/boats.jpg)
+![Planes at the airport](docs/pictures/planes.jpg)
 ![A diner](docs/pictures/store.jpg)
 ![Trying on clothes](docs/pictures/clothes.jpg)
 ![The weapon wheel](docs/pictures/wheel.jpg)
@@ -22,7 +23,8 @@ everywhere else. Houses are cut into gentle slopes and stand on foundations over
 ones, and every one has a path, a driveway or stairs to its street.
 More than two hundred stores have a door one can walk through and windows that break.
 The rivers in the city run between stone walls with docks, stairs and ladders, and where
-streets meet the sea there are piers and marinas.
+streets meet the sea there are piers and marinas. An airport with a runway of 1.8 km lies on
+the west coast by the freeway, and four dirt strips in the country in the north.
 
 ![An exit of the freeway](docs/pictures/freeway.jpg)
 ![The map, with the way to a waypoint](docs/pictures/map.jpg)
@@ -72,6 +74,9 @@ processor, graphics, memory and network along the top.
 | Drive, brake and go back | W, S | RT, LT |
 | Handbrake | Space | A or RB |
 | Boat: throttle, wheel, stop | W, S; A, D; Space | RT, LT; left stick; A |
+| Plane: throttle; rudder; brakes | W, S; A, D; Space | RT, LT; LB, RB; A |
+| Plane: nose up or down, roll | Arrows, or 8 5 4 6 on the number pad | Left stick |
+| Helicopter: up, down; turn; tilt | W, S; A, D; arrows or number pad | RT, LT; LB, RB; left stick |
 | Tilt the car in the air | A, D, Shift, Ctrl | Left stick |
 | Get in and out | F | Y |
 | From another seat to the driver's | Space | A |
@@ -110,6 +115,17 @@ of the throttle and it comes down into the water and slows, or give it full aste
 fast ones lift their bow, skip over the water and lean into a turn, the big ones need room
 and time. A sail comes up by itself, and a mast does not fit under every bridge. The boat
 sign on the map shows where many lie. Whoever falls in swims to a ladder and holds Space.
+
+**Planes and helicopters.** Ten kinds stand at the airport, on the strips and at the marinas,
+each after one that exists: a light plane, a bush plane, a crop duster, a twin turboprop, a
+business jet, a floatplane, an airliner and three helicopters. The plane sign on the map
+shows where. To take off, hold W until it is fast enough, then pull the nose up with the
+down arrow. The throttle stays where you leave it. Let go of everything, and a plane flies on
+straight; too slow, and it drops its nose until it has air under its wings again. To land,
+take the power off early, come in low over the end of the runway and let it sink: it sets
+itself down softly. Hold S on the ground to back out of a gate. A helicopter hovers when you
+let go, W and S take it up and down, and the arrows tilt it to where it should go. The horn
+of the crop duster lets out its spray. Nobody gets out in the air.
 
 **Finding the way.** Put a waypoint on the map, and the shortest way by road is drawn on
 both maps, with the next turn over the small one. Cargo gets a line of its own.

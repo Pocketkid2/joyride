@@ -42,7 +42,10 @@ func _ready() -> void:
 	for m in CarDB.COUNT:
 		meshes.append(CarKit.near(m))
 		meshes.append(CarKit.far(m))
-	for m in range(CraftDB.FIRST, CarDB.ALL):
+	for m in range(AirDB.FIRST, CarDB.ALL):
+		meshes.append(AirKit.near(m))
+		meshes.append(AirKit.far(m))
+	for m in range(CraftDB.FIRST, AirDB.FIRST):
 		meshes.append(CraftKit.near(m))
 		meshes.append(CraftKit.far(m))
 		if CraftKit.has_sails(m):

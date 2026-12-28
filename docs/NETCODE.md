@@ -48,7 +48,7 @@ still different, and goes into the next one. Parked cars cost nothing. Up to 80 
 things are in every snapshot, up to 150 m in every second, beyond that in every fourth.
 
 Which windows of a car are broken is one byte of it, so whoever comes later sees them
-broken too. A boat has the power of its engine in that byte. The windows of buildings are part of the island. The server says once when some
+broken too. A boat or a plane has the power of its engine in that byte. The windows of buildings are part of the island. The server says once when some
 break, tells newcomers which are broken, and mends them minutes later when nobody is near.
 
 Getting in and out of a car is a moment for the server too: the seat is taken at once, and
@@ -82,7 +82,9 @@ the heading is enough and each client works out the rest.
 
 Boats are sent like cars that have left the road, but from 750 m on instead of 480,
 because nothing on the water hides them. Those at the docks stand still for the server;
-that they rock is worked out by each client.
+that they rock is worked out by each client. Planes on the ground are sent from 750 m on as
+well, and in the air from 2200. Their pilot's command has one byte more than that of a driver,
+for rolling to the sides, and is played ahead on the client like that of a car.
 
 Traffic lights, the time of day and the rain are worked out from the tick, never sent.
 Cars parked far away are part of the scenery, on the client alone; within 170 m of a

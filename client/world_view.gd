@@ -20,6 +20,7 @@ const FAR_LAYER := 2
 ## From here on a tree in a finer square is as plain as one in the next coarser one.
 const PLAIN_TREES := 130.0
 const PLAIN_BRUSH := 70.0 ## and bushes
+const LOW := 40.0 ## metres above the ground up to which one sees everything as from the ground
 const STRIDE := 16.0 ## metres one has to move before the squares are looked over again
 ## Each time a building that hides others comes or goes, Godot sorts all of them anew on
 ## every core. While squares are being built as well, that made a picture wait for up to
@@ -60,6 +61,7 @@ var _sky: ShaderMaterial
 var _sea: MeshInstance3D
 var _rain_mesh: MeshInstance3D
 var _eye := Vector3.ZERO ## where the camera is
+static var _lift := 0.0 ## how high it is above the ground, less LOW
 var _wet := 0.0
 var _since := 99
 var _thought := Vector2.INF ## where the camera was when the squares were last looked over
@@ -144,6 +146,10 @@ static func _rehearse() -> void:
 	for some: PackedVector3Array in [on.clinics, on.quay_spots, on.cranes, on.lighthouses]:
 		if not some.is_empty():
 			keys[_square(some[0].x, some[0].z, TileBuilder.NEAR)] = true
+	for r in on.runways: # and an airfield
+		if r[5]:
+			for at: Vector2 in [Vector2(r[1], r[2]), Vector2(r[1] + 200.0, r[2] - 100.0), Vector2(r[1] + 340.0, r[2] - 220.0)]:
+				keys[_square(at.x, at.y, TileBuilder.NEAR)] = true
 	for key: Vector3i in keys:
 		TileBuilder.build(key)
 
@@ -234,6 +240,7 @@ func _ready() -> void:
 	_sea.layers = FAR_LAYER
 	add_child(_sea)
 	_make_rain()
+	add_child(FieldLights.new())
 	apply_settings()
 
 
@@ -282,7 +289,13 @@ static func _off(key: Vector3i, at: Vector2) -> float:
 	var s := TileBuilder.SIZE[key.z]
 	var x := key.x * s - Island.HALF
 	var z := key.y * s - Island.HALF
-	return Vector2(maxf(maxf(x - at.x, at.x - x - s), 0.0), maxf(maxf(z - at.y, at.y - z - s), 0.0)).length()
+	return Vector3(maxf(maxf(x - at.x, at.x - x - s), 0.0), maxf(maxf(z - at.y, at.y - z - s), 0.0), _lift).length()
+
+
+## How far below the camera the squares are, as seen by `_off`. Nobody makes out a curb from
+## a plane 400 m up, and there is no time to build all of them at 300 mph.
+func _height_of(at: Vector3) -> float:
+	return maxf(at.y - isl.land_y(at.x, at.z) - LOW, 0.0)
 
 
 ## Where a square gives way to four finer ones.
@@ -301,7 +314,8 @@ func follow(at: Vector3) -> void:
 	if _since > 9 and (_since > 90 or here.distance_to(_thought) > STRIDE):
 		_since = 0
 		_thought = here
-		_think(here, at.y)
+		_lift = _height_of(at)
+		_think(here)
 	while _tasks.size() < (_at_once if rush else mini(_at_once, WHILE_PLAYING)) and not _order.is_empty():
 		_start(_order.pop_front())
 	var began := Time.get_ticks_usec()
@@ -335,7 +349,7 @@ func _work(key: Vector3i) -> void:
 
 
 ## What is needed and what no longer is.
-func _think(here: Vector2, _high: float) -> void:
+func _think(here: Vector2) -> void:
 	_order.clear()
 	var due := {}
 	var n := int(Island.HALF * 2.0 / TileBuilder.SIZE[TileBuilder.FAR])
@@ -472,6 +486,7 @@ func ready_near(at: Vector3, reach: float) -> bool:
 	var here := Vector2(at.x, at.z)
 	var s := TileBuilder.SIZE[TileBuilder.NEAR]
 	reach = minf(reach, _reach(TileBuilder.MID))
+	_lift = _height_of(at)
 	for j in range(int((at.z - reach + Island.HALF) / s), int((at.z + reach + Island.HALF) / s) + 1):
 		for i in range(int((at.x - reach + Island.HALF) / s), int((at.x + reach + Island.HALF) / s) + 1):
 			var key := Vector3i(i, j, TileBuilder.NEAR)
@@ -484,6 +499,7 @@ func ready_near(at: Vector3, reach: float) -> bool:
 func complete(at: Vector3) -> float:
 	var due := {}
 	var here := Vector2(at.x, at.z)
+	_lift = _height_of(at)
 	var n := int(Island.HALF * 2.0 / TileBuilder.SIZE[TileBuilder.FAR])
 	for j in n:
 		for i in n:

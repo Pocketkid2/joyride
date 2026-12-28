@@ -66,6 +66,7 @@ var _under := PackedByteArray() ## 2 below a bridge, 1 right beside one
 var _made := PackedInt32Array() ## the vertex of the open ground here, or -1
 var _made_hard := PackedInt32Array()
 var _cover := 0.0
+var _use := 0 ## of the square at hand
 var _from := {} ## road -> where along it the markings of this square begin to count
 
 # What _probe found.
@@ -97,8 +98,10 @@ static func build(key: Vector3i) -> Built:
 		b._lattice()
 		var edges := b._edges()
 		b._lamps(edges, out)
+		b._masts()
 		b._ground()
 		b._banks()
+		b._lines()
 	b._bridges()
 	if key.z != FAR:
 		b._gores()
@@ -304,6 +307,21 @@ func _lamps(edges: PackedInt32Array, out: Built) -> void:
 						_lit[q] = minf(_lit[q] + 1.0 / (1.0 + d2 * 0.045) - 0.0714, 1.4)
 
 
+## High masts light the aprons of the airport.
+func _masts() -> void:
+	const FAR_OUT := 90.0
+	for r in isl.runways:
+		if not r[5] or absf(r[1] - x0 - size * 0.5) > size * 0.5 + 400.0 or absf(r[2] - z0 - size * 0.5) > size * 0.5 + 1100.0:
+			continue
+		for p in st.masts:
+			if p.x < x0 - FAR_OUT or p.y < z0 - FAR_OUT or p.x > x0 + size + FAR_OUT or p.y > z0 + size + FAR_OUT:
+				continue
+			for q in _w * _w:
+				var d2 := Vector2(_x[q], _z[q]).distance_squared_to(p)
+				if d2 < FAR_OUT * FAR_OUT:
+					_lit[q] = minf(_lit[q] + 1.1 * (1.0 / (1.0 + d2 * 0.0009) - 0.1206), 1.4)
+
+
 static func _instance(to: PackedFloat32Array, b: Basis, at: Vector3, col: Color) -> void:
 	to.append_array(PackedFloat32Array([b.x.x, b.y.x, b.z.x, at.x, b.x.y, b.y.y, b.z.y, at.y, b.x.z, b.y.z, b.z.z, at.z, col.r, col.g, col.b, col.a]))
 
@@ -320,12 +338,16 @@ func _ground() -> void:
 		for i in n:
 			var c := (j0 + j) * Island.M + i0 + i
 			var use := isl.use[c]
+			_use = use
 			var hard := LandColours.HARD[use] > 0.5
 			var a := (j * per + 1) * _w + i * per + 1
 			if isl._first[c] == isl._first[c + 1]:
 				if use == Island.SEA and isl._top[c] < Island.WATER_Y - 6.0:
 					continue
 				var steps := wide if isl._fine_of[c] < 0 else wide / 2
+				if LandColours.is_tarmac(use):
+					_tarmac(a, per, steps)
+					continue
 				for v in range(0, per, steps):
 					for u in range(0, per, steps):
 						_open(a + v * _w + u, steps, hard)
@@ -364,6 +386,61 @@ func _vertex(q: int, hard: bool) -> int:
 	k.uv2.append(Vector2.ZERO)
 	k.glow.append(_lit[q])
 	return have
+
+
+## A square of a runway, a taxiway or an apron. It has corners of its own, for it ends
+## where the grass begins and does not flow into it.
+func _tarmac(q: int, per: int, wide: int) -> void:
+	var from := k.v.size()
+	var n := per / wide
+	var col := Color(LandColours.tarmac(_use), 0.5)
+	for v in n + 1:
+		for u in n + 1:
+			var p := q + v * wide * _w + u * wide
+			k.v.append(Vector3(_x[p], _y[p], _z[p]))
+			k.n.append(_nrm[p])
+			k.c.append(col)
+			k.uv.append(Vector2.ZERO)
+			k.uv2.append(Vector2(20.0 + _use - Island.RUNWAY, 0))
+			k.glow.append(_lit[p])
+	for v in n:
+		for u in n:
+			var a := from + v * (n + 1) + u
+			k.idx.append_array(PackedInt32Array([a, a + n + 2, a + n + 1, a, a + 1, a + n + 2]))
+
+
+## What is painted on it: strips a little wider than the lines, the rest of which looks like
+## the ground below them. The shader draws them nearer than they are, so that they lie on top.
+func _lines() -> void:
+	var from := st.paint_first
+	if from.is_empty():
+		return
+	var i0 := int((x0 + Island.HALF) / 128.0)
+	var j0 := int((z0 + Island.HALF) / 128.0)
+	var pad := 0.25 if level == NEAR else 0.7
+	for j in range(j0, j0 + int(size / 128.0)):
+		for i in range(i0, i0 + int(size / 128.0)):
+			for n in range(from[j * 80 + i], from[j * 80 + i + 1]):
+				var m := st.paint_of[n] * 6
+				var a := Vector2(isl.paint[m + 1], isl.paint[m + 2])
+				var b := Vector2(isl.paint[m + 3], isl.paint[m + 4])
+				var half := isl.paint[m + 5] * 0.5
+				if level != NEAR and half < 0.2:
+					continue
+				var t := (b - a).normalized()
+				var side := Vector2(-t.y, t.x) * (half + pad)
+				var mid := (a + b) * 0.5
+				var use := isl.use_at(mid.x, mid.y)
+				if not LandColours.is_tarmac(use):
+					continue
+				var q: Array[Vector3] = []
+				for p: Vector2 in [a - side, a + side, b + side, b - side]:
+					q.append(Vector3(p.x, isl.land_y(p.x, p.y) + 0.015, p.y))
+				k.tag = Vector2(9.0 + isl.paint[m], use - Island.RUNWAY)
+				var u := half + pad
+				k.quad(q[0], q[1], q[2], q[3], Color(LandColours.tarmac(use), 0.5), Vector2(-u, half), Vector2(u, half), Vector2(u, half), Vector2(-u, half))
+				for p in q:
+					k.glow.append(_lit[clampi(roundi((p.z - z0) / G) + 1, 0, _w - 1) * _w + clampi(roundi((p.x - x0) / G) + 1, 0, _w - 1)])
 
 
 ## The earth behind the walls that hold back a hillside, level at first and then curving up
@@ -419,6 +496,8 @@ func _banks() -> void:
 ## The colour of open ground. How much of it is hidden by bushes is left in `_cover`.
 func _nature(x: float, z: float, up: float, d0: float, road: int, hard: bool) -> Color:
 	var col := LandColours.at(isl, x, z, up)
+	if hard and LandColours.is_tarmac(_use):
+		col = LandColours.tarmac(_use)
 	_cover = 0.0 if hard else col.a * clampf(d0 * 0.4 - 0.2, 0.0, 1.0)
 	if d0 < 2.4 and road >= 0 and not hard: # the shoulder of a country road
 		var cls := isl.edge_cls[road]
@@ -554,9 +633,51 @@ func _apart(ring: PackedInt32Array, by: PackedFloat32Array, kerb: bool) -> Array
 	return [ring.slice(a, b + 1), ring.slice(b) + ring.slice(0, a + 1)]
 
 
+## The side of a square from one corner to the next, as a square that is not cut finely has
+## it: it bends at the kerb and at the far side of the pavement. How far along, how high the
+## ground is, and what the kerb adds to that.
+func _rim(a: int, b: int) -> PackedVector3Array:
+	var out := PackedVector3Array([Vector3(0.0, _y[a], _up[a]), Vector3(1.0, _y[b], _up[b])])
+	if _road[a] < 0 and _road[b] < 0 or _under[a] + _under[b] > 0:
+		return out
+	var from := a
+	var to := b
+	var t0 := 0.0
+	var t1 := 1.0
+	if (_d0[a] < 0.0) != (_d0[b] < 0.0):
+		if _d0[a] == 0.0 or _d0[b] == 0.0:
+			return out
+		var t := _where(a, b, _d0[a], _d0[b], true)
+		var p := _between(a, b, t, true)
+		if _d0[a] < 0.0:
+			out.insert(1, Vector3(t, _y[p], _up[p]))
+			from = p
+			t0 = t
+		else:
+			out.insert(1, Vector3(t, _y[p], _up[p]))
+			to = p
+			t1 = t
+	elif _d0[a] < 0.0:
+		return out
+	if (_d1[from] < 0.0) != (_d1[to] < 0.0) and _d1[from] != 0.0 and _d1[to] != 0.0:
+		var t := _where(from, to, _d1[from], _d1[to], false)
+		var p := _between(from, to, t, false)
+		out.insert(1 if t0 == 0.0 else 2, Vector3(lerpf(t0, t1, t), _y[p], _up[p]))
+	return out
+
+
+static func _on_rim(rim: PackedVector3Array, t: float) -> Vector2:
+	for m in range(1, rim.size()):
+		if t <= rim[m].x or m == rim.size() - 1:
+			var u := clampf((t - rim[m - 1].x) / maxf(rim[m].x - rim[m - 1].x, 0.0001), 0.0, 1.0)
+			return Vector2(lerpf(rim[m - 1].y, rim[m].y, u), lerpf(rim[m - 1].z, rim[m].z, u))
+	return Vector2.ZERO
+
+
 ## A square with more in it than two roads that go straight on: looked at every metre.
 func _finely(q: int, hard: bool) -> void:
 	var ring: Array[int] = [q, q + 1, q + _w, q + _w + 1]
+	var rims: Array[PackedVector3Array] = [_rim(q, q + 1), _rim(q + _w, q + _w + 1), _rim(q, q + _w), _rim(q + 1, q + _w + 1)]
 	var all := PackedInt32Array()
 	for j in 5:
 		for i in 5:
@@ -573,8 +694,13 @@ func _finely(q: int, hard: bool) -> void:
 			_y[p] = l.x
 			var u := i * 0.25
 			var v := j * 0.25
-			if i % 4 == 0 or j % 4 == 0: # as the squares beside it have it
-				_y[p] = lerpf(lerpf(_y[ring[0]], _y[ring[1]], u), lerpf(_y[ring[2]], _y[ring[3]], u), v)
+			var on := Vector2.INF
+			if j % 4 == 0: # as the squares beside it have it
+				on = _on_rim(rims[j / 4], u)
+			elif i % 4 == 0:
+				on = _on_rim(rims[2 + i / 4], v)
+			if on != Vector2.INF:
+				_y[p] = on.x
 			_nrm[p] = _nrm[ring[0]].lerp(_nrm[ring[1]], u).lerp(_nrm[ring[2]].lerp(_nrm[ring[3]], u), v).normalized()
 			_lit[p] = lerpf(lerpf(_lit[ring[0]], _lit[ring[1]], u), lerpf(_lit[ring[2]], _lit[ring[3]], u), v)
 			_d0[p] = p_d0
@@ -583,6 +709,8 @@ func _finely(q: int, hard: bool) -> void:
 			_u[p] = p_u
 			_s[p] = p_s
 			_up[p] = l.z if p_d0 >= 0.0 and level == NEAR else 0.0
+			if on != Vector2.INF and p_d0 >= 0.0 and p_d1 >= 0.0:
+				_up[p] = on.y
 			all.append(p)
 	for j in 4:
 		for i in 4:

@@ -22,6 +22,11 @@ These are from freesound.org, under [CC0 1.0](https://creativecommons.org/public
 | `boat_fast.wav` | An outboard engine at speed, from on board | [kyles](https://freesound.org/people/kyles/sounds/637744/) |
 | `boat_diesel.wav` | A Volvo Penta MD 22 in a sailboat | [AugustSandberg](https://freesound.org/people/AugustSandberg/sounds/264864/) |
 | `boat_water.wav` | The bow of a river boat breaking through the water | [nomadas](https://freesound.org/people/nomadas/sounds/690162/) |
+| `plane_prop.wav` | A small plane with a propeller | [Mozfoo](https://freesound.org/people/Mozfoo/sounds/440163/) |
+| `plane_turbine.wav` | A plane with a turboprop | [mycompasstv](https://freesound.org/people/mycompasstv/sounds/476932/) |
+| `plane_jet.wav` | A jet | [C-V](https://freesound.org/people/C-V/sounds/704945/) |
+| `heli_small.wav` | A small helicopter | [dwareing](https://freesound.org/people/dwareing/sounds/181071/) |
+| `heli_big.wav` | A large helicopter | [qubodup](https://freesound.org/people/qubodup/sounds/854493/) |
 | `horn_boat.wav` | Horn of a tour boat in New York | [TRP](https://freesound.org/people/TRP/sounds/577494/) |
 | `horn_ship.wav` | Horn of a freighter | [tierrafilm](https://freesound.org/s/420716/) |
 | `splash_1.wav` | Somebody jumps into a pool | [NIkhill Kumar](https://freesound.org/s/320330/) |

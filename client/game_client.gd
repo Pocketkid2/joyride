@@ -120,6 +120,7 @@ var _fit_yaw := 0.0 ## where one looks from then, and how far one has turned aro
 var _spun := 0.0
 var _presses := 0 ## buttons that went down since the last tick
 var _gas := 0.0 ## for the sound of the engine
+var _stick := Vector2.ZERO ## of a plane, as far as the arrow keys have got it: right, forward
 var _runs := false ## the controller's stick was pressed: until one stands
 var _full_tilt := 0.0 ## for how long the right stick has been all the way out
 var _help := AimHelp.new()
@@ -194,6 +195,8 @@ func _physics_process(delta: float) -> void:
 	server_time += 1.0
 	_reconcile()
 	var cmd := autopilot.command(DT) if autopilot != null else _read_keys()
+	if my_car != null and at_wheel() and flies():
+		my_car.stick = Vector3(cmd.roll, -cmd.lean, cmd.move_x) / 127.0
 	cmd.seq = _seq
 	cmd.render_tick = server_time - NetConfig.INTERP_TICKS
 	cmd.quantize()
@@ -237,8 +240,9 @@ func _time_for(r: Remote, then: float) -> float:
 func _step(cmd: InputCmd, ago := 0) -> PlayerSim.Shot:
 	var around: Array[CarState] = []
 	var near: Array[Remote] = []
+	var flies := car != null and AirDB.is_air(car.model)
 	for r: Remote in remotes.values():
-		if r.kind != Protocol.CAR or r == my_car or r.pos.distance_squared_to(state.pos) > 900.0: # no two of them are longer than that
+		if r.kind != Protocol.CAR or r == my_car or r.pos.distance_squared_to(state.pos) > (900.0 if not flies and r.model < AirDB.FIRST else 2500.0): # no two of them are longer than that
 			continue
 		if state.car != 0:
 			if car != null and CarMotor.may_touch(car, r.cs):
@@ -450,6 +454,11 @@ func on_boat() -> bool:
 	return state.car != 0 and car != null and CarDB.is_craft(car.model)
 
 
+## Whether that is a plane or a helicopter.
+func flies() -> bool:
+	return state.car != 0 and car != null and AirDB.is_air(car.model)
+
+
 ## Whether one is about to shoot out of a car.
 func aims_in_car() -> bool:
 	return state.car != 0 and not on_boat() and state.alive and state.busy <= 0.0 and CarAim.usable(state.slot, state.seat) and CarAim.wants(state.held, state.seat)
@@ -524,6 +533,7 @@ func _read_keys() -> InputCmd:
 	var k := func(code: Key) -> bool: return Input.is_physical_key_pressed(code)
 	var move := Vector2(float(k.call(KEY_D)) - float(k.call(KEY_A)), float(k.call(KEY_W)) - float(k.call(KEY_S)))
 	var drives := at_wheel()
+	var pilots := drives and flies()
 	var mouse := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not hud.wheel.visible
 	if mouse and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		cmd.buttons |= InputCmd.FIRE
@@ -539,8 +549,14 @@ func _read_keys() -> InputCmd:
 		cmd.buttons |= InputCmd.HORN
 	if drives:
 		cmd.lean = roundi((float(k.call(KEY_SHIFT)) - float(k.call(KEY_CTRL))) * 127.0)
+	if pilots:
+		cmd.buttons &= ~(InputCmd.FIRE | InputCmd.AIM)
+		pressed &= ~InputCmd.FIRE
+		_read_stick(cmd, k)
+	else:
+		_stick = Vector2.ZERO
 	if not Pad.menu:
-		move += _read_pad(cmd, drives)
+		move += _read_pad(cmd, drives) if not pilots else _pad_flies(cmd)
 	cmd.buttons |= pressed
 	if state.car != 0:
 		_aim_from_car(cmd)
@@ -557,6 +573,30 @@ func _read_keys() -> InputCmd:
 	cmd.move_y = roundi(move.y * 127.0)
 	_gas = maxf(move.y, 0.0) if drives else 0.0
 	return cmd
+
+
+## The stick of a plane on the keyboard: the arrows, or 8, 4, 5 and 6 of the number pad, down
+## to pull its nose up. A key is all or nothing, so it takes a moment to get there.
+func _read_stick(cmd: InputCmd, k: Callable) -> void:
+	var to := Vector2(float(k.call(KEY_RIGHT) or k.call(KEY_KP_6)) - float(k.call(KEY_LEFT) or k.call(KEY_KP_4)),
+			float(k.call(KEY_UP) or k.call(KEY_KP_8) or k.call(KEY_SHIFT)) - float(k.call(KEY_DOWN) or k.call(KEY_KP_5) or k.call(KEY_KP_2) or k.call(KEY_CTRL)))
+	_stick.x = move_toward(_stick.x, to.x, DT * (3.5 if to.x != 0.0 else 7.0))
+	_stick.y = move_toward(_stick.y, to.y, DT * (3.0 if to.y != 0.0 else 7.0))
+	cmd.roll = roundi(_stick.x * 127.0)
+	cmd.lean = roundi(_stick.y * 127.0)
+
+
+## And on the controller. Gives back the rudder and the throttle.
+func _pad_flies(cmd: InputCmd) -> Vector2:
+	var stick := Pad.stick(true)
+	_runs = false
+	if Pad.down(JOY_BUTTON_A):
+		cmd.buttons |= InputCmd.JUMP
+	if Pad.down(JOY_BUTTON_LEFT_STICK):
+		cmd.buttons |= InputCmd.HORN
+	cmd.roll = clampi(cmd.roll + roundi(signf(stick.x) * pow(absf(stick.x), 1.5) * 127.0), -127, 127)
+	cmd.lean = clampi(cmd.lean - roundi(signf(stick.y) * pow(absf(stick.y), 1.5) * 127.0), -127, 127)
+	return Vector2(float(Pad.down(JOY_BUTTON_RIGHT_SHOULDER)) - float(Pad.down(JOY_BUTTON_LEFT_SHOULDER)), Pad.trigger(false) - Pad.trigger(true))
 
 
 ## The same out of a car. Where shots begin there goes by where they go, so that is found
@@ -818,7 +858,28 @@ func _place_camera(delta: float, _f: float) -> void:
 	var dist: float
 	var side := 0.0
 	_cam_long = 0.0
-	if state.car != 0 and my_car != null:
+	if state.car != 0 and my_car != null and AirDB.is_air(my_car.model):
+		var m := my_car.model
+		var speed := my_car.vel.length()
+		var roof := AirDB.ROOF[m - AirDB.FIRST]
+		pivot = my_car.pos + my_car.shown_basis.y * roof * 0.6 + Vector3(0, roof * 0.4 + 0.3, 0)
+		_cam_long = AirDB.reach(m)
+		dist = [3.5, 5.0, 10.0][_zoom] + _cam_long * ([0.95, 1.25, 1.7][_zoom] as float) + speed * 0.04
+		if _look_idle > 1.1 or autopilot != null: # along the line it flies, and not where it is rolled to
+			var to := my_car.yaw
+			var tilt := -0.2 if AirDB.wings(m) else -0.24
+			if not my_car.cs.grounded and speed > 6.0:
+				var flat := Vector2(my_car.vel.x, my_car.vel.z).length()
+				if flat > speed * 0.3:
+					to = atan2(-my_car.vel.x, -my_car.vel.z) if AirDB.wings(m) or flat > 15.0 else to
+				else: # straight up or down there is no such line
+					to = _yaw
+				tilt += clampf(atan2(my_car.vel.y, flat) * 0.75, -0.9, 0.7) if AirDB.wings(m) else clampf(my_car.vel.y * 0.02, -0.25, 0.12)
+			_yaw = lerp_angle(_yaw, to, 1.0 - exp(-2.6 * delta))
+			_pitch = lerpf(_pitch, tilt, 1.0 - exp(-2.2 * delta))
+		if my_car.cs.slides and not my_car.cs.grounded: # it is about to stall, and shakes
+			_shake = maxf(_shake, 0.3)
+	elif state.car != 0 and my_car != null:
 		pivot = CarMotor.foot(my_car.cs) + Vector3(0, CarDB.HIGH[my_car.model] + 0.35, 0)
 		if CarDB.is_craft(my_car.model):
 			_cam_long = maxf(CarDB.HALF_LONG[my_car.model] - 2.5, 0.0)
@@ -894,7 +955,7 @@ func _short_of_hulls(from: Vector3, way: Vector3, reach: float) -> float:
 	for r in _cars:
 		if not CarDB.is_craft(r.model) or CarDB.HALF_LONG[r.model] < 3.0 or r.pos.distance_squared_to(from) > 900.0:
 			continue
-		var top := r.pos.y + CraftDB.TALL[r.model - CraftDB.FIRST]
+		var top := r.pos.y + CraftDB.tall(r.model)
 		var fwd := r.cs.forward()
 		var steep := maxf(way.x * way.x + way.z * way.z, 0.0001)
 		for ring in CarMotor.rings(r.model):
@@ -916,6 +977,9 @@ func _smoke(delta: float) -> void:
 			continue
 		r.smoke_due -= delta
 		if r.smoke_due > 0.0:
+			continue
+		if AirDB.is_air(r.model):
+			_smoke_of_aircraft(r)
 			continue
 		if CarDB.is_craft(r.model):
 			_smoke_of_craft(r)
@@ -966,6 +1030,54 @@ func _smoke_of_craft(r: Remote) -> void:
 		var at := r.node.transform * Vector3(s * wide, 0, -ahead)
 		at.y = Island.WATER_Y + 0.12
 		fx.puff(at, 0.09 + 0.05 * how * big, Color(0.9, 0.95, 0.96, 0.42), 0.45, 0.9 * how, r.vel * 0.55 + r.shown_basis.x * s * (1.2 + 2.6 * how) + Vector3(0, 0.8 + 1.6 * how, 0))
+
+
+## Smoke from its engine, spray from its floats, and what a rotor blows up from the ground.
+func _smoke_of_aircraft(r: Remote) -> void:
+	var m := r.model
+	var i := m - AirDB.FIRST
+	var dead := r.last.flags & Protocol.V_DEAD != 0
+	var wings := AirDB.wings(m)
+	var where := Vector3(0, AirDB.NOSE[i] + 0.3, -CarDB.HALF_LONG[m] * 0.75)
+	match m:
+		CarDB.SHEARWATER: where = Vector3(2.62 if r.eid & 1 else -2.62, 1.8, -2.0)
+		CarDB.PEREGRINE: where = Vector3(1.32 if r.eid & 1 else -1.32, 2.4, 3.2)
+		CarDB.CONDOR: where = Vector3(4.83 if r.eid & 1 else -4.83, 1.9, -5.0)
+	if not wings:
+		where = Vector3(0, AirDB.ROOF[i] + 0.2, -CarDB.AHEAD[m] + 1.2)
+	var engine := r.node.transform * where
+	var big := 1.0 + CarDB.HALF_LONG[m] * 0.08
+	if r.last.hp < 25 and not dead:
+		r.smoke_due = 0.05
+		fx.puff(engine, 0.22 * big, Color(1.0, 0.5, 0.15, 0.8), 0.3, 0.6, Vector3(0, 1.0, 0))
+		fx.puff(engine, 0.3 * big, Color(0.15, 0.15, 0.15, 0.55), 1.8, 0.8, Vector3(0.2, 1.2, 0.1))
+	elif r.last.hp < 45 or dead and engine.y > Island.WATER_Y:
+		r.smoke_due = 0.12
+		fx.puff(engine, 0.24 * big, Color(0.3, 0.31, 0.32, 0.45), 1.6, 0.7, Vector3(0.1, 1.2, 0.1))
+	var speed := r.vel.length()
+	if AirDB.floats(m) and speed > 4.0 and r.pos.y < Island.WATER_Y + 0.7 and r.pos.y > Island.WATER_Y - 1.0:
+		r.smoke_due = 0.05
+		var how := clampf(speed / 20.0, 0.2, 1.0)
+		for s: float in [-1.0, 1.0]:
+			var at := r.node.transform * Vector3(s * 1.75, 0, lerpf(-3.4, -0.6, how))
+			at.y = Island.WATER_Y + 0.1
+			fx.puff(at, 0.1 + 0.05 * how, Color(0.9, 0.95, 0.96, 0.42), 0.5, 1.0 * how, r.vel * 0.5 + r.shown_basis.x * s * (0.8 + 2.0 * how) + Vector3(0, 0.6 + 1.4 * how, 0))
+	if m == CarDB.LOCUST and r.last.flags & Protocol.V_HORN and not dead and not r.cs.grounded: # what it is there for
+		r.smoke_due = 0.05
+		for s: float in [-1.0, 1.0]:
+			fx.puff(r.node.transform * Vector3(s * randf_range(1.0, 6.0), 1.0, -0.4), 0.3, Color(0.93, 0.95, 0.94, 0.3), 2.4, 1.3, r.vel * 0.25 + Vector3(0, -2.0, 0))
+	if not wings and r.spins > 0.6 and not dead:
+		var under := plan.look(r.pos.x, r.pos.z, r.pos.y + 1.0)
+		var floor_y := maxf(under.x, Island.WATER_Y)
+		var up := r.pos.y - floor_y
+		if up < 9.0 and (int(under.y) in [Island.GRASS, Island.DIRT, Island.SAND, Island.WATER] or under.x < Island.WATER_Y):
+			r.smoke_due = 0.045
+			var a := randf() * TAU
+			var out := Vector3(cos(a), 0, sin(a))
+			var how := (1.0 - up / 9.0) * smoothstep(0.6, 1.0, r.spins)
+			var at := r.pos + out * AirDB.ROTOR[i].y * randf_range(0.5, 0.9)
+			at.y = floor_y + 0.2
+			fx.puff(at, 0.35, Color(0.9, 0.94, 0.95, 0.3 * how) if under.x < Island.WATER_Y else Color(0.72, 0.62, 0.45, 0.32 * how), 1.1, 1.2, out * (5.0 + 5.0 * how) + Vector3(0, 0.5, 0))
 
 
 ## Everybody who lies about, or is on the way down.
@@ -1030,7 +1142,8 @@ func _sounds(delta: float) -> void:
 		if r.kind != Protocol.CAR or r.last == null or r.last.flags & (Protocol.V_DEAD | Protocol.V_DRIVEN) != Protocol.V_DRIVEN:
 			continue
 		var off := r.pos.distance_to(cam.global_position)
-		if off > 420.0:
+		var air := AirDB.is_air(r.model)
+		if off > (420.0 if not air else Sfx.AIR_REACH):
 			continue
 		var n := Sfx.Heard.new()
 		n.eid = r.eid
@@ -1041,7 +1154,12 @@ func _sounds(delta: float) -> void:
 		n.gas = _gas if r == my_car else 0.0
 		n.siren = r.last.flags & Protocol.V_SIREN != 0
 		n.horn = r.last.flags & Protocol.V_HORN != 0
-		if CarDB.is_craft(r.model):
+		if air:
+			n.gas = r.spins
+			n.horn = false
+			if r != my_car and off > 1.0: # how fast it comes nearer
+				n.nears = r.vel.dot(cam.global_position - r.pos) / off
+		elif CarDB.is_craft(r.model):
 			n.gas = absf(r.power)
 		elif r.last.slides and off < 130.0 and (n.speed > 2.5 or n.gas > 0.5) and plan.look(r.pos.x, r.pos.z, r.pos.y + 1.0).y <= Island.LOT:
 			var side := absf(r.vel.dot((r.cs.rot * Vector3.RIGHT)))
@@ -1303,7 +1421,7 @@ func _welcome(r: StreamPeerBuffer) -> void:
 		warm.until = func() -> bool: return _srv_ack >= 0 and world.ready_near(cam.global_position, 170.0)
 		warm.gone.connect(func() -> void:
 			world.rush = false
-			hud.note("Take any car or boat with %s. The orange marks are cargo that pays." % Pad.key("use"), Protocol.NOTE_PLAIN)
+			hud.note("Take any car, boat or plane with %s. The orange marks are cargo that pays." % Pad.key("use"), Protocol.NOTE_PLAIN)
 			hud.note("%s, then Controls, shows what everything does." % Pad.key("menu"), Protocol.NOTE_PLAIN))
 		add_child(warm)
 	if autopilot_kind != "":

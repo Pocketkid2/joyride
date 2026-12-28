@@ -6,6 +6,9 @@ shader_type spatial;
 // a track, 0.5 pavement, 0.45 a bare edge of stone, 0.2 a field, 0 whatever grows; there
 // UV.x is how much of it is hidden by bushes. Class 8 is the freeway together with a ramp
 // beside it: UV.x counts from the freeway's middle, and UV2.y is how far off the ramp's is.
+// Airfields are pavement with UV2.x of 20 to 22: runway, taxiway and apron. Lines on them have
+// 9 to 12, yellow, white, red and the black of tires, with UV metres across them and half of
+// how wide they are, and UV2.y says which of the three they lie on.
 
 global uniform float night;
 global uniform float wet;
@@ -20,7 +23,7 @@ varying float lamp;
 const float HALF_WIDE[9] = float[](0.0, 5.4, 3.3, 8.5, 5.6, 4.7, 4.3, 3.0, 13.0);
 
 void vertex() {
-	if (UV2.x > 8.5 && COLOR.a > 0.9) { // it lies on the two of them: a little nearer, but in the same place in the picture
+	if (UV2.x > 8.5 && UV2.x < 15.0) { // it lies on the two of them: a little nearer, but in the same place in the picture
 		VERTEX = mix(VERTEX, (inverse(MODEL_MATRIX) * vec4(CAMERA_POSITION_WORLD, 1.0)).xyz, 0.0015);
 	}
 	where = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -40,6 +43,25 @@ float noise(vec2 p) {
 
 float band(float x, float at, float half_width, float soft) {
 	return 1.0 - smoothstep(half_width - soft, half_width + soft, abs(x - at));
+}
+
+// What planes roll on: asphalt laid in lanes, or slabs of concrete.
+vec3 tarmac(vec3 col, vec2 at, float what, float far, float grain) {
+	col *= 0.9 + 0.12 * grain;
+	if (what > 1.5) {
+		vec2 slab = at / 5.3333;
+		vec2 soft = fwidth(slab);
+		vec2 off = 0.5 - abs(fract(slab) - 0.5);
+		vec2 joint = (1.0 - smoothstep(vec2(0.007), 0.007 + soft, off)) * clamp(1.2 - soft * 6.0, 0.0, 1.0);
+		col *= 0.975 + 0.045 * hash(floor(slab));
+		col *= 1.0 - 0.26 * max(joint.x, joint.y);
+		col *= 1.0 - 0.16 * smoothstep(0.62, 0.86, noise(at * 0.13 + 5.0)); // oil
+	} else {
+		col *= 0.955 + 0.09 * hash(vec2(floor(at.x / 4.0), 3.0));
+		col *= 1.0 - 0.09 * smoothstep(0.6, 0.65, noise(floor(at * vec2(0.25, 0.061)) * 3.7)) * step(0.55, noise(at * 0.021 + 3.0));
+		col *= 0.95 + 0.1 * noise(at * vec2(2.1, 0.16));
+	}
+	return col;
 }
 
 void fragment() {
@@ -148,6 +170,21 @@ void fragment() {
 			col *= 1.0 - 0.16 * band(ax, 1.15, 0.4, 0.3);
 		}
 		puddle = smoothstep(0.6, 0.75, noise(where.xz * 0.4)) * wet;
+	} else if (paved > 0.5 && UV2.x > 8.5) {
+		bool line = UV2.x < 15.0;
+		col = tarmac(col, where.xz, line ? UV2.y : UV2.x - 20.0, far, grain);
+		if (line) {
+			float soft = 0.015 + blur.x * 0.8;
+			float on = 1.0 - smoothstep(UV.y - soft, UV.y + soft, abs(UV.x));
+			on *= min(1.0, UV.y / max(blur.x * 0.5, 0.0001) + 0.35); // thinner than a pixel
+			int which = int(UV2.x - 8.5);
+			if (which == 3) { // where wheels came down
+				on *= 0.6 * noise(where.xz * vec2(1.3, 0.07)) * smoothstep(0.25, 0.6, noise(where.xz * vec2(0.6, 0.02) + 9.0));
+			}
+			vec3 ink = which == 0 ? vec3(0.66, 0.44, 0.05) : (which == 1 ? vec3(0.76, 0.75, 0.72) : (which == 2 ? vec3(0.55, 0.06, 0.04) : vec3(0.035)));
+			col = mix(col, ink, on * (0.72 + 0.26 * noise(where.xz * 2.6)));
+		}
+		puddle = smoothstep(0.6, 0.78, noise(where.xz * 0.13 + 7.0)) * wet;
 	} else if (paved > 0.5) {
 		col *= 0.9 + 0.13 * grain;
 		if (COLOR.a > 0.48) {

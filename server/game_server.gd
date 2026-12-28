@@ -65,6 +65,7 @@ var _wide_cells := {}
 var _car_cells := {}
 var _person_cells := {}
 var _blockers := {}
+var _aloft: Array[Car] = [] ## planes and helicopters in the air
 var _scratch := StreamPeerBuffer.new()
 var _idle := InputCmd.new()
 var _usec := 0
@@ -315,6 +316,10 @@ func _index() -> void:
 	_car_cells.clear()
 	_person_cells.clear()
 	_blockers.clear()
+	_aloft.clear()
+	for car in loose:
+		if AirDB.aloft(car.st):
+			_aloft.append(car)
 	for e: Ent in ents.values():
 		_put_wide(e)
 		if e.kind == Protocol.CRATE:
@@ -471,7 +476,8 @@ func _after_car(car: Car, was: Vector3) -> void:
 	if car.st.bump > 3.5:
 		_tell_bump(car, car.st.bump)
 		if CarDB.is_craft(car.st.model):
-			damage_car(car, (car.st.bump - 3.0) * 1.5, null)
+			# What flies is built light, and does not survive much.
+			damage_car(car, (car.st.bump - 3.0) * (1.5 if CarDB.KIND[car.st.model] == CarDB.BOAT else 3.5), null)
 			crash.jolt(car, was)
 			return
 		_crack(car, car.st.bump)
@@ -516,6 +522,9 @@ func _use(p: ServerPlayer) -> void:
 	if b.st.busy > 0.0:
 		return
 	if b.car != null:
+		if AirDB.aloft(b.car.st) and AirMotor.above(b.car.st, plan) > 3.0:
+			note(p, Protocol.NOTE_PLAIN, "You are in the air. Land first.")
+			return
 		var fast := b.car.st.vel.length()
 		if fast < 9.0:
 			b.car.left_at = tick
@@ -546,7 +555,10 @@ func _use(p: ServerPlayer) -> void:
 		crowd.scare(car.pos, 14.0)
 		police.report(p, 10.0, b.st.pos, 45.0, 1)
 	elif not car.touched and car.riders[0] == null:
-		police.report(p, 6.0, b.st.pos, 30.0, 1)
+		if AirDB.is_air(car.st.model):
+			police.report(p, 10.0, b.st.pos, 60.0, 1)
+		else:
+			police.report(p, 6.0, b.st.pos, 30.0, 1)
 	if car.slain >> seat & 1:
 		crash.haul_out(car, seat)
 		takes = GET_IN + DRAG
@@ -582,7 +594,9 @@ func _leave_car(b: Person) -> void:
 		car.horn = false
 		car.lights = Car.AUTO
 	b.car = null
-	if CarDB.is_craft(car.st.model):
+	if AirDB.is_air(car.st.model):
+		b.st.pos = AirMotor.outside(car.st, plan, b.st.seat)
+	elif CarDB.is_craft(car.st.model):
 		b.st.pos = BoatMotor.ashore(car.st, plan, b.st.seat)
 	else:
 		b.st.pos = beside(car, 1.0 if b.st.seat % 2 == 1 else -1.0, 0.85 if b.st.seat >= 2 else 0.0)
@@ -759,6 +773,9 @@ func _explode(car: Car) -> void:
 			hurt(rider, 500.0, by, at)
 	crash.burst(car, by)
 	_blast(at, Flyer.CAR, 0, by, car)
+	if CarDB.HALF_LONG[car.st.model] > 9.0: # one that large goes up in more places than one
+		for end: float in [-0.5, 0.5]:
+			_blast(at + Basis(car.st.rot).z * CarDB.HALF_LONG[car.st.model] * end, Flyer.CAR, 0, by, car)
 
 
 ## Something goes off: a car, a grenade or a rocket. Walls keep most of it out.
@@ -831,7 +848,7 @@ func _clear_wrecks() -> void:
 		if car.parked and not car.touched and not car.st.dead:
 			if far > (Traffic.PARKED_NEAR if car.berth < 0 else NetConfig.SEE_CRAFT) + 45.0:
 				remove(car)
-		elif far > NetConfig.SEE_CARS or (far > 60.0 and since > 60 * RATE or car.st.dead and since > 40 * RATE) and not in_view(car.pos):
+		elif far > NetConfig.SEE_CARS and not (AirDB.is_air(car.st.model) and far < NetConfig.SEE_CRAFT) or (far > 60.0 and since > (60 if not AirDB.is_air(car.st.model) else 300) * RATE or car.st.dead and since > 40 * RATE) and not in_view(car.pos):
 			remove(car)
 	for k in range(bodies.size() - 1, -1, -1):
 		if tick - bodies[k].dead_since > Crowd.LIE_TICKS:
@@ -1117,7 +1134,7 @@ func _hit_car(car: Car, by: ServerPlayer, weapon: int, from: Vector3, dir: Vecto
 		police.report(by, 2.0, from, 80.0, 3)
 
 
-## A boat has no windows to speak of. Whoever sits in the line of fire is hit.
+## A boat or a plane has no windows that break. Whoever sits in the line of fire is hit.
 func _hit_craft(car: Car, by: ServerPlayer, weapon: int, from: Vector3, dir: Vector3, harm: float) -> void:
 	if weapon == WeaponDB.BAT:
 		_tell_bump(car, 3.6)
@@ -1156,10 +1173,14 @@ static func _ray_car(from: Vector3, dir: Vector3, s: Vector4, model: int) -> flo
 	var t0 := 0.0
 	var t1 := 1e9
 	var mid := 0.75 if not CarDB.is_craft(model) else CarDB.HIGH[model] * 0.5 - 0.2
+	var tall := CarDB.HIGH[model] * 0.5
+	if AirDB.is_air(model): # its body, without the tail that stands up
+		mid = (AirDB.BELLY[model - AirDB.FIRST] + AirDB.ROOF[model - AirDB.FIRST]) * 0.5
+		tall = AirDB.ROOF[model - AirDB.FIRST] - mid
 	for k in 3:
 		var p := d.dot(f) if k == 0 else (d.x * -f.y + d.y * f.x if k == 1 else from.y - s.y - mid)
 		var v := dir.x * f.x + dir.z * f.y if k == 0 else (dir.x * -f.y + dir.z * f.x if k == 1 else dir.y)
-		var h := CarDB.HALF_LONG[model] if k == 0 else (CarDB.HALF_WIDE[model] if k == 1 else CarDB.HIGH[model] * 0.5)
+		var h := CarDB.HALF_LONG[model] if k == 0 else (CarDB.HALF_WIDE[model] if k == 1 else tall)
 		if absf(v) < 1e-9:
 			if absf(p) > h:
 				return 1e9
@@ -1308,13 +1329,19 @@ func _look_around(p: ServerPlayer) -> void:
 	for cx in range(floori((at.x - most) / WIDE), floori((at.x + most) / WIDE) + 1):
 		for cz in range(floori((at.z - most) / WIDE), floori((at.z + most) / WIDE) + 1):
 			about.append_array(_wide_cells.get(Vector2i(cx, cz), []))
+	for car in _aloft: # those one sees from further away than anything else
+		if absf(car.pos.x - at.x) > most - WIDE or absf(car.pos.z - at.z) > most - WIDE:
+			about.append(car)
+			for who in car.riders:
+				if who != null:
+					about.append(who)
 	var close: Array[Ent] = []
 	var mid: Array[Ent] = []
 	var far: Array[Ent] = []
 	var fresh: Array[Ent] = []
 	var met := {}
 	for e: Ent in about:
-		if e == p.body or e.gone:
+		if e == p.body or e.gone or met.has(e.eid):
 			continue
 		met[e.eid] = true
 		var d := e.pos.distance_squared_to(at)
@@ -1322,7 +1349,7 @@ func _look_around(p: ServerPlayer) -> void:
 		var reach := NetConfig.SEE_PEOPLE
 		var car: Car = e if e.kind == Protocol.CAR else ((e as Person).car if e.kind == Protocol.PERSON else null)
 		if car != null:
-			reach = NetConfig.SEE_CARS if not CarDB.is_craft(car.st.model) else NetConfig.SEE_CRAFT
+			reach = NetConfig.SEE_CARS if not CarDB.is_craft(car.st.model) else (NetConfig.SEE_CRAFT if not AirDB.aloft(car.st) else NetConfig.SEE_ALOFT)
 		if known:
 			reach += NetConfig.HYSTERESIS
 		if d > reach * reach:

@@ -6,6 +6,8 @@ extends RefCounted
 const SQUARE := 512.0
 ## What a road looks like, by class.
 const COLOURS: Array[Color] = [Color("f0b558"), Color("e3b87a"), Color("f4efe2"), Color("d9d8d0"), Color("c9cac4"), Color("ece2c4"), Color("b39a72"), Color("b7a888")]
+const RUNWAY := Color("6f777c")
+const AIRSTRIP := Color("dcc79c")
 const ORDER: Array[int] = [6, 7, 4, 3, 5, 2, 1, 0] ## the big ones on top
 
 ## Those that are still drawn with the whole island on the screen, and how wide.
@@ -53,6 +55,15 @@ static func _mesh(from: Array) -> ArrayMesh:
 static func _trace(classes: Array, widths: Dictionary, square: float, off: float) -> Dictionary:
 	var isl := Island.get_it()
 	var at := {}
+	for r: Array in isl.runways: # they come first, so that no road is hidden by one
+		var half := Vector2(r[3], r[4])
+		var long := Vector2(half.x, 0) if half.x > half.y else Vector2(0, half.y)
+		var across := half - long
+		var pieces := maxi(ceili(long.length() * 2.0 / 256.0), 1)
+		for k in pieces:
+			var a := Vector2(r[1], r[2]) + long * (2.0 * k / pieces - 1.0)
+			var b := a + long * 2.0 / pieces
+			_piece(at, square, a, b, across, RUNWAY if r[5] else AIRSTRIP)
 	for cls: int in classes:
 		var half: float = widths.get(cls, Island.ROAD_HALF[cls] + 0.8)
 		for e in isl.edge_a.size():
@@ -73,14 +84,16 @@ static func _trace(classes: Array, widths: Dictionary, square: float, off: float
 				var b := Vector2(isl.pt_x[q], isl.pt_z[q])
 				var d := (b - a).normalized()
 				var side := d.orthogonal() * half
-				var key := Vector2i(floori((a.x + b.x) * 0.5 / square), floori((a.y + b.y) * 0.5 / square))
-				if not at.has(key):
-					at[key] = [PackedVector2Array(), PackedColorArray()]
-				var u := a - d * half * 0.35
-				var v := b + d * half * 0.35
-				at[key][0].append_array(PackedVector2Array([u - side, u + side, v + side, u - side, v + side, v - side]))
-				for k in 6:
-					at[key][1].append(COLOURS[cls])
+				_piece(at, square, a - d * half * 0.35, b + d * half * 0.35, side, COLOURS[cls])
 				a = b
 				p = q
 	return at
+
+
+static func _piece(at: Dictionary, square: float, a: Vector2, b: Vector2, side: Vector2, col: Color) -> void:
+	var key := Vector2i(floori((a.x + b.x) * 0.5 / square), floori((a.y + b.y) * 0.5 / square))
+	if not at.has(key):
+		at[key] = [PackedVector2Array(), PackedColorArray()]
+	at[key][0].append_array(PackedVector2Array([a - side, a + side, b + side, a - side, b + side, b - side]))
+	for k in 6:
+		at[key][1].append(col)

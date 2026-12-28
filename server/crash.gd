@@ -68,7 +68,7 @@ func jolt(car: Car, was: Vector3, by: ServerPlayer = null) -> void:
 		var holds := HELD_PLAYER if who != null else (LOOSE if fposmod(luck * 7.3, 1.0) < UNBELTED else BELTED) + 5.0 * luck
 		var gets := much * (PLAYERS if who != null else 1.15 - 0.3 * luck)
 		if CarDB.is_craft(car.st.model):
-			holds = CraftDB.HOLDS[car.st.model - CraftDB.FIRST]
+			holds = CraftDB.HOLDS[car.st.model - CraftDB.FIRST] if car.st.model < AirDB.FIRST else AirDB.HOLDS
 		if (seat < 2 or CarDB.is_craft(car.st.model)) and ahead > holds and ahead > hard * 0.8:
 			_throw(car, seat, on, gets, by)
 		elif who != null:
@@ -226,6 +226,7 @@ func knock_loose(car: Car) -> void:
 ## What whoever is left at the wheel does: once they have come to, they brake.
 func pedals(car: Car) -> InputCmd:
 	_pedals.move_y = 0
+	_pedals.buttons = InputCmd.NOBODY if CarDB.KIND[car.st.model] >= CarDB.PLANE else 0
 	if car.folk & 1 and game.tick - car.struck > REACTS:
 		var along := car.st.vel.dot(car.st.forward())
 		if absf(along) > 0.7:

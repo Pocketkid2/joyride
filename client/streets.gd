@@ -41,6 +41,9 @@ var gores: Array[Gore] = [] ## where ramps leave the freeway and join it
 ## wide it is, and its height at both ends.
 var decked := {}
 var _corners := {} ## see corners_of
+var paint_first := PackedInt32Array() ## for squares of 128 m: where in `paint_of` the lines of an airfield begin that lie there
+var paint_of := PackedInt32Array()
+var masts := PackedVector2Array() ## what lights its aprons
 var _graph: RoadGraph ## for one thread at a time
 var _one_at_a_time := Mutex.new()
 
@@ -54,6 +57,7 @@ static func get_it() -> Streets:
 func _init(p_isl: Island) -> void:
 	isl = p_isl
 	LandColours.prepare()
+	_find_paint()
 	var graph := RoadGraph.new(isl)
 	for e in isl.edge_a.size():
 		var s := 0.0
@@ -90,6 +94,29 @@ func _init(p_isl: Island) -> void:
 	gores = Gore.all(isl)
 	for c in CarDB.PAINTS:
 		paints.append(c)
+
+
+func _find_paint() -> void:
+	var many := PackedInt32Array()
+	many.resize(80 * 80 + 1)
+	var where := PackedInt32Array()
+	for m in range(0, isl.paint.size(), 6):
+		var at := int(((isl.paint[m + 2] + isl.paint[m + 4]) * 0.5 + Island.HALF) / 128.0) * 80 + int(((isl.paint[m + 1] + isl.paint[m + 3]) * 0.5 + Island.HALF) / 128.0)
+		where.append(at)
+		many[at] += 1
+	var sum := 0
+	for c in many.size():
+		paint_first.append(sum)
+		sum += many[c]
+	paint_of.resize(sum)
+	var next := paint_first.duplicate()
+	for n in where.size():
+		paint_of[next[where[n]]] = n
+		next[where[n]] += 1
+	for o in isl.ob_x.size():
+		if isl.ob_kind[o] == Island.OB_FIELD and isl.ob_look[o] & 15 == FieldKit.MAST:
+			masts.append(Vector2(isl.ob_x[o], isl.ob_z[o]))
+
 
 
 ## Where the crossings at both ends of every road begin.

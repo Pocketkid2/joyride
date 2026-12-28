@@ -3,6 +3,7 @@ extends RefCounted
 ## high the land is and what grows there.
 
 const Rivers := preload("res://tools/world/rivers.gd")
+const Airfields := preload("res://tools/world/airfields.gd")
 
 const HALF := 5120.0
 const STEP := 16.0
@@ -41,6 +42,7 @@ const CHANNEL: Array[Vector2] = [Vector2(-1500, 4100), Vector2(-1420, 3500), Vec
 
 var h := PackedFloat32Array()
 var coast := PackedFloat32Array() ## metres to the coast, less than 0 in the sea
+var fields := Airfields.new() ## where planes come down
 var _rough := FastNoiseLite.new()
 var _ridge := FastNoiseLite.new()
 var _soft := FastNoiseLite.new()
@@ -112,6 +114,7 @@ func _find_coast() -> void:
 			for k in CHANNEL.size() - 1:
 				var q := Geometry2D.get_closest_point_to_segment(Vector2(x, z), CHANNEL[k], CHANNEL[k + 1])
 				d = minf(d, q.distance_to(Vector2(x, z)) - channel_half(q.y))
+			d = maxf(d, Airfields.inside(x, z)) # won from the sea
 			wet[j * N + i] = int(d < 0.0)
 	# Ponds are filled in and islets sunk: only what hangs together with the edge is sea.
 	var sea := _spread(wet, 1, 0)
@@ -241,3 +244,4 @@ func _raise() -> void:
 			level += SIGNAL[2] * exp(-e * e * 0.9)
 			y = lerpf(y, level, city(x, z))
 			h[j * N + i] = maxf(y, SEA + 0.15)
+	fields.shape(self)

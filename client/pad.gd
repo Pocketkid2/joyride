@@ -19,6 +19,9 @@ const KEYS := {
 	"steer": ["A D", "LS"],
 	"wheel": ["Space", "A"],
 	"climb": ["Space", "A"],
+	"throttle": ["W", "RT"],
+	"brake": ["S", "LT"],
+	"pull": ["↓", "LS ↓"],
 }
 
 static var device := 0

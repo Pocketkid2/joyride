@@ -116,6 +116,8 @@ func _draw() -> void:
 			var p: Vector2 = spot.call(Vector3(n[1], 0, n[2]))
 			var town: bool = n[4]
 			if inside.call(p) and (town or scale_px > 0.1):
+				if n[0] in _airfields(): # below its sign
+					p.y += 17.0
 				draw_string_outline(font, p + Vector2(-90, 5), n[0], HORIZONTAL_ALIGNMENT_CENTER, 180, 15 if town else 12, 5, Color(0.03, 0.06, 0.07, 0.8))
 				draw_string(font, p + Vector2(-90, 5), n[0], HORIZONTAL_ALIGNMENT_CENTER, 180, 15 if town else 12, Color("f7f0dd") if town else Color("d5d9d2"))
 	for d: Dictionary in client.drops.values():
@@ -159,8 +161,8 @@ func _draw() -> void:
 
 
 ## The signs of the places that matter, some 13 dots across.
-enum { GUNS, FOOD, GAS, HOSPITAL, POLICE, SHIRT, SCISSORS, BOATS }
-const SIGN_COLOURS: Array[Color] = [Color("ff8d7a"), Color("ffcf70"), Color("8fd0c8"), Color("f4f1e8"), Color("8fbfe6"), Color("b9d98a"), Color("e3a6cf"), Color("9fd8f0")]
+enum { GUNS, FOOD, GAS, HOSPITAL, POLICE, SHIRT, SCISSORS, BOATS, PLANES }
+const SIGN_COLOURS: Array[Color] = [Color("ff8d7a"), Color("ffcf70"), Color("8fd0c8"), Color("f4f1e8"), Color("8fbfe6"), Color("b9d98a"), Color("e3a6cf"), Color("9fd8f0"), Color("f1f4f5")]
 
 static func symbol(on: CanvasItem, what: int, p: Vector2) -> void:
 	var col := SIGN_COLOURS[what]
@@ -201,6 +203,38 @@ static func symbol(on: CanvasItem, what: int, p: Vector2) -> void:
 			on.draw_colored_polygon(PackedVector2Array([p + Vector2(-5.8, 1.8), p + Vector2(5.8, 1.8), p + Vector2(3.8, 5.2), p + Vector2(-4.2, 5.2)]), col)
 			on.draw_colored_polygon(PackedVector2Array([p + Vector2(-0.6, -6.0), p + Vector2(-0.6, 0.6), p + Vector2(-5.0, 0.6)]), col)
 			on.draw_colored_polygon(PackedVector2Array([p + Vector2(0.8, -4.6), p + Vector2(4.6, 0.6), p + Vector2(0.8, 0.6)]), col)
+		PLANES: # one from above
+			on.draw_line(p + Vector2(0, -5.6), p + Vector2(0, 5.0), col, 2.2)
+			on.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -2.6), p + Vector2(6.0, 1.4), p + Vector2(6.0, 2.8), p + Vector2(0, 1.0), p + Vector2(-6.0, 2.8), p + Vector2(-6.0, 1.4)]), col)
+			on.draw_colored_polygon(PackedVector2Array([p + Vector2(0, 2.8), p + Vector2(2.6, 4.8), p + Vector2(2.6, 5.8), p + Vector2(-2.6, 5.8), p + Vector2(-2.6, 4.8)]), col)
+
+
+static var _fields := {}
+
+## The airfields, and where on each of them stand the planes that one can take.
+func _airfields() -> Dictionary:
+	if _fields.is_empty():
+		var isl := client.plan
+		for r: Array in isl.runways:
+			var sum := Vector2.ZERO
+			var n := 0
+			for k in isl.stands.size():
+				var s := isl.stands[k]
+				if isl.stand_kind[k] != Island.S_LINER and absf(s.x - r[1]) < r[3] + 230.0 and absf(s.y - r[2]) < r[4] + 230.0:
+					if n > 0 and Vector2(s.x, s.y).distance_to(sum / n) > 400.0:
+						continue
+					sum += Vector2(s.x, s.y)
+					n += 1
+			_fields[r[0]] = Vector3(sum.x / n, 0, sum.y / n) if n > 0 else Vector3(r[1], 0, r[2])
+	return _fields
+
+
+func _floats() -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for k in client.plan.stands.size():
+		if client.plan.stand_kind[k] == Island.S_FLOATS:
+			out.append(Vector3(client.plan.stands[k].x, 0, client.plan.stands[k].y))
+	return out
 
 
 ## Stores, hospitals and police stations with their sign and from what scale on the large
@@ -211,7 +245,7 @@ func _doors(here: Vector2) -> Array[Array]:
 		_near.clear()
 		var reach := size.length() * 0.5 / 0.26 + 100.0
 		var tills := client.plan.tills
-		for list: Array in [[tills[Rooms.PETROL], GAS, 0.19], [tills[Rooms.DINER], FOOD, 0.19], [tills[Rooms.BURGERS], FOOD, 0.19], [tills[Rooms.CLOTHES], SHIRT, 0.19], [tills[Rooms.HAIR], SCISSORS, 0.19], [client.plan.clinics, HOSPITAL, 0.1], [client.plan.stations, POLICE, 0.1], [tills[Rooms.GUNS], GUNS, 0.0], [_harbors(true), BOATS, 0.1], [_harbors(false), BOATS, 0.35]]:
+		for list: Array in [[tills[Rooms.PETROL], GAS, 0.19], [tills[Rooms.DINER], FOOD, 0.19], [tills[Rooms.BURGERS], FOOD, 0.19], [tills[Rooms.CLOTHES], SHIRT, 0.19], [tills[Rooms.HAIR], SCISSORS, 0.19], [client.plan.clinics, HOSPITAL, 0.1], [client.plan.stations, POLICE, 0.1], [tills[Rooms.GUNS], GUNS, 0.0], [_airfields().values(), PLANES, 0.0], [_floats(), PLANES, 0.35], [_harbors(true), BOATS, 0.1], [_harbors(false), BOATS, 0.35]]:
 			for q: Vector3 in list[0]:
 				if not turns or Vector2(q.x, q.z).distance_to(here) < reach:
 					_near.append([q, list[1], list[2]])

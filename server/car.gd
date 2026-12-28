@@ -22,7 +22,7 @@ var glass := 0 ## which windows are broken, see CarGlass
 var burns_since := 0
 var parked := false ## it began in a parking space, and in which
 var spot := Vector3i.ZERO
-var berth := -1 ## or where a boat was moored
+var berth := -1 ## or where a boat was moored or a plane stood, see Harbors
 var left_at := 0 ## when somebody last sat in it
 var last_hit_by: ServerPlayer = null
 var touched := false ## a player has driven it
@@ -65,7 +65,7 @@ func describe() -> void:
 
 
 func awake() -> bool:
-	return mode != LANE and (riders[0] != null or mode == POLICE or not st.grounded or st.vel != Vector3.ZERO or st.turn != Vector3.ZERO)
+	return mode != LANE and (riders[0] != null or mode == POLICE or not st.grounded or st.vel != Vector3.ZERO or st.turn != Vector3.ZERO or st.power != 0.0)
 
 
 ## Hundreds stand parked around the players, and packing them again and again to find
@@ -168,7 +168,7 @@ func pack(w: StreamPeerBuffer) -> void:
 	w.put_u16(eid)
 	w.put_u8(flags)
 	w.put_u8(clampi(ceili(health), 0, 100) | (128 if st.slides else 0))
-	w.put_u8(glass if not CarDB.is_craft(st.model) else clampi(roundi(st.power * 100.0) + 128, 0, 255)) # a boat has other things to tell
+	w.put_u8(glass if not CarDB.is_craft(st.model) else clampi(roundi(st.power * 100.0) + 128, 0, 255)) # a boat or a plane has other things to tell
 	Protocol.put_pos(w, st.pos)
 	# One in traffic stands as the road does, which a client can see for itself.
 	var steer := roundi(clampf(st.steer, -1.0, 1.0) * 63.0) + 64
