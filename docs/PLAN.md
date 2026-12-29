@@ -167,6 +167,11 @@ is grass, with a gap at every driveway. `tools/world/street_trees.gd` goes over 
 and moves street trees out of the way of driveways, doors and lamps, and each has an opening in
 the pavement with earth in it.
 
+The ground is built in cells of 4 m, and there are three ways to cut one: in one go, metre by
+metre, or exactly along the kerbs of a corner. Each side of a cell has one profile that both
+its neighbours go by (`TileBuilder._rim`), and where an exact cut does not fit it, the cell puts a
+small wall there (`_close_sides`). Otherwise one looks through the ground at such places.
+
 **People are one mesh each, bent by their shader.** It is told where hands and feet are to
 be and finds out how elbows and knees bend for that (`person.gdshader`). Walking and
 running it works out by itself from how far they have come, so a foot on the ground stays
@@ -217,7 +222,7 @@ cutting, filling a bag) is a `Works` with a bar, which ends when one walks off.
 tick on a fast machine. If measurements on slow servers ask for it, `Island.push_out`,
 `Island.look` and `CarMotor.step` move to C++ first: they are small, and have tests.
 
-## What works (0.24.0)
+## What works (0.24.1)
 
 - The island: a city, seven towns, farms, forest and mountains; 500 km of roads
 - Playgrounds and trees in the greens of the suburbs, bushes everywhere by what the land is
