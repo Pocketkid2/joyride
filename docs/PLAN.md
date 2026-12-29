@@ -175,6 +175,17 @@ the arms hang, who runs leans forward and works with bent ones, and nobody stays
 (`Remote._walk` says which it is). For everything else (punches, jumps, the way through a car door to the seat)
 `BodyMoves` names the places. A crowd costs little more than people who only slide along.
 
+**People are put together from parts of real models.** The Microsoft Rocketbox library has a
+hundred people with the same bones. `tools/models/people.gd` takes thirty of them apart: seven kinds
+of tops, four of pants, shoes, ten faces, five beards, ten haircuts and three hats. All are brought to one height
+and one pose, with joints where `person.gdshader` has them, so every movement the game had before
+goes on working. The colours are taken out of the pictures and put on again by the shader, so
+anything can be worn in any colour, and one mesh does for everybody of the same cut. Heads all have
+one shape, and a small map for each face says how far it is from that. `BodyKit` puts somebody
+together when first seen: pants are cut off along the hem of what is worn over them, and hair is
+pressed flat under a hat. Close by that is about 4,300 triangles, further off 1,100. Those who sit in the cars of
+the traffic are the same people, bent once and for all.
+
 **Whoever falls, falls by themselves.** The server only says who was hit, from where and how
 hard. Each client drops the body with a small ragdoll of its own (`client/ragdoll.gd`:
 points held together by rods, no engine physics), so what one sees may differ a little from
@@ -184,8 +195,9 @@ what the others see, and costs nobody any data.
 anyway. Who buys clothes or a haircut gets a second one that packs all of it into 34 bits
 (`shared/sim/outfit.gd`), and any number is something one can wear.
 
-**A flat, bright look without textures.** It is quick to draw, one person can keep it
-consistent, and it does not age.
+**A bright look, with pictures only where they pay.** Houses, roads and the ground are worked out
+by shaders without any textures, which is quick to draw. Trees, vehicles and people are what one
+looks at from close by, so they have pictures, and all of a kind share theirs.
 
 **Whatever there is to do is an offer, and whoever takes it is on a job.** An `Offer` says
 what it is called, where it begins, with what kind of vehicle and what it pays; it is all a
@@ -205,7 +217,7 @@ cutting, filling a bag) is a `Works` with a bar, which ends when one walks off.
 tick on a fast machine. If measurements on slow servers ask for it, `Island.push_out`,
 `Island.look` and `CarMotor.step` move to C++ first: they are small, and have tests.
 
-## What works (0.23.0)
+## What works (0.24.0)
 
 - The island: a city, seven towns, farms, forest and mountains; 500 km of roads
 - Playgrounds and trees in the greens of the suburbs, bushes everywhere by what the land is

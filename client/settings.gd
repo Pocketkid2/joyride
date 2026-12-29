@@ -30,6 +30,7 @@ static var detail := 1
 static var trees := 1
 static var real_trees := true ## with pictures of real leaves on them, see PlantKit; Low does without
 static var real_cars := true ## with everything one could look into, see CarKit; Low does without
+static var real_people := true ## with the finer shape close by and sharp pictures, see BodyKit; Low does without
 static var brush := 1 ## bushes and tufts of grass near by, see BrushKit.SHARE
 static var shadows := 1
 static var smoothing := 1
@@ -60,6 +61,7 @@ static func use_preset(p: int) -> void:
 	trees = p
 	real_trees = p > 0
 	real_cars = p > 0
+	real_people = p > 0
 	brush = p
 	shadows = p
 	smoothing = p
@@ -71,7 +73,7 @@ static func use_preset(p: int) -> void:
 ## Which preset it is just now, or one more than the last if it is none of them.
 static func preset_now() -> int:
 	for p in PRESETS.size():
-		if [view, detail, trees, brush, shadows, smoothing, effects, headlights] == [p, p, p, p, p, p, p, p] and real_trees == (p > 0) and real_cars == (p > 0) and is_equal_approx(scale, SCALE[p]):
+		if [view, detail, trees, brush, shadows, smoothing, effects, headlights] == [p, p, p, p, p, p, p, p] and real_trees == (p > 0) and real_cars == (p > 0) and real_people == (p > 0) and is_equal_approx(scale, SCALE[p]):
 			return p
 	return PRESETS.size()
 
@@ -125,6 +127,7 @@ static func read_video(cfg: ConfigFile) -> void:
 	trees = clampi(cfg.get_value("video", "trees", trees), 0, 2)
 	real_trees = bool(cfg.get_value("video", "real_trees", trees > 0)) # there were none until 0.22
 	real_cars = bool(cfg.get_value("video", "real_cars", real_trees)) # nor these until 0.23
+	real_people = bool(cfg.get_value("video", "real_people", real_cars)) # nor these until 0.24
 	brush = clampi(cfg.get_value("video", "brush", trees), 0, 2) # nor these until 0.5
 	shadows = clampi(cfg.get_value("video", "shadows", shadows), 0, 2)
 	smoothing = clampi(cfg.get_value("video", "smoothing", smoothing), 0, SMOOTHING.size() - 1)
@@ -144,6 +147,7 @@ static func write_video(cfg: ConfigFile) -> void:
 	cfg.set_value("video", "trees", trees)
 	cfg.set_value("video", "real_trees", real_trees)
 	cfg.set_value("video", "real_cars", real_cars)
+	cfg.set_value("video", "real_people", real_people)
 	cfg.set_value("video", "brush", brush)
 	cfg.set_value("video", "shadows", shadows)
 	cfg.set_value("video", "smoothing", smoothing)

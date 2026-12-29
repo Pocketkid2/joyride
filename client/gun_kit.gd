@@ -149,7 +149,7 @@ static func icon(weapon: int) -> ArrayMesh:
 ## A hand as BodyKit builds it hangs with its fingers along -Y, the thumb along -Z and the
 ## palm inwards. This is its middle once it is a fist, from the wrist.
 static func _hollow(side: float) -> Vector3:
-	return Vector3(-side * 0.028, -0.082, 0.0)
+	return Vector3(-side * 0.038, -0.068, 0.0)
 
 
 ## A hand by where its thumb points and, roughly, its fingers before they curl.
@@ -184,7 +184,7 @@ static func hold_left(weapon: int) -> Transform3D:
 
 
 static func under(at: Vector3) -> Transform3D:
-	return wrist(hand(Vector3(-0.42, 0.10, -1.0), Vector3(1.0, 0.15, -0.42)), at, -1.0)
+	return wrist(hand(Vector3(-0.42, 0.10, -1.0), Vector3(1.0, 0.15, -0.42)), at + Vector3(0, 0.012, 0), -1.0)
 
 
 ## From the left, round something upright that leans back by `t`.

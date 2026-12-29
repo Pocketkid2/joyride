@@ -5,6 +5,7 @@ shader_type spatial;
 // its colour. Where a picture shows metal it is said how bright that is, and on the pictures
 // of a whole car from afar, what there is of its paint.
 
+#include "folk.gdshaderinc"
 #include "lamps.gdshaderinc"
 #include "beams.gdshaderinc"
 uniform sampler2DArray sheets : source_color, repeat_disable, filter_linear_mipmap_anisotropic;
@@ -17,7 +18,7 @@ instance uniform vec4 folk : instance_index(4); // what the driver wears, and wh
 instance uniform vec4 folk_skin : instance_index(5); // their skin, and a number for all else
 instance uniform vec4 doors : instance_index(6); // how far each is open: front left and right, back left and right
 
-varying flat vec3 wears;
+varying flat vec4 whose; // of those who sit in it: what this is made of, which face, which seat, and a number of their own
 varying flat int part;
 varying vec3 at_sheet;
 varying vec3 spot; // where on the car
@@ -45,10 +46,11 @@ void vertex() {
 	}
 	if (part == 8) { // those who sit in it
 		int seat = int(UV.y + 0.5);
-		int stuff = int(UV2.x + 0.5);
 		float who = fract(folk_skin.w * (1.0 + float(seat) * 1.618));
-		vec3 other = 0.32 + 0.24 * cos(6.283 * (who + vec3(0.0, 0.33, 0.67)));
-		wears = stuff == 0 ? mix(folk_skin.rgb, vec3(0.62, 0.42, 0.3) * (0.5 + who), seat == 0 ? 0.0 : 0.7) : (stuff == 1 ? (seat == 0 ? folk.rgb : other) : (stuff == 2 ? vec3(0.05, 0.055, 0.07) : (stuff == 3 ? vec3(0.12, 0.07, 0.04) * (0.3 + 1.6 * who) : COLOR.rgb)));
+		// There are five men, the same with a beard, and five women.
+		float face = floor(COLOR.r * 255.0 + 0.5) + floor(who * 4.99);
+		face += COLOR.r < 0.02 && fract(who * 7.0) > 0.65 ? 5.0 : 0.0;
+		whose = vec4(UV2.x, face, float(seat), who);
 		int there = int(folk.w + 0.5) >> seat;
 		if ((there >> 4) % 2 == 1) { // dead: sunk forward from the hips
 			vec2 off = VERTEX.yz - vec2(COLOR.a * 2.0, UV2.y);
@@ -95,8 +97,16 @@ void fragment() {
 	vec3 shine = vec3(0.0);
 	float rough = 0.75;
 	float metal = 0.0;
-	vec4 seen = at_sheet.z > 0.5 ? texture(sheets, vec3(at_sheet.xy, at_sheet.z - 1.0)) : vec4(1.0);
-	if (part == 10) {
+	vec4 seen = at_sheet.z > 0.5 && part != 8 ? texture(sheets, vec3(at_sheet.xy, at_sheet.z - 1.0)) : vec4(1.0);
+	if (part == 8) { // the one who drives has colours of their own, the others some or other, unless all wear the same
+		bool leads = whose.z < 0.5;
+		int stuff = int(whose.x + 0.5);
+		vec3 bare = as_light(leads ? folk_skin.rgb : mix(folk_skin.rgb, vec3(0.86, 0.62, 0.48) * (0.5 + 0.6 * whose.w), 0.7));
+		vec3 coat = leads || COLOR.g > 0.5 ? folk.rgb : 0.38 + 0.24 * cos(6.283 * (whose.w + vec3(0.0, 0.33, 0.67)));
+		vec4 there = looks_of(stuff, at_sheet, stuff == 1 ? as_light(coat) : stuff == 2 ? vec3(0.03, 0.04, 0.06) : as_light(COLOR.rgb), bare, whose.y, vec3(0.13, 0.065, 0.025) * (0.1 + 2.0 * whose.w * whose.w));
+		col = there.rgb;
+		rough = there.a;
+	} else if (part == 10) {
 		seen = texture(afar, at_sheet.xy);
 		col *= seen.rgb * mix(vec3(1.0), paint, seen.a);
 		rough = 0.35;
@@ -129,9 +139,6 @@ void fragment() {
 		vec3 tint = col / max(max(col.r, col.g), max(col.b, 0.02));
 		shine = tint * tint * on * 6.0;
 		rough = 0.15;
-	} else if (part == 8) {
-		col = wears;
-		rough = 0.9;
 	}
 	float soot = clamp(state.x + (1.0 - state.y) * 0.45, 0.0, 1.0);
 	vec3 burnt = vec3(0.02);

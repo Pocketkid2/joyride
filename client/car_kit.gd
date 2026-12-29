@@ -17,9 +17,10 @@ enum { NEAR, MID, FAR }
 const FILE := "res://client/models/cars.bin"
 const FROM: Array[float] = [22.0, 60.0] ## metres from which the second and the third will do
 const STEEL := Color("7d8486") ## the paint of an armored truck
-const FOLK_LOOKS: Array[int] = [1, 6, 0, 7] ## who sits where in cars nobody plays in
+const FOLK_LOOKS: Array[int] = [1, 6, 0, 7] ## who sits where in cars nobody plays in, see Outfit
 
 static var _all := {} ## what is in the file: `cars`, each with near, mid, far and toy as arrays
+static var _pictures := {} ## the pictures out of it, until the graphics card has them; not for threads
 static var _meshes := {} ## by model, level and whether somebody is in it
 static var _dressed := -1 ## for which Settings.real_cars the materials have their pictures
 
@@ -83,41 +84,57 @@ static func prepare() -> void:
 
 static func read() -> Dictionary:
 	if _all.is_empty():
-		var f := FileAccess.open(FILE, FileAccess.READ)
-		var size := f.get_32()
-		_all = bytes_to_var(f.get_buffer(f.get_length() - 4).decompress(size, FileAccess.COMPRESSION_ZSTD))
+		_all = _open()
+		_pictures = {layers = _all.layers, afar = _all.afar}
+		_all.erase("layers")
+		_all.erase("afar")
 	return _all
+
+
+static func _open() -> Dictionary:
+	var f := FileAccess.open(FILE, FileAccess.READ)
+	var size := f.get_32()
+	return bytes_to_var(f.get_buffer(f.get_length() - 4).decompress(size, FileAccess.COMPRESSION_ZSTD))
 
 
 ## Gives the materials their pictures. With simple vehicles those have half the size.
 static func _dress() -> void:
 	_dressed = int(Settings.real_cars)
 	var all := read()
+	if _pictures.is_empty(): # they were given away already, and somebody has changed the setting
+		_pictures = _open()
 	var size: int = all.size
 	var from := 0
 	if not Settings.real_cars: # the first of them is the full one, and the rest get smaller and smaller
 		from = size * size
 		size /= 2
 	var layers: Array[Image] = []
-	for bytes: PackedByteArray in all.layers:
+	for bytes: PackedByteArray in _pictures.layers:
 		layers.append(_picture(size, size, bytes.slice(from)))
 	var sheets := Texture2DArray.new()
 	sheets.create_from_images(layers)
 	Looks.material("car").set_shader_parameter("sheets", sheets)
-	var afar := ImageTexture.create_from_image(_picture(all.afar_size.x, all.afar_size.y, all.afar))
+	var afar := ImageTexture.create_from_image(_picture(all.afar_size.x, all.afar_size.y, _pictures.afar))
 	for shader: String in ["car", "car_many"]:
 		Looks.material(shader).set_shader_parameter("afar", afar)
+	_pictures = {}
 
 
 static func _picture(wide: int, high: int, bytes: PackedByteArray) -> Image:
 	return Image.create_from_data(wide, high, true, Image.FORMAT_DXT5, bytes)
 
 
-## Puts somebody on that seat. The shader only shows those who are there. In cars that somebody
-## plays in they are drawn as themselves, see BodyMoves.
+## Puts somebody on that seat. The shader only shows those who are there, and says what face and
+## which colours they have. In cars that somebody plays in they are drawn as themselves, see BodyMoves.
 static func _seat(car: Array, m: int, seat: int) -> void:
 	var at := CarShape.seat_at(m, seat)
-	var a := BodyKit.seated(12 if m == CarDB.POLICE else FOLK_LOOKS[seat], m, seat)
+	var o := Outfit.like(FOLK_LOOKS[seat])
+	var at_work := m == CarDB.POLICE or m == CarDB.ARMORED
+	if m == CarDB.POLICE:
+		o = Outfit.like(12 + seat % 2)
+	elif m == CarDB.ARMORED:
+		o = Outfit.of(Person.GUARD, seat)
+	var a := BodyKit.seated(o, m, seat)
 	var from: int = car[Mesh.ARRAY_VERTEX].size()
 	var many: int = a[Mesh.ARRAY_VERTEX].size()
 	car[Mesh.ARRAY_VERTEX] = car[Mesh.ARRAY_VERTEX] + a[Mesh.ARRAY_VERTEX]
@@ -128,14 +145,15 @@ static func _seat(car: Array, m: int, seat: int) -> void:
 	uv.resize(many)
 	uv.fill(Vector2(FOLK, seat))
 	for i in many:
+		var stuff: Vector2 = a[Mesh.ARRAY_TEX_UV2][i]
+		if stuff.x < 3.5: # below that, how it is bent is said here, which is done
+			cols[i] = Color(2 * BodyKit.EACH / 255.0 if o.sex == Outfit.WOMAN else 0.0, float(at_work), 0)
 		cols[i].a = (at.y + 0.1) * 0.5 # where their hips are, for car.gdshader to bend them there
-		uv2.append(Vector2((a[Mesh.ARRAY_TEX_UV2] as PackedVector2Array)[i].x, at.z + 0.02))
+		uv2.append(Vector2(stuff.x, at.z + 0.02))
 	car[Mesh.ARRAY_COLOR] = car[Mesh.ARRAY_COLOR] + cols
 	car[Mesh.ARRAY_TEX_UV] = car[Mesh.ARRAY_TEX_UV] + uv
 	car[Mesh.ARRAY_TEX_UV2] = car[Mesh.ARRAY_TEX_UV2] + uv2
-	var none := PackedFloat32Array()
-	none.resize(many * 3)
-	car[Mesh.ARRAY_CUSTOM0] = car[Mesh.ARRAY_CUSTOM0] + none
+	car[Mesh.ARRAY_CUSTOM0] = car[Mesh.ARRAY_CUSTOM0] + a[Mesh.ARRAY_CUSTOM0]
 	var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX].duplicate()
 	for i in idx.size():
 		idx[i] += from

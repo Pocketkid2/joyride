@@ -49,3 +49,44 @@ Whoever passes them on has to name their maker as well.
 They were downloaded from the collection [Objaverse](https://objaverse.allenai.org), which keeps
 copies of models that are free to use, with their license.
 Boats, planes and helicopters are drawn by the game itself.
+
+## People: `people.bin`
+
+Made by [tools/models/people.gd](../../tools/models/people.gd) out of the
+[Microsoft Rocketbox avatar library](https://github.com/microsoft/Microsoft-Rocketbox). They were
+changed for the game: taken apart into clothes, faces, hair and hats that all fit together, with fewer
+corners, smaller pictures and no colours of their own.
+
+| In the game | Taken from |
+|---|---|
+| T-shirts, sleeveless shirts, shirts | Male_Adult_16, Sports_Male_04, Male_Adult_08, Female_Adult_17, Sports_Female_02, Female_Adult_15 |
+| Hoodies, jackets, suits | Male_Adult_20, Male_Adult_10, Business_Male_02, Female_Adult_12, Female_Adult_04, Business_Female_02 |
+| Uniforms and what hangs on their belts | Security_Male_01, Pilot_Female_01 |
+| Pants, shorts, sneakers | Business_Male_07, Male_Adult_01, Male_Adult_12, Female_Adult_08, Female_Adult_12 |
+| Faces | Male_Adult_20, Male_Adult_08, Business_Male_06, Male_Adult_12, Business_Male_02, Female_Adult_08, Business_Female_04, Female_Adult_11, Business_Female_01, Sports_Female_02 |
+| Hair and beards | Male_Adult_20, Business_Male_05, Female_Adult_08, Business_Female_04, Female_Adult_17, Male_Adult_04, Female_Party_01, Female_Party_02, Male_Adult_08, Female_Adult_05, Business_Male_04, Delivery_Male_01 |
+| Hats | Male_Adult_17, Delivery_Male_01, Security_Male_01 |
+
+Their license:
+
+> MIT License
+>
+> Copyright (c) 2020 Microsoft
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy
+> of this software and associated documentation files (the "Software"), to deal
+> in the Software without restriction, including without limitation the rights
+> to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+> copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all
+> copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+> IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+> FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+> AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+> LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+> SOFTWARE.

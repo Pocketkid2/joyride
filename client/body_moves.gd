@@ -318,6 +318,12 @@ static func _to_feet(m: int, seat_: int, high: float) -> float:
 	return far
 
 
+## How much higher than usual the feet are on some seats, or they would stand out below: the
+## belly of a small plane comes up to the sides.
+const FEET_UP := {CarDB.SPRAT: [0.06, 0.02], CarDB.MINNOW: [0.09, 0.09, 0.09, 0.05], CarDB.BARRACUDA: [0.05, 0.05, 0.05, 0.05], CarDB.FINCH: [0.19, 0.19, 0.15, 0.15], CarDB.PTARMIGAN: [0.09, 0.05],
+	CarDB.SHEARWATER: [0.0, 0.0, 0.07, 0.07], CarDB.PEREGRINE: [0.0, 0.0, 0.11, 0.11], CarDB.MAYFLY: [0.23, 0.23], CarDB.CRICKET: [0.17, 0.17, 0.09, 0.09]}
+
+
 ## On a boat: at the wheel, on a bench or astride of a seat.
 static func _aboard(m: int, seat_: int) -> Pose:
 	var spot := CraftDB.seat(m, seat_)
@@ -359,6 +365,11 @@ static func _aboard(m: int, seat_: int) -> Pose:
 			p.hand_r = from.call(0.14, 0.27, -0.29)
 			p.fist_l = 0.2
 			p.fist_r = 0.2
+	var up: Array = FEET_UP.get(m, [])
+	if seat_ < up.size():
+		var inner: float = maxf(up[seat_] - 0.08, 0.0) if m >= AirDB.FIRST and spot.x != 0.0 else up[seat_]
+		p.foot_l.y += up[seat_] if spot.x <= 0.0 else inner
+		p.foot_r.y += up[seat_] if spot.x >= 0.0 else inner
 	if seat_ == 0:
 		if m >= AirDB.FIRST: # at its wheel, or one hand on the stick and one on the throttle
 			var hands := AirKit.hands(m)

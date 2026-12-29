@@ -101,6 +101,7 @@ static func prepare() -> void:
 	TreeKit.prepare()
 	BrushKit.prepare()
 	CarKit.prepare()
+	BodyKit.prepare()
 	if not _rehearsed:
 		_rehearsed = true
 		var t := Time.get_ticks_msec()

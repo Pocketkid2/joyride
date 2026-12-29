@@ -1318,15 +1318,16 @@ func test_graphics_settings() -> void:
 	Settings.brush = 0
 	Settings.real_trees = false
 	Settings.real_cars = false
+	Settings.real_people = false
 	var kept := ConfigFile.new()
 	Settings.write_video(kept)
 	Settings.use_preset(1)
-	check(Settings.brush == 1 and Settings.real_trees and Settings.real_cars, "a preset sets the bushes, the trees and the vehicles as well")
+	check(Settings.brush == 1 and Settings.real_trees and Settings.real_cars and Settings.real_people, "a preset sets the bushes, the trees, the vehicles and the people as well")
 	Settings.occlusion = 0
 	Settings.fps_limit = 0
 	Settings.vsync = true
 	Settings.read_video(kept)
-	check(Settings.view == 2 and Settings.brush == 0 and not Settings.real_trees and not Settings.real_cars and Settings.shadows == 0 and Settings.occlusion == 2 and Settings.fps_limit == 144 and not Settings.vsync and is_equal_approx(Settings.scale, 0.67), "all of it is kept")
+	check(Settings.view == 2 and Settings.brush == 0 and not Settings.real_trees and not Settings.real_cars and not Settings.real_people and Settings.shadows == 0 and Settings.occlusion == 2 and Settings.fps_limit == 144 and not Settings.vsync and is_equal_approx(Settings.scale, 0.67), "all of it is kept")
 	# What 0.3 wrote down.
 	var old := ConfigFile.new()
 	old.set_value("video", "preset", 0)
@@ -1350,8 +1351,8 @@ func test_graphics_settings() -> void:
 	await process_frame
 	var picks := page.find_children("*", "OptionButton", true, false)
 	picks[0].item_selected.emit(2)
-	check(Settings.preset_now() == 2 and picks[1].selected == 2 and picks[7].selected == 2, "high makes everything high")
-	picks[7].item_selected.emit(0)
+	check(Settings.preset_now() == 2 and picks[1].selected == 2 and picks[8].selected == 2, "high makes everything high")
+	picks[8].item_selected.emit(0)
 	check(Settings.shadows == 0 and picks[0].selected == 3, "and without shadows it says Custom")
 	var size := page.get_combined_minimum_size()
 	check(size.x <= 1240.0 and size.y <= 640.0, "it fits: %d x %d" % [size.x, size.y])
@@ -2471,7 +2472,7 @@ func test_bodies() -> void:
 					box = box.expand(v[k])
 				bad += int(not v[k].is_finite() or absf(n[k].length() - 1.0) > 0.05)
 			check(bad == 0 and box.position.y > -0.03 and box.end.y < 2.05 and box.size.x < 1.6, "body %d is whole: %s, %d bad corners" % [who, box, bad])
-			check(v.size() < (1500 if plain else 4000), "and not too fine: %d corners" % v.size())
+			check(v.size() < (1500 if plain else 4500), "and not too fine: %d corners" % v.size())
 	# And in everything one can buy.
 	var worst := 0
 	var broken := 0
@@ -2490,7 +2491,76 @@ func test_bodies() -> void:
 				worst = maxi(worst, v.size())
 				for i in v.size():
 					broken += int(not v[i].is_finite() or absf(n[i].length() - 1.0) > 0.05 or v[i].y > 2.1)
-	check(broken == 0 and worst < 4000, "nor does any haircut, hat or shirt break one: %d corners at most, %d bad" % [worst, broken])
+	check(broken == 0 and worst < 4500, "nor does any haircut, hat or shirt break one: %d corners at most, %d bad" % [worst, broken])
+
+
+## What people are put together from: there is all of it for men and women, and pants stay under
+## what is worn over them.
+func test_clothes_fit_each_other() -> void:
+	var all := BodyKit.read()
+	check(BodyKit._open().faces.size() == 3 * BodyKit.EACH, "five faces of men, the same with a beard, and five of women")
+	var o := Outfit.new()
+	var seen := {}
+	for sex: int in [Outfit.MAN, Outfit.WOMAN]:
+		o.sex = sex
+		for skin in Outfit.SKINS.size():
+			o.skin = skin
+			for beard: bool in [false, true]:
+				o.beard = beard
+				seen[BodyKit.face(o)] = true
+		for hair: String in BodyKit.HAIR:
+			check(all.heads[sex].has(hair), "%s can have their hair %s" % [["men", "women"][sex], hair])
+		for above in BodyKit.ABOVE.size():
+			var top: Dictionary = all.tops[sex][BodyKit.ABOVE[above]]
+			var own := BodyKit.ABOVE[above] in ["suit", "uniform"]
+			var pants: Dictionary = all.below[sex][BodyKit.ABOVE[above] if own else "long"]
+			if own: # those were made for each other
+				continue
+			var kit := BodyKit.new()
+			kit._add(pants.near)
+			kit._tuck(0, top.round)
+			var out := 0
+			for p in kit.v:
+				if p.y > BodyKit._hem(p, top.round) + 0.004 and p.y < 1.05 and p.y > BodyKit.LOWEST:
+					out += int(_ray_out(top.near, p) < Vector2(p.x, p.z - 0.01).length() - 0.001)
+			check(out <= 2, "pants stay under the %s: %d corners do not" % [BodyKit.ABOVE[above], out])
+	check(seen.size() == 3 * BodyKit.EACH and seen.keys().max() == 3 * BodyKit.EACH - 1, "and every face is somebody's")
+
+
+## How far out a piece of clothing is in the direction of that corner.
+func _ray_out(part: Dictionary, p: Vector3) -> float:
+	var from := Vector3(0, p.y, 0.01)
+	var to := (Vector3(p.x, p.y, p.z) - from).normalized()
+	var far := 0.0
+	var v: PackedVector3Array = part.v
+	var idx: PackedInt32Array = part.idx
+	for t in range(0, idx.size(), 3):
+		if part.limb[idx[t]].x in [2.0, 3.0]:
+			continue
+		var hit: Variant = Geometry3D.ray_intersects_triangle(from, to, v[idx[t]], v[idx[t + 1]], v[idx[t + 2]])
+		if hit != null:
+			far = maxf(far, from.distance_to(hit))
+	return far if far > 0.0 else 9.0
+
+
+## Nobody's feet stand out below a boat or a plane.
+func test_feet_stay_inside() -> void:
+	for m in range(CarDB.COUNT, CarDB.ALL):
+		var mesh: ArrayMesh = AirKit.near(m) if AirDB.is_air(m) else CraftKit.near(m)
+		var a := mesh.surface_get_arrays(0)
+		var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+		for seat in CarDB.SEATS[m]:
+			var sits := BodyMoves.sitting(m, seat)
+			var least := 9.0
+			for foot: Vector3 in [sits.foot_l, sits.foot_r]:
+				var low := 9.0
+				for t in range(0, idx.size(), 3):
+					var hit: Variant = Geometry3D.ray_intersects_triangle(foot + Vector3(0, 0.3, 0), Vector3.DOWN, v[idx[t]], v[idx[t + 1]], v[idx[t + 2]])
+					if hit != null:
+						low = minf(low, hit.y)
+				least = minf(least, foot.y - 0.09 - low)
+			check(least > -0.01, "on seat %d of the %s the soles are %.2f m above its bottom" % [seat, CarDB.NAMES[m], least])
 
 
 ## What one has chosen is one number, and any number is something one can wear.
@@ -2895,7 +2965,7 @@ func test_doors_and_seats_fit() -> void:
 			var door := CarShape.door_of(m, seat)
 			check(at.z > door.x + 0.3 and at.z < door.y + (0.2 if m != CarDB.FELL or seat < 2 else 0.8), "seat %d is behind its door: %.2f, that ends at %.2f" % [seat, at.z, door.y])
 			var room := 9.0
-			for v: Vector3 in BodyKit.seated(6, m, seat)[Mesh.ARRAY_VERTEX]:
+			for v: Vector3 in BodyKit.seated(Outfit.like(6), m, seat)[Mesh.ARRAY_VERTEX]:
 				if v.y > at.y + 0.5:
 					room = minf(room, CarShape.top_at(m, (v.z / CarDB.HALF_LONG[m] + 1.0) * 0.5) - v.y)
 			check(room > 0.02 or CarShape.is_open(m), "over the head on seat %d there is room: %.2f m" % [seat, room])
@@ -2923,9 +2993,9 @@ func test_the_vehicles_are_what_they_are_said_to_be() -> void:
 		check(corners[0] < 8200 and corners[1] < 2800 and corners[2] < 420, "with %s triangles" % [corners])
 		check(CarKit.toy(m)[Mesh.ARRAY_INDEX].size() / 3 < 160, "and %d as one of many" % (CarKit.toy(m)[Mesh.ARRAY_INDEX].size() / 3))
 		check(CarGlass.panes(m).size() == CarGlass.MOST and not CarGlass.panes(m)[CarGlass.WINDSHIELD].is_empty() and CarAim.own_pane(m, 0) >= 0 and CarAim.own_pane(m, 1) >= 0, "it has a windshield and windows in front")
-	var first := BodyKit.seated(1, CarDB.PLOVER, 0)
-	BodyKit.seated(1, CarDB.HERON, 0)
-	check(first[Mesh.ARRAY_VERTEX] == BodyKit.seated(1, CarDB.PLOVER, 0)[Mesh.ARRAY_VERTEX], "whoever sits in one car after another looks the same")
+	var first := BodyKit.seated(Outfit.like(1), CarDB.PLOVER, 0)
+	BodyKit.seated(Outfit.like(1), CarDB.HERON, 0)
+	check(first[Mesh.ARRAY_VERTEX] == BodyKit.seated(Outfit.like(1), CarDB.PLOVER, 0)[Mesh.ARRAY_VERTEX], "whoever sits in one car after another looks the same")
 	check(CarKit.level_at(5.0, 0) == (CarKit.NEAR if Settings.real_cars else CarKit.MID) and CarKit.level_at(40.0, 0) == CarKit.MID and CarKit.level_at(200.0, 0) == CarKit.FAR, "further off, a plainer one does")
 	check(CarKit.level_at(CarKit.FROM[1] - 1.0, CarKit.FAR) == CarKit.FAR and CarKit.level_at(CarKit.FROM[1] - 1.0, CarKit.MID) == CarKit.MID, "and at the edge it stays what it was")
 

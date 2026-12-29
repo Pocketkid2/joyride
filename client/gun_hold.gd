@@ -147,7 +147,7 @@ func _show(m: BodyMoves, h: Hold, empty: bool, strikes: Callable, off: Vector3) 
 		h.chest.x -= 0.05 * _kick * hard
 	var gun := Vector4.ZERO
 	var left := Transform3D.IDENTITY # from the weapon
-	var fist := 0.82
+	var fist := 0.5 if GunKit.HELP[weapon] == GunKit.UNDER else 0.74
 	if weapon != WeaponDB.FISTS:
 		left = GunKit.hold_left(weapon)
 	if _load >= 0.0 and WeaponDB.eats(weapon):
@@ -285,7 +285,7 @@ func _tell(m: BodyMoves, h: Hold, left: Transform3D, gun: Vector4, fist: float) 
 		m.hand_l = Vector4(p.x, p.y, p.z, h.left)
 		m.turn_l = _four(by * l.basis)
 	m.chest += h.chest
-	m.fists = Vector2(fist * h.left, 0.82)
+	m.fists = Vector2(fist * h.left, 0.95 if weapon in [WeaponDB.KNIFE, WeaponDB.BAT] else 0.74)
 	# What slides or is taken out is told as the right hand has it.
 	var off := GunKit.hold_right(weapon).basis.transposed() * Vector3(gun.x, gun.y, gun.z) if weapon != WeaponDB.FISTS else Vector3.ZERO
 	m.gun = Vector4(off.x, off.y if gun.y > -5.0 else -9.0, off.z, gun.w)

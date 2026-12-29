@@ -5,9 +5,13 @@ shader_type spatial;
 // stays where it is; whatever else people do, BodyMoves says where hands and feet go.
 //
 // UV: which limb, and how much of its lower half a corner is. UV2: what it is made of,
-// and how much of the hand or foot it is. COLOR: see BodyKit.
+// and how much of the foot it is, or how far along a finger. COLOR: of limbs, how much goes
+// with the trunk and how much with the hand or foot; of a head, where to look up how it is
+// shaped; of shoes, hats and what is in their hands, its colour. CUSTOM0: where it is on the pictures, and on which of them.
 
-instance uniform vec3 skin : source_color, instance_index(0) = vec3(0.7, 0.5, 0.4);
+#include "folk.gdshaderinc"
+uniform sampler2DArray morph : repeat_disable, filter_linear; // how far each place of a face is from the one they all have
+instance uniform vec4 skin : source_color, instance_index(0) = vec4(0.7, 0.5, 0.4, 0.0); // and which face
 instance uniform vec3 coat : source_color, instance_index(1) = vec3(0.3);
 instance uniform vec3 legs : source_color, instance_index(2) = vec3(0.15);
 instance uniform vec3 hair : source_color, instance_index(3) = vec3(0.1);
@@ -44,11 +48,17 @@ const vec3 PELVIS = vec3(0.0, 0.96, 0.0);
 const vec3 WAIST = vec3(0.0, 1.05, 0.0);
 const vec3 NECK = vec3(0.0, 1.50, 0.0);
 
+// Arms are held off the body in the mesh, which is best for shoulders. These turn upper arm,
+// forearm and hand of the right one as if they hung straight down from where they begin.
+const mat3 UNBEND_UPPER = mat3(vec3(0.68392, -0.72081, 0.11261), vec3(0.71583, 0.69281, 0.08716), vec3(-0.14084, 0.02100, 0.98981));
+const mat3 UNBEND_FORE = mat3(vec3(0.68392, -0.63466, 0.35980), vec3(0.71583, 0.67898, -0.16302), vec3(-0.14084, 0.36905, 0.91868));
+const mat3 UNBEND_HAND = mat3(vec3(0.73055, -0.63466, 0.25201), vec3(0.68286, 0.67898, -0.26961), vec3(0.00000, 0.36905, 0.92941));
+const vec3 ELBOW_AT = vec3(0.39043, 1.24255, -0.00599);
+const vec3 WRIST_AT = vec3(0.55544, 1.06601, -0.10194);
+
 varying vec3 tint;
-varying vec3 spot; // where on the body, as it stands upright
-varying vec3 kind;
+varying vec3 sheet;
 varying flat int stuff;
-varying flat int limb;
 
 mat3 about_x(float a) {
 	float c = cos(a);
@@ -133,13 +143,19 @@ vec3 tread(float u, float stride, float run) {
 }
 
 void vertex() {
-	limb = int(UV.x + 0.5);
+	int limb = int(UV.x + 0.5);
 	stuff = int(UV2.x + 0.5);
-	kind = COLOR.rgb;
-	spot = VERTEX;
-	tint = stuff == 0 ? skin : stuff == 1 ? coat : stuff == 2 ? legs : stuff == 3 ? hair : COLOR.rgb;
+	sheet = CUSTOM0.xyz;
+	tint = stuff == 1 ? coat : stuff == 2 ? legs : stuff > 4 ? as_light(COLOR.rgb) : COLOR.rgb;
+	float trunk = limb < 2 || limb > 5 || stuff > 4 ? 0.0 : stuff == 4 ? COLOR.a : COLOR.r;
 	vec3 p = VERTEX;
 	vec3 n = NORMAL;
+	if (limb == 1 && (stuff == 0 || stuff == 3)) {
+		vec3 off = textureLod(morph, vec3(COLOR.rg, skin.a), 0.0).xyz;
+		// Both eyes have the same place on the pictures.
+		off.x *= stuff == 0 && sheet.y > 0.83 && sheet.x < 0.36 && p.x < 0.0 ? -1.0 : 1.0;
+		p += off;
+	}
 
 	float stride = gait.y;
 	float run = gait.z;
@@ -172,6 +188,12 @@ void vertex() {
 		high = turned_by(turn_l);
 	}
 	vec3 at_waist = at_hips + low * (WAIST - PELVIS);
+	// Whatever goes with the trunk, and how it breathes.
+	float up = limb == 1 ? 1.0 : smoothstep(0.97, 1.24, p.y);
+	vec3 full = p;
+	full.z *= 1.0 + 0.018 * breath * smoothstep(1.05, 1.3, p.y) * (1.0 - smoothstep(1.38, 1.46, p.y));
+	full = mix(at_hips + low * (full - PELVIS), at_waist + high * (full - WAIST), up);
+	vec3 full_n = mix(low * n, high * n, up);
 
 	if (limb == 4 || limb == 5) {
 		float side = limb == 4 ? -1.0 : 1.0;
@@ -210,8 +232,8 @@ void vertex() {
 		// The front of a bent knee stays round.
 		a = mix(mix(a, b, UV.y), c, UV2.y);
 		vec3 na = mix(mix(one * n, two * n, UV.y), three * n, UV2.y);
-		p = a;
-		n = na;
+		p = mix(a, full, trunk);
+		n = mix(na, full_n, trunk);
 	} else if (limb == 2 || limb == 3 || limb >= 6) {
 		bool left = limb == 2 || limb == 7;
 		float side = left ? -1.0 : 1.0;
@@ -220,7 +242,8 @@ void vertex() {
 		// front than to the back; running, they pump with bent elbows.
 		float s = cos(beat) * side;
 		float swing = 0.09 + moving * (0.03 + 0.15 * s * min(stride, 1.5));
-		vec3 loose = vec3(side * (0.045 + 0.01 * breath * still), -cos(swing) * (0.522 - 0.014 * (s + 1.0) * moving), -sin(swing) * 0.52);
+		// With something in the fist it is held a little away from the thigh.
+		vec3 loose = vec3(side * (0.045 + 0.01 * breath * still + (held > 0.5 && limb != 2 ? 0.035 : 0.0)), -cos(swing) * (0.522 - 0.014 * (s + 1.0) * moving), -sin(swing) * 0.52);
 		vec3 pumps = mix(vec3(side * 0.055, -0.33, 0.13), vec3(-side * 0.055, -0.10, -0.32), s * 0.5 + 0.5);
 		vec3 wrist = from + high * mix(loose, pumps, run * moving);
 		vec3 pole = high * vec3(side * 0.45, -0.25, 0.85);
@@ -242,7 +265,6 @@ void vertex() {
 		mat3 two;
 		vec3 mid;
 		reach(from, wrist, pole, UPPER, FORE, -1.0, one, two, mid);
-		vec3 rest = vec3(side * SHOULDER.x, 0.0, 0.0);
 		mat3 palm = two;
 		if (whole * set.w > 0.0) {
 			mat3 as_said = high * turned_by(turn);
@@ -261,33 +283,38 @@ void vertex() {
 			n = palm * n;
 			COLOR.a = 1.0;
 		} else {
+			vec3 over = vec3(side, 1.0, 1.0); // the left arm is the right one in a mirror
+			vec3 q = p * over;
+			vec3 nq = n * over;
+			vec3 a = one * (over * (UNBEND_UPPER * (q - SHOULDER))) + from;
+			vec3 b = two * (over * (UNBEND_FORE * (q - ELBOW_AT))) + mid;
+			vec3 na = mix(one * (over * (UNBEND_UPPER * nq)), two * (over * (UNBEND_FORE * nq)), UV.y);
+			q = over * (UNBEND_HAND * (q - WRIST_AT));
+			nq = over * (UNBEND_HAND * nq);
 			// Fingers curl towards the palm, first at the knuckles.
-			float fist = clamp(max(mix(0.28, 0.42, run * moving), limb == 2 ? more.y : more.z), 0.0, 1.0) * min(UV2.y * 3.0, 1.0);
-			if (UV2.y > 0.0) {
+			float fist0 = clamp(max(mix(0.28, 0.42, run * moving), limb == 2 ? more.y : more.z), 0.0, 1.0);
+			float fist = fist0 * min(UV2.y * 3.0, 1.0);
+			if (UV2.y < 0.0) { // the thumb lies along what is held, on the other side of it
+				mat3 aside = about_z(-side * 0.33 * smoothstep(0.35, 0.9, fist0) * smoothstep(0.0, 0.4, -UV2.y));
+				vec3 joint = vec3(-side * 0.014, -0.026, q.z);
+				q = joint + aside * (q - joint);
+				nq = aside * nq;
+			} else if (UV2.y > 0.0) {
 				mat3 curl = about_z(-side * fist * 1.45 * smoothstep(0.0, 0.5, UV2.y));
 				mat3 tip = about_z(-side * fist * 1.7 * smoothstep(0.4, 1.0, UV2.y));
-				vec3 joint = vec3(side * SHOULDER.x, 0.765, p.z);
-				p = joint + tip * (p - joint);
-				joint.y = 0.80;
-				p = joint + curl * (p - joint);
-				n = curl * (tip * n);
+				vec3 joint = vec3(0.0, -0.130, q.z);
+				q = joint + tip * (q - joint);
+				joint.y = -0.095;
+				q = joint + curl * (q - joint);
+				nq = curl * (tip * nq);
 			}
-			vec3 a = one * (p - rest - vec3(0.0, 1.44, 0.0)) + from;
-			vec3 b = two * (p - rest - vec3(0.0, 1.155, 0.0)) + mid;
-			vec3 c = palm * (p - rest - vec3(0.0, 0.895, 0.0)) + wrist;
-			float end = 1.0 - smoothstep(0.880, 0.925, spot.y);
-			p = mix(mix(a, b, UV.y), c, end);
-			n = mix(mix(one * n, two * n, UV.y), palm * n, end);
+			p = mix(mix(mix(a, b, UV.y), palm * q + wrist, COLOR.g), full, trunk);
+			n = mix(mix(na, palm * nq, COLOR.g), full_n, trunk);
 		}
 	} else {
-		float up = limb == 1 ? 1.0 : smoothstep(0.97, 1.24, p.y);
-		// Breathing.
-		p.z *= 1.0 + 0.018 * breath * smoothstep(1.05, 1.3, p.y) * (1.0 - smoothstep(1.38, 1.46, p.y));
 		vec3 neck = at_waist + high * (NECK - WAIST);
-		vec3 a = at_hips + low * (p - PELVIS);
-		vec3 b = at_waist + high * (p - WAIST);
-		vec3 q = mix(a, b, up);
-		vec3 m = mix(low * n, high * n, up);
+		vec3 q = full;
+		vec3 m = full_n;
 		if (limb == 1) {
 			// The head looks where they look and does not go along with the shoulders.
 			mat3 look = about_y(chest.y * 0.35 + sway * 0.25) * about_x(pose.z * 0.55 * (1.0 - swims) - chest.x * 0.35 - chest.w + swims * 0.5) * about_z(chest.z * 0.4);
@@ -305,7 +332,7 @@ void vertex() {
 	// Swimming one lies flat in the water.
 	if (swims > 0.0 && !limp) {
 		mat3 lies = about_x(-1.36 * swims);
-		p = PELVIS + lies * (p - PELVIS);
+		p = PELVIS + lies * (p - PELVIS) - vec3(0.0, 0.12 * swims, 0.0);
 		n = lies * n;
 	}
 	// Falling: the knees give way, then over onto the back or the face.
@@ -319,134 +346,21 @@ void vertex() {
 	NORMAL = normalize(n);
 }
 
-float ink(float d, float soft) {
-	return 1.0 - smoothstep(-soft, soft, d);
-}
-
 void fragment() {
-	vec3 col = tint;
-	float shade = COLOR.a;
-	float soft = max(length(fwidth(spot.xy)), 0.0006);
-	float near = 1.0 - smoothstep(0.004, 0.012, soft); // from far off it is all one
-	float rough = 0.85;
-	float x = abs(spot.x);
-	if (stuff == 0 && limb == 1 && kind.b > 0.5) { // the face
-		if (spot.z < -0.02) {
-			vec2 eye = vec2(x - 0.0315, spot.y - 1.6610 - (x - 0.0315) * 0.06);
-			float lid = length(eye / vec2(0.0148, 0.0064));
-			vec3 ball = mix(vec3(0.74, 0.73, 0.70), hair * 0.35 + vec3(0.03, 0.035, 0.03), ink(length(eye) - 0.0062, soft));
-			ball = mix(ball, vec3(0.01), ink(length(eye) - 0.0029, soft));
-			col = mix(col, col * 0.62, ink((length(eye / vec2(1.25, 1.0)) - 0.0135) * 0.6, soft + 0.005) * 0.55);
-			col = mix(col, ball * smoothstep(0.012, -0.002, eye.y), ink((lid - 1.0) * 0.008, soft));
-			// Lashes and brows.
-			col = mix(col, vec3(0.03, 0.02, 0.02), ink(abs(lid - 1.0) * 0.008 - 0.0009, soft) * step(-0.001, eye.y) * 0.85 * near);
-			float arch = 1.6815 + 0.0045 * sin(clamp((x - 0.012) / 0.040, 0.0, 1.0) * PI * 0.85);
-			col = mix(col, hair * 0.55 + vec3(0.02), ink(max(abs(spot.y - arch) - 0.0030, abs(x - 0.032) - 0.0185), soft) * 0.85);
-			// The mouth, and a shadow under the nose and the lip.
-			float bow = 1.5975 - 0.0022 * cos(x * 130.0) + x * x * 1.5;
-			vec2 lips = vec2(x / 0.0245, (spot.y - bow) / (0.0072 * sqrt(max(1.0 - x * x / 0.0006, 0.02))));
-			col = mix(col, col * vec3(0.80, 0.50, 0.48), ink((length(lips) - 1.0) * 0.007, soft) * 0.8);
-			col = mix(col, col * 0.35, ink(max(abs(spot.y - bow) - 0.0009, x - 0.0225), soft) * near * 0.8);
-			col *= 1.0 - 0.30 * exp(-pow(length(vec2(x / 0.013, (spot.y - 1.609) / 0.005)), 2.0));
-			col *= 1.0 - 0.16 * exp(-pow(length(vec2(x / 0.018, (spot.y - 1.584) / 0.006)), 2.0));
-			col = mix(col, col * vec3(1.10, 0.86, 0.82), 0.5 * exp(-pow(length(vec2((x - 0.045) / 0.018, (spot.y - 1.628) / 0.016)), 2.0)));
-		}
-		if (kind.g > 0.5) { // a beard
-			float edge = 1.612 + 0.05 * smoothstep(0.03, 0.068, x) - 0.035 * smoothstep(0.012, 0.0, x - 0.026) * step(1.588, spot.y) * step(spot.y, 1.604);
-			col = mix(col, hair * 0.8, ink(spot.y - edge, 0.004 + soft) * 0.72 * step(spot.z, 0.05) * (1.0 - ink(length(vec2(x / 0.022, (spot.y - 1.5975) / 0.0085)) - 1.0, 0.15)));
-		}
-		shade *= mix(1.0, 0.72, smoothstep(1.575, 1.545, spot.y));
-	} else if (stuff == 1) { // what they wear above
-		int garb = int(kind.r * 8.0 + 0.5);
-		bool front = spot.z < 0.0 && limb == 0;
-		// Cloth hangs in folds, more so where it is bent.
-		float at_waist = exp(-pow((spot.y - 1.03) / 0.07, 2.0));
-		float fold = sin(spot.y * 95.0 + sin(spot.x * 31.0 + spot.z * 23.0) * 2.2) * (limb == 0 ? at_waist : exp(-pow((spot.y - 1.17) / 0.07, 2.0)));
-		shade *= 1.0 + 0.09 * fold * near;
-		if (limb == 0) {
-			shade *= 1.0 - 0.16 * smoothstep(0.13, 0.17, x) * smoothstep(1.42, 1.2, spot.y); // under the arms
-		}
-		if (kind.g > 0.9) {
-			col *= garb == 4 ? 0.85 : 0.88;
-		}
-		if (front && kind.g < 0.9) {
-			if (garb == 0) { // a jacket: open at the top, with a zip
-				float gap = 0.010 + max(spot.y - 1.28, 0.0) * 0.28;
-				col = mix(col, vec3(0.62, 0.62, 0.60), ink(x - gap, soft) * step(1.28, spot.y));
-				col = mix(col, vec3(0.08), ink(abs(x - (spot.y > 1.28 ? gap : 0.0)) - 0.0030, soft) * 0.7);
-				col *= 1.0 - 0.45 * near * ink(max(abs(spot.x * sign(spot.x) - 0.105 - (spot.y - 1.03) * 0.35) - 0.003, abs(spot.y - 1.03) - 0.06), soft);
-			} else if (garb == 1) { // a round neck
-				col = mix(col, col * 0.7, ink(abs(length(vec2(x, spot.y - 1.515)) - 0.075) - 0.003, soft) * 0.8);
-			} else if (garb == 2) { // buttons and a pocket
-				col = mix(col, col * 0.72, ink(abs(x - 0.014) - 0.0012, soft) * near);
-				float b = abs(fract(spot.y / 0.085) - 0.5) * 0.085;
-				col = mix(col, vec3(0.82, 0.80, 0.75), ink(length(vec2(x, 0.0425 - b)) - 0.0050, soft));
-				col = mix(col, col * 0.75, near * ink(abs(max(abs(spot.x + 0.08) - 0.036, abs(spot.y - 1.30) - 0.042)) - 0.0014, soft));
-			} else if (garb == 3) { // a pouch and two strings
-				col = mix(col, col * 0.72, near * ink(abs(max(x - 0.115 + max(spot.y - 1.04, 0.0) * 0.6, abs(spot.y - 1.035) - 0.075)) - 0.002, soft));
-				col = mix(col, vec3(0.85), ink(max(abs(x - 0.026) - 0.0026, abs(spot.y - 1.36) - 0.07), soft));
-			} else if (garb == 4) { // shirt and tie under a suit
-				float gap = (spot.y - 1.17) * 0.27;
-				float in_it = ink(x - gap, soft) * step(1.17, spot.y);
-				vec3 tie = mix(vec3(0.33, 0.05, 0.06), vec3(0.05, 0.10, 0.24), step(0.5, fract(more.w * 7.0)));
-				vec3 under = mix(vec3(0.86, 0.87, 0.88), tie, ink(x - 0.010 - (1.46 - spot.y) * 0.045, soft));
-				col = mix(col, under, in_it);
-				col = mix(col, col * 0.6, ink(abs(x - gap - 0.030 * smoothstep(1.17, 1.30, spot.y)) - 0.0018, soft) * step(1.17, spot.y) * (1.0 - in_it) * near);
-				col = mix(col, vec3(0.06), ink(length(vec2(spot.x - 0.012, spot.y - 1.12)) - 0.006, soft));
-				col = mix(col, col * 0.6, ink(x - 0.0016, soft) * step(spot.y, 1.17) * near);
-			} else if (garb == 6) { // a wide neck
-				col = mix(col, col * 0.7, ink(abs(length(vec2(x, spot.y - 1.505)) - 0.098) - 0.003, soft) * 0.8);
-			} else if (garb == 7) { // a T-shirt; the apron comes below
-				col = mix(col, col * 0.7, ink(abs(length(vec2(x, spot.y - 1.515)) - 0.075) - 0.003, soft) * 0.8);
-			} else { // a uniform: buttons, a dark tie, pockets
-				col = mix(col, vec3(0.02, 0.025, 0.04), ink(x - 0.013 - (1.46 - spot.y) * 0.03, soft) * step(1.14, spot.y));
-				col = mix(col, col * 0.65, near * ink(abs(max(abs(x - 0.078) - 0.036, abs(spot.y - 1.29) - 0.042)) - 0.0016, soft));
-			}
-		}
-		if (garb == 7 && limb == 0) { // white over whatever is dark, and the other way round
-			vec3 apron = dot(coat, vec3(0.33)) > 0.6 ? vec3(0.085, 0.088, 0.10) : vec3(0.80, 0.79, 0.76);
-			float bib = ink(max(x - 0.108 - smoothstep(1.20, 1.04, spot.y) * 0.07, spot.y - 1.33), soft) * step(spot.z, -0.02);
-			bib = max(bib, ink(max(abs(x - 0.092 + max(spot.y - 1.33, 0.0) * 0.22) - 0.011, 1.32 - spot.y), soft));
-			bib = max(bib, ink(abs(spot.y - 1.045) - 0.012, soft));
-			if (kind.g > 0.2) {
-				bib = 1.0;
-				shade *= 1.0 - 0.35 * near * ink(abs(max(x - 0.085, abs(spot.y - 0.885) - 0.055)) - 0.0014, soft) * step(spot.z, -0.05);
-			}
-			col = mix(col, apron, bib);
-		}
-		if (garb == 5 && limb > 1) { // patches on the sleeves
-			col = mix(col, vec3(0.75, 0.62, 0.25), ink(max(abs(spot.z) - 0.028, abs(spot.y - 1.385) - 0.032), soft) * step(0.215, x));
-			col = mix(col, vec3(0.10, 0.14, 0.26), ink(max(abs(spot.z) - 0.021, abs(spot.y - 1.385) - 0.025), soft) * step(0.215, x));
-		}
-	} else if (stuff == 2) { // trousers: folds at the knee and above the shoe, a seam, pockets
-		float fold = sin(spot.y * 110.0 + sin(spot.z * 40.0) * 2.0) * (exp(-pow((spot.y - 0.47) / 0.05, 2.0)) * step(0.0, spot.z) + exp(-pow((spot.y - 0.13) / 0.05, 2.0)));
-		shade *= 1.0 + 0.13 * fold * near;
-		shade *= 1.0 - 0.25 * smoothstep(0.06, 0.0, x) * smoothstep(0.98, 0.84, spot.y);
-		col = mix(col, col * 0.7, near * ink(abs(spot.z - 0.004) - 0.0016, soft) * step(0.12, x));
-		if (kind.r > 0.9 && limb == 0) {
-			col = mix(col, vec3(0.06, 0.05, 0.045), step(1.0, spot.y));
-		}
-	} else if (stuff == 3) {
-		rough = 0.6;
-		shade *= 0.86 + 0.14 * sin(atan(spot.x, spot.z) * 34.0 + sin(spot.y * 60.0) * 1.5) * near;
-	} else if (stuff == 5) { // shoes with light soles, unless they are dark
-		rough = 0.55;
-		if (spot.y < 0.020 && kind.r + kind.g + kind.b > 0.45) {
-			col = vec3(0.78, 0.77, 0.73);
-		}
-		col = mix(col, vec3(0.75), near * ink(max(abs(fract(spot.z / 0.017) - 0.5) * 0.017 - 0.002, abs(spot.x * sign(spot.x) - 0.09) - 0.017), soft) * step(-0.095, spot.z) * step(spot.z, -0.03) * step(0.05, spot.y) * 0.7);
-	} else if (stuff == 4) {
-		rough = 0.45;
+	vec4 there = looks_of(stuff, sheet, tint, skin.rgb, skin.a, hair);
+	vec3 col = there.rgb;
+	if (stuff == 4) {
+		col *= mix(0.8, 1.0, COLOR.a);
 	}
-	ALBEDO = col * mix(0.8, 1.0, shade);
-	ROUGHNESS = rough;
+	ALBEDO = col;
+	ROUGHNESS = there.a;
 	SPECULAR = 0.25;
-	vec3 at = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 place = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	vec3 looks = normalize(mat3(INV_VIEW_MATRIX) * NORMAL);
 	if (night > 0.01) {
-		EMISSION += ALBEDO * lamplight(at, looks, 0.0);
+		EMISSION += ALBEDO * lamplight(place, looks, 0.0);
 	}
 	if (beam.x > 0.5) {
-		EMISSION += beams(at, looks, ALBEDO);
+		EMISSION += beams(place, looks, ALBEDO);
 	}
 }

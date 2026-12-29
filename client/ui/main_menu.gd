@@ -93,7 +93,7 @@ func _ready() -> void:
 	version.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	version.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	root.add_child(version)
-	var thanks := UiKit.label("Cars by Daniel Zhabotinsky (CC BY 4.0). Trees from Poly Haven.", 13, UiKit.MUTED)
+	var thanks := UiKit.label("Cars by Daniel Zhabotinsky (CC BY 4.0). People from Microsoft Rocketbox, (c) 2020 Microsoft (MIT). Trees from Poly Haven.", 13, UiKit.MUTED)
 	thanks.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 14)
 	thanks.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	root.add_child(thanks)

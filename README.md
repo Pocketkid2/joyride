@@ -38,10 +38,10 @@ the west coast by the freeway, and four dirt strips in the country in the north.
 
 It runs on Windows, Mac and Linux, with keyboard and mouse or a controller, and is
 made to run on old machines: three graphics presets, every setting of them by itself,
-and the whole game, island included, is about twenty megabytes beside the engine.
+and the whole game, island included, is about thirty megabytes beside the engine.
 
 **This is an original game.** It contains nothing from any other: no names, places,
-characters, maps, models, sounds or code. Contributions have to keep it that way. Cars,
+characters, maps, models, sounds or code. Contributions have to keep it that way. Cars, people,
 trees and sounds that people have given away for everybody to use are named [below](#licence).
 
 ## Play
@@ -69,7 +69,7 @@ joins again.
 
 On an old machine, start with **Quality: Low** on the **Graphics** page. It shows less
 detail and less of the distance, but fog never begins closer than a kilometre. The page
-also has view distance, far trees, simple or realistic trees, simple or detailed vehicles, bushes, shadows, smoothing, resolution, a frame rate limit,
+also has view distance, far trees, simple or realistic trees, simple or detailed vehicles and people, bushes, shadows, smoothing, resolution, a frame rate limit,
 V-sync and ambient occlusion one by one. **Stats bar**, or F3, shows frame rate,
 processor, graphics, memory and network along the top.
 
@@ -371,6 +371,7 @@ Open this folder in it and press F5, or:
     tools/world.sh                        # make the island anew, after changing its plan
     tools/models.sh plants FOLDER         # make the trees anew; downloads go to FOLDER
     tools/models.sh cars FOLDER           # the same for the cars
+    tools/models.sh people FOLDER         # and for the people
     tools/package.sh                      # the downloads (needs Godot's export templates)
 
 Everybody on a server needs the very same files: the version in the corner of the menu
@@ -400,3 +401,6 @@ The **cars and trucks** are made of models by [Daniel Zhabotinsky](https://sketc
 which are not covered by the MIT license but by
 [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/): use them for whatever
 you like, but name their maker. [The same list](client/models/CREDITS.md) says which is which.
+The **people** are made of avatars from the
+[Microsoft Rocketbox library](https://github.com/microsoft/Microsoft-Rocketbox), copyright (c) 2020
+Microsoft, under its own [MIT license](client/models/CREDITS.md#people-peoplebin).

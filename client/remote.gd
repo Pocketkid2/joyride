@@ -672,7 +672,7 @@ func muzzle() -> Vector3:
 ## The mesh for near by, or the plain one, with what is in their hand.
 func _shape(off: float, weapon := WeaponDB.FISTS, left := false) -> void:
 	var far: float = PLAIN_FROM[Settings.detail]
-	var plain := off > far * (0.9 if _plain else 1.0)
+	var plain := off > far * (0.9 if _plain else 1.0) or not Settings.real_people
 	var pack := last.flags & Protocol.P_PACKED != 0 and last.car == 0
 	if plain != _plain or weapon != _shown or left != _in_left or pack != _packed:
 		_packed = pack

@@ -47,7 +47,7 @@ const AT_WORK := {
 ## as police. The rest of it is what they wear at home.
 const BADGE := 1 << 34
 
-const SKINS: Array[Color] = [Color("f1c9a5"), Color("d9a47c"), Color("b5784f"), Color("8a5636"), Color("5b3823"), Color("e6b790")]
+const SKINS: Array[Color] = [Color("dca58a"), Color("cf9270"), Color("b67a55"), Color("7e5239"), Color("573726"), Color("dfae86")]
 const UNIFORM_BLUE := Color("263450")
 
 # What there is, as one reads it in a store. Passers-by wear the first few of each list of
