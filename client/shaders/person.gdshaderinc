@@ -145,7 +145,7 @@ void vertex() {
 	int limb = int(UV.x + 0.5);
 	stuff = int(UV2.x + 0.5);
 	sheet = CUSTOM0.xyz;
-	tint = stuff == 1 ? coat : stuff == 2 ? legs : stuff > 4 ? as_light(COLOR.rgb) : COLOR.rgb;
+	tint = stuff == 1 ? coat : stuff == 2 ? legs : COLOR.rgb; // the engine has made light of COLOR already
 	float trunk = limb < 2 || limb > 5 || stuff > 4 ? 0.0 : stuff == 4 ? COLOR.a : COLOR.r;
 	vec3 p = VERTEX;
 	vec3 n = NORMAL;

@@ -749,6 +749,7 @@ func _turns(a: Lane, leave: Array[Lane]) -> Array[Lane]:
 
 
 const PASSES := 1.2 ## metres that others need beside the middle of their lane
+const LONGEST := 3.2 ## and half of how long they are
 
 ## Whether a car can stand there without being in anybody's way, which it is where the road
 ## bends or another one comes close.
@@ -763,8 +764,14 @@ func _off_the_lanes(p: Vector2, high: float, way: Vector2, model: int) -> bool:
 				var to := Vector2(l.pts[i + 1].x, l.pts[i + 1].z)
 				if absf(l.pts[i].y - high) > 5.0 or absf(from.x - p.x) > 12.0 or absf(from.y - p.y) > 12.0:
 					continue
+				# In a bend the corners of a long truck swing out.
+				var k := ceili(LONGEST / l.step)
+				var before := l.pts[maxi(i - k, 0)]
+				var after := l.pts[mini(i + 1 + k, l.pts.size() - 1)]
+				var bend := absf((from - Vector2(before.x, before.z)).angle_to(Vector2(after.x, after.z) - to))
+				var room := PASSES + LONGEST * bend * 0.25
 				for q in corners:
-					if Geometry2D.get_closest_point_to_segment(q, from, to).distance_squared_to(q) < PASSES * PASSES:
+					if Geometry2D.get_closest_point_to_segment(q, from, to).distance_squared_to(q) < room * room:
 						return false
 				var d := from - p
 				if maxf(absf(d.dot(way)) - long.length(), absf(d.dot(wide.normalized())) - wide.length()) < PASSES * 0.8:

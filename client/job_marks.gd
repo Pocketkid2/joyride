@@ -162,7 +162,8 @@ func _put(mesh: Mesh, col: Color) -> MeshInstance3D:
 
 ## The ground under it, or the deck of a bridge, or the water.
 static func _foot(plan: Island, at: Vector3, x: float, z: float) -> float:
-	return clampf(maxf(plan.ground(x, z, at.y + 3.0).x, Island.WATER_Y + 0.1), at.y - 4.0, at.y + 4.0)
+	var most := maxf(4.0, Vector2(x - at.x, z - at.z).length() * 0.8) # up a mountain, but not down from a bridge
+	return clampf(maxf(plan.ground(x, z, at.y + 3.0).x, Island.WATER_Y + 0.1), at.y - most, at.y + most)
 
 
 ## A wall of light round a place, standing on the ground however that goes up and down.

@@ -225,6 +225,7 @@ func gets_out() -> void:
 		game._leave_car(p)
 		p.st.packed = false
 		p.st.vel = Vector3.ZERO
+		p.run_over = game.tick # not by the car they come from
 
 
 ## Free seats beside the one at the wheel.

@@ -103,7 +103,7 @@ void fragment() {
 		int stuff = int(whose.x + 0.5);
 		vec3 bare = as_light(leads ? folk_skin.rgb : mix(folk_skin.rgb, vec3(0.86, 0.62, 0.48) * (0.5 + 0.6 * whose.w), 0.7));
 		vec3 coat = leads || COLOR.g > 0.5 ? folk.rgb : 0.38 + 0.24 * cos(6.283 * (whose.w + vec3(0.0, 0.33, 0.67)));
-		vec4 there = looks_of(stuff, at_sheet, stuff == 1 ? as_light(coat) : stuff == 2 ? vec3(0.03, 0.04, 0.06) : as_light(COLOR.rgb), bare, whose.y, vec3(0.13, 0.065, 0.025) * (0.1 + 2.0 * whose.w * whose.w));
+		vec4 there = looks_of(stuff, at_sheet, stuff == 1 ? as_light(coat) : stuff == 2 ? vec3(0.03, 0.04, 0.06) : COLOR.rgb, bare, whose.y, vec3(0.13, 0.065, 0.025) * (0.1 + 2.0 * whose.w * whose.w));
 		col = there.rgb;
 		rough = there.a;
 	} else if (part == 10) {

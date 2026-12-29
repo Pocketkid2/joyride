@@ -242,7 +242,7 @@ func build(o: Outfit, plain: bool, hidden := false) -> Array:
 	if o.hat != Outfit.NO_HAT:
 		var hat: Dictionary = all.hats[HATS[o.hat]]
 		var small := 0.965 if o.sex == Outfit.WOMAN else 1.0
-		_flatten(from, hat.inside, small * (0.96 if plain else 1.0))
+		_flatten(from, hat.inside, small * (0.93 if plain else 1.0))
 		from = _add(hat[shape])
 		for i in range(from, v.size()):
 			v[i] = CROWN + (v[i] - CROWN) * small

@@ -9,6 +9,7 @@ extends RefCounted
 ## same, both are ordinary cars from then on, and it is a crash like any other.
 
 const GAP := 2.6
+const CLOSE := 0.8 ## and round a corner, as the crow flies
 const PULL := 2.6
 const BRAKE := 8.0
 const STARTS := 26.0 ## metres before a crossing where a new one can still begin
@@ -66,14 +67,14 @@ func _step_car(car: Car, dt: float) -> void:
 	# Keep a distance to the next one, in this lane or on the way beyond.
 	if rank > 0:
 		var o: Car = l.cars[rank - 1]
-		want = minf(want, _safe(o.s - car.s - _half(o) - _half(car) - GAP, o.speed))
+		want = minf(want, minf(_safe(o.s - car.s - _half(o) - _half(car) - GAP, o.speed), _round_the_corner(car, o)))
 	else:
 		var on := _after(car, l)
 		var far := left
 		while on != null and far < AHEAD:
 			if not on.cars.is_empty(): # on its way across it would find itself
 				var o: Car = on.cars[on.cars.size() - 1]
-				want = minf(want, _safe(far + o.s - _half(o) - _half(car) - GAP, o.speed))
+				want = minf(want, minf(_safe(far + o.s - _half(o) - _half(car) - GAP, o.speed), _round_the_corner(car, o)))
 				break
 			far += on.length
 			on = _after(car, on)
@@ -189,6 +190,16 @@ func _place(car: Car) -> void:
 ## How fast one may go with so much room to somebody who goes that fast.
 static func _safe(gap: float, other: float) -> float:
 	return sqrt(2.0 * 3.4 * maxf(gap, 0.0) + other * other * 0.8)
+
+
+## The same for somebody ahead who has turned already. In a sharp turn they are much nearer than
+## they are along the way there, and would be touched. Whoever turned back comes past on the
+## other side of the road.
+static func _round_the_corner(car: Car, o: Car) -> float:
+	var turned := absf(angle_difference(car.yaw, o.yaw))
+	if turned < 0.6 or turned > 2.5:
+		return INF
+	return _safe(car.pos.distance_to(o.pos) - _half(o) - _half(car) - CLOSE, 0.0)
 
 
 func _claim(car: Car, way: RoadGraph.Lane) -> void:

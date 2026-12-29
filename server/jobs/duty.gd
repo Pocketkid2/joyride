@@ -384,7 +384,7 @@ func _stolen(dt: float) -> void:
 	_held = _held + dt if car.st.vel.length() < 1.6 else 0.0
 	if _held > 2.6 or car.health < 45.0 or car.st.dead or car.st.tipped():
 		car.cmd = InputCmd.new()
-		if car.st.vel.length() < 5.0 or car.st.dead:
+		if car.st.vel.length() < 2.0 or car.st.dead: # any faster, and it runs them over
 			a.gets_out()
 			_runs_until = seconds(RUNS)
 			says = "They are on foot. Run after them"

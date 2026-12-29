@@ -2957,6 +2957,7 @@ func test_cargo_comes_and_goes() -> void:
 		v.game.fares.step(0.0)
 	var c: Crate = runs.crates[0]
 	var until := c.until
+	c.goal = v.p.body.pos + Vector3(900, 0, 0) # now and then it was wanted right where they stand
 	runs.hand(v.p, c)
 	v.p.cargo_until = 1 << 40
 	for t in 20 * 120:
@@ -4304,7 +4305,7 @@ func test_parked_cars_stand_beside_the_lanes() -> void:
 	var bad := PackedStringArray()
 	var one := CarState.new()
 	var other := CarState.new()
-	for k in range(0, _plan.spots.size(), 9):
+	for k in range(0, _plan.spots.size(), 3):
 		var c := Vector2i(floori(_plan.spots[k].x / 64.0), floori(_plan.spots[k].z / 64.0))
 		for s: Array in g.parking_in(c):
 			many += 1
@@ -4313,22 +4314,52 @@ func test_parked_cars_stand_beside_the_lanes() -> void:
 			one.face(s[1])
 			for l: RoadGraph.Lane in g.near(s[0]):
 				for w: RoadGraph.Lane in [l] + g.next_of(l):
-					var least := 1e9
-					var where := 0.0
-					for i in int(w.length / 2.0) + 2:
-						var d := w.place(i * 2.0).distance_to(s[0])
-						if d < least:
-							least = d
-							where = i * 2.0
-					if least > 9.0:
-						continue
-					other.model = CarDB.HERON
-					other.pos = w.place(where)
-					other.face(w.heading(where))
-					if CarMotor.overlap(one, other) > 0.05:
-						bad.append("%s %.2f" % [one.pos.round(), CarMotor.overlap(one, other)])
-	check(many > 100 and bad.is_empty(), "%d parked cars, in the way: %s" % [many, ", ".join(bad.slice(0, 5))])
+					other.model = CarDB.BARROW # the longest, and its corners swing out in a bend
+					for i in int(w.length) + 1:
+						other.pos = w.place(i)
+						if other.pos.distance_squared_to(s[0]) < 50.0:
+							other.face(w.heading(i))
+							if CarMotor.overlap(one, other) > 0.05:
+								bad.append("%s %.2f" % [one.pos.round(), CarMotor.overlap(one, other)])
+	check(many > 250 and bad.is_empty(), "%d parked cars, in the way: %s" % [many, ", ".join(bad.slice(0, 5))])
 	g.forget()
+
+
+## Along a very sharp turn the one ahead is nearer than the way there is long.
+func test_traffic_keeps_apart_in_sharp_turns() -> void:
+	var v := _visit()
+	var g := v.game.graph
+	var tried := 0
+	for n in g._at_node.size():
+		for w: RoadGraph.Lane in g.across(n):
+			if tried >= 10 or w.turn != 1 or w.source.length < 20.0 or absf(angle_difference(w.heading(0.0), w.heading(w.length))) < 1.8:
+				continue
+			tried += 1
+			var two: Array[Car] = []
+			for k in 2:
+				var car := Car.new()
+				car.st.model = CarDB.MORAINE
+				car.wanted = true
+				car.temper = [0.35, 1.2][k] # the second one is in a hurry
+				car.picks = func(l: RoadGraph.Lane) -> RoadGraph.Lane: return w if l == w.source else null
+				v.game.traffic.join(car, w.source, w.source.length - 2.0 - k * 9.0)
+				two.append(car)
+			var deepest := 0.0
+			for k in 60 * 20:
+				v.game.tick += 3
+				for car in two:
+					if not car.gone and car.mode == Car.LANE:
+						v.game.traffic._step_car(car, NetConfig.SLOW_DT)
+				if not two[0].gone and CarMotor.may_touch(two[0].st, two[1].st):
+					deepest = maxf(deepest, CarMotor.overlap(two[0].st, two[1].st))
+				if two[1].lane == w.next[0] and two[1].s > 6.0:
+					break
+			check(two[1].lane == w.next[0], "both get round it")
+			check(deepest < 0.05, "and do not touch: %.2f m at %s" % [deepest, w.pts[0].round()])
+			for car in two:
+				v.game.remove(car)
+	check(tried == 10, "there are sharp turns: %d" % tried)
+	_over(v)
 
 
 func test_trucks_get_round_corners() -> void:
@@ -6737,6 +6768,7 @@ func _a_thief_runs(v: Visit, j: Duty, last: bool) -> bool:
 			break
 		v.wait(0.1)
 	check(j.crooks[0].p.car == null, "until it is too much for the car")
+	check(j.about.st.vel.length() < 3.0 or j.about.st.dead, "and stands before they jump out, or it would run them over: %.1f m/s" % j.about.st.vel.length())
 	v.wait(1.5)
 	var runs := j.crooks[0].p.st.vel.length() > 2.0 and not j.crooks[0].yields
 	if runs or last:
