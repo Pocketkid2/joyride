@@ -222,7 +222,7 @@ cutting, filling a bag) is a `Works` with a bar, which ends when one walks off.
 tick on a fast machine. If measurements on slow servers ask for it, `Island.push_out`,
 `Island.look` and `CarMotor.step` move to C++ first: they are small, and have tests.
 
-## What works (0.24.1)
+## What works (0.25.0)
 
 - The island: a city, seven towns, farms, forest and mountains; 500 km of roads
 - Playgrounds and trees in the greens of the suburbs, bushes everywhere by what the land is
@@ -274,7 +274,9 @@ tick on a fast machine. If measurements on slow servers ask for it, `Island.push
 - Crew against crew over a truck full of money, broken down or on its way across the island, and
   one player hunted by all the others (`Contest`, `RivalCrews`, `Convoy`, `MostWanted`). If no
   other players take part, a `Gang` does: a car full of people who chase, ram, shoot and steal
-- Cargo runs, the tide's cargo, stores, money and weapons that are kept
+- Cargo runs, the tide's cargo, stores, money and weapons that are kept. Cargo turns up for 10 to
+  15 minutes, near whoever has the least of it around, and never more than five at once
+  (`server/runs.gd`)
 - Playing alone, hosting, joining, chat, graphics presets and single settings, a stats bar
 - A map to move about in, with waypoints and directions; in the air the small one is that of
   an airplane, on the water a chart

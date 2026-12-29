@@ -10,6 +10,7 @@ extends Control
 const MOST := 1.6 ## dots a metre
 const MARK := Color("b06cff")
 const JOB := Color("ff8a52")
+const NEW := 20.0 ## seconds in which one is shown that cargo has just turned up
 
 var client: GameClient
 var turns := true
@@ -225,11 +226,21 @@ func _draw() -> void:
 				draw_string_outline(font, p + Vector2(-90, 5), n[0], HORIZONTAL_ALIGNMENT_CENTER, 180, 15 if town else 12, 5, Color(0.03, 0.06, 0.07, 0.8))
 				draw_string(font, p + Vector2(-90, 5), n[0], HORIZONTAL_ALIGNMENT_CENTER, 180, 15 if town else 12, Color("f7f0dd") if town else Color("d5d9d2"))
 	for d: Dictionary in client.drops.values() if client.task == null else []:
-		var p: Vector2 = spot.call(d.pos, d.tide)
+		var left: float = d.until - client.server_time
+		var col := Color("ffd36b") if d.tide else Color("f0a848")
+		var age: float = (Time.get_ticks_msec() - d.since) / 1000.0
+		var p: Vector2 = spot.call(d.pos, d.tide or age < NEW)
+		if left < 60.0 * NetConfig.TICK_RATE and fmod(age, 0.6) < 0.2: # it blinks before it is gone
+			continue
+		if age < NEW:
+			var wave := fmod(age / 1.2, 1.0)
+			draw_arc(p, 6.0 + wave * 11.0, 0, TAU, 20, Color(col, 1.0 - wave), 2.0, true)
 		if inside.call(p):
-			_diamond(p, 7.0 if d.tide else 5.0, Color("ffd36b") if d.tide else Color("f0a848"))
-			if not turns and scale_px > 0.12:
-				draw_string(font, p + Vector2(9, 4), Money.text(d.pay), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f7dca8"))
+			_diamond(p, 7.0 if d.tide else 5.0, col)
+			if not turns:
+				var says := "%s  %s" % [Money.text(d.pay), Hud.lasts(left)]
+				draw_string_outline(font, p + Vector2(9, 4), says, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 4, Color(0.03, 0.06, 0.07, 0.8))
+				draw_string(font, p + Vector2(9, 4), says, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f7dca8"))
 	for r: Remote in client.remotes.values():
 		if r.kind == Protocol.CAR and r.last != null and r.last.flags & Protocol.V_SIREN or r.kind == Protocol.PERSON and r.role == Person.OFFICER and r.alive():
 			var p: Vector2 = spot.call(r.pos)

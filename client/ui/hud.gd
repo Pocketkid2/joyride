@@ -921,6 +921,12 @@ static func miles(m: float) -> String:
 	return "%d ft" % (roundi(m * 0.328084) * 10) if m < 300.0 else "%.1f mi" % (m / 1609.344)
 
 
+## How long something will still be there: "12 min", and towards the end "1:25".
+static func lasts(ticks: float) -> String:
+	var s := maxi(ceili(ticks / NetConfig.TICK_RATE), 0)
+	return "%d min" % ceili(s / 60.0) if s >= 100 else "%d:%02d" % [s / 60, s % 60]
+
+
 ## The names of others, crates and the place to go, where they are in the picture.
 func _draw_marks() -> void:
 	var cam := client.cam
@@ -945,7 +951,8 @@ func _draw_marks() -> void:
 	else:
 		for d: Dictionary in client.drops.values():
 			if d.pos.distance_to(client.state.pos) < (2500.0 if d.tide else 260.0):
-				marks.append([d.pos, Color("ffd36b") if d.tide else UiKit.AMBER, Money.text(d.pay)])
+				var left: float = d.until - client.server_time
+				marks.append([d.pos, Color("ffd36b") if d.tide else UiKit.AMBER, Money.text(d.pay) + ("  " + lasts(left) if left < 120.0 * NetConfig.TICK_RATE else "")])
 	if client.guide.marked:
 		marks.append([client.guide.mark, MapView.MARK.lightened(0.25), ""])
 	for m: Array in marks:
@@ -956,7 +963,7 @@ func _draw_marks() -> void:
 		if not Rect2(Vector2.ZERO, _face.size).grow(60.0).has_point(p):
 			continue
 		_face.draw_colored_polygon(PackedVector2Array([p + Vector2(-8, -12), p + Vector2(8, -12), p + Vector2(0, 0)]), m[1])
-		_text(p + Vector2(-60, -18), "%s%s" % [m[2] + "  " if m[2] != "" else "", miles(at.distance_to(client.state.pos))], 13, m[1], HORIZONTAL_ALIGNMENT_CENTER, 120)
+		_text(p + Vector2(-90, -18), "%s%s" % [m[2] + "  " if m[2] != "" else "", miles(at.distance_to(client.state.pos))], 13, m[1], HORIZONTAL_ALIGNMENT_CENTER, 180)
 
 
 const MARKS: Array[Color] = [Color("ffb52e"), Color("ffb52e"), Color("ffb52e"), Color("ff7a55"), Color("ffb52e"), Color("ffb52e"), Color("ff5a4a"), Color("8fe3ff"), Color("e08bff")] ## by JobTask's kinds

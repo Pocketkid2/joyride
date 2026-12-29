@@ -56,7 +56,7 @@ var _sat := Vector2i(-1, -1) ## in which car I sat when that was last worked out
 var _glass_due: Array[Remote] = [] ## cars with a window broken
 var names := {}
 var board := {} ## number -> {cash, ping, at, level, cargo}
-var drops := {} ## number -> {pos, pay, tide}
+var drops := {} ## number -> {pos, pay, tide, until: the tick it is gone, since: when it turned up, in ms}
 var has_job := false
 var job_goal := Vector3.ZERO
 var job_pay := 0
@@ -1447,12 +1447,15 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 			var who := Protocol.get_text(r)
 			hud.chat(who, Protocol.get_text(r))
 		Protocol.S_DROPS:
-			drops.clear()
+			var old := drops
+			drops = {}
 			for k in r.get_u8():
 				var eid := r.get_u16()
 				var at := Protocol.get_v3(r)
 				var pay := r.get_u16()
-				drops[eid] = {"pos": at, "pay": pay, "tide": r.get_u8() == 1}
+				var tide := r.get_u8() == 1
+				drops[eid] = {"pos": at, "pay": pay, "tide": tide, "until": server_time + r.get_u16() * RATE,
+						"since": old[eid].since if old.has(eid) else Time.get_ticks_msec()}
 		Protocol.S_JOB:
 			has_job = r.get_u8() == 1
 			if has_job:
@@ -1612,7 +1615,7 @@ func _welcome(r: StreamPeerBuffer) -> void:
 		warm.until = func() -> bool: return _srv_ack >= 0 and world.ready_near(cam.global_position, 170.0)
 		warm.gone.connect(func() -> void:
 			world.rush = false
-			hud.note("Take any car, boat or plane with %s. The orange marks are cargo that pays." % Pad.key("use"), Protocol.NOTE_PLAIN)
+			hud.note("Take any car, boat or plane with %s. The orange marks are cargo that pays, and each is there for a few minutes." % Pad.key("use"), Protocol.NOTE_PLAIN)
 			hud.note("%s, then Jobs, shows what else there is to do, and Controls what every key does." % Pad.key("menu"), Protocol.NOTE_PLAIN))
 		add_child(warm)
 	if autopilot_kind != "":

@@ -147,7 +147,7 @@ func _nobody_here() -> void:
 	if not ents.is_empty():
 		for e: Ent in ents.values():
 			remove(e)
-		runs.crates.clear()
+		runs.clear()
 		jobs.clear()
 		holdups.clear()
 		custody.clear()
@@ -1737,6 +1737,7 @@ func _drops_packet() -> PackedByteArray:
 		Protocol.put_v3(w, c.pos)
 		w.put_u16(c.pay)
 		w.put_u8(int(c.tide))
+		w.put_u16(clampi((c.until - tick) / RATE, 0, 65535))
 	return w.data_array
 
 

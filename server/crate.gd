@@ -10,7 +10,7 @@ var time := 120.0 ## seconds there are to get it there
 var tide := false
 var look := BOX ## what it looks like
 var falls := false ## out of a plane, see Parcels
-var until := 0 ## when it is cleared away; 0 for never
+var until := 0 ## the tick at which it is cleared away; 0 for never
 var yard := -1 ## the police station whose yard it lies in
 var lost_by: ServerPlayer = null ## and who had it when they were arrested
 
@@ -28,6 +28,7 @@ func again() -> Crate:
 	c.time = time
 	c.tide = tide
 	c.look = look
+	c.until = until
 	return c
 
 

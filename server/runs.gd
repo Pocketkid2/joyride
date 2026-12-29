@@ -2,21 +2,25 @@ class_name Runs
 extends RefCounted
 ## Cargo runs, which is what one does for a living here.
 ##
-## Crates lie about, some within reach of wherever one is, and everybody sees them.
-## Whoever takes one is told where it is wanted and has so long to get it there.
-## Meanwhile everybody sees who has it: they can help, or take it. Every few minutes the
-## tide washes something far more valuable up on the coast.
+## Crates turn up now and then, not far from somebody, and everybody sees them and how long
+## they will be there. Whoever takes one is told where it is wanted and has so long to get it
+## there. Meanwhile everybody sees who has it: they can help, or take it. From time to time
+## the tide washes something far more valuable up on the coast.
 
-const LYING := 5 ## for each player
+const MOST := 5 ## on the whole island at once, with what somebody has in their hands. One of them is the tide's.
+const AT_FIRST := 3 ## when somebody comes to an empty island
 const NEAR := 1500.0
-const MOST := 60
-const TIDE_EVERY := 5 * 60 * 60 ## ticks
-const TIDE_STAYS := 4 * 60 * 60
-const DROPPED_STAYS := 90 * 60
+const STAYS: Array[int] = [10 * 60 * 60, 15 * 60 * 60] ## ticks, from and to
+const NEXT: Array[int] = [60 * 60, 150 * 60] ## until another one turns up where there is room for it
+const TIDE_EVERY := 15 * 60 * 60
+const TIDE_STAYS := 12 * 60 * 60
+const DROPPED_STAYS := 5 * 60 * 60
 
 var game: GameServer
 var crates: Array[Crate] = []
 var next_tide := 90 * 60
+var _next := 0
+var _first := AT_FIRST
 var _rng := RandomNumberGenerator.new()
 
 
@@ -32,40 +36,69 @@ func step() -> void: # twice a second
 			game.remove(crates[k])
 			crates.remove_at(k)
 			changed = true
-	for p: ServerPlayer in game.players.values():
-		var lying := 0
-		for c in crates:
-			lying += int(c.until == 0 and c.pos.distance_squared_to(p.body.pos) < NEAR * NEAR)
-		if lying >= LYING or crates.size() >= MOST:
-			continue
-		var places: Array[Vector3] = []
-		for at in game.plan.spots:
-			var off := at.distance_squared_to(p.body.pos)
-			if off > 120.0 * 120.0 and off < NEAR * NEAR:
-				places.append(at)
-		while not places.is_empty() and lying < LYING and crates.size() < MOST:
-			var at: Vector3 = places.pop_at(_rng.randi() % places.size())
-			if _is_free(at):
-				_leave(at, false)
-				lying += 1
-				changed = true
-	for k in range(crates.size() - 1, -1, -1): # nobody is left out there
-		if crates[k].until == 0 and game.nearest_player(crates[k].pos) > NEAR * 2.2:
-			game.remove(crates[k])
-			crates.remove_at(k)
-			changed = true
-	if game.tick > next_tide:
+	var about := count(false)
+	if about >= MOST - 1:
+		_next = game.tick + _rng.randi_range(NEXT[0], NEXT[1])
+	while about < MOST - 1 and (_first > 0 or game.tick >= _next):
+		var at := _somewhere()
+		if not at.is_finite():
+			break
+		_leave(at, false)
+		about += 1
+		_first = maxi(_first - 1, 0)
+		_next = game.tick + _rng.randi_range(NEXT[0], NEXT[1])
+		changed = true
+	if game.tick > next_tide and count(true) == 0:
 		next_tide = game.tick + TIDE_EVERY
 		var c := _leave(game.plan.quay_spots[_rng.randi() % game.plan.quay_spots.size()], true)
-		c.until = game.tick + TIDE_STAYS
 		var where := game.plan.place_name(c.pos.x, c.pos.z)
-		game.note_all(Protocol.NOTE_GOOD, "The tide went out and left something on the shore%s: %s." % [" at " + where if where != "" else "", Money.text(c.pay)])
+		game.note_all(Protocol.NOTE_GOOD, "The tide went out and left something on the shore%s: %s. It will be there for %d minutes." % [" at " + where if where != "" else "", Money.text(c.pay), TIDE_STAYS / 3600])
 		changed = true
 	if changed:
 		game.send_drops()
 	for p: ServerPlayer in game.players.values():
 		if p.cargo != null:
 			_carry(p)
+
+
+## How much there is of one sort, lying about, with the police, or on its way.
+func count(tide: bool) -> int:
+	var n := 0
+	for c in crates:
+		n += int(c.tide == tide)
+	for p: ServerPlayer in game.players.values():
+		n += int(p.cargo != null and p.cargo.tide == tide)
+	return n
+
+
+## Nobody is on the island any more. Whoever comes next finds it as it was at first.
+func clear() -> void:
+	crates.clear()
+	_first = AT_FIRST
+
+
+## Where the next one turns up: near whoever has the fewest of them around.
+func _somewhere() -> Vector3:
+	var whom: ServerPlayer = null
+	var least := 1e9
+	for p: ServerPlayer in game.players.values():
+		var n := _rng.randf() * 0.5 # any of them, if they are equal
+		for c in crates:
+			n += float(c.pos.distance_squared_to(p.body.pos) < NEAR * NEAR)
+		if n < least:
+			least = n
+			whom = p
+	if whom == null:
+		return Vector3.INF
+	for reach: float in [NEAR, NEAR * 2.0, 1e5]: # out at sea there is nothing near
+		var places: Array[Vector3] = []
+		for at in game.plan.spots:
+			var off := at.distance_squared_to(whom.body.pos)
+			if off > 120.0 * 120.0 and off < reach * reach and _is_free(at):
+				places.append(at)
+		if not places.is_empty():
+			return places[_rng.randi() % places.size()]
+	return Vector3.INF
 
 
 func _is_free(at: Vector3) -> bool:
@@ -79,6 +112,7 @@ func _leave(at: Vector3, tide: bool) -> Crate:
 	var c := Crate.new()
 	c.tide = tide
 	c.pos = at
+	c.until = game.tick + (TIDE_STAYS if tide else _rng.randi_range(STAYS[0], STAYS[1]))
 	for tries in 60: # somewhere worth driving to, but not on the other side of the island
 		c.goal = game.plan.spots[_rng.randi() % game.plan.spots.size()]
 		var off := c.goal.distance_to(at)
@@ -146,7 +180,7 @@ func drop(p: ServerPlayer) -> void:
 	c.pos = p.body.pos
 	if game.plan.ground(c.pos.x, c.pos.z, c.pos.y + 0.5).y == Island.WATER:
 		c.pos.y = Island.WATER_Y
-	c.until = game.tick + DROPPED_STAYS
+	c.until = maxi(c.until, game.tick + DROPPED_STAYS)
 	p.cargo = null
 	crates.append(c)
 	game.add(c)

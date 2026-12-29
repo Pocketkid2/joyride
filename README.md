@@ -235,6 +235,12 @@ The map shows where missions, heists, races and skydives begin, and the **Jobs**
 them, with what they pay, your medals and the best on this server. *Show me the way* puts a
 waypoint on one. Go there and press E, or B on the controller.
 
+**Cargo** turns up now and then, mostly not far from somebody, and is there for 10 to 15 minutes.
+There are never more than five of them on the island at once. The map says what each pays and
+how long it will still be there. Whoever takes it first has so long to get it where it is wanted,
+and everybody can see who has it. Every quarter of an hour the tide leaves something on the shore
+that pays about four times as much.
+
 ![A race down the canal](docs/pictures/race.jpg)
 ![Skydiving onto the beach](docs/pictures/skydive.jpg)
 ![Everything there is to do](docs/pictures/jobs.jpg)

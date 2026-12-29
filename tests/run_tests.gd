@@ -2730,7 +2730,7 @@ func test_two_share_a_car() -> void:
 
 func test_cargo_pays() -> void:
 	var v := _visit()
-	check(v.game.runs.crates.size() >= Runs.LYING, "there is cargo about")
+	check(v.game.runs.crates.size() == Runs.AT_FIRST, "there is cargo about")
 	var crate: Crate = v.game.runs.crates[0]
 	v.put(crate.pos)
 	var had := v.p.cash
@@ -2749,6 +2749,78 @@ func test_cargo_pays() -> void:
 	had = v.p.cash
 	v.wait(0.7)
 	check(v.p.cargo == null and v.p.cash == had, "too late pays nothing")
+	_over(v)
+
+
+func test_cargo_comes_and_goes() -> void:
+	var v := _visit()
+	var runs := v.game.runs
+	for k in 2:
+		v.friends.append(_greet(v.game, 12 + k, "Friend %d" % k))
+	v.friends[0].body.pos = _plan.quay_spots[0]
+	var came := {} # number -> [when it turned up, until when it was to stay]
+	var gone: Array[float] = []
+	var most := 0
+	var few := 0
+	var tides := 0
+	var wrong := ""
+	var minutes := 180
+	for t in minutes * 120: # as often as the game looks after it
+		v.game.tick += NetConfig.TICK_RATE / 2
+		runs.step()
+		var there := {}
+		for c in runs.crates:
+			there[c.eid] = true
+			if not came.has(c.eid):
+				came[c.eid] = [v.game.tick, c.until]
+				tides += int(c.tide)
+				if c.until - v.game.tick < 10 * 60 * NetConfig.TICK_RATE:
+					wrong = "one stays for only %.1f minutes" % ((c.until - v.game.tick) / 3600.0)
+		for eid: int in came.keys():
+			if not there.has(eid):
+				if absi(v.game.tick - came[eid][1]) > NetConfig.TICK_RATE:
+					wrong = "one was gone %d s off its time" % ((v.game.tick - came[eid][1]) / 60)
+				gone.append((v.game.tick - came[eid][0]) / 3600.0)
+				came.erase(eid)
+		most = maxi(most, runs.crates.size())
+		few += int(runs.crates.size() < 3)
+	check(most == Runs.MOST, "never more than %d at once: %d" % [Runs.MOST, most])
+	check(wrong == "", "each is there as long as it says: %s" % wrong)
+	check(gone.size() > 30 and gone.max() < 15.1, "and then it is gone: %d of them, after %.1f to %.1f minutes" % [gone.size(), gone.min(), gone.max()])
+	check(few < minutes * 120 / 10, "there is nearly always some about: too little for %d of %d minutes" % [few / 120, minutes])
+	check(tides >= 9, "and the tide brings some: %d times" % tides)
+	# What somebody has in their hands counts too.
+	while runs.crates.size() < Runs.MOST:
+		v.game.tick += NetConfig.TICK_RATE / 2
+		runs.step()
+	var c: Crate = runs.crates[0]
+	var until := c.until
+	runs.hand(v.p, c)
+	v.p.cargo_until = 1 << 40
+	for t in 20 * 120:
+		v.game.tick += NetConfig.TICK_RATE / 2
+		runs.step()
+		most = maxi(most, runs.crates.size() + 1)
+	check(most == Runs.MOST, "nor with what somebody carries: %d" % most)
+	runs.drop(v.p)
+	c = runs.crates[-1]
+	check(until < v.game.tick and c.until == v.game.tick + Runs.DROPPED_STAYS, "what is put down stays for a while")
+	runs.hand(v.p, c)
+	c.until = v.game.tick + 9 * 3600
+	runs.drop(v.p)
+	check(runs.crates[-1].until == v.game.tick + 9 * 3600, "and no shorter than it would have")
+	# And everybody is told how long.
+	var r := StreamPeerBuffer.new()
+	r.data_array = v.game._drops_packet()
+	r.get_u8()
+	check(r.get_u8() == runs.crates.size(), "all of them are told of")
+	for k in runs.crates:
+		r.get_u16()
+		Protocol.get_v3(r)
+		r.get_u16()
+		r.get_u8()
+		check(absi(r.get_u16() - (k.until - v.game.tick) / 60) <= 1, "and how long they stay")
+	check(Hud.lasts(12.4 * 3600) == "13 min" and Hud.lasts(85 * 60) == "1:25" and Hud.lasts(-5) == "0:00", "which is said in plain words")
 	_over(v)
 
 
