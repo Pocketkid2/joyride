@@ -209,12 +209,14 @@ func _draw_face() -> void:
 		far = "%s %s" % [Hud.miles(client.guide.to_mark.length()), ["by road", "in a straight line", "over water"][client.guide.how]]
 		_face.draw_string(font, Vector2(size.x - 318.0, size.y - 12.0), far, HORIZONTAL_ALIGNMENT_RIGHT, 300, 14, MapView.MARK.lightened(0.35))
 	# And what the signs mean.
-	var rows := [[MapView.GUNS, Color.WHITE, "Gun store"], [MapView.FOOD, Color.WHITE, "Food"], [MapView.GAS, Color.WHITE, "Gas station"], [MapView.SHIRT, Color.WHITE, "Clothing"], [MapView.SCISSORS, Color.WHITE, "Hair salon"], [MapView.HOSPITAL, Color.WHITE, "Hospital"], [MapView.POLICE, Color.WHITE, "Police"], [MapView.GARAGE, Color.WHITE, "Garage"], [MapView.BOATS, Color.WHITE, "Boats"], [MapView.PLANES, Color.WHITE, "Planes"], [MapView.RACE, Color.WHITE, "Race"], [MapView.CHALLENGE, Color.WHITE, "Skydive"], [MapView.MISSION, Color.WHITE, "Mission"], [MapView.HEIST, Color.WHITE, "Heist"], ["◆", Color("ffd36b"), "Cargo"], ["●", Color("c7e86b"), "Players"]]
+	var rows := [[MapView.GUNS, Color.WHITE, "Gun store"], [MapView.FOOD, Color.WHITE, "Food"], [MapView.GAS, Color.WHITE, "Gas station"], [MapView.SHIRT, Color.WHITE, "Clothing"], [MapView.SCISSORS, Color.WHITE, "Hair salon"], [MapView.HOSPITAL, Color.WHITE, "Hospital"], [MapView.POLICE, Color.WHITE, "Police"], [MapView.GARAGE, Color.WHITE, "Garage"], [MapView.BOATS, Color.WHITE, "Boats"], [MapView.PLANES, Color.WHITE, "Planes"], [MapView.RACE, Color.WHITE, "Race"], [MapView.CHALLENGE, Color.WHITE, "Skydive"], [MapView.MISSION, Color.WHITE, "Mission"], [MapView.HEIST, Color.WHITE, "Heist"], ["◆", Color("ffd36b"), "Cargo"], ["", MapView.PERSON, "Passenger"], ["●", Color("c7e86b"), "Players"]]
 	var y := size.y - 34.0 - rows.size() * 21.0 - 12.0
 	_face.draw_rect(Rect2(size.x - 128.0, y - 6.0, 128.0, rows.size() * 21.0 + 12.0), Color(0.03, 0.06, 0.07, 0.72))
 	for row: Array in rows:
 		y += 21.0
-		if row[0] is int:
+		if row[0] is String and row[0] == "":
+			MapView.figure(_face, Vector2(size.x - 109.0, y - 11.0), row[1])
+		elif row[0] is int:
 			MapView.symbol(_face, row[0], Vector2(size.x - 109.0, y - 11.0))
 		else:
 			_face.draw_string(font, Vector2(size.x - 118.0, y - 6.0), row[0], HORIZONTAL_ALIGNMENT_CENTER, 18, 14, row[1])

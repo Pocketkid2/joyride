@@ -43,7 +43,7 @@ func _run(dt: float) -> InputCmd:
 	if not client.has_job:
 		var best := 1e9
 		for d: Dictionary in client.drops.values():
-			if d.pos.distance_to(st.pos) < best and not d.tide:
+			if d.pos.distance_to(st.pos) < best and not d.tide and not d.person:
 				best = d.pos.distance_to(st.pos)
 				goal = d.pos
 		if best > 1e8:

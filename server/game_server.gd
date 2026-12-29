@@ -47,6 +47,7 @@ var police: Police
 var crash: Crash
 var harbors: Harbors
 var runs: Runs
+var fares: Fares
 var works: Works
 var holdups: Holdups
 var fleet: Fleet
@@ -99,6 +100,7 @@ func _ready() -> void:
 	crash = Crash.new(self)
 	police = Police.new(self)
 	runs = Runs.new(self)
+	fares = Fares.new(self)
 	works = Works.new(self)
 	holdups = Holdups.new(self)
 	fleet = Fleet.new(self)
@@ -223,6 +225,7 @@ func step() -> void:
 			custody.step()
 			parcels.step(NetConfig.SLOW_DT)
 			jobs.step(NetConfig.SLOW_DT)
+			fares.step(NetConfig.SLOW_DT)
 			_burn(NetConfig.SLOW_DT)
 			t1 = _spent("police", t1)
 			var turn := tick / NetConfig.SNAPSHOT_INTERVAL
@@ -419,7 +422,7 @@ func _index() -> void:
 			if not _person_cells.has(c):
 				_person_cells[c] = []
 			_person_cells[c].append(e)
-			if who.bystander() and who.st.alive:
+			if who.bystander() and who.st.alive and not crowd.on_the_road(who):
 				continue
 		if not _blockers.has(c):
 			_blockers[c] = []
@@ -439,9 +442,19 @@ func something_ahead(car: Car, reach: float) -> float:
 				var along := d.dot(fwd)
 				if along < 0.5 or along > reach or absf(d.y) > 3.0:
 					continue
-				var wide := 1.35 if e.kind == Protocol.PERSON else 2.0
-				if absf(d.x * fwd.z - d.z * fwd.x) < wide:
-					best = minf(best, along - (0.0 if e.kind == Protocol.PERSON else 1.8))
+				var aside := d.x * fwd.z - d.z * fwd.x
+				if e.kind == Protocol.PERSON: # where they are, and where they will be by then
+					var vel := (e as Person).st.vel
+					var then := aside + (vel.x * fwd.z - vel.z * fwd.x) * minf(along / maxf(car.speed, 3.0), 2.0)
+					if minf(absf(aside), absf(then)) < 1.35 or aside * then < 0.0:
+						best = minf(best, along)
+				else: # as wide and as long as it is from here
+					var there := (e as Car).st.forward()
+					var turned := absf(there.x * fwd.z - there.z * fwd.x)
+					var straight := absf(there.dot(fwd))
+					var m := (e as Car).st.model
+					if absf(aside) < 1.1 + turned * CarDB.HALF_LONG[m] + straight * CarDB.HALF_WIDE[m]:
+						best = minf(best, along - straight * CarDB.HALF_LONG[m] - turned * CarDB.HALF_WIDE[m])
 	return best
 
 
@@ -553,7 +566,7 @@ func _run_command(p: ServerPlayer, cmd: InputCmd) -> void:
 	elif car != null and st.seat != 0 and fresh & InputCmd.JUMP:
 		_move_over(p)
 	if fresh & InputCmd.TAKE and st.down <= 0.0 and not works.busy(p):
-		if not jobs.press(p) and not menus.press(p) and not holdups.press(p) and p.job == null:
+		if not jobs.press(p) and not menus.press(p) and not holdups.press(p) and p.job == null and not fares.press(p):
 			runs.take(p)
 	if shot != null:
 		_shoot(p, shot, cmd)
@@ -834,7 +847,7 @@ func _mow(car: Car) -> void:
 				var d := who.st.pos - car.st.pos
 				if absf(d.y) > 1.6 or absf(d.dot(fwd)) > CarDB.HALF_LONG[car.st.model] + 0.35 or absf(d.x * fwd.z - d.z * fwd.x) > CarDB.HALF_WIDE[car.st.model] + 0.3:
 					continue
-				if car.mode == Car.POLICE and who.role != Person.PLAYER:
+				if car.mode == Car.POLICE and who.role == Person.OFFICER:
 					continue
 				if speed > CarMotor.KNOCK:
 					_ran_over(who, car, speed)
@@ -846,6 +859,12 @@ func _mow(car: Car) -> void:
 					who.scare_from = car.pos
 
 
+## What it does to somebody on foot whom a car hits at that speed, of 100. In a street where
+## one drives slowly they get up again, at 45 mph hardly anybody does. Players stand more.
+static func harm_on_foot(how: float, plays: bool) -> float:
+	return pow(how / (30.0 if plays else 20.0), 1.5) * 100.0
+
+
 ## `how` is how fast it came at them.
 func _ran_over(who: Person, car: Car, how: float) -> void:
 	var by := car.riders[0].owner if car.riders[0] != null else null
@@ -853,10 +872,15 @@ func _ran_over(who: Person, car: Car, how: float) -> void:
 	crowd.scare(car.pos, 25.0)
 	if by != null and by.body != who and who.role != Person.PLAYER:
 		police.report(by, 3.0, car.pos, 45.0, 3)
+	var w := Protocol.writer(Protocol.S_THUMP)
+	w.put_u16(who.eid)
+	w.put_u16(car.eid)
+	w.put_u8(clampi(int(how * 8.0), 1, 255))
+	_tell_near(who.pos, NetConfig.SEE_PEOPLE, w.data_array, true)
 	# Off the ground, and over the hood if that is what comes.
 	who.shove(tick, car.st.vel * 0.9 + Vector3(0, 2.0 + minf(how, 25.0) * 0.12, 0), 0.3)
-	hurt(who, how * (6.5 if who.role != Person.PLAYER else 3.6), by, car.pos)
-	if who.st.alive and how > CarMotor.TOPPLE:
+	hurt(who, harm_on_foot(how, who.role == Person.PLAYER), by, car.pos)
+	if who.st.alive and (how > CarMotor.TOPPLE or who.role != Person.PLAYER):
 		if who.role != Person.PLAYER or who.st.down <= 0.0: # a player's own step has seen to it
 			who.st.vel = who.shoved
 			CarMotor.fall_over(who.st)
@@ -1466,6 +1490,7 @@ func _die(who: Person, by: ServerPlayer) -> void:
 	if p.job != null:
 		p.job.died(p)
 	runs.drop(p)
+	fares.lose(p)
 	var fee := mini(p.cash / 10, 250)
 	p.cash -= fee
 	var how := "%s got you." % by.name if by != null and by != p else "That was a long way down." if who.fell == tick else "That was too much."
@@ -1721,22 +1746,37 @@ func note_all(tone: int, text: String) -> void:
 
 func send_job(p: ServerPlayer) -> void:
 	var w := Protocol.writer(Protocol.S_JOB)
-	w.put_u8(int(p.cargo != null))
 	if p.cargo != null:
+		w.put_u8(Protocol.CARGO)
 		Protocol.put_v3(w, p.cargo.goal)
 		w.put_u16(maxi((p.cargo_until - tick) / RATE, 0))
 		w.put_u16(p.cargo.pay)
+	elif p.fare != null:
+		var rides := p.fare.state == Fare.RIDES
+		w.put_u8(Protocol.RIDER if rides else Protocol.COMING)
+		Protocol.put_v3(w, p.fare.goal if rides else p.fare.a.p.pos)
+		w.put_u16(maxi((p.fare.due - tick) / RATE, 0) if rides else int(p.fare.time))
+		w.put_u16(p.fare.pay)
+	else:
+		w.put_u8(Protocol.NOTHING)
 	transport.send(p.peer, w.data_array, true)
 
 
 func _drops_packet() -> PackedByteArray:
 	var w := Protocol.writer(Protocol.S_DROPS)
-	w.put_u8(mini(runs.crates.size(), 255))
-	for c in runs.crates.slice(0, 255):
+	var people := fares.waiting()
+	w.put_u8(mini(runs.crates.size() + people.size(), 255))
+	for f in people:
+		w.put_u16(f.a.p.eid)
+		Protocol.put_v3(w, f.place())
+		w.put_u16(f.pay)
+		w.put_u8(Protocol.RIDER)
+		w.put_u16(clampi((f.until - tick) / RATE, 0, 65535))
+	for c in runs.crates.slice(0, 255 - people.size()):
 		w.put_u16(c.eid)
 		Protocol.put_v3(w, c.pos)
 		w.put_u16(c.pay)
-		w.put_u8(int(c.tide))
+		w.put_u8(Protocol.TIDE if c.tide else Protocol.CARGO)
 		w.put_u16(clampi((c.until - tick) / RATE, 0, 65535))
 	return w.data_array
 
@@ -1774,6 +1814,7 @@ func _on_gone(peer: int) -> void:
 	if p == null:
 		return
 	runs.drop(p)
+	fares.lose(p)
 	jobs.gone(p)
 	works.stop(p)
 	p.drove = null

@@ -673,31 +673,32 @@ static func off_from(c: CarState, at: Vector3) -> float:
 	return (at - fwd * clampf(at.dot(fwd), -half, half)).length()
 
 
-## Two cars that touch push each other apart and share out their speed by weight. A
-## hit off the middle turns them, one below the middle of weight tips them. Returns how
-## hard, in m/s. With `fixed`, only `a` gives way: that is all a client may decide.
-static func collide(a: CarState, b: CarState, fixed := false) -> float:
-	if _ease.is_empty():
-		_measure()
+## How far one car is inside another, in metres, and 0 if they do not touch.
+static func overlap(a: CarState, b: CarState) -> float:
+	return _between(a, b).w
+
+
+## Two cars that touch: the way from one to the other, and how deep. What `_met` is then is
+## where they do.
+static func _between(a: CarState, b: CarState) -> Vector4:
 	var la := CarDB.reach(a.model)
 	var lb := CarDB.reach(b.model)
 	var gap := b.pos - a.pos
 	if absf(gap.y) > 2.6 or gap.x * gap.x + gap.z * gap.z > (la + lb) * (la + lb):
-		return 0.0
+		return Vector4.ZERO
 	var pos_a := foot(a)
 	var pos_b := foot(b)
 	if absf(pos_b.y - pos_a.y) > 1.4:
-		return 0.0
+		return Vector4.ZERO
 	var fa := a.forward()
 	var fb := b.forward()
 	var deep := 0.0
 	var n := Vector3.ZERO
-	var at := Vector3.ZERO
 	var side_a := Vector3(-fa.z, 0.0, fa.x)
 	var side_b := Vector3(-fb.z, 0.0, fb.x)
-	for i in _rings[a.model]:
+	for i in rings(a.model):
 		var pa := pos_a + fa * i.x + side_a * i.y
-		for k in _rings[b.model]:
+		for k in rings(b.model):
 			var d := pos_b + fb * k.x + side_b * k.y - pa
 			d.y = 0.0
 			var len := d.length()
@@ -705,16 +706,29 @@ static func collide(a: CarState, b: CarState, fixed := false) -> float:
 			if over > deep and len > 0.001:
 				deep = over
 				n = d / len
-				at = pa + n * i.z
+				_met = pa + n * i.z
+	_met.y = maxf(pos_a.y, pos_b.y) + 0.5 # where the bumpers are
+	return Vector4(n.x, n.y, n.z, deep)
+
+
+static var _met := Vector3.ZERO
+
+
+## Two cars that touch push each other apart and share out their speed by weight. A
+## hit off the middle turns them, one below the middle of weight tips them. Returns how
+## hard, in m/s. With `fixed`, only `a` gives way: that is all a client may decide.
+static func collide(a: CarState, b: CarState, fixed := false) -> float:
+	var how := _between(a, b)
+	var deep := how.w
 	if deep <= 0.0:
 		return 0.0
+	var n := Vector3(how.x, how.y, how.z)
+	var at := _met
 	var ma := 1.0 / CarDB.MASS[a.model]
 	var mb := 0.0 if fixed else 1.0 / CarDB.MASS[b.model]
 	var share := ma / (ma + mb)
 	a.pos -= n * deep * share
 	b.pos += n * deep * (1.0 - share)
-	# Where the bumpers meet.
-	at.y = maxf(pos_a.y, pos_b.y) + 0.5
 	var ba := Basis(a.rot)
 	var bb := Basis(b.rot)
 	var arm_a := at - (a.pos + ba.y * CarDB.CENTRE[a.model] - ba.z * CarDB.AHEAD[a.model])

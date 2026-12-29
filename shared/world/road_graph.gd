@@ -11,6 +11,8 @@ const GREEN := 9 * 60
 const YELLOW := 2 * 60
 const CYCLE := 2 * (GREEN + YELLOW)
 const SQUARE := 64.0
+const NOSE := 2.4 ## how far a car reaches ahead of its middle
+const NARROW := 2.6 ## metres between the middles of two ways, less than which two cars do not pass each other
 
 ## By class of road, see Island: how far from the middle its lanes are, how fast one
 ## goes there in m/s, and who gives way to whom.
@@ -37,8 +39,12 @@ class Lane:
 	var foes: Array[Lane] = [] ## ways across that would touch this one
 	var source: Lane = null ## the lane a way across comes from
 	var next: Array[Lane] = []
+	var stop := 0.6 ## of a lane: how far before its end one waits, so as to be in nobody's way there
+	var parts := 6.0 ## of a lane: how far along the ways that begin at its end are out of each other's way
 	var joined := false
 	var cars: Array = [] ## on the server: who is in it, the first in front
+	var claims: Array = [] ## and of a way across, whose it is until they have left the crossing behind
+	var over: Array[Array] = [] ## the lanes it leads over, where they begin close to the middle of it: [Lane, how far along]
 
 	func place(s: float) -> Vector3:
 		var f := clampf(s / step, 0.0, pts.size() - 1.001)
@@ -141,6 +147,7 @@ func forget() -> void:
 	for l in _made:
 		l.next.clear()
 		l.cars.clear()
+		l.claims.clear()
 		l.foes.clear()
 		l.source = null
 	_made.clear()
@@ -604,19 +611,66 @@ func across(n: int) -> Array[Lane]:
 		a.joined = true
 		for w in _turns(a, leave):
 			out.append(w)
+		for w in a.next:
+			for v in a.next:
+				while w != v and a.parts < minf(w.length, v.length) and w.place(a.parts).distance_squared_to(v.place(a.parts)) < NARROW * NARROW:
+					a.parts += 1.0
+	for w in out:
+		for b in leave:
+			var upto := _swept(w, b) if b != w.next[0] else 0.0
+			if upto > 0.0:
+				w.over.append([b, upto])
 	for w in out:
 		for v in out:
-			if w.source != v.source and _touch(w, v):
+			var beside := w.source.edge == v.source.edge and w.turn > 0 and v.turn == w.turn # two next to each other in a turn need more room than there is
+			if w.source != v.source and (beside or _touch(w.pts, v.pts) or _touch(w.pts, _begins(v.next[0])) or _touch(v.pts, _begins(w.next[0])) or _leads_over(w, v.next[0]) or _leads_over(v, w.next[0])):
 				w.foes.append(v)
 				if RANK[plan.edge_cls[v.source.edge]] > RANK[plan.edge_cls[w.source.edge]] or w.turn == 2 and v.turn == 0 and v.source.edge != w.source.edge:
 					w.gives_way = true
+	for a in arrive:
+		var end := a.pts[a.pts.size() - 1]
+		var way := (end - a.pts[a.pts.size() - 2]).normalized()
+		while a.stop < minf(5.0, a.length - 1.0) and out.any(func(w: Lane) -> bool: return w.source != a and _sweeps(w, end - way * a.stop, end + way * (NOSE - a.stop))):
+			a.stop += 0.4
 	return out
 
 
-static func _touch(w: Lane, v: Lane) -> bool:
+## How far along a lane that leaves the crossing somebody on that way across comes close to
+## whoever is in it, or 0. Where two crossings are close together that is all of it.
+static func _swept(w: Lane, l: Lane) -> float:
+	var upto := 0.0
+	var s := 0.0
+	while s < minf(l.length, 12.0):
+		var p := l.place(s)
+		for k in range(1, w.pts.size()):
+			if Geometry3D.get_closest_point_to_segment(p, w.pts[k - 1], w.pts[k]).distance_squared_to(p) < 4.8:
+				upto = s + 0.1
+				break
+		s += 1.0
+	return upto
+
+
+static func _leads_over(w: Lane, l: Lane) -> bool:
+	return w.over.any(func(o: Array) -> bool: return o[0] == l)
+
+
+## Whether somebody on that way across would scrape along a car that stands from here to there.
+static func _sweeps(w: Lane, from: Vector3, to: Vector3) -> bool:
 	for p in w.pts:
-		for q in v.pts:
-			if absf(p.x - q.x) < 2.3 and absf(p.z - q.z) < 2.3 and p.distance_squared_to(q) < 5.3:
+		if Geometry3D.get_closest_point_to_segment(p, from, to).distance_squared_to(p) < 4.0:
+			return true
+	return false
+
+
+## Where the tail of a car is that has just left a crossing.
+static func _begins(l: Lane) -> PackedVector3Array:
+	return PackedVector3Array([l.place(0.0), l.place(2.2), l.place(4.4)])
+
+
+static func _touch(a: PackedVector3Array, b: PackedVector3Array) -> bool:
+	for p in a:
+		for q in b:
+			if absf(p.x - q.x) < NARROW and absf(p.z - q.z) < NARROW and p.distance_squared_to(q) < NARROW * NARROW:
 				return true
 	return false
 
@@ -694,6 +748,30 @@ func _turns(a: Lane, leave: Array[Lane]) -> Array[Lane]:
 	return out
 
 
+const PASSES := 1.2 ## metres that others need beside the middle of their lane
+
+## Whether a car can stand there without being in anybody's way, which it is where the road
+## bends or another one comes close.
+func _off_the_lanes(p: Vector2, high: float, way: Vector2, model: int) -> bool:
+	var long := way * CarDB.HALF_LONG[model]
+	var wide := Vector2(-way.y, way.x) * CarDB.HALF_WIDE[model]
+	var corners: Array[Vector2] = [p + long + wide, p + long - wide, p - long + wide, p - long - wide, p + wide, p - wide, p]
+	for e: int in edges_near(Vector3(p.x, high, p.y)):
+		for l in lanes_of(e):
+			for i in l.pts.size() - 1:
+				var from := Vector2(l.pts[i].x, l.pts[i].z)
+				var to := Vector2(l.pts[i + 1].x, l.pts[i + 1].z)
+				if absf(l.pts[i].y - high) > 5.0 or absf(from.x - p.x) > 12.0 or absf(from.y - p.y) > 12.0:
+					continue
+				for q in corners:
+					if Geometry2D.get_closest_point_to_segment(q, from, to).distance_squared_to(q) < PASSES * PASSES:
+						return false
+				var d := from - p
+				if maxf(absf(d.dot(way)) - long.length(), absf(d.dot(wide.normalized())) - wide.length()) < PASSES * 0.8:
+					return false
+	return true
+
+
 # ------------------------------------------------------------ parking spaces
 
 ## Parked cars in a square of 64 m: [place, heading, a number of its own] each.
@@ -718,7 +796,7 @@ func parking_in(c: Vector2i) -> Array:
 					var m := middle(e, s)
 					var way := (m[1] as Vector2) * (1.0 if side == 1 else -1.0) # they stand on the right
 					var p: Vector2 = m[0] + Vector2(-way.y, way.x) * off
-					if p.x >= lo.x and p.y >= lo.y and p.x < lo.x + SQUARE and p.y < lo.y + SQUARE:
+					if p.x >= lo.x and p.y >= lo.y and p.x < lo.x + SQUARE and p.y < lo.y + SQUARE and _off_the_lanes(p, m[2], way, CarDB.parked(h >> 8)):
 						out.append([Vector3(p.x, plan.ground(p.x, p.y, m[2] + 1.0).x, p.y), atan2(-way.x, -way.y), h])
 			s += 7.0
 			k += 1

@@ -222,7 +222,7 @@ cutting, filling a bag) is a `Works` with a bar, which ends when one walks off.
 tick on a fast machine. If measurements on slow servers ask for it, `Island.push_out`,
 `Island.look` and `CarMotor.step` move to C++ first: they are small, and have tests.
 
-## What works (0.25.0)
+## What works (0.26.0)
 
 - The island: a city, seven towns, farms, forest and mountains; 500 km of roads
 - Playgrounds and trees in the greens of the suburbs, bushes everywhere by what the land is
@@ -239,6 +239,8 @@ tick on a fast machine. If measurements on slow servers ask for it, `Island.push
   any weapon from the other seats (`shared/sim/car_aim.gd`). How far somebody has to lean out for
   that without going through door or roof is worked out for every car by `tools/lean_table.gd`
 - Moving cars knock people over or kill them, and bodies fall as they were hit
+- Traffic that never drives through anything: whoever wants to cross a road claims the way across
+  first, and two cars that meet all the same become ordinary cars and crash (`server/traffic.gd`)
 - A crash hurts the people in the cars by how hard it is and from where. They stay in their
   seats until the car stands, dead or alive, or fly out through the windshield
   (`server/crash.gd`)
@@ -276,7 +278,8 @@ tick on a fast machine. If measurements on slow servers ask for it, `Island.push
   other players take part, a `Gang` does: a car full of people who chase, ram, shoot and steal
 - Cargo runs, the tide's cargo, stores, money and weapons that are kept. Cargo turns up for 10 to
   15 minutes, near whoever has the least of it around, and never more than five at once
-  (`server/runs.gd`)
+  (`server/runs.gd`). Up to two of the five are people who want to be taken somewhere, and pay
+  only if they arrive unharmed (`server/fares.gd`)
 - Playing alone, hosting, joining, chat, graphics presets and single settings, a stats bar
 - A map to move about in, with waypoints and directions; in the air the small one is that of
   an airplane, on the water a chart

@@ -11,7 +11,8 @@ extends RefCounted
 enum { HIP_L, HIP_R, WAIST, SHOULDER_L, SHOULDER_R, HEAD, ELBOW_L, ELBOW_R, HAND_L, HAND_R, KNEE_L, KNEE_R, FOOT_L, FOOT_R }
 const POINTS := 14
 const DT := 1.0 / 60.0
-const MOST: Array[int] = [2, 4, 7] ## at once, by how much detail one wants; whoever falls after that just drops
+const MOST: Array[int] = [4, 8, 12] ## at once, by how much detail one wants
+const SETTLES := 1.0 ## seconds after which one can be left lying as it is, if somebody else needs its place
 const TURNS := 5 ## how often the bones are put right in each step
 const GRAVITY := 12.5
 const RUBS := 0.62
@@ -40,6 +41,7 @@ const TIES: Array[Array] = [
 ]
 
 static var awake := 0 ## how many move just now
+static var _moving: Array[Ragdoll] = [] ## which those are, the first to fall first
 
 var rests := false ## and is left alone until something comes along
 var middle := Vector3.ZERO ## of the hips, for the camera
@@ -99,6 +101,25 @@ func _count(on: bool) -> void:
 	if on != _counted:
 		_counted = on
 		awake += 1 if on else -1
+		if on:
+			_moving.append(self)
+		else:
+			_moving.erase(self)
+
+
+## Whether one more can fall. If there are as many as there may be, the one that has been
+## at it for longest comes to rest where it lies. In a crowd that all goes down at once
+## there are twice as many for a moment.
+static func room() -> bool:
+	if awake < MOST[Settings.detail]:
+		return true
+	for d in _moving:
+		if d.age > SETTLES:
+			d.rests = true
+			d._seen = d._p.duplicate()
+			d._count(false)
+			return true
+	return awake < MOST[Settings.detail] * 2
 
 
 func let_go() -> void:

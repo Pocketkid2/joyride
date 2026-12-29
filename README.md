@@ -100,7 +100,7 @@ processor, graphics, memory and network along the top.
 | Reload | R | X |
 | Weapon wheel | Hold Tab | Hold LB |
 | Next weapon; the last one; one kind | Wheel; Tab; 1 to 8 | LB, RB |
-| Cargo; counters, garages, marinas; begin a job; pick a lock, cut the power | E | B |
+| Cargo, passengers; counters, garages, marinas; begin a job; pick a lock, cut the power | E | B |
 | Map; who is here | M; Z | View; D-pad up |
 | In the map: move | Drag, or W A S D | Left stick |
 | closer, further | Wheel, or E, Q | RT, LT or RB, LB |
@@ -149,7 +149,7 @@ out. Without a parachute, a fall of about one story hurts, and one of three stor
 usually kills. Deep water forgives far more, but not everything.
 
 **Finding the way.** Put a waypoint on the map, and the shortest way by road is drawn on
-both maps, with the next turn over the small one. Cargo gets a line of its own.
+both maps, with the next turn over the small one. Cargo and passengers get a line of their own.
 In a plane, a helicopter or under a parachute the small map becomes an airplane's: a
 compass around it, a straight line to where you want to go with the course and the minutes left,
 runways with the line to come in on, and high ground in amber and red where it is near your
@@ -216,7 +216,9 @@ one blow. A bump does nothing. Whoever is hit from behind is pressed into the se
 away with more than somebody hit from the side. If a car is stopped hard enough from ahead,
 people go out through the windshield, those without a belt first. Whoever dies stays in
 the seat, and the others get out once the car stands. All of that goes for you too, but a
-player stands about three times as much.
+player stands a lot more: into a wall at 30 mph costs you less than a tenth of your health, at
+50 mph a quarter, and at 80 mph it is over. The traffic crashes as well if you make it, and it
+hits whoever steps in front of it.
 
 **Sounds.** Horns, sirens, tires, crashes, breaking glass and footsteps are recordings.
 The bigger a car, the lower its horn and its squeal, and police cars have one of two
@@ -236,10 +238,15 @@ them, with what they pay, your medals and the best on this server. *Show me the 
 waypoint on one. Go there and press E, or B on the controller.
 
 **Cargo** turns up now and then, mostly not far from somebody, and is there for 10 to 15 minutes.
-There are never more than five of them on the island at once. The map says what each pays and
-how long it will still be there. Whoever takes it first has so long to get it where it is wanted,
-and everybody can see who has it. Every quarter of an hour the tide leaves something on the shore
-that pays about four times as much.
+The map says what it pays and how long it will still be there. Whoever takes it first has so long
+to get it into the big orange circle where it is wanted, and everybody can see who has it. Every
+quarter of an hour the tide leaves something on the shore that pays about four times as much.
+
+**Passengers** wait by the road and want to be taken somewhere. Stop next to them in anything with
+a free seat and press E, or B on the controller, and they get in. Then stop in the circle where
+they want to go. They pay more than cargo does, but only if they get there unharmed, and nothing
+extra for being quick if you have shaken them up on the way. If they are hurt, they get out and
+pay nothing. Of cargo and passengers there are never more than five on the island at once.
 
 ![A race down the canal](docs/pictures/race.jpg)
 ![Skydiving onto the beach](docs/pictures/skydive.jpg)

@@ -348,6 +348,14 @@ func _shore(at: Vector3) -> Vector3:
 	return Vector3.RIGHT
 
 
+## Whether somebody is where cars go, or may be at any moment. Those on the pavement are not,
+## nor those who stand at the corner until it is their turn.
+func on_the_road(p: Person) -> bool:
+	if p.role == Person.CLERK:
+		return p.st.down > 0.0
+	return p.st.down > 0.0 or p.way == Person.AWAY or p.way == Person.OVER and (p.s >= 0.3 or p.scared > 0.0)
+
+
 ## Before stepping into a road: is it not yet time?
 func _wait(p: Person) -> bool:
 	var e := p.to_corner >> 2
@@ -407,6 +415,7 @@ func scare(at: Vector3, reach: float) -> void:
 				p.a = _flat(p.pos - at)
 			p.scared = _rng.randf_range(6.0, 11.0)
 			p.scare_from = at
+	game.fares.scare(at, reach)
 	reach = minf(reach, 20.0)
 	for p: Person in clerks.values():
 		if p.st.alive and p.pos.distance_squared_to(at) < reach * reach:

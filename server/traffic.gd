@@ -3,10 +3,18 @@ extends RefCounted
 ## Cars that go about their business. They run along lanes instead of being
 ## simulated, 20 times a second, which costs a few microseconds each. One that is
 ## hit hard or stolen becomes an ordinary car from then on.
+##
+## Before one of them drives onto a crossing it claims its way across, and nobody else can
+## have one that touches it until its tail is off there. If two run into each other all the
+## same, both are ordinary cars from then on, and it is a crash like any other.
 
 const GAP := 2.6
 const PULL := 2.6
 const BRAKE := 8.0
+const STARTS := 26.0 ## metres before a crossing where a new one can still begin
+const SHORT := 30.0 ## metres between two crossings where not many fit in
+const AHEAD := 60.0 ## metres along their way that they look for others
+const PATIENCE := 14.0 ## seconds that somebody waits for a gap before they make one
 const LEAN := 3.6 ## m/s² sideways they are willing to feel in a bend
 const PER_PLAYER := 40
 const MOST := 400
@@ -35,6 +43,7 @@ func step(dt: float) -> void:
 	for car in cars:
 		if car.mode == Car.LANE and not car.gone: # and has not just been hit: then it goes where that sends it
 			_step_car(car, dt)
+	_meet()
 	for k in range(cars.size() - 1, -1, -1):
 		if cars[k].mode != Car.LANE or cars[k].gone:
 			cars.remove_at(k)
@@ -54,30 +63,59 @@ func _step_car(car: Car, dt: float) -> void:
 		var bend := l.bend(car.s + car.speed * look + 2.0)
 		if bend > 0.004:
 			want = minf(want, maxf(sqrt(LEAN / bend), 2.6))
-	# Keep a distance to the next one, in this lane or behind the crossing.
+	# Keep a distance to the next one, in this lane or on the way beyond.
 	if rank > 0:
 		var o: Car = l.cars[rank - 1]
 		want = minf(want, _safe(o.s - car.s - _half(o) - _half(car) - GAP, o.speed))
-	elif l.turn < 0 and car.turn != null and not car.turn.cars.is_empty(): # on its way across it would find itself
-		var o: Car = car.turn.cars[car.turn.cars.size() - 1]
-		want = minf(want, _safe(left + o.s - _half(o) - _half(car) - GAP, o.speed))
 	else:
-		var out: RoadGraph.Lane = l.next[0] if l.turn >= 0 else (car.turn.next[0] if car.turn != null and left < 60.0 else null)
-		if out != null and not out.cars.is_empty():
-			var o: Car = out.cars[out.cars.size() - 1]
-			want = minf(want, _safe(left + (car.turn.length if l.turn < 0 else 0.0) + o.s - _half(o) - _half(car) - GAP, o.speed))
-	if l.turn < 0 and car.turn != null:
-		want = minf(want, sqrt(car.turn.limit * car.turn.limit + 2.0 * 3.2 * left))
-		if left < 12.0 + car.speed * 2.6 and not _may_go(car, left):
-			want = minf(want, _safe(left - 0.6, 0.0))
+		var on := _after(car, l)
+		var far := left
+		while on != null and far < AHEAD:
+			if not on.cars.is_empty(): # on its way across it would find itself
+				var o: Car = on.cars[on.cars.size() - 1]
+				want = minf(want, _safe(far + o.s - _half(o) - _half(car) - GAP, o.speed))
+				break
+			far += on.length
+			on = _after(car, on)
+		# Whoever goes another way from the same lane is ahead too, until they are out of it.
+		var apart := (l if l.turn < 0 else l.source).parts
+		for w: RoadGraph.Lane in (l.source.next if l.turn >= 0 else l.next if left < AHEAD else []):
+			if w != l and w != car.turn:
+				for o: Car in w.cars:
+					var tail := o.s - _half(o)
+					if tail < apart and (l.turn < 0 or o.s > car.s):
+						want = minf(want, _safe((left if l.turn < 0 else -car.s) + tail - _half(car) - GAP, o.speed))
+	if not car.claims.is_empty():
+		_leave_behind(car)
+	var way := car.turn if l.turn < 0 else _after(car, l.next[0]) if l.next[0].length < AHEAD else null
+	if way != null:
+		if l.turn < 0:
+			want = minf(want, sqrt(way.limit * way.limit + 2.0 * 3.2 * left))
+		else:
+			left += l.next[0].length
+		var look := 12.0 + car.speed * 2.6
+		if left < look and not _may_go(car, way, left):
+			want = minf(want, _safe(left - _stop(car, way.source), 0.0))
 			car.held += dt
 		else:
 			car.held = 0.0
+			if l.turn < 0 and left + way.length + way.next[0].length < look: # one crossing right behind another
+				left += way.length + way.next[0].length
+				way = _after(car, way.next[0])
+				if way != null and not _may_go(car, way, left):
+					want = minf(want, _safe(left - _stop(car, way.source), 0.0))
 	if car.halts.is_valid():
 		want = minf(want, car.halts.call(car))
 	var ahead := game.something_ahead(car, 7.0 + car.speed * 1.6)
 	if ahead < 1e8:
 		want = minf(want, _safe(ahead - _half(car) - 2.0, 0.0))
+		if ahead < _half(car) + 0.4 + car.speed * dt and car.speed > CarMotor.KNOCK: # too late
+			game._mow(car)
+			for o in game.cars_around(car.pos):
+				if o.mode != Car.LANE and CarMotor.may_touch(car.st, o.st) and CarMotor.overlap(car.st, o.st) > 0.0:
+					_crash(car)
+					game._stir(o)
+					return
 		car.waits += dt
 		car.horn = car.waits > 2.5 and fmod(car.waits, 5.0) < 0.6
 	else:
@@ -96,9 +134,23 @@ func _step_car(car: Car, dt: float) -> void:
 		to.cars.append(car)
 		car.lane = to
 		car.s = over
-		if to.turn < 0:
-			car.turn = _turn_of(car, to)
+		if to.turn >= 0:
+			_claim(car, to)
+		else:
+			car.turn = car.then if car.then != null and car.then.source == to else _turn_of(car, to)
+			car.then = null
 	_place(car)
+
+
+## What comes after a lane or a way across, as they mean to go. Null where nobody knows yet.
+func _after(car: Car, l: RoadGraph.Lane) -> RoadGraph.Lane:
+	if l.turn >= 0:
+		return l.next[0]
+	if l == car.lane:
+		return car.turn
+	if car.then == null and l.source == null and car.turn != null and (l == car.turn.next[0] or car.lane.turn >= 0 and l == car.lane.next[0]):
+		car.then = _turn_of(car, l)
+	return car.then if car.then != null and car.then.source == l else null
 
 
 func _turn_of(car: Car, l: RoadGraph.Lane) -> RoadGraph.Lane:
@@ -139,32 +191,139 @@ static func _safe(gap: float, other: float) -> float:
 	return sqrt(2.0 * 3.4 * maxf(gap, 0.0) + other * other * 0.8)
 
 
-## Whether the crossing ahead can be entered: by its light, by who is on it or about
-## to be, and only if there is room behind it.
-func _may_go(car: Car, left: float) -> bool:
-	var node := car.lane.to_node
-	if graph.has_light(node):
-		var light := RoadGraph.light(node, car.lane.phase, game.tick)
+func _claim(car: Car, way: RoadGraph.Lane) -> void:
+	if not car.claims.has(way):
+		car.claims.append(way)
+		way.claims.append(car)
+
+
+func _give_back(car: Car, way: RoadGraph.Lane) -> void:
+	car.claims.erase(way)
+	way.claims.erase(car)
+
+
+func _give_all_back(car: Car) -> void:
+	for w in car.claims:
+		w.claims.erase(car)
+	car.claims.clear()
+
+
+## Once its tail is off a crossing others can have it.
+func _leave_behind(car: Car) -> void:
+	var l := car.lane
+	for k in range(car.claims.size() - 1, -1, -1):
+		var w := car.claims[k]
+		if w == l or w == car.then or w == car.turn and l.turn < 0:
+			continue
+		var out: RoadGraph.Lane = w.next[0]
+		var since := car.s if out == l else car.s + out.length if l.source == out else INF
+		if since > _half(car) + 1.0:
+			_give_back(car, w)
+
+
+## Whether the crossing ahead can be entered, by a certain way: by its light, by who is on it
+## or about to be, and only if there is room behind it. If so it is theirs.
+func _may_go(car: Car, way: RoadGraph.Lane, left: float) -> bool:
+	var from := way.source
+	if car.claims.has(way):
+		if car.speed > 0.3 or left < from.stop - 0.1:
+			return true
+		_give_back(car, way) # they stand: that is to be seen again
+	var out: RoadGraph.Lane = way.next[0]
+	var lit := graph.has_light(from.to_node)
+	if lit:
+		var light := RoadGraph.light(from.to_node, from.phase, game.tick)
 		if light == 2 or light == 1 and left > car.speed * 0.9:
 			return false
-	var way := car.turn
-	if left < 9.0:
-		var out: RoadGraph.Lane = way.next[0]
-		if not out.cars.is_empty():
-			var last: Car = out.cars[out.cars.size() - 1]
-			if last.s < _half(last) + _half(car) * 2.0 + 1.0 and last.speed < 3.0:
-				return false
+	if left < 9.0 and not out.cars.is_empty():
+		var last: Car = out.cars[out.cars.size() - 1]
+		if last.s < _half(last) + _half(car) * 2.0 + 1.0 and last.speed < 3.0:
+			return false
 	if left > maxf(7.0, car.speed * car.speed / 9.0):
 		return true
+	# Not before the one in front.
+	var rank := from.cars.find(car) if car.lane == from else from.cars.size()
+	if rank > 0 and not (from.cars[rank - 1] as Car).claims.any(func(w: RoadGraph.Lane) -> bool: return w.source == from):
+		return false
+	for o in way.over: # somebody stands in the way who has only just got across themselves
+		if not o[0].cars.is_empty():
+			var last: Car = o[0].cars[o[0].cars.size() - 1]
+			if last.s - _half(last) < o[1]:
+				return false
 	for w in way.foes:
-		if not w.cars.is_empty() and (w.source.edge != car.lane.edge or w.next[0] == way.next[0]):
+		if not w.claims.is_empty():
 			return false
-		if way.gives_way and car.held < 14.0 and not w.gives_way and not w.source.cars.is_empty():
-			var first: Car = w.source.cars[0]
-			if first.turn == w and first.speed > 1.5 and w.source.length - first.s < first.speed * 3.2 + 4.0:
-				if not graph.has_light(node) or RoadGraph.light(node, w.source.phase, game.tick) == 0:
+		if w.source.cars.is_empty():
+			continue
+		var first: Car = w.source.cars[0]
+		if first.turn != w:
+			continue
+		if way.gives_way and not w.gives_way:
+			if car.held < PATIENCE and first.speed > 1.5 and w.source.length - first.s < first.speed * 3.2 + 4.0:
+				if not lit or RoadGraph.light(from.to_node, w.source.phase, game.tick) == 0:
 					return false
+		elif w.gives_way and not way.gives_way and first.held > PATIENCE and first.held < PATIENCE * 2.0 and not lit:
+			return false # somebody lets them in
+	if out.length < SHORT and not _fits(car, out): # not onto a crossing to stand there: all the way or not at all
+		var then := _after(car, out)
+		if then != null and then != way:
+			if not out.cars.is_empty() or then.foes.any(func(w: RoadGraph.Lane) -> bool: return not w.claims.is_empty() and w.claims != [car]):
+				return false
+			_claim(car, then)
+	_claim(car, way)
 	return true
+
+
+## How far before the end of a lane its middle is when its nose is where one waits.
+static func _stop(car: Car, l: RoadGraph.Lane) -> float:
+	return l.stop + maxf(_half(car) - RoadGraph.NOSE, 0.0)
+
+
+## Whether there is room to wait in a short lane between two crossings, behind all who are
+## there or on their way there.
+func _fits(car: Car, out: RoadGraph.Lane) -> bool:
+	var takes := _half(car) * 2.0 + 0.6
+	for o: Car in out.cars:
+		takes += _half(o) * 2.0 + GAP
+	for w in graph.across(out.from_node):
+		if w.next[0] == out:
+			for o: Car in w.claims:
+				if o != car and o.lane != out:
+					takes += _half(o) * 2.0 + GAP
+	return takes < out.length - _stop(car, out) + 0.6
+
+
+# ------------------------------------------------------------ when it goes wrong
+
+const BIN := 12.0
+
+## Two that touch, or one that touches what stands or lies there, have had a crash: from now
+## on they are ordinary cars, and GameServer sees to what that does to them.
+func _meet() -> void:
+	var bins := {}
+	var crossing: Array[Car] = [] ## nobody comes near anybody else in the middle of a road
+	for car in cars:
+		if car.mode == Car.LANE and not car.gone:
+			var c := Vector2i(floori(car.pos.x / BIN), floori(car.pos.z / BIN))
+			if bins.has(c):
+				bins[c].append(car)
+			else:
+				bins[c] = [car]
+			if car.lane.turn >= 0 or car.s < BIN:
+				crossing.append(car)
+	for a in crossing:
+		var c := Vector2i(floori(a.pos.x / BIN), floori(a.pos.z / BIN))
+		for dx in range(-1, 2):
+			for dz in range(-1, 2):
+				for b: Car in bins.get(c + Vector2i(dx, dz), []):
+					if a.lane != b.lane and b != a and a.pos.distance_squared_to(b.pos) < BIN * BIN and CarMotor.may_touch(a.st, b.st) and CarMotor.overlap(a.st, b.st) > 0.0:
+						_crash(a)
+						_crash(b)
+
+
+func _crash(car: Car) -> void:
+	game.crash.knock_loose(car)
+	game._stir(car)
 
 
 ## It is an ordinary car from now on.
@@ -172,6 +331,7 @@ func let_go(car: Car) -> void:
 	if car.mode != Car.LANE:
 		return
 	car.lane.cars.erase(car)
+	_give_all_back(car)
 	car.mode = Car.LOOSE
 	car.stand_on(graph.plan)
 	car.horn = false
@@ -218,7 +378,9 @@ func _fill(p: ServerPlayer, roads: Array, wanted: int, least: float, most: float
 		var l := lanes[_rng.randi() % lanes.size()]
 		if graph.next_of(l).is_empty():
 			continue
-		var s := _rng.randf_range(4.0, l.length * 0.85)
+		if l.length < STARTS + 6.0:
+			continue
+		var s := _rng.randf_range(4.0, l.length - STARTS) # and time to see what is at the next crossing
 		var at := l.place(s)
 		if at.distance_squared_to(p.body.pos) > most * most or game.nearest_player(at) < least or not _room(l, s):
 			continue
@@ -268,6 +430,10 @@ func _room(l: RoadGraph.Lane, s: float) -> bool:
 	for c: Car in l.cars:
 		if absf(c.s - s) < 14.0:
 			return false
+	if s < 14.0: # somebody may be about to drive in there
+		for w in graph.across(l.from_node):
+			if w.next[0] == l and not w.claims.is_empty():
+				return false
 	return true
 
 
@@ -336,6 +502,7 @@ func _park_near(at: Vector3) -> void:
 func forget(car: Car) -> void:
 	if car.lane != null:
 		car.lane.cars.erase(car)
+	_give_all_back(car)
 	if car.berth >= 0:
 		game.harbors.forget(car)
 	elif car.parked:

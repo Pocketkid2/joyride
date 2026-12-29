@@ -22,6 +22,7 @@ const BLASTS: Array[String] = ["blast_1", "blast_2", "blast_3"]
 const FAR_BLASTS: Array[String] = ["blast_far_1", "blast_far_2"]
 const BOUNCES: Array[String] = ["bounce_1", "bounce_2", "bounce_3"]
 const THUDS: Array[String] = ["thud_1", "thud_2", "thud_3"] ## a body comes down
+const HOODS: Array[String] = ["hood_1", "hood_2", "hood_3", "hood_4"] ## or a car hits one
 const HANDS: Array[String] = ["mag_out", "mag_in", "rack", "pump", "cylinder", "rounds", "shell", "mag_out_heavy", "mag_in_heavy", "bolt_heavy"] ## what loading sounds like
 const STEPS: Array[String] = ["step_asphalt", "step_concrete", "step_grass"] ## each has several, numbered
 ## What the engine of each boat sounds like, how much higher or lower than it was recorded, and
@@ -85,7 +86,7 @@ func _ready() -> void:
 		_sounds["glass_%d" % n] = recorded("glass_%d" % n)
 	for file: String in ["splash_1", "splash_2", "chute_open"]:
 		_sounds[file] = recorded(file)
-	for list: Array in SHOTS + [CRASHES, BLASTS, FAR_BLASTS, BOUNCES, THUDS, HANDS]:
+	for list: Array in SHOTS + [CRASHES, BLASTS, FAR_BLASTS, BOUNCES, THUDS, HOODS, HANDS]:
 		for file: String in list:
 			if not _sounds.has(file):
 				_sounds[file] = recorded(file)
@@ -205,6 +206,11 @@ func bounce(where: Vector3, how: float) -> void:
 
 func thud(where: Vector3, how: float) -> void:
 	at(_another(THUDS), where, clampf(remap(how, 1.5, 9.0, -16.0, 0.0), -16.0, 0.0))
+
+
+## Somebody is hit by a car, at so many m/s.
+func thump(where: Vector3, how: float) -> void:
+	at(_another(HOODS), where, clampf(remap(how, 3.5, 20.0, -7.0, 5.0), -7.0, 5.0), clampf(remap(how, 3.5, 25.0, 1.08, 0.9), 0.9, 1.08))
 
 
 ## All the recordings there are of one kind of step.

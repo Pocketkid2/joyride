@@ -109,7 +109,7 @@ func _tell(p: ServerPlayer) -> void:
 func press(p: ServerPlayer) -> bool:
 	if p.job != null: # cargo can wait
 		return p.job.press(p) or not p.job.leaves_time()
-	if p.cargo != null:
+	if p.cargo != null or p.fare != null:
 		return false
 	for job in running:
 		if job is Race and (job as Race).takes(p):
@@ -134,7 +134,7 @@ func start(p: ServerPlayer, o: Offer, here := false) -> bool:
 		return false
 	var who: Array[ServerPlayer] = []
 	for q in p.crew:
-		if who.size() < o.most and (q == p or Job.at(q).distance_to(Job.at(p)) < CLOSE and q.body.st.alive and q.job == null and q.cargo == null):
+		if who.size() < o.most and (q == p or Job.at(q).distance_to(Job.at(p)) < CLOSE and q.body.st.alive and q.job == null and q.cargo == null and q.fare == null):
 			who.append(q)
 	for job in running: # another crew has begun it already
 		if job is Contest and job.offer == o and not job.over and (job as Contest).takes(who):
@@ -164,6 +164,8 @@ func _bars(p: ServerPlayer, o: Offer, here := false) -> String:
 		return "You are at something already. Finish it or give it up first."
 	if p.cargo != null:
 		return "Get rid of your cargo first."
+	if p.fare != null:
+		return "Take your passenger there first."
 	if not o.anywhere and not here and not is_at(p, o):
 		return "That begins somewhere else. The Jobs page shows you the way."
 	if not JobOffer.fits(o.wants, p.body.car.st.model if p.body.car != null and p.body.st.seat == 0 else -1):

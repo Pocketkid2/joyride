@@ -467,10 +467,15 @@ func _draw_face() -> void:
 		_draw_task(top + 20.0)
 	elif client.has_job:
 		_panel(Rect2(20, top + 20, 270, 58))
-		var left := maxi(int((client.job_until - client.server_time) / 60.0), 0)
-		_text(Vector2(34, top + 45), "Deliver for %s" % Money.text(client.job_pay), 16, UiKit.AMBER)
-		_text(Vector2(34, top + 45), "%d:%02d" % [left / 60, left % 60], 16, UiKit.RED if left < 20 else UiKit.PAPER, HORIZONTAL_ALIGNMENT_RIGHT, 242)
-		_text(Vector2(34, top + 67), "%s to go" % miles(client.job_goal.distance_to(st.pos)), 14, UiKit.MUTED)
+		var person := client.job_kind != Protocol.CARGO
+		_text(Vector2(34, top + 45), ("Passenger, %s" if person else "Deliver for %s") % Money.text(client.job_pay), 16, UiKit.AMBER)
+		if client.job_kind == Protocol.COMING:
+			_text(Vector2(34, top + 67), "Wait until they are in", 14, UiKit.MUTED)
+		else:
+			var left := maxi(int((client.job_until - client.server_time) / 60.0), 0)
+			_text(Vector2(34, top + 45), "%d:%02d" % [left / 60, left % 60], 16, UiKit.RED if left < 20 else UiKit.PAPER, HORIZONTAL_ALIGNMENT_RIGHT, 242)
+			var off := client.job_goal.distance_to(st.pos)
+			_text(Vector2(34, top + 67), "Stop in the circle to let them out" if person and off < 45.0 else "%s to go%s" % [miles(off), ", unharmed" if person else ""], 14, UiKit.MUTED)
 
 	# How much the police want one, and the money. The stars say it all: they are there
 	# while one is wanted, and blink while the police do not know where one is.
@@ -949,10 +954,11 @@ func _draw_marks() -> void:
 	elif client.has_job:
 		marks.append([client.job_goal, Color("ff7f50"), ""])
 	else:
-		for d: Dictionary in client.drops.values():
+		for eid: int in client.drops:
+			var d: Dictionary = client.drops[eid]
 			if d.pos.distance_to(client.state.pos) < (2500.0 if d.tide else 260.0):
 				var left: float = d.until - client.server_time
-				marks.append([d.pos, Color("ffd36b") if d.tide else UiKit.AMBER, Money.text(d.pay) + ("  " + lasts(left) if left < 120.0 * NetConfig.TICK_RATE else "")])
+				marks.append([client.place_of_drop(eid), Color("ffd36b") if d.tide else MapView.PERSON if d.person else UiKit.AMBER, Money.text(d.pay) + ("  " + lasts(left) if left < 120.0 * NetConfig.TICK_RATE else "")])
 	if client.guide.marked:
 		marks.append([client.guide.mark, MapView.MARK.lightened(0.25), ""])
 	for m: Array in marks:
@@ -1057,6 +1063,9 @@ func _hint() -> Array:
 		if desk != null:
 			return _desk_hint(desk)
 	if st.car != 0:
+		var rides := _rides_hint()
+		if not rides.is_empty():
+			return rides
 		var afloat := client.on_boat()
 		if client.flies() and client.at_wheel():
 			return _flying_hint()
@@ -1072,7 +1081,9 @@ func _hint() -> Array:
 	if not client.has_job and not client.occupied():
 		if client.task == null:
 			for d: Dictionary in client.drops.values():
-				if d.pos.distance_to(st.pos) < 4.0:
+				if d.person and d.pos.distance_to(st.pos) < 4.0:
+					return ["", "They need a ride and pay %s. Come back in a car" % Money.text(d.pay)]
+				if not d.person and d.pos.distance_to(st.pos) < 4.0:
 					return ["take", "take the cargo, %s" % Money.text(d.pay)]
 		var store := shop_near()
 		if store >= 0 and not shop_open():
@@ -1112,6 +1123,23 @@ func _hint() -> Array:
 	if seat != 0:
 		return ["use", "%s of the %s" % [SEATS[seat], CarDB.NAMES[best.model]]]
 	return ["use", "%s the %s" % ["take" if best.last.flags & Protocol.V_DRIVEN else "drive", CarDB.NAMES[best.model]]]
+
+
+## At the wheel, next to somebody who wants to be taken somewhere.
+func _rides_hint() -> Array:
+	if client.has_job or client.occupied() or client.task != null or not client.at_wheel() or client.car == null or client.car.dead:
+		return []
+	var st := client.state
+	for d: Dictionary in client.drops.values():
+		if not d.person or absf(d.pos.y - st.pos.y) > 4.0:
+			continue
+		var off := Vector2(d.pos.x - st.pos.x, d.pos.z - st.pos.z).length()
+		if off > Fares.HAILS + 12.0 or client.car.vel.length() > 14.0:
+			continue
+		if off > Fares.HAILS or client.car.vel.length() > Fares.STANDS:
+			return ["", "Stop next to them to pick them up, %s" % Money.text(d.pay)]
+		return ["take", "pick them up, %s" % Money.text(d.pay)] if client.free_seats() > 0 else ["", "There is no free seat for them"]
+	return []
 
 
 static func kind_sells(clerk: Remote) -> bool:

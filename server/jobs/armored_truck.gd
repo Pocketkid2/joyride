@@ -187,6 +187,7 @@ func _round() -> void:
 		_send(next - 1)
 	if not route.done and route.look():
 		truck.turn = _turn(truck.lane)
+		truck.then = null
 
 
 ## Whether somebody points a gun at it, or is at its doors.

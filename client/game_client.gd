@@ -56,8 +56,9 @@ var _sat := Vector2i(-1, -1) ## in which car I sat when that was last worked out
 var _glass_due: Array[Remote] = [] ## cars with a window broken
 var names := {}
 var board := {} ## number -> {cash, ping, at, level, cargo}
-var drops := {} ## number -> {pos, pay, tide, until: the tick it is gone, since: when it turned up, in ms}
+var drops := {} ## number -> {pos, pay, tide, person, until: the tick it is gone, since: when it turned up, in ms}
 var has_job := false
+var job_kind := Protocol.NOTHING ## CARGO, RIDER for a person, or COMING while they walk to the car
 var job_goal := Vector3.ZERO
 var job_pay := 0
 var job_until := 0.0 ## server tick
@@ -858,6 +859,20 @@ func place_of(m: JobTask.Mark) -> Vector3:
 	return m.at
 
 
+## Somebody who waits may still be walking to where they will stand.
+func place_of_drop(eid: int) -> Vector3:
+	return remotes[eid].pos if drops[eid].person and remotes.has(eid) else drops[eid].pos
+
+
+## Seats next to and behind one at the wheel in which nobody sits.
+func free_seats() -> int:
+	var n: int = CarDB.SEATS[car.model] - 1 if car != null else 0
+	for r: Remote in remotes.values():
+		if r.kind == Protocol.PERSON and r.in_car() and r.last.car == state.car:
+			n -= 1
+	return n
+
+
 ## The plane one has just jumped out of goes over from where it was for its pilot into the
 ## past in which one sees everything else, and does not jump back there.
 func _past_of(r: Remote, then: float) -> float:
@@ -1453,11 +1468,12 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 				var eid := r.get_u16()
 				var at := Protocol.get_v3(r)
 				var pay := r.get_u16()
-				var tide := r.get_u8() == 1
-				drops[eid] = {"pos": at, "pay": pay, "tide": tide, "until": server_time + r.get_u16() * RATE,
+				var what := r.get_u8()
+				drops[eid] = {"pos": at, "pay": pay, "tide": what == Protocol.TIDE, "person": what == Protocol.RIDER, "until": server_time + r.get_u16() * RATE,
 						"since": old[eid].since if old.has(eid) else Time.get_ticks_msec()}
 		Protocol.S_JOB:
-			has_job = r.get_u8() == 1
+			job_kind = r.get_u8()
+			has_job = job_kind != Protocol.NOTHING
 			if has_job:
 				job_goal = Protocol.get_v3(r)
 				job_until = server_time + r.get_u16() * RATE
@@ -1513,6 +1529,15 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 				if eid == state.car:
 					_shake = maxf(_shake, clampf(how / 16.0, 0.0, 0.7))
 					Pad.rumble(clampf(how / 12.0, 0.1, 0.7), clampf(how / 14.0, 0.0, 1.0), clampf(how / 30.0, 0.12, 0.4))
+		Protocol.S_THUMP:
+			var who := r.get_u16()
+			var by := r.get_u16()
+			var how := r.get_u8() / 8.0
+			if who == my_eid or remotes.has(who):
+				sfx.thump((state.pos if who == my_eid else remotes[who].pos) + Vector3(0, 0.8, 0), how)
+			if by == state.car and state.car != 0:
+				_shake = maxf(_shake, clampf(how / 40.0, 0.1, 0.4))
+				Pad.rumble(clampf(how / 25.0, 0.15, 0.6), clampf(how / 25.0, 0.1, 0.7), 0.16)
 
 
 func _boom(at: Vector3, size: int) -> void:

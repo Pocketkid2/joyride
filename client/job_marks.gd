@@ -1,8 +1,8 @@
 class_name JobMarks
 extends Node3D
 ## What there is to see of jobs in the world: rings of light where one can begin something
-## or put a car, a boat or a plane away, the gates of a race, hoops in the air, and the
-## target of a skydiver on the ground.
+## or put a car, a boat or a plane away, the gates of a race, hoops in the air, the target
+## of a skydiver on the ground, where cargo is wanted, and round who and what waits.
 
 const SEEN := 320.0 ## metres from which on a ring to begin in is there
 const ROUND := 48
@@ -12,11 +12,16 @@ const NEXT := Color("ffb52e")
 const AFTER := Color("cfe9f2")
 const FINISH := Color("7dff9a")
 const TARGET := Color("ff5a3c")
+const WANTED := Color("ff7f50") ## where one takes cargo or somebody, as on the map
+const LIES := Color("f0a848")
 
 var client: GameClient
 
 var _starts := {} ## number of an offer, or one of the Desks -> its ring
 var _shown: Array = [] ## of the task: [what it was made for, node]
+var _drops := {} ## the number of cargo that lies there or of somebody who waits -> [where, its ring]
+var _goal: MeshInstance3D ## where one takes what one has
+var _goal_at := Vector3.INF
 var _due := 0.0
 var _of: JobTask
 var _done := 0
@@ -32,6 +37,8 @@ func _process(delta: float) -> void:
 	if _due <= 0.0:
 		_due = 0.4
 		_find_starts()
+		_find_drops()
+	_find_goal()
 	for k in range(_pops.size() - 1, -1, -1):
 		var pop: Array = _pops[k]
 		pop[1] -= delta
@@ -62,6 +69,36 @@ func _find_starts() -> void:
 	for s in Desks.all(client.plan):
 		if s.kind in [Desks.RING, Desks.DOCK, Desks.APRON] and not _starts.has(s) and _near(s.at, here):
 			_starts[s] = _put(wall(client.plan, s.at, s.reach, 1.4), Color(KEEPS, 0.55))
+
+
+## A low ring round what lies there to be taken, and round whoever waits for a car.
+func _find_drops() -> void:
+	var here := client.cam.global_position
+	var free := client.task == null and not client.has_job
+	for eid: int in _drops.keys():
+		var d: Dictionary = client.drops.get(eid, {})
+		if not free or d.is_empty() or d.pos != _drops[eid][0] or not _near(d.pos, here):
+			_drops[eid][1].queue_free()
+			_drops.erase(eid)
+	if not free:
+		return
+	for eid: int in client.drops:
+		var d: Dictionary = client.drops[eid]
+		if not _drops.has(eid) and _near(d.pos, here):
+			_drops[eid] = [d.pos, _put(wall(client.plan, d.pos, 1.5 if d.person else 1.9, 0.9), Color(MapView.PERSON if d.person else LIES, 0.7))]
+
+
+## The ring in which what one has is delivered. It can be seen from as far as one sees.
+func _find_goal() -> void:
+	var at := client.job_goal if client.has_job and client.job_kind != Protocol.COMING and client.task == null else Vector3.INF
+	if at == _goal_at:
+		return
+	_goal_at = at
+	if _goal != null:
+		_goal.queue_free()
+		_goal = null
+	if at.is_finite():
+		_goal = _put(wall(client.plan, at, Runs.DOOR if client.job_kind == Protocol.CARGO else Fares.DOOR, 3.0), Color(WANTED, 0.9))
 
 
 static func _near(at: Vector3, here: Vector3) -> bool:

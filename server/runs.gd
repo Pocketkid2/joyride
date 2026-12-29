@@ -8,8 +8,10 @@ extends RefCounted
 ## the tide washes something far more valuable up on the coast.
 
 const MOST := 5 ## on the whole island at once, with what somebody has in their hands. One of them is the tide's.
-const AT_FIRST := 3 ## when somebody comes to an empty island
+const AT_FIRST := 3 ## when somebody comes to an empty island, and one of them is a person: see Fares
+const PEOPLE := 0.4 ## the share of people who want to be taken somewhere among what turns up
 const NEAR := 1500.0
+const DOOR := 7.0 ## metres from where it is wanted
 const STAYS: Array[int] = [10 * 60 * 60, 15 * 60 * 60] ## ticks, from and to
 const NEXT: Array[int] = [60 * 60, 150 * 60] ## until another one turns up where there is room for it
 const TIDE_EVERY := 15 * 60 * 60
@@ -36,14 +38,16 @@ func step() -> void: # twice a second
 			game.remove(crates[k])
 			crates.remove_at(k)
 			changed = true
-	var about := count(false)
+	var about := count(false) + game.fares.many()
 	if about >= MOST - 1:
 		_next = game.tick + _rng.randi_range(NEXT[0], NEXT[1])
 	while about < MOST - 1 and (_first > 0 or game.tick >= _next):
 		var at := _somewhere()
 		if not at.is_finite():
 			break
-		_leave(at, false)
+		var person := game.fares.many() < Fares.MOST and (_first == 2 or _first == 0 and _rng.randf() < PEOPLE)
+		if not person or not game.fares.turns_up(at):
+			_leave(at, false)
 		about += 1
 		_first = maxi(_first - 1, 0)
 		_next = game.tick + _rng.randi_range(NEXT[0], NEXT[1])
@@ -74,6 +78,7 @@ func count(tide: bool) -> int:
 ## Nobody is on the island any more. Whoever comes next finds it as it was at first.
 func clear() -> void:
 	crates.clear()
+	game.fares.clear()
 	_first = AT_FIRST
 
 
@@ -83,8 +88,8 @@ func _somewhere() -> Vector3:
 	var least := 1e9
 	for p: ServerPlayer in game.players.values():
 		var n := _rng.randf() * 0.5 # any of them, if they are equal
-		for c in crates:
-			n += float(c.pos.distance_squared_to(p.body.pos) < NEAR * NEAR)
+		for at in _places():
+			n += float(at.distance_squared_to(p.body.pos) < NEAR * NEAR)
 		if n < least:
 			least = n
 			whom = p
@@ -102,10 +107,20 @@ func _somewhere() -> Vector3:
 
 
 func _is_free(at: Vector3) -> bool:
-	for c in crates:
-		if c.pos.distance_to(at) < 90.0:
+	for other in _places():
+		if other.distance_to(at) < 90.0:
 			return false
 	return true
+
+
+## Where something lies or somebody waits already.
+func _places() -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for c in crates:
+		out.append(c.pos)
+	for f in game.fares.waiting():
+		out.append(f.place())
+	return out
 
 
 func _leave(at: Vector3, tide: bool) -> Crate:
@@ -136,7 +151,7 @@ func _carry(p: ServerPlayer) -> void:
 		game.note(p, Protocol.NOTE_BAD, "Too late. Nobody is waiting for it any more.")
 		game.send_job(p)
 		return
-	if p.body.pos.distance_to(p.cargo.goal) < 7.0:
+	if p.body.pos.distance_to(p.cargo.goal) < DOOR:
 		var left := float(p.cargo_until - game.tick) / NetConfig.TICK_RATE
 		var extra := roundi(p.cargo.pay * clampf(left / p.cargo.time, 0.0, 0.4) / 5.0) * 5
 		var pay := p.cargo.pay

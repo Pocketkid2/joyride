@@ -33,6 +33,7 @@ var next_unit := -1 ## and the tick at which another car gets to where they are
 ## The cargo they carry.
 var cargo: Crate = null
 var cargo_until := 0
+var fare: Fare = null ## or whom they take somewhere, see Fares
 var wore_at := -1000 ## when they last bought something to wear
 var said_at := 0 ## when they last wrote something
 

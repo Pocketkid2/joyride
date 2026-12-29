@@ -10,14 +10,15 @@ extends RefCounted
 ## People in traffic are only bits in their car until they get out, see Car.folk. That
 ## keeps hundreds of cars cheap.
 
-const STARTS := 5.0 ## m/s lost or gained at once, from which on it hurts
-const KILLS := 15.0 ## and so much more than that kills
-const PLAYERS := 0.35 ## the share of it that a player gets
-const LOOSE := 12.0 ## m/s straight ahead at which whoever wears no belt flies out, and those who do
-const BELTED := 26.0
+const STARTS := 6.5 ## m/s lost or gained at once, from which on it hurts
+const KILLS := 19.0 ## and so much more than that kills
+const PLAYERS := 28.5 ## for a player and whoever they take along it is this much, and what is less than that hurts them far less
+const LOOSE := 14.0 ## m/s straight ahead at which whoever wears no belt flies out, and those who do
+const BELTED := 28.0
 const UNBELTED := 0.4 ## share of the people in traffic who wear none
-const HELD_PLAYER := 22.0
-const GLASS := 25.0 ## what the way through the windshield does on top
+const HELD_PLAYER := 24.0
+const GLASS := 20.0 ## what the way through the windshield does on top
+const GLASS_PLAYER := 8.0
 const GOES_ON := 0.6 ## how much of their speed that leaves them
 const DAZED := 45 ## ticks before anybody thinks of getting out
 const REACTS := 20 ## and before whoever drives steps on the brakes
@@ -42,10 +43,10 @@ func _init(p_game: GameServer) -> void:
 
 ## Out of 100, for somebody in a car whose speed changes by `hard` at once. `ahead` is how
 ## much of that throws them forward; below 0 it presses them into the seat.
-static func harm_of(hard: float, ahead: float) -> float:
+static func harm_of(hard: float, ahead: float, plays := false) -> float:
 	if hard <= STARTS:
 		return 0.0
-	var how := pow((hard - STARTS) / KILLS, 1.5) * 100.0
+	var how := (pow((hard - STARTS) / PLAYERS, 2.0) if plays else pow((hard - STARTS) / KILLS, 1.5)) * 100.0
 	if ahead < hard * -0.6:
 		return how * 0.9
 	return how * (1.3 if absf(ahead) < hard * 0.5 else 1.0)
@@ -59,6 +60,7 @@ func jolt(car: Car, was: Vector3, by: ServerPlayer = null) -> void:
 		return
 	var ahead := on.dot(-Basis(car.st.rot).z)
 	var much := harm_of(hard, ahead)
+	var much_plays := harm_of(hard, ahead, true)
 	_dead_now = 0
 	for seat in 4:
 		var who := car.riders[seat]
@@ -69,7 +71,7 @@ func jolt(car: Car, was: Vector3, by: ServerPlayer = null) -> void:
 			continue
 		var luck := fposmod(car.eid * 0.618 + seat * 0.382, 1.0)
 		var holds := HELD_PLAYER if who != null else (LOOSE if fposmod(luck * 7.3, 1.0) < UNBELTED else BELTED) + 5.0 * luck
-		var gets := much * (PLAYERS if who != null else 1.15 - 0.3 * luck)
+		var gets := much_plays if who != null else much * (1.15 - 0.3 * luck)
 		if CarDB.is_craft(car.st.model):
 			holds = CraftDB.HOLDS[car.st.model - CraftDB.FIRST] if car.st.model < AirDB.FIRST else AirDB.HOLDS
 		if (seat < 2 or CarDB.is_craft(car.st.model)) and ahead > holds and ahead > hard * 0.8:
@@ -126,7 +128,7 @@ func _throw(car: Car, seat: int, on: Vector3, gets: float, by: ServerPlayer) -> 
 	var lived := st.alive
 	_show(who)
 	if lived:
-		game.hurt(who, gets + (GLASS if not boat else 0.0) * (PLAYERS if plays else 1.0), by if plays else null, car.pos)
+		game.hurt(who, gets + (0.0 if boat else GLASS_PLAYER if plays else GLASS), by if plays else null, car.pos)
 	if st.alive:
 		game._tell_fall(who)
 		return

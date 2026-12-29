@@ -468,7 +468,7 @@ func _lies(plan: Island, delta: float, off: float) -> bool:
 	if doll != null and (last.spawns != _doll_of or _swims > 0.0 and up):
 		_no_doll()
 	if is_down and doll == null and _fallen == 0.0 and _stood_there:
-		if off > 80.0 or Ragdoll.awake >= Ragdoll.MOST[Settings.detail]:
+		if off > 80.0 or not Ragdoll.room():
 			return false
 		var now := Time.get_ticks_msec()
 		_pushed = now - _push_at < 400

@@ -4,6 +4,7 @@ extends RefCounted
 ## where they are told, get into a car and out of it by its doors, and guards shoot.
 
 const SIGHT := 42.0 ## metres from which on a guard shoots
+const LOOKS := 11.0 ## metres ahead that they mind what stands in their way
 const LIMP := 46 ## how far the stick is pushed by somebody who is hurt, of 127
 
 var game: GameServer
@@ -18,6 +19,9 @@ var drives := false ## they get behind the wheel, and not next to it
 var yields := false ## they have given up, and stand there with their hands in the air
 var foes: Array[ServerPlayer] = [] ## whom a guard shoots at
 var _strays := 0.0 ## seconds that they have been getting nowhere
+var _was := Vector3.ZERO ## where they were a step ago
+var _round := Vector3.INF ## where they walk past what stands in their way
+var _looks_at := 0 ## and the tick at which they look again
 
 
 func _init(p_game: GameServer, person: Person) -> void:
@@ -70,8 +74,9 @@ func step(dt: float) -> void:
 		_walk(cmd, goal, near, dt)
 	cmd.quantize()
 	FootMotor.step(p.st, cmd, game.plan, dt)
-	if into != null and into.st.vel.length() < 1.0:
-		CarMotor.keep_out(p.st, into.st)
+	for car in game.cars_around(p.pos): # what stands there is walked round, and what drives, see GameServer._mow
+		if car.st.vel.length_squared() < 9.0:
+			CarMotor.keep_out(p.st, car.st)
 	p.st.held = 0
 	p.pos = p.st.pos
 	p.yaw = p.st.yaw
@@ -96,7 +101,11 @@ func there() -> bool:
 
 func _walk(cmd: InputCmd, to: Vector3, close: float, dt: float) -> void:
 	var step := Police.by_the_door(game.plan, p.pos, to)
+	if step != to or Job.flat(p.pos, to) > close:
+		step = _round_cars(step)
 	var d := step - p.pos
+	var went := _was.distance_to(p.pos) / dt
+	_was = p.pos
 	if Vector2(d.x, d.z).length() < (close if step == to else 0.3):
 		_strays = 0.0
 		return
@@ -106,10 +115,84 @@ func _walk(cmd: InputCmd, to: Vector3, close: float, dt: float) -> void:
 		return
 	cmd.move_y = 127
 	cmd.buttons = InputCmd.SPRINT if not strolls else 0
-	_strays = _strays + dt if p.st.vel.length() < 1.0 else 0.0
+	_strays = _strays + dt if went < 1.0 else 0.0
 	if _strays > 0.25: # round it, or over it
 		cmd.buttons |= InputCmd.JUMP
 		cmd.move_x = 90 if int(_strays) % 2 == 0 else -90
+
+
+## Past the corner of whatever stands in the way there. That is looked for four times a second.
+func _round_cars(to: Vector3) -> Vector3:
+	if game.tick < _looks_at and _round.is_finite() and Job.flat(p.pos, _round) > 0.35:
+		return _round
+	_looks_at = game.tick + 15
+	_round = Vector3.INF
+	var here := Vector2(p.pos.x, p.pos.z)
+	var there := Vector2(to.x, to.z)
+	var boxes: Array[Array] = [] # the middle, to the right, ahead, and how far it reaches those ways
+	var free := true
+	for car in game.cars_around(p.pos):
+		if car == into or CarDB.is_craft(car.st.model) or car.st.vel.length_squared() >= 9.0 or absf(CarMotor.foot(car.st).y - p.pos.y) > 1.6 or Job.flat(car.pos, p.pos) > LOOKS:
+			continue
+		var fwd := car.st.forward()
+		var ahead := Vector2(fwd.x, fwd.z).normalized()
+		boxes.append([Vector2(car.st.pos.x, car.st.pos.z), Vector2(-ahead.y, ahead.x), ahead, Vector2(CarMotor.half_wide(car.st), CarDB.HALF_LONG[car.st.model])])
+		free = free and not _through(boxes[-1], here, there, 0.4)
+	if free:
+		return to
+	# The shortest way from corner to corner until there is nothing more between.
+	var points: Array[Vector2] = [here]
+	for b in boxes:
+		for k in 4:
+			var c: Vector2 = b[0] + b[1] * (b[3].x + 0.6) * (1 if k & 1 else -1) + b[2] * (b[3].y + 0.6) * (1 if k & 2 else -1)
+			if not boxes.any(func(o: Array) -> bool: return _through(o, c, c, 0.35)) and game.plan.push_out(c.x, c.y, 0.34, p.pos.y + 0.5, p.pos.y + 1.7).distance_to(c) < 0.05:
+				points.append(c)
+	var far := PackedFloat32Array()
+	far.resize(points.size())
+	far.fill(1e9)
+	far[0] = 0.0
+	var first := PackedInt32Array() # the corner one goes to first on the way to that one
+	first.resize(points.size())
+	var done := {}
+	for turns in mini(points.size(), 16):
+		var at := -1
+		for k in points.size():
+			if not done.has(k) and far[k] < 1e8 and (at < 0 or far[k] + points[k].distance_to(there) < far[at] + points[at].distance_to(there)):
+				at = k
+		if at < 0:
+			break
+		done[at] = true
+		var room := 0.2 if at == 0 else 0.35
+		if at > 0 and not boxes.any(func(o: Array) -> bool: return _through(o, points[at], there, room)):
+			_round = Vector3(points[first[at]].x, p.pos.y, points[first[at]].y)
+			return _round
+		for k in range(1, points.size()):
+			var on := far[at] + points[at].distance_to(points[k])
+			if not done.has(k) and on < far[k] and not boxes.any(func(o: Array) -> bool: return _through(o, points[at], points[k], room)):
+				far[k] = on
+				first[k] = first[at] if at > 0 else k
+	return to
+
+
+## Whether the straight line from one place to the other leads through that box, made so
+## much larger on all sides.
+static func _through(box: Array, from: Vector2, to: Vector2, more: float) -> bool:
+	var half: Vector2 = box[3] + Vector2.ONE * more
+	var a := Vector2((from - box[0]).dot(box[1]), (from - box[0]).dot(box[2]))
+	var b := Vector2((to - box[0]).dot(box[1]), (to - box[0]).dot(box[2]))
+	var enters := 0.0
+	var leaves := 1.0
+	for k in 2:
+		var d := b[k] - a[k]
+		if absf(d) < 0.001:
+			if absf(a[k]) > half[k]:
+				return false
+			continue
+		var s := (-half[k] - a[k]) / d
+		var t := (half[k] - a[k]) / d
+		enters = maxf(enters, minf(s, t))
+		leaves = minf(leaves, maxf(s, t))
+	return enters < leaves
 
 
 ## Into the nearest seat that is free, and only behind the wheel if that is their place.
