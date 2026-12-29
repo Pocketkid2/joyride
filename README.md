@@ -217,7 +217,7 @@ away with more than somebody hit from the side. If a car is stopped hard enough 
 people go out through the windshield, those without a belt first. Whoever dies stays in
 the seat, and the others get out once the car stands. All of that goes for you too, but a
 player stands a lot more: into a wall at 30 mph costs you less than a tenth of your health, at
-50 mph a quarter, and at 80 mph it is over. The traffic crashes as well if you make it, and it
+50 mph a third, and at 80 mph it is over. The traffic crashes as well if you make it, and it
 hits whoever steps in front of it.
 
 **Sounds.** Horns, sirens, tires, crashes, breaking glass and footsteps are recordings.
