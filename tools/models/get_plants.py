@@ -2,7 +2,7 @@
 """Downloads what tools/models/plants.gd makes the trees of: models and a picture from
 Poly Haven (CC0), 520 MB, without the maps the game has no use for.
 
-    python3 -I tools/models/get.py FOLDER
+    python3 -I tools/models/get_plants.py FOLDER
 """
 import json
 import os

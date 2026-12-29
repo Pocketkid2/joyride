@@ -1337,8 +1337,7 @@ func _hit_car(car: Car, by: ServerPlayer, weapon: int, from: Vector3, dir: Vecto
 		if broke == 0:
 			hurt(rider, harm * 0.3, by, from)
 		else:
-			var x := CarDB.HALF_WIDE[car.st.model] * (0.42 if rider.st.seat % 2 == 1 else -0.42)
-			var to := Vector3(x, CarGlass.roof_of(car.st.model) - 0.35, CarKit.seat_z(car.st.model, rider.st.seat)) - here
+			var to := CarShape.seat_at(car.st.model, rider.st.seat) + Vector3(0, 0.68, 0) - here
 			if (to - way * maxf(to.dot(way), 0.0)).length() < 0.5:
 				hurt(rider, harm * 0.8, by, from)
 	if by != null and car.mode == Car.POLICE:
@@ -1383,7 +1382,7 @@ static func _ray_car(from: Vector3, dir: Vector3, s: Vector4, model: int) -> flo
 	var d := Vector2(from.x - s.x, from.z - s.z)
 	var t0 := 0.0
 	var t1 := 1e9
-	var mid := 0.75 if not CarDB.is_craft(model) else CarDB.HIGH[model] * 0.5 - 0.2
+	var mid := CarDB.HIGH[model] * 0.5 - (0.2 if CarDB.is_craft(model) else 0.0)
 	var tall := CarDB.HIGH[model] * 0.5
 	if AirDB.is_air(model): # its body, without the tail that stands up
 		mid = (AirDB.BELLY[model - AirDB.FIRST] + AirDB.ROOF[model - AirDB.FIRST]) * 0.5

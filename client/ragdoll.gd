@@ -349,7 +349,7 @@ func _meet_car(c: Remote) -> void:
 			continue
 		if absf(q.x) > wide + r or absf(q.z) > long + r or q.y < 0.05:
 			continue
-		var top := CarKit.top_at(m, clampf((q.z + long) / (2.0 * long), 0.0, 1.0))
+		var top := CarShape.top_at(m, clampf((q.z + long) / (2.0 * long), 0.0, 1.0))
 		var over := top + r - q.y
 		if over <= 0.0:
 			continue

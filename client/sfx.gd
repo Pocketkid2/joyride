@@ -342,7 +342,7 @@ static func horn_file(model: int, choice := Settings.horn) -> String:
 static func horn_note(model: int) -> float:
 	if CarDB.is_craft(model):
 		return 132.0 * pow(45.0 / CarDB.MASS[model], 0.3) if _is_ship(model) else 215.0 * pow(6.5 / CarDB.MASS[model], 0.2)
-	return 500.0 * pow(CarDB.MASS[CarDB.WREN] / CarDB.MASS[model], 0.46)
+	return maxf(500.0 * pow(CarDB.MASS[CarDB.WREN] / CarDB.MASS[model], 0.46), 205.0)
 
 
 ## How fast the recording has to run for that.

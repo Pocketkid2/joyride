@@ -2105,15 +2105,17 @@ func _cars(out: Built) -> void:
 				var at: Vector3 = spot[0]
 				var xf := Transform3D(CarMotor.stand(isl, at, spot[1], CarDB.parked(h >> 8)), at)
 				var from := m.v.size()
-				m.v.append_array(xf * (toy[0] as PackedVector3Array))
-				m.n.append_array(Transform3D(xf.basis, Vector3.ZERO) * (toy[1] as PackedVector3Array))
-				m.uv.append_array(toy[3])
-				var parts: PackedVector2Array = toy[3]
-				var cols: PackedColorArray = toy[2]
+				m.v.append_array(xf * (toy[Mesh.ARRAY_VERTEX] as PackedVector3Array))
+				m.n.append_array(Transform3D(xf.basis, Vector3.ZERO) * (toy[Mesh.ARRAY_NORMAL] as PackedVector3Array))
+				var parts: PackedVector2Array = toy[Mesh.ARRAY_TEX_UV]
+				var cols: PackedColorArray = toy[Mesh.ARRAY_COLOR]
+				var seen: PackedFloat32Array = toy[Mesh.ARRAY_CUSTOM0]
 				for q in parts.size():
-					m.c.append(paint if parts[q].x == CarKit.PAINT else cols[q])
+					var on := parts[q].x == CarKit.PICTURE
+					m.c.append(paint if on else cols[q])
+					m.uv.append(Vector2(seen[q * 3], seen[q * 3 + 1]) if on else Vector2(-1, -1))
 					m.uv2.append(Vector2(at.x, at.z))
-				for q: int in toy[4]:
+				for q: int in toy[Mesh.ARRAY_INDEX]:
 					m.idx.append(from + q)
 	if not m.is_empty():
 		out.cars = m.arrays()

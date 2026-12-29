@@ -83,14 +83,14 @@ func leave(p: ServerPlayer) -> void:
 # ------------------------------------------------------------ the truck
 
 func bring_truck(at: Vector3, yaw: float, locked: bool) -> void:
-	truck = vehicle(CarDB.BARROW, ArmoredTruck.PAINT + int(not locked), at, yaw)
+	truck = vehicle(CarDB.ARMORED, ArmoredTruck.PAINT + int(not locked), at, yaw)
 	truck.locked = locked
 	truck.armor = 0.3
 
 
 ## Where one stands to open it.
 func back() -> Vector3:
-	return CarMotor.foot(truck.st) - truck.st.forward() * (CarDB.HALF_LONG[CarDB.BARROW] + 0.7)
+	return CarMotor.foot(truck.st) - truck.st.forward() * (CarDB.HALF_LONG[CarDB.ARMORED] + 0.7)
 
 
 ## Whether it is still shut, and within reach of somebody who stands there.

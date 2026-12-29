@@ -173,7 +173,7 @@ func _ahead(car: CarState, far: float) -> Vector3:
 ## The most a car can turn with, in m/s²: what its tyres hold, or what tips it over if
 ## that is less.
 static func _hold(m: int) -> float:
-	return CarMotor.GRAVITY * minf(CarDB.GRIP[m], 0.88 * (CarDB.HALF_WIDE[m] - CarDB.RIM) / CarDB.CENTRE[m])
+	return CarMotor.GRAVITY * minf(CarDB.GRIP[m], 0.88 * CarDB.TRACK[m] / CarDB.CENTRE[m])
 
 
 ## How fast one can go here, with what is coming in mind.

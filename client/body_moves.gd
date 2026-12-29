@@ -271,23 +271,20 @@ func idle() -> bool:
 static func sitting(m: int, seat_: int) -> Pose:
 	if CarDB.is_craft(m):
 		return _aboard(m, seat_)
-	var at := CarKit.seat_at(m, seat_)
-	var low := CarKit.floor_of(m) + 0.09
+	var at := CarShape.seat_at(m, seat_)
 	var p := Pose.new()
 	p.at = at + Vector3(0, 0.10, 0.02)
-	p.chest = Vector4(-0.20 if seat_ < 2 else -0.07, 0.0, 0.0, 0.08) # behind, the roof comes down
-	var out := absf(at.x) + 0.11
-	if seat_ < 2 and at.z - 0.69 < CarKit.WHEEL_R[m] + CarKit.WELL - CarDB.BASE[m] * 0.5: # beside the front wheel
-		out = minf(out, CarDB.HALF_WIDE[m] - CarKit.DEEP - 0.06)
-	var side := signf(at.x)
-	var feet := [Vector3(side * minf(absf(at.x) - 0.11, out - 0.17), low, at.z - 0.44), Vector3(side * out, low, at.z - 0.44)]
-	p.foot_l = feet[0 if side > 0.0 else 1]
-	p.foot_r = feet[1 if side > 0.0 else 0]
+	p.chest = Vector4(-CarShape.lean_of(m, seat_), 0.0, 0.0, 0.08)
+	var low := CarShape.floor_of(m) + 0.09
+	var ahead := at.z - _to_feet(m, seat_, p.at.y + 0.02 - low)
+	p.foot_l = Vector3(at.x - 0.11, low, ahead)
+	p.foot_r = Vector3(at.x + 0.11, low, ahead)
 	p.left = 1.0
 	p.right = 1.0
 	if seat_ == 0:
-		p.hand_l = Vector3(at.x - 0.155, CarKit.wheel_of(m) + 0.06, at.z - 0.42)
-		p.hand_r = Vector3(at.x + 0.155, CarKit.wheel_of(m) + 0.06, at.z - 0.42)
+		var wheel := CarShape.steering(m)
+		p.hand_l = wheel + Vector3(-0.165, 0.02, 0.07)
+		p.hand_r = wheel + Vector3(0.165, 0.02, 0.07)
 		p.fist_l = 0.85
 		p.fist_r = 0.85
 	else:
@@ -296,6 +293,29 @@ static func sitting(m: int, seat_: int) -> Pose:
 		p.fist_l = 0.2
 		p.fist_r = 0.2
 	return p
+
+
+## How far ahead of their hips the feet are of somebody who sits that high above the floor. The lower
+## one sits the more the legs are stretched, so that the knees stay below the steering wheel; but in
+## front the wheels of the car are in the way.
+static func _to_feet(m: int, seat_: int, high: float) -> float:
+	const THIGH := 0.44
+	const SHIN := 0.40
+	if seat_ >= 2:
+		return 0.44
+	var most := CarShape.seat_at(m, seat_).z - CarShape.axles(m).x - CarShape.wheel_r(m) - 0.05
+	var far := 0.44
+	while far < most:
+		var d := Vector2(far, high).length()
+		if d > (THIGH + SHIN) * 0.985:
+			break
+		# How high the knee is over the line from the hips to the feet, and so over the hips.
+		var c := (THIGH * THIGH + d * d - SHIN * SHIN) / (2.0 * d)
+		var knee := sqrt(maxf(THIGH * THIGH - c * c, 0.0)) * far / d - c * high / d
+		if knee < 0.24:
+			break
+		far += 0.03
+	return far
 
 
 ## On a boat: at the wheel, on a bench or astride of a seat.
@@ -540,7 +560,7 @@ func get_out(of: Remote, seat_: int, side: float) -> void:
 	var steps := _steps(m, seat_ if side == own else seat_ ^ 1)
 	_keys = [sitting(m, seat_)]
 	_times = [0.0]
-	if side != own or seat_ >= 2 and CarKit.seams_of(m).size() < 3:
+	if side != own or seat_ >= 2 and CarShape.seams_of(m).size() < 3:
 		_go(steps[5], 0.2)
 	# The door is pushed open, a foot goes out, up and away.
 	var pushes := _copy(steps[5])
@@ -582,7 +602,7 @@ static func _hold(p: Pose, left_: bool, at: Vector3, how: float) -> void:
 
 
 static func _number(m: int, seat_: int, side: float) -> int:
-	return (2 if seat_ >= 2 and CarKit.seams_of(m).size() > 2 else 0) + int(side > 0.0)
+	return (2 if seat_ >= 2 and CarShape.seams_of(m).size() > 2 else 0) + int(side > 0.0)
 
 
 func _go(p: Pose, long: float) -> void:
@@ -597,10 +617,10 @@ static func _copy(p: Pose) -> Pose:
 ## The way through a door, from the handle outside to the seat behind it.
 static func _steps(m: int, seat_: int) -> Array[Pose]:
 	var s := -1.0 if seat_ % 2 == 0 else 1.0
-	var span := CarKit.door_of(m, seat_)
+	var span := CarShape.door_of(m, seat_)
 	var wide := CarDB.HALF_WIDE[m]
-	var chair := CarKit.seat_at(m, seat_)
-	var low := CarKit.floor_of(m) + 0.09
+	var chair := CarShape.seat_at(m, seat_)
+	var low := CarShape.floor_of(m) + 0.09
 	var climbs := maxf(low - 0.55, 0.0)
 	var clear := minf(chair.z + 0.06, span.y - 0.27) # of the post behind the door
 	var out: Array[Pose] = []
@@ -615,7 +635,7 @@ static func _steps(m: int, seat_: int) -> Array[Pose]:
 	var on_door := func(open: float, r: float, y: float, off: float) -> Vector3:
 		var a := open * 1.15
 		return Vector3(hinge.x + s * (sin(a) * r + cos(a) * off), y, hinge.y + cos(a) * r - sin(a) * off)
-	var grip := maxf(CarKit.belt_of(m) - 0.14, 0.7)
+	var grip := clampf(CarShape.belt_of(m) - 0.14, 0.7, 1.35) # a truck has its handle further down, or nobody would reach it
 
 	var p := Pose.new() # at the handle
 	p.at = Vector3(s * (wide + 0.42), HIPS - 0.02, span.y - 0.02)
@@ -804,15 +824,19 @@ func _reach_out(delta: float, aims: bool, sits: Pose, loads: float, empty: bool,
 	# sit up, and the arm is nearly straight.
 	var lift := 0.0
 	var least := 0.0
-	if _fist.x * (1.0 if seat % 2 == 1 else -1.0) > CarAim.opening(car.model, seat).x:
-		var roof := CarKit.top_at(car.model, sits.at.z / CarDB.HALF_LONG[car.model] * 0.5 + 0.5)
-		lift = clampf(minf(CarAim.opening(car.model, seat).y + 0.16, roof - 0.37) - from.y, 0.0, 0.16) * up
-		least = -0.10
-	from.y += lift
+	var on := 0.0
+	var window := CarAim.opening(car.model, seat)
+	var out := smoothstep(window.x - 0.22, window.x - 0.06, _fist.x * (1.0 if seat % 2 == 1 else -1.0))
+	if out > 0.0:
+		var roof := CarShape.top_at(car.model, sits.at.z / CarDB.HALF_LONG[car.model] * 0.5 + 0.5)
+		lift = clampf(minf(window.y + 0.16, roof - 0.41) - from.y, 0.0, 0.16) * up * out
+		least = -0.10 * out
+		on = clampf(clampf(from.z, window.z + 0.08, maxf(window.w - 0.08, window.z + 0.08)) - from.z, -0.17, 0.10) * up * out # past the post beside them
+	from += Vector3(0, lift, on)
 	var way := _fist * over - dir * 0.06 - from
 	var short := way.normalized() * clampf(way.length() - 0.50 * tall, least, 0.30)
-	var at := sits.at + (Vector3(short.x * 0.45, maxf(short.y, 0.0) * 0.3, short.z * 0.4) * over + Vector3(0, 0, -0.03)) * up + Vector3(0, lift, 0)
-	var side := -clampf(short.x * 1.3, -0.35, 0.35)
+	var at := sits.at + (Vector3(short.x * 0.45, maxf(short.y, 0.0) * 0.3, short.z * 0.4) * over + Vector3(0, 0, -0.03)) * up + Vector3(0, lift, on)
+	var side := 0.22 * up * out - clampf(short.x * 1.3, -0.35, 0.35) # the head to where the roof is higher, and the shoulder up
 	var bent := clampf(-short.z * 1.2 - short.y * 0.5, -0.10, 0.45)
 	place = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * tall), at - Vector3(0, HIPS, 0) * tall)
 	_legs(sits, at, tall)

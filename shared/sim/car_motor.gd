@@ -68,7 +68,7 @@ static func _measure() -> void:
 			continue
 		ease.append(Vector3(1.0 / ((l * l + h * h) * 0.072), 1.0 / ((l * l + w * w) * 0.075), 1.0 / ((w * w + h * h) * 0.085)))
 		var from := Vector3(0, CarDB.CENTRE[m], -CarDB.AHEAD[m])
-		var box := m == CarDB.BARROW or m == CarDB.AMBULANCE or m == CarDB.DRAY
+		var box := CarShape.has_box(m)
 		var e := PackedVector3Array()
 		for s: float in [-1.0, 1.0]:
 			for f: float in [-1.0, 1.0]:
@@ -181,7 +181,7 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 	var twist := Vector3.ZERO
 	if up.y > 0.25:
 		var half := CarDB.BASE[m] * 0.5
-		var out := CarDB.HALF_WIDE[m] - CarDB.RIM
+		var out := CarDB.TRACK[m]
 		var fl := c.pos + fwd * half - right * out
 		var fr := c.pos + fwd * half + right * out
 		var bl := c.pos - fwd * half - right * out
@@ -507,7 +507,7 @@ static func wheels(plan: Island, pos: Vector3, b: Basis, model: int) -> Vector4:
 	if b.y.y < 0.4:
 		return Vector4.ONE * -0.07
 	var half := b.z * CarDB.BASE[model] * 0.5
-	var out := b.x * (CarDB.HALF_WIDE[model] - CarDB.RIM)
+	var out := b.x * CarDB.TRACK[model]
 	var y := Vector4.ZERO
 	for i in 4:
 		var p := pos + (half if i > 1 else -half) + (out if i & 1 else -out)
@@ -556,7 +556,7 @@ static func seat_from(c: CarState, at: Vector3, free: int) -> int:
 		if free & (1 << k) == 0:
 			continue
 		var side := 1.0 if k % 2 == 1 else -1.0
-		var span := CarKit.door_of(c.model, k)
+		var span := CarShape.door_of(c.model, k)
 		var d := Vector2(here.x - side * CarDB.HALF_WIDE[c.model], here.z - (span.x + span.y) * 0.5).length() + k * 0.05
 		if d < least:
 			least = d

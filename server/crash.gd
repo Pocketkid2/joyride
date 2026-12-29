@@ -99,7 +99,7 @@ func _killed(by: ServerPlayer, car: Car) -> void:
 func _throw(car: Car, seat: int, on: Vector3, gets: float, by: ServerPlayer) -> void:
 	var m := car.st.model
 	var boat := CarDB.is_craft(m)
-	var at := CarMotor.chest(car.st, seat) + Vector3(0, 0.3, 0) if boat else car.st.pos + Basis(car.st.rot) * Vector3(CarDB.HALF_WIDE[m] * (0.4 if seat % 2 == 1 else -0.4), 1.0, (CarGlass.CABINS[m][0] - 0.5) * CarDB.HALF_LONG[m] * 2.0)
+	var at := CarMotor.chest(car.st, seat) + Vector3(0, 0.3, 0) if boat else car.st.pos + Basis(car.st.rot) * Vector3(CarShape.seat_at(m, seat).x, 1.0, CarShape.cab_of(m).x)
 	at.y = maxf(car.pos.y + 1.25, game.plan.ground(at.x, at.z, car.pos.y + 1.0).x) # over the hood
 	var free := game.plan.push_out(at.x, at.z, FootMotor.RADIUS, at.y + FootMotor.STEP, at.y + FootMotor.HEIGHT)
 	at = Vector3(free.x, at.y, free.y)
@@ -122,7 +122,7 @@ func _throw(car: Car, seat: int, on: Vector3, gets: float, by: ServerPlayer) -> 
 	who.shove(game.tick, st.vel, Person.THROWN)
 	CarMotor.fall_over(st)
 	if not boat:
-		car.glass |= 1 << CarGlass.WINDSCREEN
+		car.glass |= 1 << CarGlass.WINDSHIELD
 	var lived := st.alive
 	_show(who)
 	if lived:

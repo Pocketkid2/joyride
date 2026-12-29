@@ -39,11 +39,13 @@ func _ready() -> void:
 			GunKit.icon(weapon)
 	meshes.append(Canopy.in_colour(0))
 	meshes.append(LootKit.chute())
-	meshes.append(CarKit.armored(false, false))
 	for weapon: int in [WeaponDB.GRENADE, WeaponDB.ROCKET]:
 		meshes.append(Flights.mesh(weapon))
 	for m in CarDB.COUNT:
-		meshes.append(CarKit.near(m))
+		for level: int in [CarKit.NEAR, CarKit.MID, CarKit.FAR]:
+			for manned: bool in [false, true]:
+				if level != CarKit.FAR and (level != CarKit.NEAR or Settings.real_cars):
+					meshes.append(CarKit.mesh(m, level, manned))
 		meshes.append(CarKit.far(m))
 	for m in range(AirDB.FIRST, CarDB.ALL):
 		meshes.append(AirKit.near(m))

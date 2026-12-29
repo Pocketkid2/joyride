@@ -189,7 +189,7 @@ func follow(cars: Array[Remote], mine: Remote, cam: Camera3D, dark: float, delta
 		var off := r.pos.distance_to(from)
 		var b := r.shown_basis
 		var at := _middle(r)
-		var lamp := CarKit.lamp_at(r.model)
+		var lamp := CarShape.lamp_at(r.model)
 		# Nothing begins or ends where cars do: at that distance they do not shine yet.
 		var shines := l.on * (1.0 - smoothstep(REACH * 0.8, REACH * 0.98, off))
 		if l.beam > 0.0 and beams < BEAMS - (2 if own_waits and r != mine else 0):
@@ -224,7 +224,7 @@ func follow(cars: Array[Remote], mine: Remote, cam: Camera3D, dark: float, delta
 		# The glare: the more one looks into the lamps the stronger, and never too small to
 		# be seen from afar.
 		for back: float in [1.0, -1.0]:
-			var one := CarKit.lamp_at(r.model) if back > 0.0 else CarKit.tail_at(r.model)
+			var one := CarShape.lamp_at(r.model) if back > 0.0 else CarShape.tail_at(r.model)
 			var towards := (from - at).normalized().dot(-b.z) * back
 			if towards < 0.03 or r == mine and back < 0.0 or halos + 2 > MOST * 2:
 				continue
@@ -259,7 +259,7 @@ func drop(r: Remote) -> void:
 static func _ask(w: LightWalls.Row, r: Remote) -> void:
 	var b := r.shown_basis
 	var at := _middle(r)
-	w.at = at + b * (CarKit.lamp_at(r.model) * Vector3(0, 1, 1))
+	w.at = at + b * (CarShape.lamp_at(r.model) * Vector3(0, 1, 1))
 	w.low = at.y
 	var ahead := Vector2(-b.z.x, -b.z.z)
 	w.way = ahead.normalized() if ahead.length_squared() > 0.0001 else Vector2(0.0, -1.0)

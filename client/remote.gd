@@ -170,6 +170,7 @@ var _high := 0.0
 var _sits := Vector4.ZERO
 var _settles := 0.3
 var _plain := false
+var _level := 0 ## of a car: how much there is of it to see, see CarKit
 var smoke_due := 0.0
 var lamps: CarLights.Lamps ## while they burn, see there
 var glass := 0 ## the windows that are broken, as far as one has seen it happen
@@ -319,7 +320,8 @@ func make_node(parent: Node3D) -> void:
 			node.scale = Vector3.ONE * _tall
 		Protocol.CAR:
 			var craft := CarDB.is_craft(model)
-			node.mesh = _of_car(false) if not craft else AirKit.near(model) if AirDB.is_air(model) else CraftKit.near(model)
+			_level = CarKit.level_at(0.0, CarKit.NEAR)
+			node.mesh = CarKit.mesh(model, _level, folk != 0) if not craft else AirKit.near(model) if AirDB.is_air(model) else CraftKit.near(model)
 			node.set_instance_shader_parameter("paint", CarKit.STEEL if armored() else CarDB.PAINTS[paint % CarDB.PAINTS.size()] if not craft else CraftDB.paint(model, paint))
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		_:
@@ -331,18 +333,12 @@ func make_node(parent: Node3D) -> void:
 
 ## Whether it is the truck that carries money.
 func armored() -> bool:
-	return kind == Protocol.CAR and model == CarDB.BARROW and paint >= ArmoredTruck.PAINT
+	return kind == Protocol.CAR and model == CarDB.ARMORED
 
 
 ## And whether nobody gets into it.
 func locked() -> bool:
 	return armored() and paint == ArmoredTruck.PAINT
-
-
-func _of_car(from_afar: bool) -> ArrayMesh:
-	if armored():
-		return CarKit.armored(from_afar, folk != 0)
-	return CarKit.far(model) if from_afar else CarKit.near(model, folk != 0)
 
 
 ## Other clothes, or another haircut.
@@ -536,7 +532,7 @@ func _through_the_glass(of: Remote) -> Transform3D:
 	if CarDB.is_craft(of.model):
 		var over := Basis(Vector3.RIGHT, -0.9)
 		return of.node.transform * Transform3D(over, CraftDB.seat(of.model, _in_seat) + Vector3(0, 0.75, -0.2) - over.y * BodyMoves.HIPS * _tall)
-	var pane: PackedVector3Array = CarGlass.panes(of.model)[CarGlass.WINDSCREEN]
+	var pane: PackedVector3Array = CarGlass.panes(of.model)[CarGlass.WINDSHIELD]
 	var at := (pane[0] + pane[2]) * 0.5 + Vector3((0.4 if _in_seat % 2 == 1 else -0.4) * CarDB.HALF_WIDE[of.model], 0.02, 0.0)
 	var lies := Basis(Vector3.RIGHT, -1.42)
 	return of.node.transform * Transform3D(lies, at - lies.y * BodyMoves.HIPS * _tall)
@@ -842,12 +838,12 @@ func _falls_in(delta: float, wet: bool, large: bool) -> void:
 func _draw_car(plan: Island, delta: float, from: Vector3) -> void:
 	if exact or lies:
 		_falls_in(delta, pos.y < Island.WATER_Y - 0.1, true)
-	# The shape with doors and mirrors for near by; a car on the edge does not flicker
-	# from one to the other.
 	var off := pos.distance_to(from)
-	if _plain != (off > CarKit.FAR_FROM * (0.9 if _plain else 1.0)):
-		_plain = not _plain
-		node.mesh = _of_car(_plain)
+	var level := CarKit.level_at(off, _level)
+	if level != _level:
+		_level = level
+		_plain = level == CarKit.FAR
+		node.mesh = CarKit.mesh(model, level, folk != 0)
 	if lies:
 		_want = Basis(rot)
 	elif not _stood or off < FAR_OFF or (_frame + eid) % 4 == 0:
@@ -868,7 +864,7 @@ func _draw_car(plan: Island, delta: float, from: Vector3) -> void:
 		_sits = _sits.lerp(CarMotor.wheels(plan, at, shown_basis, model), 1.0 - exp(-40.0 * delta))
 		node.set_instance_shader_parameter("sits", _sits)
 	if off < FAR_OFF:
-		_rolled = fmod(_rolled + vel.dot(-want.z) * delta, TAU * 60.0 * CarKit.WHEEL_R[model])
+		_rolled = fmod(_rolled + vel.dot(-want.z) * delta, TAU * 60.0 * CarShape.wheel_r(model))
 	_tell(&"drive", Vector4(_rolled, steer * CarMotor.LOCK, 1.0 if last.flags & Protocol.V_BRAKES else 0.0, 1.0 if last.flags & Protocol.V_SIREN else 0.0))
 	_tell(&"state", Vector4(1.0 if last.flags & Protocol.V_DEAD else 0.0, last.hp / 100.0, 1.0 if last.flags & Protocol.V_LIT else 0.0, glass))
 	if off < 70.0:
@@ -1002,7 +998,7 @@ func seat(players: Array) -> void:
 			_left = Time.get_ticks_msec()
 		still = 0
 		if node != null and not _plain:
-			node.mesh = _of_car(false)
+			node.mesh = CarKit.mesh(model, _level, folk != 0)
 
 
 func _seat(players: Array) -> void:

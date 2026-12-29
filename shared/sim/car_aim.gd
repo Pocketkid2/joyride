@@ -98,17 +98,16 @@ static func own_pane(m: int, seat: int) -> int:
 	return k if not all[k].is_empty() else -1
 
 
-## Its opening: half the width of the car at its foot, how high that is, and from where to
-## where it goes. A car without any has the door to lean on.
+## Its opening: half the width of the car at its foot, how high that is next to the seat,
+## and from where to where it goes.
 static func opening(m: int, seat: int) -> Vector4:
-	var k := own_pane(m, seat)
-	if k < 0:
-		var z := CarKit.seat_z(m, seat)
-		return Vector4(CarDB.HALF_WIDE[m] * 0.93, CarKit.belt_of(m), z - 0.6, z + 0.3)
-	var p: PackedVector3Array = CarGlass.panes(m)[k]
+	var p: PackedVector3Array = CarGlass.panes(m)[own_pane(m, seat)]
 	var a := (p[0].z + p[3].z) * 0.5
 	var b := (p[1].z + p[2].z) * 0.5
-	return Vector4(absf(p[0].x), p[0].y, minf(a, b), maxf(a, b))
+	var foot := 0.0 # where it goes up to the back, or down, the higher end of what one leans on
+	for z: float in [-0.25, 0.1]:
+		foot = maxf(foot, lerpf(p[0].y, p[1].y, clampf((CarShape.seat_at(m, seat).z + z - p[0].z) / (p[1].z - p[0].z), 0.0, 1.0)))
+	return Vector4(maxf(absf(p[0].x), absf(p[1].x)), foot, minf(a, b), maxf(a, b))
 
 
 ## The best way to shoot there from a seat. `dir` is the car's own.
@@ -163,7 +162,7 @@ static func _window(m: int, seat: int, dir: Vector3) -> Way:
 	w.pane = own_pane(m, seat)
 	w.out = true
 	w.left = side < 0.0
-	w.hand = Vector3(side * (o.x + 0.10 + 0.12 * maxf(flat.x * side, 0.0)), o.y + 0.22 + 0.2 * maxf(dir.y, 0.0), clampf(CarKit.seat_z(m, seat) - 0.16 + 0.22 * flat.y, o.z + 0.14, maxf(o.w - 0.14, o.z + 0.14)))
+	w.hand = Vector3(side * (o.x + 0.10 + 0.12 * maxf(flat.x * side, 0.0)), o.y + 0.22 + 0.2 * maxf(dir.y, 0.0), clampf(CarShape.seat_at(m, seat).z - 0.16 + 0.22 * flat.y, o.z + 0.14, maxf(o.w - 0.14, o.z + 0.14)))
 	w.at = w.hand + dir * BARREL
 	w.blocked = _own(m, w.at, dir)
 	return w
@@ -174,7 +173,7 @@ static func _window(m: int, seat: int, dir: Vector3) -> Way:
 static func _inside(m: int, seat: int, dir: Vector3) -> Way:
 	var w := Way.new()
 	var side := 1.0 if seat % 2 == 1 else -1.0
-	var from := CarKit.seat_at(m, seat) + Vector3(0, 0.72, -0.08)
+	var from := CarShape.seat_at(m, seat) + Vector3(0, 0.72, -0.08)
 	var back := smoothstep(0.2, 0.8, dir.z)
 	from.x -= side * 0.24 * back
 	w.left = side > 0.0 and dir.z > -0.8 # the hand next to the middle, but ahead always the right one
@@ -211,15 +210,15 @@ static func _inside(m: int, seat: int, dir: Vector3) -> Way:
 		w.blocked = false
 		w.hand = from + off + dir * reach
 		w.at = w.hand + dir * BARREL
-	if w.blocked and m == CarDB.TERN: # nothing over one's head there
+	if w.blocked and CarShape.is_open(m): # nothing over one's head there
 		for up: float in [0.0, 0.18, 0.36]:
 			if not _own(m, from + Vector3(0, up, 0) + dir * 0.3, dir):
 				w.hand.y += up
 				w.at.y += up
 				w.blocked = false
 				break
-	elif m != CarDB.TERN: # and a roof everywhere else
-		var over := maxf(w.hand.y - CarKit.top_at(m, w.hand.z / CarDB.HALF_LONG[m] * 0.5 + 0.5) + 0.10, 0.0)
+	elif not CarShape.is_open(m): # and a roof everywhere else
+		var over := maxf(w.hand.y - CarShape.top_at(m, w.hand.z / CarDB.HALF_LONG[m] * 0.5 + 0.5) + 0.10, 0.0)
 		w.hand.y -= over
 		w.at.y -= over
 	return w
@@ -242,7 +241,7 @@ static func _out(m: int, seat: int, weapon: int, dir: Vector3) -> Way:
 static func sill(m: int, seat: int) -> Vector3:
 	var o := opening(m, seat)
 	var room := minf(0.27, (o.w - o.z) * 0.5)
-	return Vector3(o.x * (1.0 if seat % 2 == 1 else -1.0), o.y + 0.11, clampf(CarKit.seat_z(m, seat) - 0.05, o.z + room, o.w - room))
+	return Vector3(o.x * (1.0 if seat % 2 == 1 else -1.0), o.y + 0.11, clampf(CarShape.seat_at(m, seat).z - 0.05, o.z + room, o.w - room))
 
 
 ## How somebody is placed and turned who leans out of the window and aims there, feet at 0:
@@ -272,16 +271,10 @@ static func _shape(m: int) -> Array:
 	if not _shapes.has(m):
 		var low := PackedFloat32Array()
 		var high := PackedFloat32Array()
-		var body: Array = CarKit.BODIES[m]
 		for k in _CUTS + 1:
 			var t := k / float(_CUTS)
-			var y: float = body[-1][1]
-			for i in body.size() - 1:
-				if body[i + 1][0] >= t:
-					y = lerpf(body[i][1], body[i + 1][1], (t - body[i][0]) / maxf(body[i + 1][0] - body[i][0], 0.001))
-					break
-			low.append(y)
-			high.append(CarKit.top_at(m, t))
+			low.append(CarShape.body_at(m, t))
+			high.append(CarShape.top_at(m, t))
 		_shapes[m] = [low, high]
 	return _shapes[m]
 
@@ -289,11 +282,12 @@ static func _shape(m: int) -> Array:
 ## Whether a shot from there hits the car it comes from.
 static func _own(m: int, from: Vector3, dir: Vector3) -> bool:
 	var shape := _shape(m)
-	var c := CarGlass.corners(m)
+	var side: PackedVector3Array = CarGlass.panes(m)[2]
+	var foot := (side[0] + side[1]) * 0.5
+	var top := (side[2] + side[3]) * 0.5
 	var long := CarDB.HALF_LONG[m]
 	var wide := CarDB.HALF_WIDE[m]
-	var box := m == CarDB.BARROW or m == CarDB.AMBULANCE
-	var behind: float = (CarGlass.CABINS[m][2] - 0.5) * long * 2.0 # there the box begins
+	var behind := CarShape.cab_of(m).y if CarShape.has_box(m) else INF # there the box begins
 	var p := from
 	for k in 90:
 		p += dir * 0.09
@@ -302,8 +296,8 @@ static func _own(m: int, from: Vector3, dir: Vector3) -> bool:
 		if absf(p.z) >= long or absf(p.x) >= wide - 0.03:
 			continue
 		var at := clampi(roundi((p.z / long * 0.5 + 0.5) * _CUTS), 0, _CUTS)
-		if p.y < shape[0][at] - 0.05 or box and p.z > behind and p.y < CarDB.HIGH[m]:
+		if p.y < shape[0][at] - 0.05 or p.z > behind and p.y < shape[1][at]:
 			return true
-		if p.y < shape[1][at] - 0.05 and absf(p.x) < lerpf(c[0].x, c[1].x, clampf((p.y - c[0].y) / (c[1].y - c[0].y), 0.0, 1.0)) - 0.04:
+		if p.y < shape[1][at] - 0.05 and absf(p.x) < lerpf(foot.x, top.x, clampf((p.y - foot.y) / (top.y - foot.y), 0.0, 1.0)) - 0.04:
 			return true
 	return false

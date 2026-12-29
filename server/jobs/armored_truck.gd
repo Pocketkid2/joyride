@@ -6,7 +6,7 @@ extends Heist
 ## attacked it makes a run for the nearest police station.
 
 const PLACE := Vector2(1180, 2700) ## by Merchant Square
-const PAINT := 1024 ## see CarKit.armored; one more, and it is not locked
+const PAINT := 1024 ## so much more than a color it is that whoever sees it knows it is locked; one more, and it is not
 const PAYS := 2500
 const STOPS := 4
 const STANDS := 24.0 ## seconds at each
@@ -42,7 +42,7 @@ func start() -> void:
 	_plan_round()
 	var from := _lane_at(0)
 	truck = Car.new()
-	truck.st.model = CarDB.BARROW
+	truck.st.model = CarDB.ARMORED
 	truck.paint = PAINT
 	truck.armor = ARMOR
 	truck.locked = true
@@ -244,7 +244,7 @@ func _stands_there() -> void:
 
 ## Where one stands to open it.
 func _back() -> Vector3:
-	return CarMotor.foot(truck.st) - truck.st.forward() * (CarDB.HALF_LONG[CarDB.BARROW] + 0.7)
+	return CarMotor.foot(truck.st) - truck.st.forward() * (CarDB.HALF_LONG[CarDB.ARMORED] + 0.7)
 
 
 func _at_doors(p: ServerPlayer) -> bool:

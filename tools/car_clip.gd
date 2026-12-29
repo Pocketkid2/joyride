@@ -29,7 +29,8 @@ static func turned(b: BodyMoves, dir: Vector3) -> void:
 	b.shoot(0.0, b.hold.weapon, true, dir, -1.0, false, 1.0)
 
 
-## The rods, as the car has them: what it is, from where to where, how thick.
+## The rods, as the car has them: what it is, from where to where, how thick. Belly and legs are a little
+## thinner than they are drawn: they lie on the edge of the door and give way.
 static func rods(b: BodyMoves, gun := Vector3.ZERO) -> Array:
 	var out := []
 	var hips := PELVIS + _three(b.hips)
@@ -38,12 +39,12 @@ static func rods(b: BodyMoves, gun := Vector3.ZERO) -> Array:
 	var waist := hips + low * (WAIST - PELVIS)
 	for s: float in [-1.0, 1.0]:
 		var side := "left " if s < 0.0 else "right "
-		out.append(["belly", hips + low * Vector3(s * 0.055, -0.02, 0.01), waist + high * Vector3(s * 0.05, 0.10, 0), 0.115])
+		out.append(["belly", hips + low * Vector3(s * 0.055, -0.02, 0.01), waist + high * Vector3(s * 0.05, 0.10, 0), 0.092])
 		out.append(["chest", waist + high * Vector3(s * 0.05, 0.10, 0), waist + high * Vector3(s * 0.075, 0.32, 0), 0.115])
 		var from := hips + low * (Vector3(s * HIP.x, HIP.y, 0) - PELVIS)
 		var leg := _reach(from, _three(b.foot_l if s < 0.0 else b.foot_r), Basis(Vector3.UP, b.head.z) * Vector3(s * 0.06, 0.12, -1.0), 0.44, 0.40)
-		out.append([side + "thigh", from, leg[0], 0.08])
-		out.append([side + "shin", leg[0], leg[1], 0.055])
+		out.append([side + "thigh", from, leg[0], 0.055])
+		out.append([side + "shin", leg[0], leg[1], 0.045])
 		from = waist + high * (Vector3(s * SHOULDER.x, SHOULDER.y, 0) - WAIST)
 		var to := b.hand_l if s < 0.0 else b.hand_r
 		var turn := b.turn_l if s < 0.0 else b.turn_r
@@ -54,7 +55,7 @@ static func rods(b: BodyMoves, gun := Vector3.ZERO) -> Array:
 		out.append([side + "upper arm", from, arm[0], 0.052])
 		out.append([side + "forearm", arm[0], arm[1], 0.04])
 	var neck := waist + high * (Vector3(0, 1.5, 0) - WAIST)
-	out.append(["head", neck + Vector3(0, 0.10, 0), neck + Vector3(0, 0.20, 0), 0.10])
+	out.append(["head", neck + Vector3(0, 0.10, 0), neck + Vector3(0, 0.22, 0), 0.10])
 	if gun != Vector3.ZERO and b.hold.weapon != WeaponDB.BAT: # what is held with both hands, from end to end
 		var tube := b.hold.weapon == WeaponDB.ROCKET
 		var turns := b.place.basis.orthonormalized().transposed()
@@ -96,8 +97,8 @@ static func is_out(m: int, seat: int, all: Array) -> bool:
 		return true
 	var side := 1.0 if seat % 2 == 1 else -1.0
 	var panes := CarGlass.panes(m)
-	var foot: Vector3 = panes[own][0]
-	var top: Vector3 = panes[own][2]
+	var foot: Vector3 = (panes[own][0] + panes[own][1]) * 0.5
+	var top: Vector3 = (panes[own][2] + panes[own][3]) * 0.5
 	for q: Array in all:
 		if q[0] == "head":
 			var at: Vector3 = (q[1] + q[2]) * 0.5
@@ -112,14 +113,23 @@ static func is_out(m: int, seat: int, all: Array) -> bool:
 	return true
 
 
-## The painted triangles of one side: not the seats, which one sits on, nor the lining. Or
-## whatever is on the roof, but for the antenna, which bends.
+## The painted triangles of one side, and the black posts between its windows: not the seats, which
+## one sits on, nor the lining. Or whatever is on the roof, but for the antenna, which bends.
 static func _parts(m: int, side: float, on_top := false) -> Array:
 	var key := m * 4 + int(side > 0.0) + 2 * int(on_top)
 	if _metal.has(key):
 		return _metal[key]
 	var out := []
-	var a := CarKit.near(m).surface_get_arrays(0)
+	var a: Array = CarKit.read().cars[m].near[0]
+	var own: PackedVector3Array = CarGlass.panes(m)[2]
+	var foot := (own[0] + own[1]) * 0.5
+	var top := (own[2] + own[3]) * 0.5
+	var from := INF # nobody gets any further along the car than that
+	var to := -INF
+	for seat in range(1, CarDB.SEATS[m]):
+		var o := CarAim.opening(m, seat)
+		from = minf(from, o.z - 0.9)
+		to = maxf(to, o.w + 0.9)
 	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 	var uv: PackedVector2Array = a[Mesh.ARRAY_TEX_UV]
 	var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
@@ -130,11 +140,15 @@ static func _parts(m: int, side: float, on_top := false) -> Array:
 		if (q - p).cross(r - p).length() < 1e-6:
 			continue
 		var box := AABB(p, Vector3.ZERO).expand(q).expand(r)
-		var paint := int(uv[idx[i]].x + 0.5) == CarKit.PAINT
+		var part := int(uv[idx[i]].x + 0.5)
+		var paint := part == CarKit.PAINT or part == CarKit.LIVERY
+		var least := minf(box.position.x * side, box.end.x * side)
 		if on_top:
-			if paint or box.position.y < CarGlass.roof_of(m) - 0.03 or maxf(box.size.x, box.size.z) < 0.03:
+			if paint or box.position.y < CarShape.roof_of(m) - 0.03 or maxf(box.size.x, box.size.z) < 0.03:
 				continue
-		elif not paint or maxf(box.position.x * side, box.end.x * side) < 0.0 or box.end.y < 0.45:
+		elif maxf(box.position.x * side, box.end.x * side) < 0.0 or box.end.y < 0.45 or box.end.z < from or box.position.z > to:
+			continue
+		elif not paint and (part != CarKit.FIXED or box.position.y < foot.y + 0.08 or box.end.y > top.y + 0.1 or least < lerpf(foot.x, top.x, clampf((box.get_center().y - foot.y) / (top.y - foot.y), 0.0, 1.0)) - 0.06):
 			continue
 		out.append([p, q, r, box])
 	_metal[key] = out

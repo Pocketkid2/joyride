@@ -149,6 +149,17 @@ trees cost. Beyond 130 m a tree is two crossed cards with a picture of itself, a
 eight triangles. In all that costs what the simple trees cost that were there before. Those stay for
 old graphics cards (`TreeKit`), and Low uses them.
 
+**Cars are somebody's models, taken apart.** Each of the seventeen has twenty thousand triangles
+where it comes from. `tools/models/cars.gd` finds out which part is a door, a window, a lamp or a
+wheel, by its name and by where it is, cuts out doors that are not parts of their own, and writes
+down for `car.gdshader` what every corner turns about. Then it makes four of each: 7,000 triangles
+up to 22 m, 2,400 up to 60 m, a hull of 250 with pictures of the car on it beyond that, and one of
+100 for the cars that are parked in the distance, of which many go into one mesh. All pictures are
+on one array of textures, so every car is still one mesh and one call. The tool measures as well
+where the seats, the steering wheel, the windows and the doors are (`CarShapes`), and everything
+that has to know asks there (`CarShape`): who sits how, where one gets in, what a bullet goes
+through. A new model needs one line in the tool, and after that `tools/lean_table.gd`.
+
 **Sidewalks know their street.** `Streets.walk_of` lays out both sides of every street once:
 slabs square to the curb, as long as they are wide, that come out even at the corners, lie like
 a fan in bends and go round where a street ends. Where houses have gardens the half at the curb
@@ -194,11 +205,11 @@ cutting, filling a bag) is a `Works` with a bar, which ends when one walks off.
 tick on a fast machine. If measurements on slow servers ask for it, `Island.push_out`,
 `Island.look` and `CarMotor.step` move to C++ first: they are small, and have tests.
 
-## What works (0.20.0)
+## What works (0.23.0)
 
 - The island: a city, seven towns, farms, forest and mountains; 500 km of roads
 - Playgrounds and trees in the greens of the suburbs, bushes everywhere by what the land is
-- Day and night, rain, 16 models of car, traffic with headlights, crowds
+- Day and night, rain, 17 models of car, traffic with headlights, crowds
 - Gun stores, diners, burger bars, gas stations, clothing stores and hair salons one can go
   into, about seventy of them, most of the places to eat on the sidewalks of the city, with a
   clerk behind every counter whom one has to walk up to. Two of a kind keep their distance

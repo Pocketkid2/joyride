@@ -68,7 +68,7 @@ const _SHOE: Array[Vector3] = [
 static var _bodies := {} ## arrays of those that have been seen, by what they look like
 static var _meshes := {} ## the same with a weapon in their hand
 static var _packs := {} ## a parachute on the back, for the two shapes
-static var _seated := {} ## by who and whether they drive: arrays, round the place where they sit
+static var _seated := {} ## by who: the arrays of somebody who sits in a car, before they are bent
 
 var k := MeshKit.new()
 var _fine := true ## the shape for near by
@@ -186,21 +186,15 @@ static func _pack(o: Outfit) -> Array:
 
 ## Somebody who sits in a car, for the cars nobody plays in: the plain shape without what
 ## no window shows, bent once and for all.
-static func seated(who_: int, seat: int) -> Array:
-	var key := who_ * 4 + seat
-	if not _seated.has(key):
+static func seated(who_: int, m: int, seat: int) -> Array:
+	if not _seated.has(who_):
 		var kit := BodyKit.new()
 		kit._hidden = true
-		var a := kit.build(Outfit.like(who_), true)
-		var pose := BodyMoves.sitting(CarDB.PLOVER, seat)
-		_bend(a, pose)
-		var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
-		var off := CarKit.seat_at(CarDB.PLOVER, seat)
-		for i in v.size():
-			v[i] -= off
-		a[Mesh.ARRAY_VERTEX] = v
-		_seated[key] = a
-	return _seated[key]
+		_seated[who_] = kit.build(Outfit.like(who_), true)
+	# (true: with copies of the lists inside, or everybody after the first would be bent twice)
+	var a: Array = _seated[who_].duplicate(true)
+	_bend(a, BodyMoves.sitting(m, seat))
+	return a
 
 
 ## What person.gdshader does to somebody who does not move, for good.
