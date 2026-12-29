@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Downloads the people that tools/models/people.gd takes clothes, faces and hair from: 30 of the
-Microsoft Rocketbox avatar library (MIT License), 772 MB.
+"""Downloads the people that tools/models/people.gd takes clothes, faces and hair from: 31 of the
+Microsoft Rocketbox avatar library (MIT License), 978 MB.
 
     python3 -I tools/models/get_people.py FOLDER
 """
@@ -50,6 +50,8 @@ PEOPLE = {
         "04c895f50ea3129f8eb96163b3e136a6f2014d38d5c0194607d898c8aaf69121", "223acc647b67d74b23a1736727703acffe15a038c95ccd2843999639993c44e6"),
     "Male_Adult_01": ("Adults", "m002", "8d1edb51b4dc3427ae2456f4407fc105532c145dd019e53cd42bab31cc948a29",
         "6a048a6b2140a1f5293798ca286be64fd0de6d79572e1273ff5765bd578f463f", "f5b64e4894930d438f7c419c3c9d0bba1f95fa4de9af078b762ea55bfca1ab85"),
+    "Male_Adult_02": ("Adults", "m003", "1c65e292e9057a23f7f70969f6971c631c1316fcaaf93e575a4557201c835018",
+        "52ef8bad71600de972eabeab2845019cf8ce6e274f11b9c7fbd315566c51e232", "f7d7d06bc9e3bee73bb037a0c55ca2915593fa5ef7b08da3f6a59409ed5cfc8f"),
     "Male_Adult_04": ("Adults", "m006", "fe0d026bc59e7d7ea8f4049edf77ee8040e050224b44a10fb4727b9b3d6efba0",
         "8dd7a0a1de383bd295f9f6f42b4ab484b2afa4ab920521a161bd18b18c3aae0f", "e889edd96192a396efec0bf0baed370fdff4a8d3b2efdc3809722eb19cd21941"),
     "Male_Adult_08": ("Adults", "m014", "e0d979315a5f11050945522f9f084932807af2edeefbdb380a2c9aa36c9f9bb3",
@@ -74,6 +76,23 @@ PEOPLE = {
         "18450cf17ca22c11dcadac16bb27a546a264b8d17a70721b58e311cd23e7d04c", "2c46317dbf7c1f746b3d13ed51bef2c1e04241896ab6ce44390d17b3c8199d4f"),
 }
 
+# Some have one more picture: of hair that one can see through, or of what hangs on a belt.
+MORE = {
+    ("Business_Female_01", "opacity"): "2bbcf46ac04f0e913e06e36c90a7d53198c7db99d614c70dca80f0d1a95d8390",
+    ("Business_Female_04", "opacity"): "d6bb4ddde05c1dcddd829db99e0f0ef4416d05cdb94e1e6770779724aa3f696f",
+    ("Female_Adult_05", "opacity"): "8573246d70931d4a2b0fc330024c2b3df4f450de368b4eedd21bb3276855d456",
+    ("Female_Adult_08", "opacity"): "9d2fdbbf9df2ecbb34082541c82bf1d464fbddc3b5f8683d0ea060a667cdeb8e",
+    ("Female_Adult_11", "opacity"): "07d5e246c49b95a15c336e4135d1d9a5cebfe2e3cb68b6041346ddf8c61b12f0",
+    ("Female_Adult_17", "opacity"): "2ce67c662cf20256c8bf0713e4aeff5f7be0ae3cee981df119dbc7d32111e3d0",
+    ("Female_Party_01", "opacity"): "8b32dbe28c4f80a59f992e18af5d45b26e3627131370651aa94062a01e9bb984",
+    ("Female_Party_02", "opacity"): "9ef9f2e4612be753d65290e8a7388cad8c792b0fcb8c4f1c24c4297aa2ee448b",
+    ("Male_Adult_01", "opacity"): "53818d3f45519451edd2bc60d6e59cd4057ecd381827463c5503da0439d0a5cf",
+    ("Male_Adult_02", "opacity"): "2c0751e05d78587d3898ce60bbea8b3f23e78150b7e497b7e97fe8c66e91ee1e",
+    ("Male_Adult_04", "opacity"): "3c5656dbad4872676c9469f6da09690c0e891148394165dda11b265cb2b014c0",
+    ("Male_Adult_08", "opacity"): "282684b09dd7e3b7b521387240855773f419a90c67ba58ff9ad478a7ec01cc93",
+    ("Security_Male_01", "equipment"): "069c323e20382a405b17884ea187997a52e4711df856d9a21c019955848d885e",
+}
+
 
 def get(path, to, sha):
     if not os.path.exists(to):
@@ -96,7 +115,8 @@ def main():
         os.makedirs(into, exist_ok=True)
         at = kind + "/" + name + "/"
         get(at + "Export/" + name + ".fbx", os.path.join(into, name + ".fbx"), shape)
-        for what, sha in (("body", body), ("head", head)):
+        more = [(what, sha) for (whose, what), sha in MORE.items() if whose == name]
+        for what, sha in [("body", body), ("head", head)] + more:
             picture = tag + "_" + what + "_color.tga"
             get(at + "Textures/" + picture, os.path.join(into, picture), sha)
         print(name)

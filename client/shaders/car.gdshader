@@ -47,9 +47,9 @@ void vertex() {
 	if (part == 8) { // those who sit in it
 		int seat = int(UV.y + 0.5);
 		float who = fract(folk_skin.w * (1.0 + float(seat) * 1.618));
-		// There are five men, the same with a beard, and five women.
-		float face = floor(COLOR.r * 255.0 + 0.5) + floor(who * 4.99);
-		face += COLOR.r < 0.02 && fract(who * 7.0) > 0.65 ? 5.0 : 0.0;
+		// There are the men, the same with a beard, and the women.
+		float face = floor(COLOR.r * 255.0 + 0.5) + floor(who * (EACH - 0.01));
+		face += COLOR.r < 0.02 && fract(who * 7.0) > 0.65 ? EACH : 0.0;
 		whose = vec4(UV2.x, face, float(seat), who);
 		int there = int(folk.w + 0.5) >> seat;
 		if ((there >> 4) % 2 == 1) { // dead: sunk forward from the hips

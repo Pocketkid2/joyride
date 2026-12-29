@@ -47,7 +47,7 @@ const AT_WORK := {
 ## as police. The rest of it is what they wear at home.
 const BADGE := 1 << 34
 
-const SKINS: Array[Color] = [Color("dca58a"), Color("cf9270"), Color("b67a55"), Color("7e5239"), Color("573726"), Color("dfae86")]
+const SKINS: Array[Color] = [Color("cb917a"), Color("d39a7a"), Color("c98c66"), Color("9a6a49"), Color("6f4834"), Color("d29c78")]
 const UNIFORM_BLUE := Color("263450")
 
 # What there is, as one reads it in a store. Passers-by wear the first few of each list of
@@ -71,7 +71,7 @@ const PASSERS_PANTS := 5
 const HAT_CLOTH := CLOTH
 const PASSERS_HATS := 4
 const SHOES: Array[Array] = [["Black", Color("1c1917")], ["White", Color("d9d6cf")], ["Brown", Color("3a2a1e")], ["Navy", Color("2b2f36")], ["Red", Color("8c2f28")], ["Cream", Color("e4e1da")], ["Gray", Color("4a4d52")]]
-const HAIR: Array[Array] = [["Black", Color("1d1714")], ["Dark brown", Color("4b2f1f")], ["Light brown", Color("8a6236")], ["Ash blond", Color("b7a68c")], ["Gray", Color("6d6a66")], ["Auburn", Color("7d3420")], ["Blond", Color("d8b56a")], ["Platinum", Color("e6dfcc")],
+const HAIR: Array[Array] = [["Black", Color("1d1714")], ["Dark brown", Color("4b2f1f")], ["Light brown", Color("8a6236")], ["Ash blond", Color("b7a68c")], ["Gray", Color("6d6a66")], ["Auburn", Color("7d3420")], ["Blond", Color("bb9663")], ["Platinum", Color("cfc5ae")],
 	["Red", Color("b3261d")], ["Pink", Color("d6618f")], ["Purple", Color("6a3a9c")], ["Blue", Color("2f63b8")], ["Green", Color("3f9250")]]
 const PASSERS_HAIR := 6
 

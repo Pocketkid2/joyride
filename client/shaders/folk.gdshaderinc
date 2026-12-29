@@ -5,8 +5,16 @@ uniform sampler2DArray cloth : source_color, repeat_disable, filter_linear_mipma
 uniform sampler2DArray faces : source_color, repeat_disable, filter_linear_mipmap_anisotropic;
 uniform sampler2DArray cuts : source_color, repeat_disable, filter_linear_mipmap_anisotropic;
 
+// What there is of a face on a picture of its own, and of the beard after the last of them: where
+// that is on the picture of a whole head. The same is in tools/models/people.gd.
+const vec4 FACE_ON = vec4(0.332, 0.130, 0.336, 0.390);
+const vec4 BEARD_ON = vec4(0.22, 0.28, 0.56, 0.30);
+const float BEARD = 12.0;
+const float EACH = 6.0; // as in BodyKit
+
 // `stuff` is what BodyKit calls it: 0 skin, 1 what is worn above, 2 below, 3 hair, 4 anything
-// that has only a colour, 5 shoes, 6 hats. The last number that comes back is how rough it is.
+// that has only a colour, 5 shoes, 6 hats, 7 eyes. Faces are counted like BodyKit does: men, the
+// same with a beard, women. The last number that comes back is how rough it is.
 vec4 looks_of(int stuff, vec3 sheet, vec3 tint, vec3 bare, float face, vec3 hair_) {
 	if (stuff == 1 || stuff == 2 || stuff == 5) { // clothes: some of it has a colour of its own, some is skin
 		vec4 seen = texture(cloth, sheet);
@@ -14,17 +22,24 @@ vec4 looks_of(int stuff, vec3 sheet, vec3 tint, vec3 bare, float face, vec3 hair
 		vec3 col = seen.a < 0.5 ? mix(seen.rgb, dyed, seen.a * 2.0) : mix(dyed, seen.rgb * bare, seen.a * 2.0 - 1.0);
 		return vec4(col * 2.0, stuff == 5 ? 0.6 : mix(0.92, 0.65, clamp(seen.a * 2.0 - 1.0, 0.0, 1.0)));
 	}
-	if (stuff == 0 || stuff == 3) { // the head: eyes are as they are, a beard is dyed like the hair on it
-		vec4 seen = texture(faces, vec3(sheet.xy, face));
-		vec3 plain = seen.rgb * bare;
-		vec3 col = seen.a < 0.5 ? mix(seen.rgb, plain, seen.a * 2.0) : mix(plain, seen.rgb * hair_, seen.a * 2.0 - 1.0);
-		float rough = mix(0.35, 0.62, min(seen.a * 2.0, 1.0));
-		if (stuff == 3 && sheet.z > -0.5) {
-			vec4 cut = texture(cuts, sheet);
-			col = mix(col, cut.rgb * hair_, cut.a);
-			rough = mix(rough, 0.75, cut.a);
+	float whose = face > EACH - 0.5 ? face - EACH : face;
+	if (stuff == 0 || stuff == 3) { // a head with its hair, and on that the face and a beard
+		vec4 cut = texture(cuts, sheet);
+		vec3 col = cut.rgb * mix(bare, hair_, cut.a);
+		if (stuff == 3) {
+			vec4 own = texture(faces, vec3((sheet.xy - FACE_ON.xy) / FACE_ON.zw, whose));
+			col = mix(col, own.rgb * bare, own.a * (1.0 - cut.a));
+			if (face > EACH - 0.5 && face < EACH * 2.0 - 0.5) {
+				vec4 beard = texture(faces, vec3((sheet.xy - BEARD_ON.xy) / BEARD_ON.zw, BEARD));
+				beard.a *= 1.0 - cut.a;
+				col = mix(col, beard.rgb * hair_, beard.a);
+				cut.a += beard.a;
+			}
 		}
-		return vec4(col * 2.0, rough);
+		return vec4(col * 2.0, mix(0.62, 0.75, cut.a));
+	}
+	if (stuff == 7) { // eyes are as they are, in a corner of the picture of the face
+		return vec4(texture(faces, vec3(sheet.xy, whose)).rgb * 2.0, 0.3);
 	}
 	if (stuff == 6) { // hats, and what is on a belt
 		return vec4(texture(cuts, sheet).rgb * tint * 2.0, 0.8);

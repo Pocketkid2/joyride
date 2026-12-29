@@ -38,7 +38,7 @@ the west coast by the freeway, and four dirt strips in the country in the north.
 
 It runs on Windows, Mac and Linux, with keyboard and mouse or a controller, and is
 made to run on old machines: three graphics presets, every setting of them by itself,
-and the whole game, island included, is about thirty megabytes beside the engine.
+and the whole game, island included, is about forty megabytes beside the engine.
 
 **This is an original game.** It contains nothing from any other: no names, places,
 characters, maps, models, sounds or code. Contributions have to keep it that way. Cars, people,

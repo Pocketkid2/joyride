@@ -206,7 +206,7 @@ static func _load_picture(plain: bool) -> ImageTexture:
 
 func _ready() -> void:
 	add_to_group("world_view")
-	for shader: String in ["land", "prop", "tree", "brush", "car", "person"]:
+	for shader: String in ["land", "prop", "tree", "brush", "car", "person", "wisps"]:
 		Looks.material(shader).set_shader_parameter("picture", picture())
 	_sun = DirectionalLight3D.new()
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS

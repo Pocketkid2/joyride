@@ -17,6 +17,7 @@ var _place: PackedVector3Array
 var _sum: PackedFloat64Array ## ten numbers for each place, and how large the surfaces round it were
 var _tris: Array[PackedInt32Array] = [] ## the triangles round each place
 var _dead: PackedByteArray
+var _held: PackedByteArray ## those that are to stay
 var _dirty: PackedByteArray
 var _best: PackedInt32Array
 var _cost: PackedFloat32Array
@@ -55,6 +56,13 @@ func _init(p_v: PackedVector3Array, p_n: PackedVector3Array, p_uv: PackedVector2
 	_dirty.fill(1)
 	_best.resize(_place.size())
 	_cost.resize(_place.size())
+
+
+## No corner goes for whose place `stays` says so.
+func hold(stays: Callable) -> void:
+	_held.resize(_place.size())
+	for p in _place.size():
+		_held[p] = int(stays.call(_place[p]))
 
 
 func _measure() -> void:
@@ -177,6 +185,8 @@ func run(limit: float, least: int) -> void:
 func _look(p: int) -> void:
 	_best[p] = -1
 	_cost[p] = INF
+	if not _held.is_empty() and _held[p]:
+		return
 	var near := {}
 	for t in _tris[p]:
 		for k in 3:

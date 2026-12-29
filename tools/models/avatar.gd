@@ -76,11 +76,13 @@ class Layer:
 var skins := {} ## a Layer by "body", "head", "opacity" and so on
 var pictures := {} ## where the picture of each lies
 var woman := false
+var called := ""
 
 var _joint := {} ## where each bone begins, the way they are
 
 
-func _init(folder: String, called: String) -> void:
+func _init(folder: String, whose: String) -> void:
+	called = whose
 	woman = "Female" in called
 	var at := folder.path_join(called)
 	var doc := FBXDocument.new()

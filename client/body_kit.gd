@@ -33,11 +33,8 @@ const UNBEND_FORE := Basis(Vector3(0.68392, -0.63466, 0.35980), Vector3(0.71583,
 const UNBEND_HAND := Basis(Vector3(0.73055, -0.63466, 0.25201), Vector3(0.68286, 0.67898, -0.26961), Vector3(0.00000, 0.36905, 0.92941))
 
 const FILE := "res://client/models/people.bin"
-const PICTURES: Array[String] = ["cloth", "faces", "cuts", "morph"]
-## Whose face somebody has, by their skin. After those of the men come the same with a beard,
-## and then those of the women.
-const FACES: Array[int] = [0, 1, 2, 3, 3, 4]
-const EACH := 5
+const PICTURES: Array[String] = ["cloth", "faces", "cuts", "wisps", "morph"]
+const EACH := 6 ## so many faces there are of men and of women: one for each skin
 ## What the parts are called in the file, by the numbers of Outfit.
 const ABOVE: Array[String] = ["jacket", "tee", "shirt", "hoodie", "suit", "uniform", "vest", "tee"]
 const HAIR: Array[String] = ["short", "shaved", "long", "tail", "bun", "curls", "afro", "mohawk", "bob", "bald"]
@@ -60,6 +57,7 @@ static var _dressed := -1 ## whether the material has its pictures, and which
 static var _bodies := {} ## arrays of those that have been seen, by what they look like
 static var _meshes := {} ## the same with a weapon in their hand
 static var _packs := {} ## a parachute on the back, by who carries it
+static var _strands := {} ## what stands off from their hair, by haircut
 static var _seated := {} ## the arrays of somebody who sits in a car, before they are bent
 
 var v := PackedVector3Array()
@@ -74,6 +72,7 @@ var idx := PackedInt32Array()
 static func forget() -> void:
 	_bodies.clear()
 	_meshes.clear()
+	_strands.clear()
 	_seated.clear()
 	_packs.clear()
 	_dressed = -1
@@ -105,8 +104,8 @@ static func _dress() -> void:
 	var all := read()
 	if _pictures.is_empty(): # they were given away already, and somebody has changed the setting
 		_pictures = _open()
-	for what: String in ["cloth", "faces", "cuts"]:
-		var size: int = all.cloth_size if what == "cloth" else all.face_size
+	for what: String in ["cloth", "faces", "cuts", "wisps"]:
+		var size: int = all[{cloth = "cloth_size", faces = "face_size", cuts = "cut_size", wisps = "wisp_size"}[what]]
 		var from := 0
 		if not Settings.real_people: # the first of them is the full one, and the rest get smaller and smaller
 			from = size * size
@@ -125,14 +124,14 @@ static func _dress() -> void:
 static func _hand_out(what: String, layers: Array[Image]) -> void:
 	var sheets := Texture2DArray.new()
 	sheets.create_from_images(layers)
-	for shader: String in ["person", "car"]:
-		if shader == "person" or what != "morph":
-			Looks.material(shader).set_shader_parameter(what, sheets)
+	for shader: String in {cloth = ["person", "car"], faces = ["person", "car"], cuts = ["person", "car"], wisps = ["wisps"], morph = ["person", "wisps"]}[what]:
+		Looks.material(shader).set_shader_parameter(what, sheets)
 
 
-## The number of the face somebody has.
+## The number of the face somebody has. They are counted like this: the men, the same men with a
+## beard, the women.
 static func face(o: Outfit) -> int:
-	return FACES[o.skin] + (2 * EACH if o.sex == Outfit.WOMAN else EACH if o.beard else 0)
+	return o.skin + (2 * EACH if o.sex == Outfit.WOMAN else EACH if o.beard else 0)
 
 
 ## Somebody with that in their hand, see WeaponDB. Each is made when first seen.
@@ -162,6 +161,11 @@ static func mesh_of(o: Outfit, plain := false, weapon := 0, left := false, pack 
 		var m := ArrayMesh.new()
 		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
 		m.surface_set_material(0, Looks.material("person"))
+		if not plain:
+			var w := _wisps(o)
+			if not w.is_empty():
+				m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, w, [], {}, Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+				m.surface_set_material(1, Looks.material("wisps"))
 		# As far as a stretched arm or somebody who lies there can get.
 		m.custom_aabb = AABB(Vector3(-1.4, -0.5, -2.1), Vector3(2.8, 2.9, 4.2))
 		_meshes[armed] = m
@@ -191,6 +195,22 @@ static func _with(body: Array, thing: Array, lean: float) -> Array:
 
 
 # ------------------------------------------------------------ putting somebody together
+
+## The strands and curls that stand off from their hair, for one can see through those.
+static func _wisps(o: Outfit) -> Array:
+	var key := o.sex | o.hair << 1 | o.hat << 6
+	if not _strands.has(key):
+		var part: Dictionary = read().heads[o.sex][HAIR[o.hair]].get("wisps", {})
+		if part.is_empty():
+			_strands[key] = []
+			return []
+		var kit := BodyKit.new()
+		kit._add(part)
+		if o.hat != Outfit.NO_HAT:
+			kit._flatten(0, read().hats[HATS[o.hat]].inside, 0.965 if o.sex == Outfit.WOMAN else 1.0)
+		_strands[key] = kit._arrays()
+	return _strands[key]
+
 
 ## `hidden`: only what one sees of them through the windows of a car.
 func build(o: Outfit, plain: bool, hidden := false) -> Array:
@@ -222,7 +242,7 @@ func build(o: Outfit, plain: bool, hidden := false) -> Array:
 	if o.hat != Outfit.NO_HAT:
 		var hat: Dictionary = all.hats[HATS[o.hat]]
 		var small := 0.965 if o.sex == Outfit.WOMAN else 1.0
-		_flatten(from, hat.inside, small)
+		_flatten(from, hat.inside, small * (0.96 if plain else 1.0))
 		from = _add(hat[shape])
 		for i in range(from, v.size()):
 			v[i] = CROWN + (v[i] - CROWN) * small
@@ -234,6 +254,10 @@ func build(o: Outfit, plain: bool, hidden := false) -> Array:
 			k.at_box(Vector3(0, 1.757, -0.140), Vector3(0.014, 0.017, 0.006), Color("e0b64a"), Vector2(0.7, 1.0))
 			_append(k.v, k.n, k.uv, k.uv2, k.c, PackedFloat32Array(), k.idx)
 	_add(all.eyes[o.sex][shape])
+	return _arrays()
+
+
+func _arrays() -> Array:
 	var a := []
 	a.resize(Mesh.ARRAY_MAX)
 	a[Mesh.ARRAY_VERTEX] = v

@@ -4,6 +4,16 @@ extends RefCounted
 const LUMA := Vector3(0.2126, 0.7152, 0.0722)
 
 
+static var _lights := PackedFloat32Array() ## how much light each of the 256 steps of a picture is
+
+
+static func light(r: int, g: int, b: int) -> Vector3:
+	if _lights.is_empty():
+		for i in 256:
+			_lights.append(Color8(i, i, i).srgb_to_linear().r)
+	return Vector3(_lights[r], _lights[g], _lights[b])
+
+
 static func byte(linear: float) -> int:
 	linear = clampf(linear, 0.0, 1.0)
 	return roundi((linear * 12.92 if linear < 0.0031308 else 1.055 * pow(linear, 1.0 / 2.4) - 0.055) * 255.0)
@@ -32,6 +42,28 @@ static func middle(of: PackedVector3Array, those: PackedInt32Array) -> Vector3:
 		all.sort()
 		o[k] = maxf(all[all.size() / 2], 0.001) if not all.is_empty() else 0.2
 	return o
+
+
+## Runs all of it into each other, that many pixels wide.
+static func softer(a: PackedFloat32Array, by: int, size: int) -> PackedFloat32Array:
+	for step: int in [1, size]:
+		var across := size if step == 1 else 1
+		var o := a.duplicate()
+		for y in size:
+			var sum := 0.0
+			for k in range(-by, by + 1):
+				sum += a[y * across + clampi(k, 0, size - 1) * step]
+			for x in size:
+				o[y * across + x * step] = sum / (by * 2 + 1)
+				sum += a[y * across + mini(x + by + 1, size - 1) * step] - a[y * across + maxi(x - by, 0) * step]
+		a = o
+	return a
+
+
+## The same as light, with less of its colour.
+static func plainer(c: Vector3, colour: float) -> Vector3:
+	var light_ := c.dot(LUMA)
+	return Vector3(light_, light_, light_).lerp(c, colour)
 
 
 ## Calls for each pixel of a triangle, with how near it is to each corner.

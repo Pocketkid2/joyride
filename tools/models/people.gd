@@ -18,13 +18,17 @@ const Paint := preload("res://tools/models/paint.gd")
 const OUT := "res://client/models/people.bin"
 
 # As in client/looks.gd: what something is made of.
-enum { SKIN, COAT, LEGS, HAIR, OTHER, SHOE, HAT }
+enum { SKIN, COAT, LEGS, HAIR, OTHER, SHOE, HAT, EYE }
 enum { TOP, BELOW, FOOT, GONE = -1 }
 enum { NEAR, PLAIN }
 
 const CLOTH := 768 ## pixels of a picture of clothes
-const FACE := Head.FACE
+const FACE := 512 ## and of one of a face, of which there is only what goes from head to head
+const CUT := Head.SIZE ## and of a whole head with its hair
+const WISP := 512 ## and of what stands off from that hair by itself
 const GAIN := 2.0 ## the pictures say how light something is as half of that
+const DYED := 0.66 ## how light hair is in the middle, compared to the color it is dyed in
+const HAT_SIZE := CUT / 2 ## all three hats and the belt are on one picture
 const RING := 1.522 ## below that a neck belongs to what they wear, for it has to fit into the collar
 
 ## What everybody wears, by the numbers of Outfit. `top` is what is taken from them above, `below`
@@ -53,35 +57,51 @@ const WOMEN: Array[Dictionary] = [
 	{from = "Female_Adult_08", below = "long", soft = 0.8},
 ]
 
-## Whose faces there are. Men have each of them a second time with a beard; which one somebody
-## gets goes by their skin, see BodyKit.FACES.
-const MEN_FACES: Array[String] = ["Male_Adult_20", "Male_Adult_08", "Business_Male_06", "Male_Adult_12", "Business_Male_02"]
-const WOMEN_FACES: Array[String] = ["Female_Adult_08", "Business_Female_04", "Female_Adult_11", "Business_Female_01", "Sports_Female_02"]
+## Whose faces there are: one for each skin of Outfit, for men and for women. A beard comes on
+## top of it.
+const FACES: Array[Array] = [["Male_Adult_20", "Male_Adult_08", "Business_Male_06", "Business_Male_05", "Male_Adult_12", "Business_Male_02"],
+	["Female_Adult_17", "Business_Female_04", "Female_Adult_11", "Female_Party_02", "Business_Female_01", "Sports_Female_02"]]
 const BEARD := "Delivery_Male_01"
-## All heads are made to fit these two, and a face says how far it is from there.
+const BEARD_ON := Rect2(0.22, 0.28, 0.56, 0.30) ## where on the picture that is
+## What there is of a face, and in a corner of that an eye.
+const ON := Rect2(0.332, 0.130, 0.336, 0.390)
+const EYE_ON := Rect2(0.2075, 0.878, 0.110, 0.110)
+const EYE_AT := Rect2(0.004, 0.832, 0.164, 0.164)
+## All heads of men are made to fit the first of these, and all of women the second. Their ears
+## and necks are everybody's.
 const LIKE: Array[String] = ["Business_Male_04", "Female_Adult_11"]
-const BALD := "Business_Male_04" ## has a whole scalp
-const CHESTS: Array[String] = ["Business_Male_04", "Female_Adult_05"] ## show the most skin below the neck
-## Whose hair it is, by the numbers of Outfit, for men and women. `ears`: one sees them.
+## Some more to tell from what skin is like, on the chest above all.
+const MORE: Array[Array] = [["Sports_Male_04", "Male_Adult_10"], ["Female_Adult_15", "Female_Adult_04"]]
+## Whose hair it is, by the numbers of Outfit, for men and women. `ear`: where on the picture
+## one sees an ear, if it is not where most have it. `rim`: how far in from the rim of the face
+## the roots go, if they are too thin to be seen.
 const CUTS := {
-	short = [{from = "Male_Adult_20", ears = true}],
-	shaved = [{from = "Business_Male_05", ears = true, thin = true}],
-	long = [{from = "Female_Adult_08"}],
-	tail = [{from = "Business_Female_04", ears = true}],
-	bun = [{from = "Female_Adult_17", ears = true}],
-	curls = [{from = "Male_Adult_04", ears = true}, {from = "Female_Party_01", line = 1.703}],
-	afro = [{from = "Female_Party_02", rough = 0.006}],
-	mohawk = [{from = "Male_Adult_08", ears = true}],
-	bob = [{from = "Female_Adult_05"}],
-	bald = [{from = BALD, ears = true}],
+	short = [{from = "Male_Adult_20"}, {from = "Business_Female_01"}],
+	shaved = [{from = "Business_Male_05"}, {from = "Business_Male_05"}],
+	long = [{from = "Female_Adult_08", ear = Rect2()}, {from = "Female_Adult_08", ear = Rect2()}],
+	tail = [{from = "Business_Female_04"}, {from = "Business_Female_04"}],
+	bun = [{from = "Female_Adult_17"}, {from = "Female_Adult_17"}],
+	curls = [{from = "Male_Adult_02"}, {from = "Female_Party_01", rim = 22}],
+	afro = [{from = "Male_Adult_04"}, {from = "Female_Party_02"}],
+	mohawk = [{from = "Male_Adult_08"}, {from = "Male_Adult_08"}],
+	bob = [{from = "Male_Adult_01", ear = Rect2(0.242, 0.392, 0.030, 0.040)}, {from = "Female_Adult_05", ear = Rect2()}],
+	bald = [{from = "Business_Male_04", bald = true}, {from = "Female_Adult_11"}],
 }
 const GRID := Head.GRID
+const NORMALS := GRID * GRID / 2 ## the numbers of the corners go up to here, and what they look at comes after them
+const EYES := NORMALS - 2 ## and these are the left and the right eye
 
 var folder := ""
 var dir := ""
-var out := {cloth = [], faces = [], cuts = [], morph = [], tops = [{}, {}], below = [{}, {}], shoes = [{}, {}], heads = [{}, {}], eyes = [], hats = {}, aprons = [{}, {}]}
+var out := {cloth = [], faces = [], cuts = [], wisps = [], morph = [], bald = [], tops = [{}, {}], below = [{}, {}], shoes = [{}, {}], heads = [{}, {}], eyes = [], hats = {}, aprons = [{}, {}]}
 var heads := {} ## a Head by name
-var layers := {} ## where among the pictures their hair is
+var wisps := {} ## and what stands off from it
+var strong := {} ## to which power the light on it is taken
+var usually := {} ## and what it is like in the middle
+var tone := PackedVector3Array() ## how light skin is from place to place in the middle of all heads
+var common: Array[PackedVector3Array] = [] ## the skin of all men and of all women
+var base: Array[PackedVector3Array] = [] ## where each corner of a bald head of theirs is
+var base_looks: Array[PackedVector3Array] = []
 
 
 ## A piece of somebody, with all that person.gdshader wants to know of each corner.
@@ -94,7 +114,8 @@ class Part:
 	var goes := PackedColorArray()
 	var stuff := PackedInt32Array()
 	var layer := PackedInt32Array()
-	var hang := PackedVector2Array() ## see Head
+	var id := PackedInt32Array() ## which corner of the head all have it goes with
+	var moves := PackedFloat32Array() ## and how much, if that one has another face
 
 	func add(s: Avatar.Layer, i: int, what: int, on: int) -> void:
 		v.append(s.v[i])
@@ -104,7 +125,8 @@ class Part:
 		goes.append(s.goes[i])
 		stuff.append(what)
 		layer.append(on)
-		hang.append(s.uv[i])
+		id.append(0)
+		moves.append(0.0)
 
 	## Those triangles of it for which `is_in` says yes: it is given their first corner.
 	static func of(s: Avatar.Layer, what: int, on: int, is_in: Callable) -> Part:
@@ -130,7 +152,8 @@ class Part:
 		goes.append_array(o.goes)
 		stuff.append_array(o.stuff)
 		layer.append_array(o.layer)
-		hang.append_array(o.hang)
+		id.append_array(o.id)
+		moves.append_array(o.moves)
 		for i in o.idx:
 			idx.append(i + from)
 
@@ -148,15 +171,18 @@ class Part:
 				p.goes.append(goes[i])
 				p.stuff.append(stuff[i])
 				p.layer.append(layer[i])
-				p.hang.append(hang[i])
+				p.id.append(id[i])
+				p.moves.append(moves[i])
 			p.idx.append(to[i])
 		return p
 
-	## With about so many triangles.
-	func simpler(most: int, small := 0.0) -> Part:
+	## With about so many triangles, and nothing gone where `stays` says so.
+	func simpler(most: int, small := 0.0, stays := Callable()) -> Part:
 		if idx.size() / 3 <= most:
 			return self
 		var s := Shrink.new(v, n, uv, idx)
+		if stays.is_valid():
+			s.hold(stays)
 		var e := 0.0003
 		while s.count > most and e < 0.05:
 			s.run(e, most)
@@ -173,8 +199,8 @@ class Part:
 			var arm := limb[i] == Avatar.ARM_L or limb[i] == Avatar.ARM_R
 			a.append(Vector2(limb[i], snappedf(g.g, 1.0 / 256.0)))
 			b.append(Vector2(stuff[i], snappedf(g.a if arm else g.b, 1.0 / 256.0)))
-			if limb[i] == Avatar.HEAD and stuff[i] in [SKIN, HAIR]:
-				c.append(Color(snappedf(hang[i].x, 1.0 / 255.0), snappedf(hang[i].y, 1.0 / 255.0), 0, 1))
+			if limb[i] == Avatar.HEAD and stuff[i] in [SKIN, HAIR, EYE]:
+				c.append(Color((id[i] & 255) / 255.0, (id[i] >> 8) / 255.0, snappedf(moves[i], 1.0 / 255.0), 1))
 			elif stuff[i] == OTHER: # this is painted, and only the last number is free
 				c.append(Color(1, 1, 1, snappedf(g.r, 1.0 / 255.0)))
 			else:
@@ -196,12 +222,10 @@ func _init() -> void:
 
 
 func _go() -> void:
-	for sex in 2:
-		var eyes := Part.of(_head(LIKE[sex]).s, SKIN, 0, _head(LIKE[sex]).of_an_eye)
-		out.eyes.append({near = eyes.simpler(90).arrays(), plain = eyes.simpler(16).arrays()})
+	_bases()
 	_faces()
-	for sex in 2:
-		for cut: String in CUTS:
+	for cut: String in CUTS:
+		for sex in 2:
 			_cut(sex, cut)
 	_hats()
 	for sex in 2:
@@ -221,7 +245,7 @@ func _body(sex: int, about: Dictionary) -> void:
 	for q in s.islands:
 		is_.append(_what(s, q))
 	var layer: int = out.cloth.size()
-	var img := _undyed(a, s, is_, about)
+	var img := _undyed(a, s, is_, about, _seam(s, is_, a, sex) if about.has("top") else [])
 	out.cloth.append(img)
 	if dir != "":
 		img.save_png("%s/cloth_%02d_%s.png" % [dir, layer, about.from])
@@ -230,17 +254,31 @@ func _body(sex: int, about: Dictionary) -> void:
 	var said := ""
 	if about.has("top"):
 		var top: Part = those.call(TOP, COAT)
-		# The neck comes with the clothes, so that it fits. It has the picture of the face.
-		var h := Head.new(a)
+		# The neck comes with the clothes, so that it fits into the collar.
+		var h := _head(about.from)
 		var head := h.s
-		var neck := Part.of(head, SKIN, 0, func(t: int) -> bool:
-				return head.island[head.idx[t]] == h.main and minf(head.v[head.idx[t]].y, minf(head.v[head.idx[t + 1]].y, head.v[head.idx[t + 2]].y)) < RING)
-		var to_all := h.apart(_head(LIKE[sex]))
-		neck.hang = h.hang(neck.v)
+		var neck := Part.of(head, SKIN, out.bald[sex], func(t: int) -> bool:
+				var uv := (head.uv[head.idx[t]] + head.uv[head.idx[t + 1]] + head.uv[head.idx[t + 2]]) / 3.0
+				return head.island[head.idx[t]] == h.main and minf(head.v[head.idx[t]].y, minf(head.v[head.idx[t + 1]].y, head.v[head.idx[t + 2]].y)) < RING + 0.012 and (Head.read(h.near_hair, uv) < 0.5 or h.place_of(uv).distance_to(_head(LIKE[sex]).place_of(uv)) < 0.025))
+		var like := _head(LIKE[sex])
+		var was_at := neck.v.duplicate()
+		var gone := PackedVector3Array()
 		for i in neck.v.size(): # and ends where every head begins
-			neck.v[i] += Head.look_up(to_all, neck.hang[i]) * smoothstep(1.475, 1.525, neck.v[i].y)
-		var near := top.simpler(1900)
-		near.join(neck.simpler(140))
+			var way := smoothstep(1.475, 1.525, neck.v[i].y)
+			var k := int(like.nearest(neck.uv[i]).x)
+			var was := int(h.nearest(like.uvs[k]).x)
+			gone.append((base[sex][k] - h.places[was]) * way)
+			neck.v[i] += gone[i] - neck.n[i] * 0.0020 * smoothstep(1.495, 1.512, neck.v[i].y)
+			neck.n[i] = (neck.n[i] + (base_looks[sex][k] - h.looks[was]) * way).normalized()
+		_with_neck(top, was_at, gone)
+		var near := top.simpler(1900, 0.0, func(p: Vector3) -> bool: # nor does the collar come away from it
+				for q in was_at:
+					if q.distance_squared_to(p) < 0.0004:
+						return p.y > 1.38
+				return false)
+		near.join(neck.simpler(400))
+		if sex == 0:
+			near.join(_nape())
 		var plain := top.simpler(460, 0.05)
 		plain.join(neck.simpler(40))
 		out.tops[sex][about.top] = {near = near.arrays(), plain = plain.arrays(), round = _round_it(top)}
@@ -258,6 +296,119 @@ func _body(sex: int, about: Dictionary) -> void:
 		out.shoes[sex]["sneakers" if about.get("sneakers", false) else about.below] = {near = near.arrays(), plain = plain.arrays()}
 		said += " shoes %d of %d, %d" % [near.idx.size() / 3, foot.idx.size() / 3, plain.idx.size() / 3]
 	print("%-20s%s  %.0f s" % [about.from, said, (Time.get_ticks_msec() - began) / 1000.0])
+
+
+## At the back the heads of men end where the collar of their own clothes begins. Here that goes
+## on below: some of the neck all have, a little further in, and a strip down from where it ends.
+func _nape() -> Part:
+	var like := _head(LIKE[0])
+	var s := like.s
+	var p := Part.of(s, SKIN, out.bald[0], func(t: int) -> bool:
+			for k in 3:
+				var q := s.v[s.idx[t + k]]
+				if q.y > lerpf(1.605, 1.555, smoothstep(-0.025, -0.045, q.z)) or q.z < -0.08:
+					return false
+			return s.island[s.idx[t]] == like.main)
+	for e in _rim(s.v, s.idx, func(t: int) -> bool: return s.island[s.idx[t]] == like.main):
+		if minf(s.v[e.x].y, s.v[e.y].y) < 1.50 or maxf(s.v[e.x].y, s.v[e.y].y) > 1.62 or minf(s.v[e.x].z, s.v[e.y].z) < -0.035: # the mouth is open, too
+			continue
+		var from := p.v.size()
+		for i: int in [e.y, e.x, e.x, e.y]:
+			p.add(s, i, SKIN, out.bald[0])
+		for i in [from + 2, from + 3]:
+			p.v[i] += (Vector3(p.v[i].x, 0, p.v[i].z + 0.01).normalized() * 0.45 + Vector3.DOWN).normalized() * 0.05
+		p.idx.append_array(PackedInt32Array([from, from + 1, from + 2, from, from + 2, from + 3]))
+	for i in p.v.size():
+		p.v[i] -= p.n[i] * lerpf(0.0015, 0.0045, smoothstep(1.55, 1.57, p.v[i].y))
+	return p
+
+
+## The edges where a surface ends, each as the triangle there has it.
+static func _rim(v: PackedVector3Array, idx: PackedInt32Array, is_in := Callable()) -> Array[Vector2i]:
+	var those := {}
+	var often := {}
+	for t in range(0, idx.size(), 3):
+		if is_in.is_valid() and not is_in.call(t):
+			continue
+		for k in 3:
+			var a := Vector3i((v[idx[t + k]] * 20000.0).round())
+			var b := Vector3i((v[idx[t + (k + 1) % 3]] * 20000.0).round())
+			var key := [a, b] if a < b else [b, a]
+			often[key] = often.get(key, 0) + 1
+			those[key] = Vector2i(idx[t + k], idx[t + (k + 1) % 3])
+	var o: Array[Vector2i] = []
+	for key: Array in often:
+		if often[key] == 1:
+			o.append(those[key])
+	return o
+
+
+## The women's heads have a hole on top, where there is a bun on it. It is closed.
+func _close(p: Part) -> void:
+	var those: Array[Vector2i] = []
+	var mid := Vector3.ZERO
+	var looks := Vector3.ZERO
+	for e in _rim(p.v, p.idx):
+		if minf(p.v[e.x].y, p.v[e.y].y) > 1.70:
+			those.append(e)
+			mid += p.v[e.x]
+			looks += p.n[e.x]
+	mid /= maxi(those.size(), 1)
+	for e in those:
+		var from := p.v.size()
+		for i: int in [e.y, e.x, e.x]:
+			p.v.append(p.v[i])
+			p.n.append(p.n[i])
+			p.uv.append(p.uv[i])
+			p.limb.append(p.limb[i])
+			p.goes.append(p.goes[i])
+			p.stuff.append(p.stuff[i])
+			p.layer.append(p.layer[i])
+			p.id.append(p.id[i])
+			p.moves.append(p.moves[i])
+			p.idx.append(p.v.size() - 1)
+		p.v[from + 2] = mid + looks.normalized() * 0.004
+		p.n[from + 2] = looks.normalized()
+		p.uv[from + 2] = (p.uv[e.x] + p.uv[e.y]) * 0.5
+
+
+## A neck that has been moved takes with it what lies round it.
+func _with_neck(p: Part, was_at: PackedVector3Array, gone: PackedVector3Array) -> void:
+	for i in p.v.size():
+		if p.v[i].y < 1.38 or Vector2(p.v[i].x, p.v[i].z).length() > 0.2:
+			continue
+		var sum := Vector3.ZERO
+		var all := 0.0
+		var least := 9.0
+		for j in was_at.size():
+			var d := p.v[i].distance_squared_to(was_at[j])
+			var w := 1.0 / pow(d + 0.00001, 2.0)
+			sum += gone[j] * w
+			all += w
+			least = minf(least, d)
+		p.v[i] += sum / all * smoothstep(0.08, 0.02, sqrt(least))
+
+
+## Where the skin of a body and that of its neck meet: the place, where that is on the picture of
+## the body, and how light the neck is there.
+func _seam(s: Avatar.Layer, is_: PackedInt32Array, a: Avatar, sex: int) -> Array:
+	var h := _head(a.called)
+	var known := {}
+	for i in h.places.size():
+		known[Vector3i((h.places[i] * 500.0).round())] = i
+	var o := []
+	for i in s.v.size():
+		if is_[s.island[i]] != TOP:
+			continue
+		var key := Vector3i((s.v[i] * 500.0).round())
+		if known.has(key):
+			var uv := h.uvs[known[key]]
+			var sum := Vector3.ZERO
+			for dy in range(-5, 6):
+				for dx in range(-5, 6):
+					sum += common[sex][clampi(int(uv.y * CUT) + dy, 0, CUT - 1) * CUT + clampi(int(uv.x * CUT) + dx, 0, CUT - 1)]
+			o.append([s.v[i], s.uv[i], sum / 121.0])
+	return o
 
 
 ## What a piece of the picture is on: something above, something below, a shoe, or a watch,
@@ -323,242 +474,629 @@ func _round_it(p: Part) -> PackedFloat32Array:
 
 func _head(whose: String) -> Head:
 	if not heads.has(whose):
-		heads[whose] = Head.new(Avatar.new(folder, whose))
+		var about := {}
+		for cut: String in CUTS:
+			for row: Dictionary in CUTS[cut]:
+				if row.from == whose:
+					about = row
+		var h := Head.new(Avatar.new(folder, whose), about)
+		heads[whose] = h
+		if dir != "":
+			var seen := PackedByteArray()
+			seen.resize(CUT * CUT)
+			for i in CUT * CUT:
+				seen[i] = roundi(h.hairy[i] * 255.0)
+			Image.create_from_data(CUT, CUT, false, Image.FORMAT_L8, seen).save_png("%s/hair_%s.png" % [dir, whose])
+		print("%-20s skin %s, hair %s" % [whose, _hex(h.skin), _hex(h.hair)])
 	return heads[whose]
 
 
-## The pictures of all faces, and how far each of them is from the one of LIKE.
-func _faces() -> void:
-	for beard: bool in [false, true]:
-		for f in MEN_FACES:
-			_face(0, f, beard)
-	for f in WOMEN_FACES:
-		_face(1, f, false)
+static func _hex(c: Vector3) -> String:
+	return Color(c.x, c.y, c.z).linear_to_srgb().to_html(false)
 
 
-func _face(sex: int, whose: String, beard: bool) -> void:
-	var h := _head(whose)
-	var bald := _head(BALD)
-	var chest := _head(CHESTS[sex])
-	var bearded := _head(BEARD)
-	var like := _head(LIKE[sex])
-	# How much of each place is the scalp or the neck of somebody else.
-	var not_theirs := PackedFloat32Array()
-	not_theirs.resize(FACE * FACE)
-	var beard_is := _middle_where(bearded, func(p: Vector3) -> bool: return p.y < 1.585 and p.y > 1.565 and p.z < -0.09 and absf(p.x) < 0.02)
-	for i in FACE * FACE:
-		var p := h.at[i]
-		if p.y < 0.0:
-			not_theirs[i] = 1.0
+## What all have in common: the shape of a bald head, how light skin is from place to place, and
+## a picture of all the skin that is not the face.
+func _bases() -> void:
+	var sum := PackedVector3Array()
+	var all := PackedFloat32Array()
+	sum.resize(GRID * GRID)
+	all.resize(GRID * GRID)
+	var those := {}
+	for sex in 2:
+		those[LIKE[sex]] = true
+		for whose: String in FACES[sex]:
+			those[whose] = true
+		for whose: String in MORE[sex]:
+			those[whose] = true
+		for cut: String in CUTS:
+			those[CUTS[cut][sex].from] = true
+	for whose: String in those:
+		var h := _head(whose)
+		for g in GRID * GRID:
+			if h.sure[g] > 0.05:
+				var t := h.tone[g]
+				sum[g] += Vector3(log(t.x), log(t.y), log(t.z)) * h.sure[g]
+				all[g] += h.sure[g]
+	for g in GRID * GRID:
+		var t := sum[g] / maxf(all[g], 0.0001)
+		sum[g] = Vector3(exp(t.x), exp(t.y), exp(t.z))
+	tone = Head.even(sum, all, 1)
+	for g in GRID * GRID: # and a scalp is hardly lighter than a face
+		var high := _head(LIKE[0]).place_of((Vector2(g % GRID, g / GRID) + Vector2(0.5, 0.5)) / GRID)
+		tone[g] = tone[g].lerp(Vector3.ONE * 0.96, 0.85 * smoothstep(1.66, 1.70, high.y))
+	var man := _head(LIKE[0])
+	var woman := _head(LIKE[1])
+	base.append(man.places)
+	base_looks.append(man.looks)
+	# Hers has hair on it: there it gets the shape of his, and goes on from where hers ends.
+	base.append(woman.places.duplicate())
+	base_looks.append(woman.looks.duplicate())
+	var over := _over(man, 1)
+	var far := Paint.softer(woman.hairy, 45, CUT)
+	var his := PackedVector3Array()
+	var bare := PackedFloat32Array()
+	for i in woman.uvs.size():
+		his.append(over * man.place_of(woman.uvs[i]))
+		bare.append(maxf(smoothstep(0.05, 0.5, Head.read(woman.near_hair, woman.uvs[i])), smoothstep(0.02, 0.32, Head.read(far, woman.uvs[i])) * smoothstep(1.0, 1.6, Head.off_ear(woman.uvs[i]))))
+	for i in woman.uvs.size():
+		if bare[i] <= 0.0:
 			continue
-		var y := p.y
-		var scalp := maxf(smoothstep(1.70, 1.725, y), smoothstep(-0.045, -0.02, p.z) * smoothstep(1.535, 1.555, y))
-		scalp = maxf(scalp, h.is_hair[i] * float(p.z > -0.05 or y > 1.688 or absf(p.x) > 0.053 and y > 1.60))
-		not_theirs[i] = scalp
-	not_theirs = _softer(not_theirs, 5, FACE)
-	for i in FACE * FACE:
-		not_theirs[i] = smoothstep(0.03, 0.35, not_theirs[i])
-	var soft := 0.8 if h.skin.dot(Paint.LUMA) < 0.1 else 1.0
-	# What the others lend is made as light as this one is where they meet: above and at the sides.
-	var meets: Array[Vector3] = [Vector3.ONE * 0.001, Vector3.ONE * 0.001]
-	var theirs: Array[Vector3] = [Vector3.ONE * 0.001, Vector3.ONE * 0.001]
-	for i in FACE * FACE:
-		if not_theirs[i] < 0.9 and h.at[i].z < -0.02 and h.at[i].z > -0.09 and h.is_hair[i] < 0.03 and absf(h.at[i].x) > 0.045 and h.at[i].y > 1.57 and bald.at[i].y > 0.0:
-			var k := int(h.at[i].y < 1.68)
-			meets[k] += h.lin[i] / h.skin
-			theirs[k] += bald.lin[i] / bald.skin
-	var above := meets[0] / theirs[0]
-	var beside := meets[1] / theirs[1]
-	print("%-20s skin %s, as light as %.2f above and %.2f beside" % [whose, Color(h.skin.x, h.skin.y, h.skin.z).linear_to_srgb().to_html(false), above.dot(Paint.LUMA), beside.dot(Paint.LUMA)])
-	var chest_is := _middle_where(chest, func(p: Vector3) -> bool: return p.y < 1.465 and p.y > 1.41 and p.z < 0.0)
-	var under := func(p: Vector3) -> bool: return p.y < 1.56 and p.y > 1.54 and p.z < 0.0
-	var chin_is := _middle_where(chest, under) / (_middle_where(h, under) / h.skin)
+		var gone := Vector3.ZERO
+		var much := 0.0
+		for j in woman.uvs.size():
+			if bare[j] < 0.5 and Head.read(woman.near_hair, woman.uvs[j]) < 0.02 and Head.off_ear(woman.uvs[j]) > 1.3 and woman.places[j].y > 1.58:
+				var w := 1.0 / pow(his[i].distance_squared_to(his[j]) + 0.0001, 1.5)
+				gone += (woman.places[j] - his[j]) * w
+				much += w
+		base[1][i] = woman.places[i].lerp(his[i] + gone / much, bare[i])
+		base_looks[1][i] = woman.looks[i].lerp(man.on(woman.uvs[i], man.looks), bare[i]).normalized()
+	_sew(woman.places, base[1], base_looks[1])
+	for sex in 2:
+		common.append(_common(sex))
+		out.bald.append(out.cuts.size())
+		var bytes := PackedByteArray()
+		bytes.resize(CUT * CUT * 4)
+		for i in CUT * CUT:
+			for k in 3:
+				bytes[i * 4 + k] = Paint.byte(common[sex][i][k] / GAIN)
+		_keep_cut(Image.create_from_data(CUT, CUT, false, Image.FORMAT_RGBA8, bytes), "bald%d" % sex)
+
+
+## Where the picture of a head is cut up, down the middle of its back, what was at one place is
+## at one place again.
+static func _sew(was: PackedVector3Array, v: PackedVector3Array, n: PackedVector3Array) -> void:
+	var those := {}
+	for i in was.size():
+		var key := Vector3i((was[i] * 20000.0).round())
+		if not those.has(key):
+			those[key] = PackedInt32Array()
+		those[key].append(i)
+	for key: Vector3i in those:
+		var all: PackedInt32Array = those[key]
+		if all.size() > 1:
+			var place := Vector3.ZERO
+			var looks := Vector3.ZERO
+			for i in all:
+				place += v[i] / all.size()
+				looks += n[i]
+			for i in all:
+				v[i] = place
+				n[i] = looks.normalized()
+
+
+func _keep_cut(img: Image, called: String) -> void:
+	if dir != "":
+		img.save_png("%s/cut_%02d_%s.png" % [dir, out.cuts.size(), called])
+	out.cuts.append(img)
+
+
+## How the head of a man or a woman is made to fit on the ones of the others: moved, and larger
+## or smaller, so that their faces are in the same place.
+func _over(h: Head, sex: int) -> Transform3D:
+	var like := _head(LIKE[sex])
+	var from := PackedVector3Array()
+	var to := PackedVector3Array()
+	for i in like.uvs.size():
+		if _moves(like.uvs[i]) > 0.3 and Head.read(h.near_hair, like.uvs[i]) < 0.1 and Head.read(like.near_hair, like.uvs[i]) < 0.1:
+			from.append(h.place_of(like.uvs[i]))
+			to.append(like.places[i])
+	var a := Vector3.ZERO
+	var b := Vector3.ZERO
+	for i in from.size():
+		a += from[i] / from.size()
+		b += to[i] / from.size()
+	var up := 0.0
+	var down := 0.0
+	for i in from.size():
+		up += (from[i] - a).dot(to[i] - b)
+		down += (from[i] - a).length_squared()
+	var big := up / down
+	print("%s on a %s: %.3f times as large" % [h.a.pictures.head.get_file(), ["man", "woman"][sex], big])
+	return Transform3D(Basis.from_scale(Vector3.ONE * big), b - a * big)
+
+
+## How much a place on the picture goes with the face: all of it as far as the ears and the chin.
+static func _moves(uv: Vector2) -> float:
+	return 1.0 - smoothstep(0.72, 1.0, ((uv - Head.MIDDLE) / Vector2(0.225, 0.245)).length())
+
+
+## What one has to divide the picture of somebody by, so that there is left how light skin is on
+## everybody: for GRID places a side.
+func _bare(h: Head) -> PackedVector3Array:
+	var o := PackedVector3Array()
+	for g in GRID * GRID:
+		o.append(h.skin * h.tone[g] / tone[g])
+	return o
+
+
+## The skin of all of them in one picture, wherever it is skin and no hair or necklace. A scalp
+## there is only one.
+func _common(sex: int) -> PackedVector3Array:
+	var those: Array[Head] = []
+	for whose: String in heads:
+		if heads[whose].a.woman == (sex == 1) and whose != LIKE[0]:
+			those.append(heads[whose])
+	var bald := _head(LIKE[0])
+	var sums := PackedVector3Array()
+	var all := PackedFloat32Array()
+	for again in 2: # the second time without what is unlike the rest
+		var was := sums.duplicate()
+		sums.fill(Vector3.ZERO)
+		sums.resize(CUT * CUT)
+		all.fill(0.0)
+		all.resize(CUT * CUT)
+		for h in those:
+			var bare := _bare(h)
+			var bad := PackedFloat32Array()
+			bad.resize(CUT * CUT)
+			for i in CUT * CUT:
+				bad[i] = maxf(h.raw[i], h.hairy[i]) if h.at[i].y > 0.0 else 1.0
+			bad = Paint.softer(bad, 10, CUT)
+			for i in CUT * CUT:
+				if h.at[i].y < 0.0:
+					continue
+				var uv := (Vector2(i % CUT, i / CUT) + Vector2(0.5, 0.5)) / CUT
+				var c := h.lin[i] / Head.look_up(bare, uv)
+				var w := pow(1.0 - bad[i], 7.0)
+				if again == 1:
+					w *= exp(-(c - was[i]).length_squared() * 60.0)
+				if sex == 0 and h.at[i].y > 1.56: # he has the finer skin
+					w *= 0.02
+				sums[i] += c * w
+				all[i] += w
+		if sex == 0:
+			var his := _bare(bald)
+			for i in CUT * CUT:
+				if bald.at[i].y > 0.0:
+					sums[i] += bald.lin[i] / Head.look_up(his, (Vector2(i % CUT, i / CUT) + Vector2(0.5, 0.5)) / CUT) * 3.0
+					all[i] += 3.0
+		for i in CUT * CUT:
+			sums[i] /= maxf(all[i], 0.0001)
+	var his_ := _bare(bald)
+	for i in CUT * CUT:
+		var uv := (Vector2(i % CUT, i / CUT) + Vector2(0.5, 0.5)) / CUT
+		# Where nobody has any it is like what is round it.
+		var c := Head.look_up(tone, uv)
+		if bald.at[i].y > 1.55:
+			c = bald.lin[i] / Head.look_up(his_, uv)
+		# And where only one or two of the women have none one still sees where it begins.
+		var most := 1.2 if sex == 0 else lerpf(1.2, 4.0, smoothstep(1.0, 1.4, Head.off_ear(uv)))
+		sums[i] = c.lerp(sums[i], smoothstep(most * 0.125, most, all[i]))
+	return sums
+
+
+## The picture of a face, how far each corner of it is from the head all have, and the eyes.
+func _faces() -> void:
+	for sex in 2:
+		_eyes(sex)
+		for whose: String in FACES[sex]:
+			_face(sex, whose)
+	_beard()
+
+
+func _eyes(sex: int) -> void:
+	var like := _head(LIKE[sex])
+	var p := Part.of(like.s, EYE, 0, like.of_an_eye)
+	for i in p.v.size():
+		p.id[i] = EYES + int(p.v[i].x > 0.0)
+		p.moves[i] = 1.0
+		p.uv[i] = EYE_AT.position + ((p.uv[i] - EYE_ON.position) / EYE_ON.size).clamp(Vector2.ONE * 0.02, Vector2.ONE * 0.98) * EYE_AT.size
+	out.eyes.append({near = p.simpler(90).arrays(), plain = p.simpler(16).arrays()})
+
+
+## A piece of somebody's picture, as light.
+func _piece(whose: String, on: Rect2, wide: int, high: int) -> PackedVector3Array:
+	var img := Image.load_from_file(_head(whose).a.pictures.head)
+	img.convert(Image.FORMAT_RGB8)
+	var all := img.get_width()
+	img = img.get_region(Rect2i((on.position * all).round(), (on.size * all).round()))
+	img.resize(wide, high, Image.INTERPOLATE_LANCZOS)
+	var px := img.get_data()
+	var o := PackedVector3Array()
+	for i in wide * high:
+		o.append(Paint.light(px[i * 3], px[i * 3 + 1], px[i * 3 + 2]))
+	return o
+
+
+func _face(sex: int, whose: String) -> void:
+	var h := _head(whose)
+	var like := _head(LIKE[sex])
+	var bare := _bare(h)
+	var bad := Paint.softer(h.raw, 6, CUT)
+	var px := _piece(whose, ON, FACE, FACE)
 	var bytes := PackedByteArray()
 	bytes.resize(FACE * FACE * 4)
-	var on := PackedInt32Array()
-	on.resize(FACE * FACE)
-	on.fill(-1)
 	for i in FACE * FACE:
-		var p := h.at[i]
-		var uv := Vector2(i % FACE, i / FACE) / FACE
-		var eye := uv.x > 0.195 and uv.x < 0.335 and uv.y > 0.855
-		if eye:
-			on[i] = 0
-			for k in 3:
-				bytes[i * 4 + k] = Paint.byte(h.lin[i][k] / GAIN)
-			continue
-		if p.y < 0.0 and bald.at[i].y < 0.0 and chest.at[i].y < 0.0:
-			continue
-		on[i] = 0
-		var other := Vector3.ONE
-		var low := p.y if p.y > 0.0 else bald.at[i].y if bald.at[i].y > 0.0 else 1.0
-		var by_chest := 1.0 - smoothstep(1.53, 1.56, low)
-		var neck := chest.lin[i] / chest_is.lerp(chin_is, smoothstep(1.465, 1.545, chest.at[i].y))
-		var scalp := bald.lin[i] / bald.skin * beside.lerp(above, smoothstep(1.64, 1.71, low))
-		if bald.at[i].y > 0.0 and chest.at[i].y > 0.0:
-			other = scalp.lerp(neck, by_chest)
-		elif bald.at[i].y > 0.0:
-			other = scalp
-		elif chest.at[i].y > 0.0:
-			other = neck
-		var c := h.lin[i] / h.skin
-		c = c * pow(maxf(c.dot(Paint.LUMA), 0.001), soft - 1.0)
-		c = _plainer(c.lerp(other, maxf(not_theirs[i], by_chest)), lerpf(0.8, 0.45, by_chest))
-		var hairy := 0.0
-		if beard and bearded.at[i].y > 0.0:
-			var q := bearded.at[i]
-			var up := 1.622 + maxf(absf(q.x) - 0.048, 0.0) * 3.0
-			hairy = bearded.is_hair[i] * smoothstep(-0.018, -0.030, q.z) * (1.0 - smoothstep(up, up + 0.012, q.y)) * smoothstep(1.525, 1.545, q.y)
-			c = c.lerp(Vector3.ONE * minf(pow(bearded.lin[i].dot(Paint.LUMA) / beard_is.dot(Paint.LUMA), 0.6), 1.6), hairy)
+		var uv := ON.position + (Vector2(i % FACE, i / FACE) + Vector2(0.5, 0.5)) / FACE * ON.size
+		var off := Head.off(uv)
+		# In the middle it is as it is, and where it ends like everybody's.
+		var c := px[i] / Head.look_up(bare, uv).lerp(h.skin, 1.0 - smoothstep(0.35, 0.85, off))
 		for k in 3:
 			bytes[i * 4 + k] = Paint.byte(c[k] / GAIN)
-		bytes[i * 4 + 3] = roundi((0.5 + 0.5 * hairy) * 255.0)
-	Paint.grow(bytes, FACE, on)
-	var img := Image.create_from_data(FACE, FACE, false, Image.FORMAT_RGBA8, bytes)
-	if dir != "":
-		img.save_png("%s/face_%02d_%s.png" % [dir, out.faces.size(), whose])
-	out.faces.append(img)
-	# How far it is from the others.
-	var d := like.apart(h)
-	var high := PackedVector3Array()
-	high.resize(GRID * GRID)
-	var have := PackedByteArray()
-	have.resize(GRID * GRID)
-	for i in GRID * GRID:
-		if like.chart[i].y > 0.0:
-			high[i] = like.chart[i]
-			have[i] = 1
-	high = Head.spread(high, have)
-	var eye := (_eye(h, 1.0) - _eye(like, 1.0) + (_eye(h, -1.0) - _eye(like, -1.0)) * Vector3(-1, 1, 1)) * 0.5
+		var much := (1.0 - smoothstep(0.78, 0.98, off)) * (1.0 - smoothstep(0.10, 0.45, Head.read(h.near_hair, uv)))
+		# Neither hair at the side of it, nor a tuft on the chin.
+		much *= 1.0 - smoothstep(0.12, 0.40, Head.read(bad, uv)) * maxf(smoothstep(0.60, 0.72, off), smoothstep(0.445, 0.460, uv.y))
+		bytes[i * 4 + 3] = roundi(much * 255.0)
+	var wide := roundi(EYE_AT.size.x * FACE)
+	var eye := _piece(whose, EYE_ON, wide, wide)
+	for i in wide * wide:
+		var to := (roundi(EYE_AT.position.y * FACE) + i / wide) * FACE + roundi(EYE_AT.position.x * FACE) + i % wide
+		for k in 3:
+			bytes[to * 4 + k] = Paint.byte(eye[i][k] / GAIN)
+		bytes[to * 4 + 3] = 0
+	_keep_face(Image.create_from_data(FACE, FACE, false, Image.FORMAT_RGBA8, bytes), whose)
+	# How far each corner is from the one of the head all have, and what it looks at.
+	var known := PackedInt32Array()
+	var not_known := PackedInt32Array()
+	var d := PackedVector3Array()
+	var n := PackedVector3Array()
+	d.resize(like.uvs.size())
+	n.resize(like.uvs.size())
+	for i in like.uvs.size():
+		if _moves(like.uvs[i]) <= 0.0:
+			continue
+		if Head.read(h.near_hair, like.uvs[i]) > 0.2:
+			not_known.append(i)
+			continue
+		known.append(i)
+		d[i] = h.place_of(like.uvs[i]) - base[sex][i]
+		n[i] = h.looks[int(h.nearest(like.uvs[i]).x)] - base_looks[sex][i]
+	for i in not_known: # under hair it goes on from where there is none
+		var sum := Vector3.ZERO
+		var all := 0.0
+		for j in known:
+			var w := 1.0 / pow(like.uvs[i].distance_squared_to(like.uvs[j]) + 0.0001, 3.0)
+			sum += d[j] * w
+			all += w
+		d[i] = sum / all
 	var floats := PackedFloat32Array()
-	for i in GRID * GRID:
-		var uv := (Vector2(i % GRID, i / GRID) + Vector2(0.5, 0.5)) / GRID
-		var q := d[i] * smoothstep(1.50, 1.545, high[i].y)
-		if uv.x > 0.17 and uv.x < 0.36 and uv.y > 0.83:
-			q = eye
-		floats.append_array(PackedFloat32Array([q.x, q.y, q.z, 0.0]))
+	floats.resize(GRID * GRID * 4)
+	var put := func(i: int, p: Vector3) -> void:
+		for k in 3:
+			floats[i * 4 + k] = p[k]
+	for i in d.size():
+		put.call(i, d[i])
+		put.call(NORMALS + i, n[i])
+	for side in 2:
+		put.call(EYES + side, h.eye(side * 2 - 1) - like.eye(side * 2 - 1))
 	var far := Image.create_from_data(GRID, GRID, false, Image.FORMAT_RGBAF, floats.to_byte_array())
 	far.convert(Image.FORMAT_RGBAH)
 	out.morph.append(far.get_data())
 
 
-func _eye(h: Head, side: float) -> Vector3:
-	for q in h.s.islands:
-		if q.many == 126 and signf(q.box.get_center().x) == side:
-			return q.box.get_center()
-	push_error("No eye")
-	return Vector3.ZERO
+func _keep_face(img: Image, called: String) -> void:
+	if dir != "":
+		img.save_png("%s/face_%02d_%s.png" % [dir, out.faces.size(), called])
+	out.faces.append(img)
 
 
-static func _middle_where(h: Head, where: Callable) -> Vector3:
+func _beard() -> void:
+	var h := _head(BEARD)
 	var those := PackedInt32Array()
-	for i in range(0, FACE * FACE, 3):
-		if where.call(h.at[i]):
+	for i in range(0, CUT * CUT, 5):
+		var p := h.at[i]
+		if p.y < 1.585 and p.y > 1.565 and p.z < -0.09 and absf(p.x) < 0.02:
 			those.append(i)
-	return Paint.middle(h.lin, those)
-
-
-## Runs whatever is on or off into each other, that many pixels wide.
-static func _softer(a: PackedFloat32Array, by: int, size: int) -> PackedFloat32Array:
-	for step: int in [1, size]:
-		var across := size if step == 1 else 1
-		var o := a.duplicate()
-		for y in size:
-			var sum := 0.0
-			for k in range(-by, by + 1):
-				sum += a[y * across + clampi(k, 0, size - 1) * step]
-			for x in size:
-				o[y * across + x * step] = sum / (by * 2 + 1)
-				sum += a[y * across + mini(x + by + 1, size - 1) * step] - a[y * across + maxi(x - by, 0) * step]
-		a = o
-	return a
-
-
-## The same as light, with less of its colour.
-static func _plainer(c: Vector3, colour: float) -> Vector3:
-	var light := c.dot(Paint.LUMA)
-	return Vector3(light, light, light).lerp(c, colour)
-
-
-## A haircut for men or women: the whole head as it is under it, made to fit the face all of
-## them have, and a picture that says where the hair is.
-func _cut(sex: int, cut: String) -> void:
-	var all: Array = CUTS[cut]
-	var about: Dictionary = all[mini(sex, all.size() - 1)]
-	var h := _head(about.from)
-	if not layers.has(about.from):
-		layers[about.from] = -1 if cut == "bald" else out.cuts.size()
-		if cut != "bald":
-			out.cuts.append(_hair_of(h, about, cut))
-	var to_all := h.apart(_head(LIKE[sex]))
-	var p := Part.of(h.s, HAIR, layers[about.from], func(t: int) -> bool:
-			if h.s.island[h.s.idx[t]] == h.main:
-				return maxf(h.s.v[h.s.idx[t]].y, maxf(h.s.v[h.s.idx[t + 1]].y, h.s.v[h.s.idx[t + 2]].y)) > RING
-			return not h.is_inside(h.s.islands[h.s.island[h.s.idx[t]]]))
-	p.hang = h.hang(p.v)
-	for i in p.v.size():
-		p.v[i] += Head.look_up(to_all, p.hang[i])
-	if about.has("rough"): # curls do not make a ball
-		for i in p.v.size():
-			var out_ := (p.v[i] - Vector3(0, 1.68, 0.01))
-			if out_.length() > 0.13 and (p.v[i].z > -0.06 or p.v[i].y > 1.75):
-				p.v[i] += out_.normalized() * float(about.rough) * (sin(p.v[i].x * 190.0) + sin(p.v[i].y * 230.0 + 1.0) + sin(p.v[i].z * 210.0 + 2.0))
-	var near := p.simpler(1250)
-	var plain := p.simpler(260, 0.03)
-	out.heads[sex][cut] = {near = near.arrays(), plain = plain.arrays()}
-	print("%-8s %-20s %d of %d, %d" % [cut, about.from, near.idx.size() / 3, p.idx.size() / 3, plain.idx.size() / 3])
-
-
-func _hair_of(h: Head, about: Dictionary, cut: String) -> Image:
+	var beard := Paint.middle(h.lin, those)
+	var px := _piece(BEARD, BEARD_ON, FACE, FACE)
 	var bytes := PackedByteArray()
 	bytes.resize(FACE * FACE * 4)
+	var from := Paint.seen(h.skin * 0.85)
+	var x := (Paint.seen(beard) - from) * Vector3(1, 0.7, 0.7)
+	var much := PackedFloat32Array()
+	var edge := PackedInt32Array()
+	for i in FACE * FACE:
+		var uv := BEARD_ON.position + (Vector2(i % FACE, i / FACE) + Vector2(0.5, 0.5)) / FACE * BEARD_ON.size
+		var p := h.at[int(uv.y * CUT) * CUT + int(uv.x * CUT)]
+		var a := smoothstep(0.18, 0.75, ((Paint.seen(px[i]) - from) * Vector3(1, 0.7, 0.7)).dot(x) / x.length_squared())
+		var up := 1.622 + maxf(absf(p.x) - 0.048, 0.0) * 3.0
+		a *= smoothstep(-0.018, -0.030, p.z) * (1.0 - smoothstep(up, up + 0.012, p.y)) * smoothstep(1.525, 1.545, p.y) * smoothstep(1.0, 1.15, Head.off_ear(uv))
+		much.append(a)
+		if a > 0.5 and p.y < 1.585 and p.y > 1.565 and p.z < -0.09 and absf(p.x) < 0.02:
+			edge.append(i)
+		var light := minf(pow(px[i].dot(Paint.LUMA) / beard.dot(Paint.LUMA), 0.6), 1.9)
+		for k in 3:
+			bytes[i * 4 + k] = Paint.byte(light / GAIN)
+	# What does not hang together with that on the chin is none of it.
+	var there := PackedFloat32Array()
+	there.resize(FACE * FACE)
+	while not edge.is_empty():
+		var next := PackedInt32Array()
+		for i in edge:
+			for j: int in [i - 1, i + 1, i - FACE, i + FACE]:
+				if j >= 0 and j < FACE * FACE and there[j] < 0.5 and much[j] > 0.5:
+					there[j] = 1.0
+					next.append(j)
+		edge = next
+	there = Paint.softer(there, 5, FACE)
+	for i in FACE * FACE:
+		bytes[i * 4 + 3] = roundi(much[i] * smoothstep(0.02, 0.25, there[i]) * 255.0)
+	_keep_face(Image.create_from_data(FACE, FACE, false, Image.FORMAT_RGBA8, bytes), "beard")
+
+
+## A haircut for men or women. Whoever has the same sex as the one it comes from gets that whole
+## head; the others get the hair alone, over a bald head of theirs.
+func _cut(sex: int, cut: String) -> void:
+	var about: Dictionary = CUTS[cut][sex]
+	var p: Part
+	var said := "a bald head"
+	if cut == "bald":
+		p = _skull(sex)
+		_close(p)
+	else:
+		var h := _head(about.from)
+		var on: int = out.cuts.size()
+		_keep_cut(_hair_of(h, sex), "%s%d_%s" % [cut, sex, about.from])
+		said = about.from
+		p = _own(h, sex, on) if h.a.woman == (sex == 1) else _wig(h, sex, on)
+	var near := p.simpler(2000)
+	var eyes: Array[Vector3] = [_head(LIKE[sex]).eye(-1.0), _head(LIKE[sex]).eye(1.0)]
+	var plain := p.simpler(600, 0.03, func(q: Vector3) -> bool: # its lids stay, or they lie over its eyes, and the mouth
+			for eye in eyes:
+				if ((q - eye) / Vector3(0.019, 0.010, 0.030)).length() < 1.0:
+					return true
+			return q.z < -0.09 and ((q - Vector3(0, 1.605, -0.115)) / Vector3(0.030, 0.011, 0.040)).length() < 1.0)
+	out.heads[sex][cut] = {near = near.arrays(), plain = plain.arrays()}
+	if cut != "bald":
+		_wisps(sex, cut, _head(about.from), near)
+	print("%-8s %-20s %d of %d, %d" % [cut, said, near.idx.size() / 3, p.idx.size() / 3, plain.idx.size() / 3])
+
+
+## For each corner of a piece of that head the nearest one of its skin.
+static func _hang(h: Head, p: Part) -> PackedInt32Array:
+	var o := PackedInt32Array()
+	for i in p.v.size():
+		var k := int(h.nearest(p.uv[i]).x)
+		if h.places[k].distance_squared_to(p.v[i]) > 0.000001: # hair, which is a piece of its own
+			for j in h.places.size():
+				if h.places[j].distance_squared_to(p.v[i]) < h.places[k].distance_squared_to(p.v[i]):
+					k = j
+		o.append(k)
+	return o
+
+
+func _of_head(h: Head, layer: int, is_in: Callable) -> Part:
+	return Part.of(h.s, HAIR, layer, func(t: int) -> bool:
+			var a := h.s.idx[t]
+			var b := h.s.idx[t + 1]
+			var c := h.s.idx[t + 2]
+			if h.s.island[a] != h.main:
+				return not h.is_inside(h.s.islands[h.s.island[a]])
+			return is_in.call(maxf(h.s.v[a].y, maxf(h.s.v[b].y, h.s.v[c].y)), Vector3(Head.read(h.near_hair, h.s.uv[a]), Head.read(h.near_hair, h.s.uv[b]), Head.read(h.near_hair, h.s.uv[c]))))
+
+
+## The head it is, made to fit the face and the neck all have.
+func _own(h: Head, sex: int, on: int) -> Part:
+	return _fit(h, sex, _of_head(h, on, func(high: float, hairy: Vector3) -> bool: return high > RING - 0.012 or hairy.x + hairy.y + hairy.z > 1.5))
+
+
+func _fit(h: Head, sex: int, p: Part) -> Part:
+	var like := _head(LIKE[sex])
+	var hang := _hang(h, p)
+	for i in p.v.size():
+		var j := hang[i]
+		var hit := like.nearest(h.uvs[j])
+		if hit.y > 0.012:
+			continue
+		var k := int(hit.x)
+		var free := 1.0 - smoothstep(0.25, 0.7, Head.read(h.near_hair, h.uvs[j]))
+		var moves := _moves(h.uvs[j]) * free
+		var way := maxf(moves, (1.0 - smoothstep(1.525, 1.565, h.places[j].y)) * free)
+		p.id[i] = k
+		p.moves[i] = moves
+		p.v[i] += (base[sex][k] - h.place_of(like.uvs[k])) * way
+		p.n[i] = (p.n[i] + (base_looks[sex][k] - h.looks[int(h.nearest(like.uvs[k]).x)]) * way).normalized()
+		if h.places[j].distance_squared_to(p.v[i] - (base[sex][k] - h.place_of(like.uvs[k])) * way) < 0.000001:
+			p.v[i] += _over_nape(p.v[i], like.on(h.uvs[j], base[sex]), base_looks[sex][k])
+	return p
+
+
+## Hair at the nape lies on the neck all have, never in it.
+static func _over_nape(at: Vector3, neck: Vector3, looks: Vector3) -> Vector3:
+	return looks * maxf(0.0025 - (at - neck).dot(looks), 0.0) * smoothstep(1.64, 1.60, neck.y) * smoothstep(-0.04, -0.02, neck.z)
+
+
+func _skull(sex: int) -> Part:
+	var like := _head(LIKE[sex])
+	var s := like.s
+	var p := Part.of(s, HAIR, out.bald[sex], func(t: int) -> bool:
+			return s.island[s.idx[t]] == like.main and maxf(s.v[s.idx[t]].y, maxf(s.v[s.idx[t + 1]].y, s.v[s.idx[t + 2]].y)) > RING - 0.012)
+	for i in p.v.size():
+		var k := int(like.nearest(p.uv[i]).x)
+		p.id[i] = k
+		p.moves[i] = _moves(p.uv[i])
+		p.v[i] = base[sex][k]
+		p.n[i] = base_looks[sex][k]
+	return p
+
+
+## What hangs from the hair of somebody of the other sex.
+func _lay(h: Head, sex: int, over: Transform3D, p: Part) -> void:
+	var like := _head(LIKE[sex])
+	var hang := _hang(h, p)
+	for i in p.v.size():
+		var j := hang[i]
+		var hit := like.nearest(h.uvs[j])
+		var hairy := Head.read(h.near_hair, h.uvs[j])
+		p.v[i] = over * p.v[i]
+		if hit.y > 0.02:
+			continue
+		var k := int(hit.x)
+		p.id[i] = k
+		p.moves[i] = _moves(h.uvs[j]) * (1.0 - smoothstep(0.05, 0.6, hairy))
+
+
+## Somebody else's hair: a bald head of theirs, as far out as that hair is wherever there is any,
+## and what of it is in pieces of its own.
+func _wig(h: Head, sex: int, on: int) -> Part:
+	var over := _over(h, sex)
+	var p := _skull(sex)
+	var was := p.v.duplicate()
+	for i in p.v.size():
+		p.layer[i] = on
+		var much := smoothstep(0.05, 0.6, Head.read(h.near_hair, p.uv[i])) * smoothstep(0.95, 1.25, Head.off_ear(p.uv[i]))
+		p.moves[i] *= 1.0 - much
+		p.v[i] = p.v[i].lerp(over * h.place_of(p.uv[i]), much)
+		p.v[i] += _over_nape(p.v[i], was[i], p.n[i]) * much
+		p.n[i] = p.n[i].lerp(h.on(p.uv[i], h.looks), much).normalized()
+	_sew(was, p.v, p.n)
+	_close(p)
+	var more := Part.of(h.s, HAIR, on, func(t: int) -> bool:
+			var q: Dictionary = h.s.islands[h.s.island[h.s.idx[t]]]
+			return q.number != h.main and not h.is_inside(q))
+	_lay(h, sex, over, more)
+	p.join(more)
+	return p
+
+
+## What stands off from the hair by itself: strands and curls on a picture one can see through,
+## and the lashes, which men have none of. They have the light of whatever they are nearest to.
+func _wisps(sex: int, cut: String, h: Head, on: Part) -> void:
+	if not h.a.skins.has("opacity"):
+		return
+	var s: Avatar.Layer = h.a.skins.opacity
+	if not wisps.has(h.a.called):
+		wisps[h.a.called] = out.wisps.size()
+		_keep_wisps(h)
+	var own := h.a.woman == (sex == 1)
+	var p := Part.of(s, HAIR, wisps[h.a.called], func(t: int) -> bool:
+			var mid := (s.v[s.idx[t]] + s.v[s.idx[t + 1]] + s.v[s.idx[t + 2]]) / 3.0
+			if s.islands[s.island[s.idx[t]]].many < 6: # an earring
+				return false
+			return own or not (mid.y > 1.62 and mid.y < 1.69 and mid.z < -0.07 and absf(mid.x) < 0.065))
+	if own:
+		_fit(h, sex, p)
+	else:
+		_lay(h, sex, _over(h, sex), p)
+	for i in p.v.size():
+		var best := 0
+		for j in on.v.size():
+			if on.v[j].distance_squared_to(p.v[i]) < on.v[best].distance_squared_to(p.v[i]):
+				best = j
+		p.n[i] = on.n[best]
+		p.limb[i] = on.limb[best]
+		p.goes[i] = on.goes[best]
+	out.heads[sex][cut].wisps = p.arrays()
+	print("- and %d of wisps" % (p.idx.size() / 3))
+
+
+func _keep_wisps(h: Head) -> void:
+	var img := Image.load_from_file(h.a.pictures.opacity)
+	img.convert(Image.FORMAT_RGBA8)
+	img.resize(WISP, WISP, Image.INTERPOLATE_LANCZOS)
+	var px := img.get_data()
 	var on := PackedInt32Array()
-	on.resize(FACE * FACE)
+	on.resize(WISP * WISP)
 	on.fill(-1)
-	# All that is not the face is hair, but for what is in the mouth.
+	for i in WISP * WISP:
+		if px[i * 4 + 3] < 40:
+			continue
+		on[i] = 0
+		var c := Paint.light(px[i * 4], px[i * 4 + 1], px[i * 4 + 2]) / (usually[h.a.called] as Vector3)
+		c = Paint.plainer(c, 0.4) * pow(maxf(c.dot(Paint.LUMA), 0.01), strong[h.a.called] - 1.0) * DYED
+		for k in 3:
+			px[i * 4 + k] = Paint.byte(c[k] / GAIN)
+	var seen := PackedByteArray()
+	for i in WISP * WISP:
+		seen.append(px[i * 4 + 3])
+	Paint.grow(px, WISP, on)
+	for i in WISP * WISP:
+		px[i * 4 + 3] = seen[i]
+	img = Image.create_from_data(WISP, WISP, false, Image.FORMAT_RGBA8, px)
+	if dir != "":
+		img.save_png("%s/wisp_%02d_%s.png" % [dir, out.wisps.size(), h.a.called])
+	out.wisps.append(img)
+
+
+## The picture of a head with its hair, for men or women. Red, green and blue say how much lighter
+## or darker than skin and hair usually are a place is, and the last number how much of it is hair.
+func _hair_of(h: Head, sex: int) -> Image:
+	var bytes := PackedByteArray()
+	bytes.resize(CUT * CUT * 4)
+	var on := PackedInt32Array()
+	on.resize(CUT * CUT)
+	on.fill(-1)
 	var is_ := PackedInt32Array()
 	for q in h.s.islands:
 		is_.append(-1 if h.is_inside(q) else 1 if q.number != h.main else 0)
-	var pieces := _regions(h.s, is_, FACE)
-	var light := h.hair.dot(Paint.LUMA)
-	for i in FACE * FACE:
-		if pieces[i] < 0:
+	var pieces := _regions(h.s, is_, CUT)
+	var bare := _bare(h)
+	var ours := common[sex]
+	# Near the hair it is their own skin, with the shadow on it, and further off everybody's.
+	var hair := h.hair
+	var lights := PackedFloat32Array() # how light it is compared to that, and the middle of those
+	for i in range(0, CUT * CUT, 7):
+		if pieces[i] == 1 or pieces[i] == 0 and h.hairy[i] > 0.9:
+			lights.append(h.lin[i].dot(Paint.LUMA) / hair.dot(Paint.LUMA))
+	lights.sort()
+	var usual := lights[lights.size() / 2]
+	hair *= usual
+	var most := lights[int(lights.size() * 0.97)] / usual
+	var soft := minf(log(1.9) / log(maxf(most, 1.01)), 1.0)
+	strong[h.a.called] = soft
+	usually[h.a.called] = hair
+	print("- hair of %s: usually %.2f, as light as %.2f, taken to the power of %.2f" % [h.a.called, usual, most, soft])
+	for i in CUT * CUT:
+		if pieces[i] < 0 and h.at[i].y < 0.0:
 			continue
 		on[i] = 0
-		var p := h.at[i]
 		var a := 1.0
+		var c := Vector3.ONE
+		if pieces[i] == 1:
+			c = h.lin[i] / hair
+		else:
+			a = h.hairy[i]
+			var uv := (Vector2(i % CUT, i / CUT) + Vector2(0.5, 0.5)) / CUT
+			c = h.lin[i] / Head.look_up(bare, uv).lerp(hair, a)
+		if a > 0.0:
+			c = Paint.plainer(c, 1.0 - 0.6 * a) * pow(maxf(c.dot(Paint.LUMA), 0.01), (soft - 1.0) * a) * lerpf(1.0, DYED, a)
 		if pieces[i] == 0:
-			a = h.is_hair[i]
-			# No brows, no beard, no nostrils.
-			var front := smoothstep(-0.035, -0.050, p.z)
-			a *= 1.0 - front * maxf(1.0 - smoothstep(1.688, 1.70, p.y), 0.0) * (1.0 - smoothstep(0.052, 0.062, absf(p.x)))
-			a *= smoothstep(1.535, 1.555, p.y)
-			if about.has("ears"):
-				var off := (Vector2(minf(i % FACE, FACE - 1 - i % FACE), i / FACE) / FACE - Vector2(0.242, 0.352)) / Vector2(0.030, 0.064)
-				a *= smoothstep(0.85, 1.05, off.length())
-				a *= 1.0 - smoothstep(1.645, 1.635, p.y) * smoothstep(-0.018, -0.026, p.z) # and only short sideburns
-			if not about.has("thin"):
-				a = maxf(a, maxf(smoothstep(1.735, 1.745, p.y), smoothstep(0.02, 0.035, p.z) * smoothstep(1.63, 1.65, p.y)))
-				if about.has("line"):
-					a = maxf(a, smoothstep(about.line, about.line + 0.006, p.y))
-		var c := pow(h.lin[i].dot(Paint.LUMA) / light, 0.85)
-		if pieces[i] == 0:
-			c = minf(c, 1.7)
+			var mine := maxf(a, smoothstep(0.02, 0.30, h.by_hair[i]) * smoothstep(1.505, 1.545, h.at[i].y))
+			if h.a.woman != (sex == 1): # the ear is theirs
+				mine *= smoothstep(1.0, 1.25, Head.off_ear((Vector2(i % CUT, i / CUT) + Vector2(0.5, 0.5)) / CUT))
+				a = minf(a, mine)
+			c = ours[i].lerp(c, mine)
 		for k in 3:
-			bytes[i * 4 + k] = Paint.byte(c / GAIN)
+			bytes[i * 4 + k] = Paint.byte(c[k] / GAIN)
 		bytes[i * 4 + 3] = roundi(a * 255.0)
-	Paint.grow(bytes, FACE, on)
-	var img := Image.create_from_data(FACE, FACE, false, Image.FORMAT_RGBA8, bytes)
-	if dir != "":
-		img.save_png("%s/cut_%02d_%s.png" % [dir, out.cuts.size(), cut])
-	return img
+	Paint.grow(bytes, CUT, on)
+	return Image.create_from_data(CUT, CUT, false, Image.FORMAT_RGBA8, bytes)
 
 
 # ------------------------------------------------------------ hats and what officers carry
 
 ## Each with how much room there is in it, for hair has to go under it.
 func _hats() -> void:
-	for about: Array in [["cap", "Male_Adult_17"], ["beanie", "Delivery_Male_01"], ["peaked", "Security_Male_01"], ["gear", "Security_Male_01"]]:
+	var all := Image.create_empty(CUT, CUT, false, Image.FORMAT_RGBA8)
+	var many := 0
+	for about: Array in [["cap", "Male_Adult_17"], ["beanie", ""], ["peaked", "Security_Male_01"], ["gear", "Security_Male_01"]]:
+		if about[0] == "beanie":
+			all.blit_rect(_knit(), Rect2i(0, 0, HAT_SIZE, HAT_SIZE), Vector2i(many % 2, many / 2) * HAT_SIZE)
+			var on := Vector2(many % 2, many / 2)
+			out.hats.beanie = {near = _beanie(24, 5, on, -0.006).arrays(), plain = _beanie(12, 2, on, -0.006).arrays(), inside = _inside(_beanie(24, 5, on, 0.002))}
+			many += 1
+			continue
 		var h := _head(about[1])
 		var s := h.s
 		if about[0] == "gear":
@@ -568,8 +1106,6 @@ func _hats() -> void:
 				return true
 			var q: Dictionary = s.islands[s.island[s.idx[t]]]
 			var mid := (s.v[s.idx[t]] + s.v[s.idx[t + 1]] + s.v[s.idx[t + 2]]) / 3.0
-			if about[0] == "beanie":
-				return q.number == h.main and _is_beanie(h, s, t)
 			return q.number != h.main and not h.is_inside(q) and mid.y > 1.63 and q.many != 126 and not (about[0] == "cap" and q.many < 50 and q.box.size.x < 0.03)
 		var p := Part.of(s, HAT, out.cuts.size(), is_)
 		for i in p.v.size():
@@ -580,47 +1116,158 @@ func _hats() -> void:
 				p.n[i] = Basis(Vector3.UP, -0.134) * p.n[i]
 		var img := Image.load_from_file(h.a.pictures.equipment if about[0] == "gear" else h.a.pictures.head)
 		img.convert(Image.FORMAT_RGBA8)
-		img.resize(FACE, FACE, Image.INTERPOLATE_LANCZOS)
+		img.resize(HAT_SIZE, HAT_SIZE, Image.INTERPOLATE_LANCZOS)
 		var px := img.get_data()
 		var pieces := PackedInt32Array()
-		pieces.resize(FACE * FACE)
+		pieces.resize(HAT_SIZE * HAT_SIZE)
 		pieces.fill(-1)
 		for t in range(0, p.idx.size(), 3):
-			Paint.fill(p.uv[p.idx[t]] * FACE, p.uv[p.idx[t + 1]] * FACE, p.uv[p.idx[t + 2]] * FACE, FACE, func(i: int, _w: Vector3) -> void: pieces[i] = 0)
+			Paint.fill(p.uv[p.idx[t]] * HAT_SIZE, p.uv[p.idx[t + 1]] * HAT_SIZE, p.uv[p.idx[t + 2]] * HAT_SIZE, HAT_SIZE, func(i: int, _w: Vector3) -> void: pieces[i] = 0)
 		var lights := PackedVector3Array()
-		lights.resize(FACE * FACE)
+		lights.resize(HAT_SIZE * HAT_SIZE)
 		var those := PackedInt32Array()
-		for i in FACE * FACE:
+		for i in HAT_SIZE * HAT_SIZE:
 			if pieces[i] == 0:
 				var c := Color8(px[i * 4], px[i * 4 + 1], px[i * 4 + 2]).srgb_to_linear()
 				lights[i] = Vector3(c.r, c.g, c.b)
-				if about[0] != "peaked" or i / FACE > FACE * 0.62 and i % FACE > FACE * 0.68:
+				if about[0] != "peaked" or i / HAT_SIZE > HAT_SIZE * 0.62 and i % HAT_SIZE > HAT_SIZE * 0.68:
 					those.append(i)
 		var middle := Paint.middle(lights, those)
-		for i in FACE * FACE:
+		for i in HAT_SIZE * HAT_SIZE:
 			var c := lights[i] if about[0] == "gear" else Vector3.ONE * lights[i].dot(Paint.LUMA) / middle.dot(Paint.LUMA)
 			for k in 3:
 				px[i * 4 + k] = Paint.byte(c[k] / GAIN)
 			px[i * 4 + 3] = 255
-		Paint.grow(px, FACE, pieces)
-		img = Image.create_from_data(FACE, FACE, false, Image.FORMAT_RGBA8, px)
-		if dir != "":
-			img.save_png("%s/cut_%02d_%s.png" % [dir, out.cuts.size(), about[0]])
-		out.cuts.append(img)
+		Paint.grow(px, HAT_SIZE, pieces)
+		img = Image.create_from_data(HAT_SIZE, HAT_SIZE, false, Image.FORMAT_RGBA8, px)
+		var corner := Vector2i(many % 2, many / 2)
+		many += 1
+		all.blit_rect(img, Rect2i(0, 0, HAT_SIZE, HAT_SIZE), corner * HAT_SIZE)
+		for i in p.uv.size():
+			p.uv[i] = (p.uv[i].clamp(Vector2.ONE * 0.002, Vector2.ONE * 0.998) + Vector2(corner)) * 0.5
 		var near := p.simpler(700 if about[0] == "gear" else 420)
 		var plain := p.simpler(120 if about[0] == "gear" else 90, 0.02)
 		out.hats[about[0]] = {near = near.arrays(), plain = plain.arrays()}
 		if about[0] != "gear":
 			out.hats[about[0]].inside = _inside(p)
 		print("%-8s %-20s %d of %d, %d" % [about[0], about[1], near.idx.size() / 3, p.idx.size() / 3, plain.idx.size() / 3])
+	_keep_cut(all, "hats")
 
 
-func _is_beanie(h: Head, s: Avatar.Layer, t: int) -> bool:
-	for k in 3:
-		var p := s.v[s.idx[t + k]]
-		if p.y < lerpf(1.700, 1.625, smoothstep(-0.11, 0.0, p.z)):
-			return false
-	return true
+## A knitted hat, by hand: a cuff all round, down to the ears and lower at the back, and above it
+## a dome that sits a little loose. `round_` corners go round it, `high` from the cuff to the top,
+## and its rim ends that far out from the skin.
+func _beanie(round_: int, high: int, corner: Vector2, rim: float) -> Part:
+	var skull := _skull(0)
+	var from := Vector3(0, 1.70, 0)
+	var far := func(to: Vector3) -> float: # the head there, without its ears
+		var best := 0.0
+		for t in range(0, skull.idx.size(), 3):
+			if Head.off_ear(skull.uv[skull.idx[t]]) > 1.4:
+				var hit: Variant = Geometry3D.ray_intersects_triangle(from, to, skull.v[skull.idx[t]], skull.v[skull.idx[t + 1]], skull.v[skull.idx[t + 2]])
+				if hit != null:
+					best = maxf(best, from.distance_to(hit))
+		return best
+	var p := Part.new()
+	var cuff := 0.034
+	var rows := 5 + high
+	var all := PackedVector3Array()
+	for k in round_ + 1:
+		var way := TAU * (k % round_) / round_
+		var out_ := Vector3(cos(way), 0, sin(way))
+		var low := -0.7
+		var r := 0.0
+		while low < 0.6: # where its rim is
+			var hit: float = far.call(out_ * cos(low) + Vector3.UP * sin(low))
+			if hit > 0.0:
+				r = hit
+				if from.y + sin(low) * r > lerpf(1.708, 1.628, smoothstep(-0.10, 0.06, out_.z * cos(low) * r)):
+					break
+			low += 0.02
+		var top := low + cuff / r
+		for row in rows:
+			var up := top
+			var off := 0.006
+			var v := 0.30
+			match row:
+				0:
+					up = low
+					off = rim
+					v = 0.01
+				1:
+					up = low - 0.02
+					off = 0.0085
+					v = 0.03
+				2:
+					up = (low + top) * 0.5
+					off = 0.011
+					v = 0.15
+				3:
+					off = 0.010
+					v = 0.27
+				_:
+					var f := float(row - 4) / high
+					up = lerpf(top + 0.02, PI * 0.5, f)
+					off = 0.0055 + 0.012 * f
+					v = lerpf(0.30, 0.99, f)
+			var to := out_ * cos(up) + Vector3.UP * sin(up)
+			var hit: float = far.call(to)
+			r = hit if hit > 0.0 else r
+			# (With few corners it is wider, for it is nearer in the middle between two of them.)
+			all.append(from + to * (r + off) / (cos(PI / round_) if row > 0 else 1.0) + Vector3(0, 0, 0.012) * maxf(sin(up), 0.0))
+			p.uv.append((Vector2(clampf(float(k) / round_, 0.002, 0.998), 1.0 - v) + corner) * 0.5)
+	for again in 2: # it lies smoothly, whatever is under it
+		var was := all.duplicate()
+		for k in round_ + 1:
+			for row in range(1, rows - 1):
+				var before := was[posmod(k - 1, round_) * rows + row]
+				var after := was[posmod(k + 1, round_) * rows + row]
+				all[k * rows + row] = was[k * rows + row].lerp((before + after) * 0.5, 0.35)
+	p.v = all
+	var looks := PackedVector3Array()
+	looks.resize(all.size())
+	for k in round_:
+		for row in rows - 1:
+			var a := k * rows + row
+			var b := a + rows
+			for three: Array in [[a, b, a + 1], [b, b + 1, a + 1]]:
+				var side: Vector3 = (all[three[1]] - all[three[0]]).cross(all[three[2]] - all[three[0]])
+				if side.length_squared() < 1e-14:
+					continue
+				p.idx.append_array(PackedInt32Array(three))
+				for i: int in three:
+					looks[i] -= side
+	for row in rows: # and goes on where it began
+		looks[row] += looks[round_ * rows + row]
+		looks[round_ * rows + row] = looks[row]
+	var up_ := Vector3.ZERO
+	for k in round_ + 1:
+		up_ += looks[k * rows + rows - 1]
+	for i in all.size():
+		p.n.append((up_ if i % rows == rows - 1 else looks[i]).normalized())
+		p.limb.append(Avatar.HEAD)
+		p.goes.append(Color(0, 1, 0, 0))
+		p.stuff.append(HAT)
+		p.layer.append(out.cuts.size())
+		p.id.append(0)
+		p.moves.append(0.0)
+	return p
+
+
+## What it is knitted like: ribs from below to above, each a row of stitches.
+func _knit() -> Image:
+	var bytes := PackedByteArray()
+	for y in HAT_SIZE:
+		var v := 1.0 - (y + 0.5) / HAT_SIZE
+		for x in HAT_SIZE:
+			var rib := fposmod((x + 0.5) / HAT_SIZE * 44.0, 1.0)
+			var light := lerpf(0.50, 1.10, pow(sin(PI * rib), 0.7))
+			light *= 1.0 + 0.16 * sin(TAU * (v * 46.0 + absf(rib - 0.5)))
+			light *= 1.0 - 0.45 * smoothstep(0.02, 0.0, absf(v - 0.29) - 0.008) - 0.3 * smoothstep(0.05, 0.0, v)
+			for k in 3:
+				bytes.append(Paint.byte(light / GAIN))
+			bytes.append(255)
+	return Image.create_from_data(HAT_SIZE, HAT_SIZE, false, Image.FORMAT_RGBA8, bytes)
 
 
 ## How far out the inside of a hat is, for WAYS directions round and UPS from below to above.
@@ -710,7 +1357,7 @@ func _apron(sex: int) -> Dictionary:
 ## Its picture as it is before anybody has dyed it. Red, green and blue say how much lighter or
 ## darker than the rest something is; the last number is what it is: 0 keeps its colour, 0.5 is
 ## what is dyed, and 1 is skin.
-func _undyed(a: Avatar, s: Avatar.Layer, is_: PackedInt32Array, about: Dictionary) -> Image:
+func _undyed(a: Avatar, s: Avatar.Layer, is_: PackedInt32Array, about: Dictionary, seam: Array) -> Image:
 	var img := Image.load_from_file(a.pictures.body)
 	img.convert(Image.FORMAT_RGB8)
 	img.resize(CLOTH, CLOTH, Image.INTERPOLATE_LANCZOS)
@@ -750,10 +1397,34 @@ func _undyed(a: Avatar, s: Avatar.Layer, is_: PackedInt32Array, about: Dictionar
 	trunk_is.resize(many)
 	for i in many:
 		trunk_is[i] = float(trunk[i] >= 0)
-	trunk_is = _softer(trunk_is, 14, CLOTH)
+	trunk_is = Paint.softer(trunk_is, 14, CLOTH)
 	var on_arms := Paint.middle(lin, arms)
 	var on_chest := Paint.middle(lin, chest) if chest.size() > 600 else on_arms
 	var hand := _regions(s, PackedInt32Array(), CLOTH, func(i: int) -> bool: return s.goes[i].b > 0.95 and s.limb[i] in [Avatar.ARM_L, Avatar.ARM_R])
+	# And where it goes on from the neck it is as light as that.
+	var there := PackedVector3Array()
+	var meets: Array = [] # where, and by what one has to divide it there
+	for q: Array in seam:
+		var sum := Vector3.ZERO
+		var n := 0
+		for dy in range(-4, 5):
+			for dx in range(-4, 5):
+				var i := clampi(int(q[1].y * CLOTH) + dy, 0, CLOTH - 1) * CLOTH + clampi(int(q[1].x * CLOTH) + dx, 0, CLOTH - 1)
+				if on[i] == TOP and Paint.apart(lab[i], skin_seen) < 0.13:
+					sum += lin[i]
+					n += 1
+		if n > 12:
+			meets.append([q[0], sum / n / q[2]])
+	if not meets.is_empty():
+		there.resize(many)
+		there.fill(Vector3(0, -9, 0))
+		for t in range(0, s.idx.size(), 3):
+			if is_[s.island[s.idx[t]]] == TOP:
+				var p := s.v[s.idx[t]]
+				var q := s.v[s.idx[t + 1]]
+				var r := s.v[s.idx[t + 2]]
+				Paint.fill(s.uv[s.idx[t]] * CLOTH, s.uv[s.idx[t + 1]] * CLOTH, s.uv[s.idx[t + 2]] * CLOTH, CLOTH, func(i: int, w: Vector3) -> void: there[i] = p * w.x + q * w.y + r * w.z)
+	print("- %d places where skin goes on from the neck" % meets.size())
 	var own: Array[Vector3] = []
 	for hex: String in about.get("own", []):
 		var c := Color(hex).srgb_to_linear()
@@ -813,7 +1484,20 @@ func _undyed(a: Avatar, s: Avatar.Layer, is_: PackedInt32Array, about: Dictionar
 			w_own = 0.0
 		w_cloth = 1.0 - w_skin - w_own
 		var light := pow(c.dot(Paint.LUMA) / maxf(middle[what].dot(Paint.LUMA), 0.001), soft) * float(about.get("light", 1.0) if what == TOP else 1.0)
-		var o := Vector3.ONE * light * w_cloth + _plainer(c / on_arms.lerp(on_chest, trunk_is[i]), 0.45) * w_skin + c * w_own
+		var bare := on_arms.lerp(on_chest, trunk_is[i])
+		var near := 0.0
+		if w_skin > 0.0 and not meets.is_empty() and there[i].y > 1.1:
+			var by := Vector3.ZERO
+			var all := 0.0
+			var least := 9.0
+			for q: Array in meets:
+				var d: float = there[i].distance_squared_to(q[0])
+				by += q[1] / (d + 0.0003)
+				all += 1.0 / (d + 0.0003)
+				least = minf(least, d)
+			near = smoothstep(0.17, 0.02, sqrt(least))
+			bare = bare.lerp(by / all, near)
+		var o := Vector3.ONE * light * w_cloth + Paint.plainer(c / bare, lerpf(0.75, 1.0, near)) * w_skin + c * w_own
 		for k in 3:
 			bytes[i * 4 + k] = Paint.byte(o[k] / GAIN)
 		bytes[i * 4 + 3] = clampi(roundi((w_cloth * 0.5 + w_skin) * 255.0), 0, 255)
@@ -867,8 +1551,10 @@ static func _regions(s: Avatar.Layer, is_: PackedInt32Array, size: int, only := 
 func _save() -> void:
 	out.cloth_size = CLOTH
 	out.face_size = FACE
+	out.cut_size = CUT
+	out.wisp_size = WISP
 	out.grid = GRID
-	for key: String in ["cloth", "faces", "cuts"]:
+	for key: String in ["cloth", "faces", "cuts", "wisps"]:
 		var those := []
 		for img: Image in out[key]:
 			img.generate_mipmaps()

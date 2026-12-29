@@ -193,15 +193,23 @@ the arms hang, who runs leans forward and works with bent ones, and nobody stays
 `BodyMoves` names the places. A crowd costs little more than people who only slide along.
 
 **People are put together from parts of real models.** The Microsoft Rocketbox library has a
-hundred people with the same bones. `tools/models/people.gd` takes thirty of them apart: seven kinds
-of tops, four of pants, shoes, ten faces, five beards, ten haircuts and three hats. All are brought to one height
+hundred people with the same bones. `tools/models/people.gd` takes 31 of them apart: seven kinds
+of tops, four of pants, shoes, twelve faces, a beard, ten haircuts and two hats. All are brought to one height
 and one pose, with joints where `person.gdshader` has them, so every movement the game had before
 goes on working. The colours are taken out of the pictures and put on again by the shader, so
-anything can be worn in any colour, and one mesh does for everybody of the same cut. Heads all have
-one shape, and a small map for each face says how far it is from that. `BodyKit` puts somebody
-together when first seen: pants are cut off along the hem of what is worn over them, and hair is
-pressed flat under a hat. Close by that is about 4,300 triangles, further off 1,100. Those who sit in the cars of
-the traffic are the same people, bent once and for all.
+anything can be worn in any colour, and one mesh does for everybody of the same cut. `BodyKit` puts
+somebody together when first seen: pants are cut off along the hem of what is worn over them, and hair
+is pressed flat under a hat. Close by that is about 5,200 triangles, further off 1,400. Those who sit in the
+cars of the traffic are the same people, bent once and for all.
+
+**A face stays the same whatever hair is on it.** All men of that library have the same mesh for a
+face and the same place on the picture for each corner of it, and so have all women. So everybody
+gets the bald head all of their sex have, with one skin for ears, scalp and neck that is the middle of
+two dozen people's; a face is its own picture on top of that, sharp enough to stand in front of, with a
+small map of how far each corner is from the common head; and a haircut is a third picture that says
+how much of each place is hair. Where a cut comes from a man and a woman wears it, her bald head
+is pushed out as far as that hair is, so there is never one surface over another. Strands and curls that
+stand off are a second mesh, half transparent (`wisps.gdshader`), and only there from close by.
 
 **Whoever falls, falls by themselves.** The server only says who was hit, from where and how
 hard. Each client drops the body with a small ragdoll of its own (`client/ragdoll.gd`:
@@ -234,7 +242,7 @@ cutting, filling a bag) is a `Works` with a bar, which ends when one walks off.
 tick on a fast machine. If measurements on slow servers ask for it, `Island.push_out`,
 `Island.look` and `CarMotor.step` move to C++ first: they are small, and have tests.
 
-## What works (0.26.1)
+## What works (0.27.0)
 
 - The island: a city, seven towns, farms, forest and mountains; 500 km of roads
 - Playgrounds and trees in the greens of the suburbs, bushes everywhere by what the land is

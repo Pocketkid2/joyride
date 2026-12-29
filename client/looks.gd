@@ -3,7 +3,7 @@ extends RefCounted
 ## Materials, and the meshes of people and small things, each built once. Cars are in
 ## CarKit, trees in TreeKit, houses in HouseKit.
 
-enum { SKIN, COAT, LEGS, HAIR, OTHER, SHOE, HAT }
+enum { SKIN, COAT, LEGS, HAIR, OTHER, SHOE, HAT, EYE }
 
 static var _lamps: Array[ArrayMesh] = []
 static var _crate: ArrayMesh

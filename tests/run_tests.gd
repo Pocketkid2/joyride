@@ -2650,7 +2650,7 @@ func test_bodies() -> void:
 					box = box.expand(v[k])
 				bad += int(not v[k].is_finite() or absf(n[k].length() - 1.0) > 0.05)
 			check(bad == 0 and box.position.y > -0.03 and box.end.y < 2.05 and box.size.x < 1.6, "body %d is whole: %s, %d bad corners" % [who, box, bad])
-			check(v.size() < (1500 if plain else 4500), "and not too fine: %d corners" % v.size())
+			check(v.size() < (1500 if plain else 5000), "and not too fine: %d corners" % v.size())
 	# And in everything one can buy.
 	var worst := 0
 	var broken := 0
@@ -2669,14 +2669,49 @@ func test_bodies() -> void:
 				worst = maxi(worst, v.size())
 				for i in v.size():
 					broken += int(not v[i].is_finite() or absf(n[i].length() - 1.0) > 0.05 or v[i].y > 2.1)
-	check(broken == 0 and worst < 4500, "nor does any haircut, hat or shirt break one: %d corners at most, %d bad" % [worst, broken])
+	check(broken == 0 and worst < 5000, "nor does any haircut, hat or shirt break one: %d corners at most, %d bad" % [worst, broken])
+
+
+## From wherever one looks at a head there is one, whatever hair is on it, and so there is a neck
+## in every collar.
+func test_heads_have_no_holes() -> void:
+	for sex: int in [Outfit.MAN, Outfit.WOMAN]:
+		var holes := ""
+		for cut: Array in Outfit.CUTS:
+			for above: int in [Outfit.TEE, Outfit.VEST, Outfit.SHIRT, Outfit.HOODIE, Outfit.JACKET, Outfit.SUIT, Outfit.UNIFORM]:
+				var o := Outfit.of(0, 11)
+				o.sex = sex
+				o.hair = cut[0]
+				o.above = above
+				o.hat = [Outfit.NO_HAT, Outfit.CAP, Outfit.BEANIE, Outfit.PEAKED][(int(cut[0]) + above) % 4]
+				var a := BodyKit.new().build(o, false)
+				var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+				var faces := PackedVector3Array()
+				for i: int in a[Mesh.ARRAY_INDEX]: # (100 times as large: it does not hit very small ones)
+					faces.append(v[i] * 100.0)
+				var mesh := TriangleMesh.new()
+				mesh.create_from_faces(faces)
+				for y: float in [1.49, 1.505, 1.52, 1.535, 1.55, 1.57, 1.60, 1.64, 1.70]:
+					for w in 48:
+						for up: float in [0.0] if y < 1.70 else [0.0, 0.4, 0.8, 1.2]:
+							var to := Vector3(cos(TAU * w / 48.0 + 0.031) * cos(up), sin(up), sin(TAU * w / 48.0 + 0.031) * cos(up))
+							var from := Vector3(0.0013, y, lerpf(0.01, 0.0, (y - 1.5) / 0.2))
+							var missed := 0
+							for off: Vector3 in [Vector3.ZERO, Vector3(0.0011, 0.0007, 0.0009), Vector3(-0.0008, 0.0012, 0.0010)]:
+								var hit := mesh.intersect_ray((from + off + to) * 100.0, -to)
+								if not hit.is_empty() and (hit.position * 0.01 - from).dot(to) > 0.02:
+									break
+								missed += 1
+							if missed == 3 and holes.length() < 300:
+								holes += " %s with top %d at %.3f from %d;" % [cut[1], above, y, w * 7.5]
+		check(holes == "", "nobody of sex %d has a hole in the head:%s" % [sex, holes])
 
 
 ## What people are put together from: there is all of it for men and women, and pants stay under
 ## what is worn over them.
 func test_clothes_fit_each_other() -> void:
 	var all := BodyKit.read()
-	check(BodyKit._open().faces.size() == 3 * BodyKit.EACH, "five faces of men, the same with a beard, and five of women")
+	check(BodyKit._open().faces.size() == 2 * BodyKit.EACH + 1, "six faces of men, six of women, and a beard")
 	var o := Outfit.new()
 	var seen := {}
 	for sex: int in [Outfit.MAN, Outfit.WOMAN]:
