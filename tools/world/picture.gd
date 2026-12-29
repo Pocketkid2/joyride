@@ -60,6 +60,7 @@ func _row(j: int) -> void:
 	var per := Island.HALF * 2.0 / SIZE
 	var road := MeshKit.hex("6e7174")
 	var walk := MeshKit.hex("9a988f")
+	var lot := MeshKit.hex("6d6f72")
 	var track := MeshKit.hex("a48c66")
 	var deep := MeshKit.hex("2f6f7f")
 	var shallow := MeshKit.hex("79aca4")
@@ -77,6 +78,8 @@ func _row(j: int) -> void:
 					col = walk
 				Island.LOT when LandColours.is_tarmac(_isl.use_at(x, z)):
 					col = LandColours.tarmac(_isl.use_at(x, z))
+				Island.LOT when _isl.lot_at(x, z) != null:
+					col = lot
 				Island.WATER:
 					col = shallow.lerp(deep, clampf((Island.WATER_Y - g.x) / 14.0, 0.0, 1.0))
 				_:

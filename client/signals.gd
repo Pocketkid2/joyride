@@ -5,6 +5,7 @@ extends MultiMeshInstance3D
 const MOST := 72
 const REACH := 230.0
 const ARM := 4.6 ## metres that the arm reaches over the road
+const TALL := 6.0
 
 var graph: RoadGraph
 var _nodes := PackedInt32Array() ## for each light its crossing
@@ -97,12 +98,27 @@ func _gather(at: Vector3) -> void:
 
 
 ## At the right-hand kerb, where whoever comes along this road has to stop, and
-## looking at them.
+## looking at them. Where another road runs there or a bridge is in the way, a few steps
+## further off.
 static func stand(g: RoadGraph, n: int, e: int) -> Transform3D:
 	var last := g.plan.edge_b[e] == n
 	var back := g._setback(n, e) + 0.9
 	var m := g.middle(e, g._long[e] - back if last else back)
 	var dir: Vector2 = m[1] if last else -m[1] # the way they drive
 	var cls := g.plan.edge_cls[e]
-	var p: Vector2 = m[0] + Vector2(-dir.y, dir.x) * (Island.ROAD_HALF[cls] + (0.55 if Island.ROAD_WALK[cls] > 0.0 else 0.9))
-	return Transform3D(Basis(Vector3.UP, atan2(dir.x, dir.y)), Vector3(p.x, g.plan.ground(p.x, p.y, m[2] + 1.0).x, p.y))
+	var right := Vector2(-dir.y, dir.x)
+	var p: Vector2 = m[0] + right * (Island.ROAD_HALF[cls] + (0.55 if Island.ROAD_WALK[cls] > 0.0 else 0.9))
+	var foot := Vector3(p.x, g.plan.ground(p.x, p.y, m[2] + 1.0).x, p.y)
+	if g.plan.post_blocked(-1, foot, -right, TALL, ARM):
+		var least := 1e9
+		for out in 9:
+			for k in range(-4, 9):
+				var q := p + right * out * 0.5 - dir * k
+				var cost := out * 0.5 + absf(k)
+				if cost >= least:
+					continue
+				var to := Vector3(q.x, g.plan.ground(q.x, q.y, m[2] + 1.0).x, q.y)
+				if absf(to.y - m[2]) < 1.0 and not g.plan.post_blocked(-1, to, -right, TALL, ARM) and not g.plan.in_something(q.x, q.y, 0.3):
+					least = cost
+					foot = to
+	return Transform3D(Basis(Vector3.UP, atan2(dir.x, dir.y)), foot)

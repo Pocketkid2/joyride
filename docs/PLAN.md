@@ -167,6 +167,18 @@ is grass, with a gap at every driveway. `tools/world/street_trees.gd` goes over 
 and moves street trees out of the way of driveways, doors and lamps, and each has an opening in
 the pavement with earth in it.
 
+**Nothing comes up through a road.** Street lamps and traffic lights are placed by rule along
+their own street, which knows nothing of a freeway above it. `Island.post_blocked` says whether a
+post of a certain height, with its arm, would touch a road or a bridge over it or stand on
+another one. Such a lamp moves along its street or is left out, a traffic light moves outward,
+and a test goes over every one of them on the island. `tools/world/hangars.gd` does the same for
+the hangars of the small airfields.
+
+**Stores have parking lots.** Strip malls, big stores and motels outside the city center stand
+behind asphalt with marked bays, a walk along the shop fronts and ways in from the street. None
+of that is in the map file: `CarPark` works it out from the building and its street when the
+island is read, and the ground, the sidewalk, the plants, the map and the parked cars all go by it.
+
 The ground is built in cells of 4 m, and there are three ways to cut one: in one go, metre by
 metre, or exactly along the kerbs of a corner. Each side of a cell has one profile that both
 its neighbours go by (`TileBuilder._rim`), and where an exact cut does not fit it, the cell puts a
@@ -222,10 +234,11 @@ cutting, filling a bag) is a `Works` with a bar, which ends when one walks off.
 tick on a fast machine. If measurements on slow servers ask for it, `Island.push_out`,
 `Island.look` and `CarMotor.step` move to C++ first: they are small, and have tests.
 
-## What works (0.26.0)
+## What works (0.26.1)
 
 - The island: a city, seven towns, farms, forest and mountains; 500 km of roads
 - Playgrounds and trees in the greens of the suburbs, bushes everywhere by what the land is
+- Parking lots in front of 225 strip malls, big stores and motels, with cars in marked bays
 - Day and night, rain, 17 models of car, traffic with headlights, crowds
 - Gun stores, diners, burger bars, gas stations, clothing stores and hair salons one can go
   into, about seventy of them, most of the places to eat on the sidewalks of the city, with a

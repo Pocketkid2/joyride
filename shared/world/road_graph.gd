@@ -815,8 +815,8 @@ func parking_in(c: Vector2i) -> Array:
 			if plan.ob_kind[o] == Island.OB_GARAGE:
 				places.append(mid + front * (plan.ob_hz[o] + 3.1))
 				chance = 45
-			elif plan.ob_kind[o] == Island.OB_SHOP and plan.ob_look[o] & 15 in [0, 1, 2, 3, 5, Rooms.CLOTHES, Rooms.HAIR] and not Rooms.in_town(plan.ob_look[o]):
-				for row in (2 if plan.ob_look[o] & 15 != 2 else 3):
+			elif plan.ob_kind[o] == Island.OB_SHOP and plan.ob_look[o] & 15 in [Rooms.DINER, Rooms.BURGERS, Rooms.CLOTHES, Rooms.HAIR] and not Rooms.in_town(plan.ob_look[o]):
+				for row in 2:
 					var x := -plan.ob_hx[o] + 2.0
 					while x < plan.ob_hx[o] - 1.0:
 						places.append(mid + ax * x + front * (plan.ob_hz[o] + 4.4 + row * 8.2))
@@ -831,7 +831,17 @@ func parking_in(c: Vector2i) -> Array:
 					continue
 				var way := front if h >> 8 & 1 == 0 else -front
 				out.append([Vector3(p.x, g.x, p.y), atan2(-way.x, -way.y), h])
-	# And on the parking lots of the airport.
+	# On the parking lots of strip malls, big stores and motels, between the lines.
+	for lot in plan.lots:
+		if not lot.near_square(lo, SQUARE):
+			continue
+		for k in lot.bays.size():
+			var h := hash([lot.ob, k, 5])
+			var p := lot.place(lot.bays[k].x, lot.bays[k].y)
+			if h % 100 < 32 and p.x >= lo.x and p.y >= lo.y and p.x < lo.x + SQUARE and p.y < lo.y + SQUARE:
+				var way := Vector2(-plan.ob_s[lot.ob], plan.ob_c[lot.ob]) * (1.0 if h >> 8 & 3 != 0 else -1.0)
+				out.append([Vector3(p.x, plan.ground(p.x, p.y, -1e9).x, p.y), atan2(-way.x, -way.y), h])
+	# And on those of the airport.
 	for k in plan.bays.size():
 		var b := plan.bays[k]
 		var h := hash([k, 77])

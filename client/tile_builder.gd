@@ -106,6 +106,7 @@ static func build(key: Vector3i) -> Built:
 		b._masts()
 		b._ground()
 		b._banks()
+		b._lots()
 		b._lines()
 		if key.z == NEAR:
 			b._tree_pits()
@@ -475,6 +476,137 @@ func _lines() -> void:
 				k.quad(q[0], q[1], q[2], q[3], Color(LandColours.tarmac(use), 0.5), Vector2(-u, half), Vector2(u, half), Vector2(u, half), Vector2(-u, half))
 				for p in q:
 					k.glow.append(_lit[clampi(roundi((p.z - z0) / G) + 1, 0, _w - 1) * _w + clampi(roundi((p.x - x0) / G) + 1, 0, _w - 1)])
+
+
+## Parking lots: the ground there is cut along their edges and those of their rows, and gets
+## another colour. So they lie exactly as the ground does, however coarse that is.
+func _lots() -> void:
+	var seen := {}
+	for j in range(int((z0 + Island.HALF) / Island.STEP), int((z0 + size + Island.HALF) / Island.STEP)):
+		for i in range(int((x0 + Island.HALF) / Island.STEP), int((x0 + size + Island.HALF) / Island.STEP)):
+			var c := j * Island.M + i
+			if isl._has_lot[c] == 1:
+				for n: int in isl._lots[c]:
+					seen[n] = true
+	for n: int in seen:
+		_stamp(isl.lots[n])
+
+
+func _stamp(lot: CarPark) -> void:
+	var box := lot.bounds()
+	var keep := PackedInt32Array()
+	var mine: Array[PackedInt32Array] = []
+	var from := 0 # what lies before and between those is taken over in one go
+	for t in range(0, k.idx.size(), 3):
+		var a := k.v[k.idx[t]]
+		if a.x < box.position.x - G * 2.0 or a.x > box.end.x + G * 2.0 or a.z < box.position.y - G * 2.0 or a.z > box.end.y + G * 2.0:
+			continue
+		if k.uv2[k.idx[t]] != Vector2.ZERO or k.c[k.idx[t]].a > 0.6:
+			continue
+		var b := k.v[k.idx[t + 1]]
+		var c := k.v[k.idx[t + 2]]
+		if maxf(maxf(a.x, b.x), c.x) < box.position.x or minf(minf(a.x, b.x), c.x) > box.end.x \
+				or maxf(maxf(a.z, b.z), c.z) < box.position.y or minf(minf(a.z, b.z), c.z) > box.end.y:
+			continue
+		mine.append(k.idx.slice(t, t + 3))
+		if t > from:
+			keep.append_array(k.idx.slice(from, t))
+		from = t + 3
+	if mine.is_empty():
+		return
+	keep.append_array(k.idx.slice(from))
+	k.idx = keep
+	# What it is cut into: the rows, and the ways in beyond them.
+	for tri in mine:
+		var rest: Array[PackedInt32Array] = [tri]
+		var a := lot.local(k.v[tri[0]].x, k.v[tri[0]].z)
+		var b := lot.local(k.v[tri[1]].x, k.v[tri[1]].z)
+		var c := lot.local(k.v[tri[2]].x, k.v[tri[2]].z)
+		var lo := a.min(b).min(c)
+		var hi := a.max(b).max(c)
+		for part in lot.parts:
+			if hi.x <= part[1] or lo.x >= part[2] or hi.y <= part[4] or lo.y >= part[3]:
+				continue
+			var next: Array[PackedInt32Array] = []
+			for ring in rest:
+				var piece := ring
+				for side in 4:
+					if piece.size() < 3:
+						break
+					var cut := _halves(lot, piece, side & 1, [part[1], part[4], part[2], part[3]][side], side < 2)
+					if cut[1].size() > 2:
+						next.append(cut[1])
+					piece = cut[0]
+				if piece.size() > 2:
+					_lay(lot, piece, part)
+			rest = next
+		for ring in rest:
+			for m in range(1, ring.size() - 1):
+				k.idx.append_array(PackedInt32Array([ring[0], ring[m], ring[m + 1]]))
+
+
+## Cuts a piece of the mesh along a straight line in the directions of a lot: `axis` 0 for a
+## certain x, 1 for a certain z. First what lies beyond that (or, if not `above`, before it),
+## then the rest. All of it on one side is not cut.
+func _halves(lot: CarPark, ring: PackedInt32Array, axis: int, at: float, above: bool) -> Array[PackedInt32Array]:
+	var off := PackedFloat32Array()
+	var some := false
+	var others := false
+	for q in ring:
+		var d := lot.local(k.v[q].x, k.v[q].z)[axis] - at
+		d = d if above else -d
+		if absf(d) < 0.003:
+			d = 0.0
+		off.append(d)
+		some = some or d > 0.0
+		others = others or d < 0.0
+	if not others:
+		return [ring, PackedInt32Array()]
+	if not some:
+		return [PackedInt32Array(), ring]
+	var one := PackedInt32Array()
+	var two := PackedInt32Array()
+	for m in ring.size():
+		var n := (m + 1) % ring.size()
+		if off[m] >= 0.0:
+			one.append(ring[m])
+		if off[m] <= 0.0:
+			two.append(ring[m])
+		if off[m] * off[n] < 0.0:
+			var a := ring[m]
+			var b := ring[n]
+			var t := off[m] / (off[m] - off[n])
+			one.append(k.v.size())
+			two.append(k.v.size())
+			k.v.append(k.v[a].lerp(k.v[b], t))
+			k.n.append(k.n[a].lerp(k.n[b], t).normalized())
+			k.c.append(k.c[a].lerp(k.c[b], t))
+			k.uv.append(k.uv[a].lerp(k.uv[b], t))
+			k.uv2.append(Vector2.ZERO)
+			k.glow.append(lerpf(k.glow[a], k.glow[b], t))
+	return [one, two]
+
+
+## One piece of a parking lot, see ground.gdshader.
+func _lay(lot: CarPark, ring: PackedInt32Array, part: Array) -> void:
+	var from := k.v.size()
+	var kind: int = part[0]
+	var col := MeshKit.hex("6d6f72" if kind == CarPark.ASPHALT or kind == CarPark.BAYS else "a3a097")
+	col.a = 0.5
+	for q in ring:
+		var p := lot.local(k.v[q].x, k.v[q].z)
+		k.v.append(k.v[q])
+		k.n.append(k.n[q])
+		k.c.append(col)
+		var off := lot.near - p.y # the lamps under the roof before the shops
+		k.glow.append(maxf(k.glow[q], 0.55 / (1.0 + off * off * 0.035)))
+		if kind == CarPark.BAYS: # which bay, and how far from the end where one drives in
+			k.uv.append(Vector2((p.x - part[1]) / CarPark.BAY, p.y - part[4] if part[5] == -1 else part[3] - p.y))
+		else:
+			k.uv.append(p)
+		k.uv2.append(Vector2(30.0 + kind, 0))
+	for m in range(1, ring.size() - 1):
+		k.idx.append_array(PackedInt32Array([from, from + m, from + m + 1]))
 
 
 ## The earth behind the walls that hold back a hillside, level at first and then curving up

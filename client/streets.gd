@@ -8,6 +8,8 @@ extends RefCounted
 ## stand on both sides.
 const LAMPS: Array[float] = [56.0, 0.0, 38.0, 34.0, 46.0, 0.0, 0.0, 26.0]
 const BOTH: Array[bool] = [false, false, true, false, false, false, false, true]
+const LAMP_TALL := 7.75 ## metres, see Looks.lamp
+const LAMP_ARM := 2.3 ## and how far one reaches out over the road
 
 static var _one: Streets
 
@@ -45,6 +47,7 @@ var paint_first := PackedInt32Array() ## for squares of 128 m: where in `paint_o
 var paint_of := PackedInt32Array()
 var masts := PackedVector2Array() ## what lights its aprons
 var _graph: RoadGraph ## for one thread at a time
+var _gates := {} ## road -> where the ways into parking lots come down to its sidewalk, and which way they go
 var _one_at_a_time := Mutex.new()
 
 
@@ -57,6 +60,10 @@ static func get_it() -> Streets:
 func _init(p_isl: Island) -> void:
 	isl = p_isl
 	LandColours.prepare()
+	for lot in isl.lots:
+		for g in lot.gates:
+			var at := lot.place(g.x, g.y - 0.3)
+			_gates.get_or_add(isl.road_at(at.x, at.y), []).append(Vector4(at.x, at.y, isl.ob_s[lot.ob], -isl.ob_c[lot.ob]))
 	_find_paint()
 	var graph := RoadGraph.new(isl)
 	for e in isl.edge_a.size():
@@ -499,20 +506,24 @@ func _drives_to(e: int, side: float) -> PackedVector2Array:
 					seen[-1 - o] = true
 					var w := FrontWalk.before(isl, o)
 					var far := w.reach(0.0, -isl.ob_hz[o])
-					if far < 0.0 or far > HouseKit.DRIVE_MOST:
-						continue
-					var at := w.place(0.0, -isl.ob_hz[o] - far - 0.3)
-					var on_it := along(e, at.x, at.y)
-					if on_it.is_empty() or signf(on_it[0]) != side or absf(absf(on_it[0]) - edge) > 1.0:
-						continue
-					# It may come down at a slant.
-					var ahead := Vector2(isl.ob_s[o], -isl.ob_c[o])
-					var square := maxf(absf(ahead.cross(Vector2(on_it[4], on_it[5]))), 0.5)
-					var on_way := ahead.dot(Vector2(on_it[4], on_it[5])) / square * Island.ROAD_WALK[cls]
-					half = half / square + DRIVE_GAP
-					out.append(Vector2(on_it[1] - half + minf(on_way, 0.0), on_it[1] + half + maxf(on_way, 0.0)))
+					if far >= 0.0 and far <= HouseKit.DRIVE_MOST:
+						_drive_to(out, e, side, edge, w.place(0.0, -isl.ob_hz[o] - far - 0.3), Vector2(isl.ob_s[o], -isl.ob_c[o]), half)
+	for g: Vector4 in _gates.get(e, []):
+		_drive_to(out, e, side, edge, Vector2(g.x, g.y), Vector2(g.z, g.w), CarPark.GATE)
 	out.sort()
 	return PackedVector2Array(out)
+
+
+## Adds one that comes down to the sidewalk there, heading that way.
+func _drive_to(out: Array[Vector2], e: int, side: float, edge: float, at: Vector2, ahead: Vector2, half: float) -> void:
+	var on_it := along(e, at.x, at.y)
+	if on_it.is_empty() or signf(on_it[0]) != side or absf(absf(on_it[0]) - edge) > 1.0:
+		return
+	# It may come down at a slant.
+	var square := maxf(absf(ahead.cross(Vector2(on_it[4], on_it[5]))), 0.5)
+	var on_way := ahead.dot(Vector2(on_it[4], on_it[5])) / square * Island.ROAD_WALK[isl.edge_cls[e]]
+	half = half / square + DRIVE_GAP
+	out.append(Vector2(on_it[1] - half + minf(on_way, 0.0), on_it[1] + half + maxf(on_way, 0.0)))
 
 
 ## How far along its road a place on the pavement counts for the slabs, seen from point `p` of
@@ -629,7 +640,8 @@ func in_town(at: Vector3) -> bool:
 
 
 ## The lamps of a road, as [place, towards the road as a direction, metres along it, whether
-## on a bridge].
+## on a bridge]. One that would stand under a bridge, in another road or in the way into a
+## parking lot stands a little further along, or nowhere.
 func lamps_of(e: int) -> Array:
 	var out := []
 	var cls := isl.edge_cls[e]
@@ -641,29 +653,55 @@ func lamps_of(e: int) -> Array:
 	if room < 4.0:
 		return out
 	var n := maxi(int(room / each), 1)
-	var p := isl.edge_first[e]
-	var off: float = Island.ROAD_HALF[cls] + (0.55 if Island.ROAD_WALK[cls] > 0.0 else (-0.5 if cls == Island.PIER else 0.7))
 	for k in n:
 		var s := first + room * (k + 0.5) / n
-		while p < isl.edge_first[e + 1] - 2 and s_at[p + 1] < s:
-			p += 1
-		var a := Vector2(isl.pt_x[p], isl.pt_z[p])
-		var d := Vector2(isl.pt_x[p + 1], isl.pt_z[p + 1]) - a
-		var t := (s - s_at[p]) / maxf(d.length(), 0.01)
-		var y := lerpf(isl.pt_y[p], isl.pt_y[p + 1], t)
-		var dir := d.normalized()
-		var deck := isl.pt_deck[p] == 1
-		if cls == Island.HIGHWAY and not in_town(Vector3(a.x + d.x * t, 0, a.y + d.y * t)):
-			continue
 		for side: float in ([1.0, -1.0] if BOTH[cls] else [1.0 if (k + e) % 2 == 0 or cls == Island.HIGHWAY else -1.0]):
-			var right := Vector2(-dir.y, dir.x) * side
-			if deck and Island.ROAD_WALK[cls] == 0.0 and cls != Island.PIER: # it stands on the barrier
-				var on_it := a + d * t + right * (Island.ROAD_HALF[cls] + 0.2)
-				out.append([Vector3(on_it.x, y, on_it.y), -right, s, true])
+			var l := _lamp(e, s, side)
+			if l.is_empty():
 				continue
-			var q := a + d * t + right * off
-			var g := isl.ground(q.x, q.y, y + 1.0)
-			if (g.y == Island.ROAD and cls != Island.PIER) or absf(g.x - y) > 1.0 or isl.in_something(q.x, q.y, 0.1) and cls != Island.HIGHWAY:
+			if not _in_the_way(e, l):
+				out.append(l)
 				continue
-			out.append([Vector3(q.x, g.x, q.y), -right, s, deck])
+			var found := false
+			for m in range(1, int(minf(room / n * 0.45, 20.0) / 2.0) + 1):
+				for way: float in [1.0, -1.0]:
+					if found:
+						continue
+					l = _lamp(e, s + way * m * 2.0, side)
+					if not l.is_empty() and not _in_the_way(e, l) and not _by_a_tree(l[0]):
+						out.append(l)
+						found = true
 	return out
+
+
+## One of them, where it would stand; empty if it cannot.
+func _lamp(e: int, s: float, side: float) -> Array:
+	var cls := isl.edge_cls[e]
+	var at := on(e, s)
+	var mid := Vector2(at[0].x, at[0].z)
+	var y: float = at[0].y
+	var dir: Vector2 = at[1]
+	var deck := isl.pt_deck[at[2]] == 1
+	if cls == Island.HIGHWAY and not in_town(at[0]):
+		return []
+	var right := Vector2(-dir.y, dir.x) * side
+	if deck and Island.ROAD_WALK[cls] == 0.0 and cls != Island.PIER: # it stands on the barrier
+		var on_it := mid + right * (Island.ROAD_HALF[cls] + 0.2)
+		return [Vector3(on_it.x, y, on_it.y), -right, s, true]
+	var q := mid + right * (Island.ROAD_HALF[cls] + (0.55 if Island.ROAD_WALK[cls] > 0.0 else (-0.5 if cls == Island.PIER else 0.7)))
+	var g := isl.ground(q.x, q.y, y + 1.0)
+	if (g.y == Island.ROAD and cls != Island.PIER) or absf(g.x - y) > 1.0 or isl.in_something(q.x, q.y, 0.1) and cls != Island.HIGHWAY:
+		return []
+	return [Vector3(q.x, g.x, q.y), -right, s, deck]
+
+
+## Whether one would come up through another road, or stand in the way into a parking lot.
+func _in_the_way(e: int, l: Array) -> bool:
+	return isl.post_blocked(e, l[0], l[1], LAMP_TALL, LAMP_ARM) or isl.lot_at(l[0].x, l[0].z, 0.8) != null
+
+
+func _by_a_tree(at: Vector3) -> bool:
+	for t in isl._planted[isl._cell(at.x, at.z)]:
+		if isl.tree_kind[t] != Island.T_BUSH and Vector2(isl.tree_x[t] - at.x, isl.tree_z[t] - at.z).length() < 3.0:
+			return true
+	return false

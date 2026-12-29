@@ -7,6 +7,7 @@
 . "$(dirname "$0")/_common.sh"
 if [ "${1:-}" != "picture" ]; then
 	"$GODOT" --headless --path . -s tools/world/bake.gd
+	"$GODOT" --headless --path . -s tools/world/hangars.gd
 	"$GODOT" --headless --path . -s tools/world/street_trees.gd
 fi
 "$GODOT" --headless --path . -s tools/world/picture.gd

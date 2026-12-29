@@ -214,6 +214,30 @@ void fragment() {
 			col *= 1.0 - 0.16 * band(ax, 1.15, 0.4, 0.3);
 		}
 		puddle = smoothstep(0.6, 0.75, noise(where.xz * 0.4)) * wet;
+	} else if (paved > 0.5 && UV2.x > 29.5) {
+		int kind = int(UV2.x - 29.5);
+		if (kind < 2) { // a parking lot: older asphalt than that of the streets
+			col *= 0.88 + 0.13 * grain + 0.06 * (noise(where.xz * 9.0) - 0.5) * exp(-far * 0.05);
+			float patches = smoothstep(0.6, 0.64, noise(floor(where.xz * vec2(0.27, 0.19)) * 3.7)) * step(0.5, noise(where.xz * 0.06 + 3.0));
+			col *= 1.0 - 0.07 * patches;
+			if (kind == 1) { // UV is the number of the bay and how far into it
+				float across = abs(fract(UV.x + 0.5) - 0.5) * 2.75;
+				float soft = 0.012 + blur.x * 2.75 * 0.8;
+				float line = 1.0 - smoothstep(0.05 - 0.01, 0.05 + soft, across);
+				line *= smoothstep(0.0, 0.02 + blur.y, UV.y) * min(1.0, 0.1 / max(blur.x * 2.75, 0.0001) + 0.3);
+				vec2 drip = vec2((fract(UV.x) - 0.5) * 2.75, UV.y - 1.4 - 1.6 * step(0.5, hash(vec2(floor(UV.x), 4.0))));
+				float oil = (1.0 - smoothstep(0.1, 0.75, length(drip * vec2(1.0, 0.7)) + 0.35 * noise(where.xz * 3.0))) * hash(vec2(floor(UV.x), floor(where.z * 0.02)));
+				col *= 1.0 - 0.3 * oil;
+				col = mix(col, vec3(0.7, 0.69, 0.65), line * (0.55 + 0.35 * noise(where.xz * 3.0)) * exp(-far * 0.003));
+			}
+			puddle = smoothstep(0.55, 0.74, noise(where.xz * 0.23 + 7.0)) * wet;
+		} else { // the walk before the shops, and the curb
+			vec2 slab = UV / vec2(1.6, 2.2);
+			vec2 soft = fwidth(slab) + 0.0001;
+			vec2 gap = (1.0 - smoothstep(vec2(0.008), 0.008 + soft, 0.5 - abs(fract(slab) - 0.5))) * clamp(1.2 - soft * 4.0, 0.0, 1.0);
+			col *= 0.9 + 0.13 * grain;
+			col *= 1.0 - 0.28 * (kind == 2 ? max(gap.x, gap.y) : gap.x) * exp(-far * 0.022);
+		}
 	} else if (paved > 0.5 && UV2.x > 8.5 && (UV2.x < 12.5 || UV2.x > 15.0)) {
 		bool line = UV2.x < 15.0;
 		col = tarmac(col, where.xz, line ? UV2.y : UV2.x - 20.0, far, grain);

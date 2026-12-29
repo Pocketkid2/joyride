@@ -160,6 +160,9 @@ var _floors := {} ## square of 16 m -> those
 var ramps := PackedInt32Array() ## to jump off with a car: the box of the high end of each. It rises along its x
 var ladders := PackedVector4Array() ## down the walls of quays: where, how high up they go, and which way they face
 var _ladders := {} ## square of 32 m -> which of those
+var lots: Array[CarPark] = [] ## the parking lots in front of shops
+var _has_lot := PackedByteArray() ## 1 where there is one, by squares of 16 m
+var _lots := {} ## square of 16 m -> the numbers of those
 var _planted: Array[PackedInt32Array] = []
 var _near_big := PackedByteArray() ## squares of 32 m with a bridge or a freeway in or near them
 var _trees := {} ## square of 32 m -> what trees_in found, for the simulation and its thread alone
@@ -190,7 +193,51 @@ func _init(d: Dictionary) -> void:
 		_index(o)
 	for t in tree_x.size():
 		_planted[_cell(tree_x[t], tree_z[t])].append(t)
+	_has_lot.resize(M * M)
+	for o in ob_x.size():
+		var lot := CarPark.of(self, o)
+		if lot != null:
+			_add_lot(lot)
 	_furnish()
+
+
+## Notes in which squares a parking lot lies, ways in and all, and takes away the trees and
+## bushes that were planted there.
+func _add_lot(lot: CarPark) -> void:
+	var box := lot.bounds()
+	for j in range(maxi(int((box.position.y + HALF) / STEP), 0), mini(int((box.end.y + HALF) / STEP), M - 1) + 1):
+		for i in range(maxi(int((box.position.x + HALF) / STEP), 0), mini(int((box.end.x + HALF) / STEP), M - 1) + 1):
+			var c := j * M + i
+			_has_lot[c] = 1
+			if not _lots.has(c):
+				_lots[c] = PackedInt32Array()
+			_lots[c].append(lots.size())
+			var here := _planted[_cell((i + 0.5) * STEP - HALF, (j + 0.5) * STEP - HALF)]
+			for n in range(here.size() - 1, -1, -1):
+				if lot.in_reach(tree_x[here[n]], tree_z[here[n]], 0.6):
+					here.remove_at(n)
+			_planted[_cell((i + 0.5) * STEP - HALF, (j + 0.5) * STEP - HALF)] = here
+	lots.append(lot)
+
+
+## The parking lot a place is on, or no further than `more` beside, ways in from the street
+## and all. Null if there is none.
+func lot_at(x: float, z: float, more := 0.0) -> CarPark:
+	var c := clampi(int((z + HALF) / STEP), 0, M - 1) * M + clampi(int((x + HALF) / STEP), 0, M - 1)
+	if _has_lot[c] == 1:
+		for n: int in _lots[c]:
+			if lots[n].in_reach(x, z, more):
+				return lots[n]
+	return null
+
+
+## What lies on the ground in a square where there is a parking lot.
+func _soil(c: int, x: float, z: float) -> int:
+	if _has_lot[c] == 1:
+		for n: int in _lots[c]:
+			if lots[n].paves(x, z):
+				return LOT
+	return KIND_OF[use[c]]
 
 
 ## Client and server compare it, to be sure that they are on the same island.
@@ -700,7 +747,7 @@ func look(x: float, z: float, y := 1e9, bare := false) -> Vector3:
 	if from == to:
 		if out < WATER_Y - 0.05:
 			return Vector3(out, WATER, 0.0)
-		return Vector3(out, KIND_OF[use[c]], 0.0)
+		return Vector3(out, KIND_OF[use[c]] if _has_lot[c] == 0 else _soil(c, x, z), 0.0)
 	var on_road := false
 	var on_walk := false
 	var dirt := false
@@ -806,7 +853,7 @@ func look(x: float, z: float, y := 1e9, bare := false) -> Vector3:
 		return Vector3(out, PAVING, KERB)
 	if out < WATER_Y - 0.05:
 		return Vector3(out, WATER, 0.0)
-	return Vector3(out, KIND_OF[use[c]], KERB * most * kerbs)
+	return Vector3(out, KIND_OF[use[c]] if _has_lot[c] == 0 else _soil(c, x, z), KERB * most * kerbs)
 
 
 const KIND_OF: Array[int] = [SAND, SAND, GRASS, GRASS, GRASS, GRASS, GRASS, GRASS, GRASS, GRASS, GRASS, LOT, LOT, LOT, DIRT, GRASS, GRASS, GRASS, GRASS, LOT, LOT, LOT, DIRT]
@@ -851,6 +898,29 @@ func road_at(x: float, z: float) -> int:
 	return edge
 
 
+## Whether a post that tall with its foot there, whose arm reaches out that way, would come
+## up through a road that lies higher, such as a freeway or its ramp, or stand on one. `e` is
+## the road it belongs to, or -1 if it may not stand on any.
+func post_blocked(e: int, foot: Vector3, dir: Vector2, tall: float, arm: float) -> bool:
+	var c := clampi(int((foot.z + HALF) / STEP), 0, M - 1) * M + clampi(int((foot.x + HALF) / STEP), 0, M - 1)
+	for n in range(_first[c], _first[c + 1]):
+		var s := _segs[n]
+		var other := seg_edge[s]
+		if other == e:
+			continue
+		for part: float in [0.0, 0.5, 1.0]:
+			var px := foot.x + dir.x * arm * part - _sx[s]
+			var pz := foot.z + dir.y * arm * part - _sz[s]
+			var t := clampf((px * _sdx[s] + pz * _sdz[s]) * _sinv[s], 0.0, 1.0)
+			var up := _sy[s] + _sdy[s] * t - foot.y
+			var off := Vector2(px - _sdx[s] * t, pz - _sdz[s] * t).length()
+			if up > 1.0 and up < tall + 1.5 and off < _sout[s] + 0.6: # a bridge is over a meter thick
+				return true
+			if part == 0.0 and absf(up) <= 1.0 and off < ROAD_HALF[edge_cls[other]] + 0.15:
+				return true
+	return false
+
+
 func place_name(x: float, z: float) -> String:
 	var best := ""
 	var least := 1.0
@@ -884,7 +954,7 @@ func trees_in(c: int) -> PackedFloat32Array:
 		if chance == 0.0 or q * 0.0714 > chance or road_room(x, z) < 3.0:
 			continue
 		var g := ground(x, z, -1e9)
-		if g.x < WATER_Y + 1.6 or in_something(x, z, 1.2):
+		if g.x < WATER_Y + 1.6 or in_something(x, z, 1.2) or lot_at(x, z, 1.0) != null:
 			continue
 		var luck := (r >> 20) & 0xFF
 		var kind := T_BUSH

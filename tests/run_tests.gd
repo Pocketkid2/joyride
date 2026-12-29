@@ -326,7 +326,119 @@ func test_traffic_lights_stand_beside_the_road() -> void:
 			var xf := Signals.stand(_graph, n, e)
 			many += 1
 			wrong += int(_plan.ground(xf.origin.x, xf.origin.z, xf.origin.y).y == Island.ROAD)
-	check(many > 100 and wrong < many * 0.04, "%d of %d stand in somebody's way" % [wrong, many])
+	check(many > 100 and wrong == 0, "%d of %d stand in somebody's way" % [wrong, many])
+
+
+## Nothing tall beside a road comes up through a freeway that passes over it, or stands on the
+## ramp beside it: every lamp and every traffic light of the island, bit by bit.
+func test_nothing_sticks_up_through_a_road() -> void:
+	var st := Streets.get_it()
+	var lamps := 0
+	var hits := 0
+	for e in _plan.edge_a.size():
+		if _plan.edge_cls[e] == Island.PIER: # there they stand on the planks
+			continue
+		for l: Array in st.lamps_of(e):
+			lamps += 1
+			var top: Vector3 = l[0] + Vector3(0, 7.6, 0)
+			hits += int(_through_a_road(l[0], top) or _through_a_road(top, top + Vector3(l[1].x, 0, l[1].y) * 2.2))
+	check(lamps > 7000 and hits == 0, "%d of %d lamps stick into a road" % [hits, lamps])
+	var lights := 0
+	hits = 0
+	for n in _plan.node_x.size():
+		if not _graph.has_light(n):
+			continue
+		for e in _graph.edges_at(n):
+			if RoadGraph.ONE_WAY[_plan.edge_cls[e]] and _plan.edge_b[e] != n or _plan.edge_cls[e] == Island.TRACK:
+				continue
+			lights += 1
+			var xf := Signals.stand(_graph, n, e)
+			hits += int(_through_a_road(xf.origin, xf * Vector3(0, 6, 0)) or _through_a_road(xf * Vector3(0, 5.75, 0), xf * Vector3(-Signals.ARM, 5.9, 0)))
+	check(lights > 2000 and hits == 0, "%d of %d traffic lights do" % [hits, lights])
+
+
+## Whether something thin between two places passes through the asphalt of a road or through
+## the room of the cars on it.
+func _through_a_road(from: Vector3, to: Vector3) -> bool:
+	for k in 17:
+		var p := from.lerp(to, k / 16.0)
+		var c := TileBuilder._square_at(p.x, p.z)
+		for n in range(_plan._first[c], _plan._first[c + 1]):
+			var s := _plan._segs[n]
+			var d := Vector2(p.x - _plan._sx[s], p.z - _plan._sz[s])
+			var way := Vector2(_plan._sdx[s], _plan._sdz[s])
+			var t := d.dot(way) * _plan._sinv[s]
+			if t < 0.0 or t > 1.0:
+				continue
+			var over := p.y - _plan._sy[s] - _plan._sdy[s] * t
+			if over > -0.6 and over < 4.3 and (d - way * t).length() < Island.ROAD_HALF[_plan.edge_cls[_plan.seg_edge[s]]] - 0.05 and (over > 0.3 or k > 0):
+				return true
+	return false
+
+
+## Strip malls, big stores and motels have a parking lot, and cars stand in its bays: never
+## on grass, never in the way in.
+func test_shops_have_parking_lots() -> void:
+	var shops := 0
+	for o in _plan.ob_x.size():
+		var look := _plan.ob_look[o]
+		shops += int(_plan.ob_kind[o] == Island.OB_SHOP and CarPark.ROWS.has(look & 15) and not Rooms.in_town(look) and look & CarPark.PART == 0)
+	check(shops > 200 and _plan.lots.size() > shops * 0.95, "%d of %d have one" % [_plan.lots.size(), shops])
+	var bays := 0
+	var bad := 0
+	var no_way := 0
+	for lot in _plan.lots:
+		for b in lot.bays:
+			var p := lot.place(b.x, b.y)
+			bays += 1
+			bad += int(_plan.ground(p.x, p.y).y != Island.LOT or _plan.in_something(p.x, p.y, 0.9) or b.y < lot.far + 4.0 and lot.in_gate(b, 1.0))
+		for g in lot.gates:
+			var street := lot.place(g.x, g.z - 1.0)
+			no_way += int(_plan.ground(street.x, street.y).y != Island.ROAD)
+			for z: float in [g.z, g.y, lot.far, lot.far + 2.0]:
+				var p := lot.place(g.x, z)
+				no_way += int(_plan.in_something(p.x, p.y, 0.9))
+	check(bays > 4000 and bad == 0, "%d of %d bays are no place for a car" % [bad, bays])
+	check(no_way == 0, "%d ways in lead nowhere" % no_way)
+	# What is parked in front of those shops stands on one, and no tree does.
+	var cars := 0
+	var off := 0
+	for lot in _plan.lots:
+		var c := Vector2i(floori(_plan.ob_x[lot.ob] / RoadGraph.SQUARE), floori(_plan.ob_z[lot.ob] / RoadGraph.SQUARE))
+		for spot: Array in _graph.parking_in(c):
+			var p := lot.local(spot[0].x, spot[0].z)
+			if absf(p.x) < _plan.ob_hx[lot.ob] and p.y < lot.near and p.y > lot.far:
+				cars += 1
+				off += int(_plan.ground(spot[0].x, spot[0].z).y != Island.LOT)
+		for t in _plan.trees_in(Island._cell(_plan.ob_x[lot.ob], _plan.ob_z[lot.ob])).size() / 5:
+			var all := _plan.trees_in(Island._cell(_plan.ob_x[lot.ob], _plan.ob_z[lot.ob]))
+			off += int(lot.in_reach(all[t * 5], all[t * 5 + 1], 0.0))
+	check(cars > 400 and off == 0, "%d of %d cars or trees are wrong there" % [off, cars])
+	# And it is drawn as large as it is.
+	WorldView.prepare()
+	var lot := _plan.lots[7]
+	var want := (lot.x1 - lot.x0) * (lot.near - lot.far)
+	for g in lot.gates:
+		want += CarPark.GATE * 2.0 * (lot.far - g.y)
+	for level in 2:
+		var size := TileBuilder.SIZE[level]
+		var got := 0.0
+		var keys := {}
+		for p: Vector2 in [Vector2(lot.x0, lot.near), Vector2(lot.x1, lot.near), Vector2(lot.x0, lot.far - 1.0), Vector2(lot.x1, lot.far - 1.0), Vector2((lot.x0 + lot.x1) * 0.5, lot.far)]:
+			var at := lot.place(p.x, p.y)
+			keys[Vector3i(int((at.x + Island.HALF) / size), int((at.y + Island.HALF) / size), level)] = true
+		for key: Vector3i in keys:
+			var ground: Array = TileBuilder.build(key).ground
+			var v: PackedVector3Array = ground[Mesh.ARRAY_VERTEX]
+			var tag: PackedVector2Array = ground[Mesh.ARRAY_TEX_UV2]
+			var idx: PackedInt32Array = ground[Mesh.ARRAY_INDEX]
+			for t in range(0, idx.size(), 3):
+				var mid := (v[idx[t]] + v[idx[t + 1]] + v[idx[t + 2]]) / 3.0
+				if tag[idx[t]].x > 29.0 and _plan.lot_at(mid.x, mid.z, 0.1) == lot:
+					var a := v[idx[t + 1]] - v[idx[t]]
+					var b := v[idx[t + 2]] - v[idx[t]]
+					got += absf(a.x * b.z - a.z * b.x) * 0.5
+		check(absf(got / want - 1.0) < 0.03, "%.0f m2 of it are drawn, it has %.0f" % [got, want])
 
 
 ## What the worker threads make: whole, the same every time, and facing the right way.
