@@ -59,7 +59,9 @@ var names := {}
 var board := {} ## number -> {cash, ping, at, level, cargo}
 var drops := {} ## number -> {pos, pay, tide, person, until: the tick it is gone, since: when it turned up, in ms}
 var has_job := false
-var job_kind := Protocol.NOTHING ## CARGO, RIDER for a person, or COMING while they walk to the car
+var job_kind := Protocol.NOTHING ## CARGO, RIDER for a person, COMING while they walk to the car, or DROPPED for cargo that is to be picked up again
+var job_mine := false ## it is I who has it, and not one of those I work with
+var job_with := PackedInt32Array() ## and these are they
 var job_goal := Vector3.ZERO
 var job_pay := 0
 var job_until := 0.0 ## server tick
@@ -632,7 +634,7 @@ func flies() -> bool:
 
 ## Who is at the same job, or in one's crew: one sees their names from far away.
 func is_mate(eid: int) -> bool:
-	return crew.has(eid) or task != null and task.with.has(eid)
+	return crew.has(eid) or job_with.has(eid) or task != null and task.with.has(eid)
 
 
 ## The last one who asks me along, or 0 if nobody does, or has for so long that one will not
@@ -644,12 +646,27 @@ func asks_me() -> int:
 ## What it is they ask, in words.
 func asks_what(eid: int) -> String:
 	var who: String = names.get(eid, "Somebody")
+	match asked[eid]:
+		Protocol.ASKS_CARGO:
+			return "%s has cargo and invites you along" % who
+		Protocol.ASKS_RIDER:
+			return "%s has a passenger and invites you along" % who
 	return "%s invites you: %s" % [who, offers[asked[eid]].title] if offers.has(asked[eid]) else "%s wants you in their crew" % who
+
+
+## Whether one has cargo, or a passenger to look after. The key is for that then.
+func carries() -> bool:
+	return has_job and job_mine
+
+
+## Whether that is the cargo which one of us has lost.
+func is_lost(d: Dictionary) -> bool:
+	return job_kind == Protocol.DROPPED and not d.is_empty() and not d.person and d.pos.distance_to(job_goal) < 1.0
 
 
 ## Whether others can come along to what one is at.
 func can_invite() -> bool:
-	return task != null and offers.has(task.offer) and offers[task.offer].group in [JobOffer.MISSION, JobOffer.HEIST, JobOffer.RIVALS] and offers[task.offer].most > 1
+	return has_job and task == null or task != null and offers.has(task.offer) and offers[task.offer].group in [JobOffer.MISSION, JobOffer.HEIST, JobOffer.RIVALS] and offers[task.offer].most > 1
 
 
 ## Whether one is about to shoot out of a car.
@@ -706,7 +723,7 @@ func _needs_both() -> void:
 
 
 func _take_or_shop() -> void:
-	if hud.shop_open() or hud.shop_near() >= 0 and hud.shop_near() not in Stores.DESKS and not has_job and not occupied() and (task == null or task.key == ""):
+	if hud.shop_open() or hud.shop_near() >= 0 and hud.shop_near() not in Stores.DESKS and not carries() and not occupied() and (task == null or task.key == ""):
 		hud.toggle_shop()
 	else:
 		_presses |= InputCmd.TAKE
@@ -1672,10 +1689,16 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 		Protocol.S_JOB:
 			job_kind = r.get_u8()
 			has_job = job_kind != Protocol.NOTHING
+			job_mine = false
+			job_with.clear()
 			if has_job:
 				job_goal = Protocol.get_v3(r)
 				job_until = server_time + r.get_u16() * RATE
 				job_pay = r.get_u16()
+				job_mine = r.get_u8() == 1
+				for k in r.get_u8():
+					job_with.append(r.get_u16())
+			hud.jobs_changed()
 		Protocol.S_OFFERS:
 			for k in r.get_u8():
 				var o := JobOffer.read(r)
@@ -2018,6 +2041,14 @@ func pick(code: int) -> void:
 
 
 ## See Jobs: `what` is one of its START, QUIT and so on, and `which` an offer or a player.
+## A taxi to one of the TaxiStops.
+func ask_taxi(which: int) -> void:
+	var w := Protocol.writer(Protocol.C_TAXI)
+	w.put_u8(which)
+	transport.send(NetTransport.SERVER_PEER, w.data_array, true)
+	hud.rides_to(TaxiStops.all(plan)[which].name)
+
+
 func ask_job(what: int, which := 0) -> void:
 	var w := Protocol.writer(Protocol.C_JOB)
 	w.put_u8(what)

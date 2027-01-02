@@ -24,7 +24,11 @@ const STAYS := 0.9 ## and how far over it stays when nobody touches the stick
 const DOWN := 0.42 ## radians a helicopter tips forward at the most, with which it gets as fast as it can
 const BACK := 0.36
 const OVER := 0.6
-const STOPS := 4.6 ## m/s² of the brakes
+const STOPS := 8.5 ## m/s² of the brakes, and of those of an airliner
+const STOPS_LARGE := 6.0
+const SIDEWAYS := 8.0 ## m/s² that its tires hold in a bend on the ground, less once it is quick
+const PIVOTS := 2.4 ## m/s: a plane that stands turns on one wheel as if it rolled this fast
+const TAXIS := 3.0 ## m/s² that its wheels help along with from a standstill, until it rolls at a run
 const BACK_UP := 3.5 ## m/s backwards on the ground
 const EDGE := 6200.0 ## metres from the middle of the island, from where on it is turned round
 const BOUNCE := 0.15
@@ -185,7 +189,9 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 		if off or dry:
 			c.power = move_toward(c.power, 0.0, 0.5 * dt)
 		else:
-			c.power = clampf(c.power + gas * opens * (1.0 if gas > 0.0 else 1.7), 0.0, 1.0)
+			c.power = clampf(c.power + gas * opens * (1.0 if gas > 0.0 else 1.7 if not was_down else 6.0), 0.0, 1.0)
+			if was_down and hand and gas <= 0.0: # whoever brakes does not want to go on
+				c.power = move_toward(c.power, 0.0, 0.8 * dt)
 		var stall := AirDB.STALL[i]
 		var k := speed * speed / (stall * stall)
 		var fade := AirDB.FADE[i]
@@ -398,26 +404,31 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 				vel -= ahead_flat * 1.1 * maxf(1.0 + along / BACK_UP, 0.0) * dt
 			vel -= side_flat * slip * minf(2.2 * dt, 1.0)
 		else:
-			c.brakes = hand or gas < 0.0 and c.power <= 0.0 and along > 0.6
+			c.brakes = hand or gas < 0.0 and along > 0.6
 			stop = 0.25 if soil <= Island.LOT else 0.55
 			if AirDB.floats(m):
 				stop = 2.7
 			if c.brakes:
-				stop += STOPS
+				stop += STOPS if CarDB.MASS[m] < 20.0 else STOPS_LARGE
 			elif gas < 0.0 and c.power <= 0.0: # somebody pushes it back
 				stop = 0.1
 				vel -= ahead_flat * 1.4 * maxf(1.0 + along / BACK_UP, 0.0) * dt
 			elif c.power <= 0.0:
 				stop += 0.6
-			vel -= side_flat * clampf(slip, -7.0 * held * dt, 7.0 * held * dt)
+			elif gas > 0.0 and not AirDB.floats(m):
+				vel -= ahead_flat * -TAXIS * clampf(1.0 - along / 9.0, 0.0, 1.0) * held * dt
+			vel -= side_flat * clampf(slip, -12.0 * held * dt, 12.0 * held * dt)
 		if c.dead: # those wheels do not roll far
 			stop = maxf(stop, 6.0)
 		along = vel.dot(ahead_flat)
 		vel -= ahead_flat * clampf(along, -stop * held * dt, stop * held * dt)
 		if plane:
 			var v := absf(along)
-			var round_it := -c.steer * signf(along) * minf(v / AirDB.TIGHT[i], 3.6 / maxf(v, 0.5))
-			turn.y += (round_it - turn.y) * minf(4.0 * held * dt, 1.0)
+			if wet < 0.5 and not off and not c.brakes: # one wheel held, and it goes round on that
+				v = maxf(v, PIVOTS * minf(c.power * 8.0, 1.0))
+			var holds := lerpf(SIDEWAYS, 3.0, smoothstep(14.0, 45.0, v)) if wet < 0.5 else 3.6
+			var round_it := -c.steer * (-1.0 if along < -0.3 else 1.0) * minf(v / AirDB.TIGHT[i], holds / maxf(v, 0.5))
+			turn.y += (round_it - turn.y) * minf((8.0 if wet < 0.5 else 4.0) * held * dt, 1.0)
 	turn = turn.limit_length(6.0)
 
 	# --- where that takes it

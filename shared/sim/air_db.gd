@@ -41,7 +41,7 @@ const FEET: Array[Array] = [
 	[Vector3(-1.42, 0, -3.95), Vector3(1.42, 0, -3.95), Vector3(0, 0, 4.95)],
 ]
 const SOFT: Array[float] = [0.12, 0.2, 0.16, 0.16, 0.16, 0.42, 0.3, 0.18, 0.07, 0.07, 0.09, 0.2] ## metres it is let down on them by its weight
-const TIGHT: Array[float] = [5.0, 5.0, 7.0, 8.0, 9.0, 11.0, 17.0, 10.0, 0, 0, 0, 0] ## metres: the smallest circle it can roll in
+const TIGHT: Array[float] = [3.4, 3.4, 4.4, 4.8, 5.4, 7.0, 13.0, 5.4, 0, 0, 0, 0] ## metres: the smallest circle it can roll in
 
 # --- its body
 const BELLY: Array[float] = [0.62, 0.68, 0.8, 1.05, 0.72, 1.0, 1.25, 0.93, 0.5, 0.48, 0.55, 0.5] ## how high up the lowest of it is, without wheels

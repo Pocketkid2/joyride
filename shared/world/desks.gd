@@ -106,7 +106,7 @@ static func _marina(plan: Island, group: PackedInt32Array) -> void:
 	for k in plan.stands.size():
 		if plan.stand_kind[k] == Island.S_FLOATS and _flat(plan.stands[k]).distance_to(mid) < 150.0:
 			s.floats.append(k)
-	s.at = _open_ground(plan, mid, 90.0, 0.7, func(_p: Vector2) -> bool: return true)
+	s.at = open_ground(plan, mid, 90.0, 0.7, func(_p: Vector2) -> bool: return true)
 	s.name = plan.place_name(s.at.x, s.at.z)
 	_made.append(s)
 
@@ -136,13 +136,13 @@ static func _airfield(plan: Island, runway: Array) -> void:
 			if Geometry2D.get_closest_point_to_segment(at, from, nose - ahead * 18.0).distance_to(at) < 10.5:
 				return false
 		return absf(at.x - runway[1]) > runway[3] + 12.0 or absf(at.y - runway[2]) > runway[4] + 12.0
-	s.at = _open_ground(plan, sum / s.slots.size(), 90.0, 2.0, free)
+	s.at = open_ground(plan, sum / s.slots.size(), 90.0, 2.0, free)
 	s.reach = 3.2
 	_made.append(s)
 
 
 ## The nearest place with nothing on it where one can walk about, level and dry.
-static func _open_ground(plan: Island, about: Vector2, far: float, room: float, fits: Callable) -> Vector3:
+static func open_ground(plan: Island, about: Vector2, far: float, room: float, fits: Callable) -> Vector3:
 	var r := 0.0
 	while r < far:
 		var many := maxi(int(r * TAU / 2.0), 1)

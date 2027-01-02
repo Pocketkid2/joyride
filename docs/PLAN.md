@@ -247,7 +247,7 @@ cutting, filling a bag) is a `Works` with a bar, which ends when one walks off.
 tick on a fast machine. If measurements on slow servers ask for it, `Island.push_out`,
 `Island.look` and `CarMotor.step` move to C++ first: they are small, and have tests.
 
-## What works (0.34.0)
+## What works (0.35.0)
 
 - The island: a city, seven towns, farms, forest and mountains; 500 km of roads
 - Playgrounds and trees in the greens of the suburbs, bushes everywhere by what the land is
@@ -318,6 +318,11 @@ tick on a fast machine. If measurements on slow servers ask for it, `Island.push
   something that is carried, dropped and lost, and `Parcels` is what falls out of planes
 - Anybody on the server can be invited to a mission or a heist at any time, and is then at the
   same one: `Job.who` is one list, and what has to be done next follows from it (`Jobs._come_along`)
+- Cargo and passengers together: a `Haul` is everybody who is in on it, and who of them has it
+  (`server/hauls.gd`). Another one goes on with it when whoever had it dies, falls behind or
+  leaves, and everybody who is there when it arrives is paid in full
+- Taxis to 16 places on the map, for money (`TaxiStops`). The picture stays dark until the
+  houses there stand
 - Playing as police: uniform, patrol car with a siren, calls, tickets, and arrests of thieves,
   robbers and players with stars (`server/jobs/duty.gd`)
 - Crew against crew over a truck full of money, broken down or on its way across the island, and

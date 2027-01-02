@@ -225,7 +225,7 @@ static func _hold(m: int) -> float:
 func _sensible(car: CarState, speed: float) -> float:
 	if _way.is_empty():
 		return 10.0
-	var grip := _hold(car.model) * minf(0.52 * hurry * hurry, 0.86)
+	var grip := _hold(car.model) * minf(0.4 * hurry * hurry, 0.82)
 	var see := speed * speed / (2.0 * SLOW) + 12.0
 	var at := _at
 	var l := graph.lane_of(_way[at])

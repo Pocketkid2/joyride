@@ -63,6 +63,7 @@ func step() -> void: # twice a second
 	for p: ServerPlayer in game.players.values():
 		if p.cargo != null:
 			_carry(p)
+	game.hauls.step()
 
 
 ## How much there is of one sort, lying about, with the police, or on its way.
@@ -79,6 +80,7 @@ func count(tide: bool) -> int:
 func clear() -> void:
 	crates.clear()
 	game.fares.clear()
+	game.hauls.clear()
 	_first = AT_FIRST
 
 
@@ -148,18 +150,14 @@ func _carry(p: ServerPlayer) -> void:
 		return
 	if game.tick > p.cargo_until:
 		p.cargo = null
-		game.note(p, Protocol.NOTE_BAD, "Too late. Nobody is waiting for it any more.")
-		game.send_job(p)
+		game.hauls.end(p.haul, "Too late. Nobody is waiting for it any more.")
 		return
 	if p.body.pos.distance_to(p.cargo.goal) < DOOR:
 		var left := float(p.cargo_until - game.tick) / NetConfig.TICK_RATE
 		var extra := roundi(p.cargo.pay * clampf(left / p.cargo.time, 0.0, 0.4) / 5.0) * 5
-		var pay := p.cargo.pay
-		p.cash += pay + extra
+		var c := p.cargo
 		p.cargo = null
-		game.runs_done += 1
-		game.note(p, Protocol.NOTE_GOOD, "Delivered: %s%s." % [Money.text(pay), ", and %s for being quick" % Money.text(extra) if extra > 0 else ""])
-		game.send_job(p)
+		game.hauls.arrives(p, c.goal, c.pay, extra, "Delivered")
 
 
 ## The key was pressed: take what lies here, or put down what one has.
@@ -167,8 +165,12 @@ func take(p: ServerPlayer) -> void:
 	if p.cargo != null:
 		drop(p)
 		return
+	var h := game.hauls.of(p)
 	for c in crates:
 		if c.pos.distance_to(p.body.pos) < 4.5:
+			if h != null and h.crate != c:
+				game.note(p, Protocol.NOTE_BAD, "You are at another delivery. You can give that up on the Jobs page.")
+				return
 			if c.yard >= 0:
 				game.custody.steals(p, c.yard)
 				c.yard = -1
@@ -176,15 +178,24 @@ func take(p: ServerPlayer) -> void:
 			return
 
 
-## Now they have it, and the clock runs from the beginning.
+## Now they have it, and the clock runs from the beginning. Unless somebody they work with has
+## only put it down.
 func hand(p: ServerPlayer, c: Crate) -> void:
 	crates.erase(c)
 	game.remove(c)
 	c.lost_by = null
 	p.cargo = c
 	p.cargo_until = game.tick + int(c.time) * NetConfig.TICK_RATE
-	game.note(p, Protocol.NOTE_GOOD, "%s if it gets there in time. Everybody can see that you have it." % Money.text(c.pay))
-	game.send_job(p)
+	var h := game.hauls.whose(c)
+	if h != null and p.haul == null and game.hauls.crew_of(h, p):
+		game.hauls.join(p, h)
+	if h != null and p.haul == h:
+		p.cargo_until = h.due
+		game.hauls.say(h, Protocol.NOTE_PLAIN, "%s has the cargo." % p.name, p)
+	else:
+		game.hauls.end(h, "%s has taken your cargo." % p.name)
+		game.note(p, Protocol.NOTE_GOOD, "%s if it gets there in time. Everybody can see that you have it." % Money.text(c.pay))
+	game.hauls.begin(p)
 	game.send_drops()
 
 
@@ -199,5 +210,5 @@ func drop(p: ServerPlayer) -> void:
 	p.cargo = null
 	crates.append(c)
 	game.add(c)
-	game.send_job(p)
+	game.hauls.dropped(p, c, p.cargo_until)
 	game.send_drops()

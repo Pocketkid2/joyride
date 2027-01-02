@@ -74,23 +74,23 @@ func _find_starts() -> void:
 ## A low ring round what lies there to be taken, and round whoever waits for a car.
 func _find_drops() -> void:
 	var here := client.cam.global_position
-	var free := client.task == null and not client.has_job
+	var free := client.task == null and (not client.has_job or client.job_kind == Protocol.DROPPED)
 	for eid: int in _drops.keys():
 		var d: Dictionary = client.drops.get(eid, {})
-		if not free or d.is_empty() or d.pos != _drops[eid][0] or not _near(d.pos, here):
+		if not free or client.has_job and not client.is_lost(d) or d.is_empty() or d.pos != _drops[eid][0] or not _near(d.pos, here):
 			_drops[eid][1].queue_free()
 			_drops.erase(eid)
 	if not free:
 		return
 	for eid: int in client.drops:
 		var d: Dictionary = client.drops[eid]
-		if not _drops.has(eid) and _near(d.pos, here):
+		if not _drops.has(eid) and _near(d.pos, here) and (not client.has_job or client.is_lost(d)):
 			_drops[eid] = [d.pos, _put(wall(client.plan, d.pos, 1.5 if d.person else 1.9, 0.9), Color(MapView.PERSON if d.person else LIES, 0.7))]
 
 
 ## The ring in which what one has is delivered. It can be seen from as far as one sees.
 func _find_goal() -> void:
-	var at := client.job_goal if client.has_job and client.job_kind != Protocol.COMING and client.task == null else Vector3.INF
+	var at := client.job_goal if client.has_job and client.job_kind not in [Protocol.COMING, Protocol.DROPPED] and client.task == null else Vector3.INF
 	if at == _goal_at:
 		return
 	_goal_at = at

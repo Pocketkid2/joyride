@@ -34,6 +34,9 @@ var _heavy: FontVariation ## for the one word that says it all
 var _curtain: Curtain ## until the server has answered
 var _result: Array = [] ## how something went: [title, text, colour, seconds it has been there]
 var _black := 0.0 ## from 1 to 0 after one was put somewhere else
+var _black_for := 0.0 ## seconds since then
+var _rides := "" ## where a taxi takes one
+var _rides_left := 0.0 ## seconds in which it may still come
 var _counted := -1 ## the last second of a countdown that was heard
 var _low_in := 0 ## the car whose tank is all but empty, once one has been told
 var _up_taken := false ## the cross is still held up after it has said yes
@@ -411,6 +414,15 @@ func result(title: String, text: String, tone: int) -> void:
 ## One is somewhere else now: that is a cut, and not a flight.
 func blink() -> void:
 	_black = 1.0
+	_black_for = 0.0
+	if _rides_left <= 0.0:
+		_rides = ""
+
+
+## A taxi has been called. The picture then stays dark until there is something to see there.
+func rides_to(where: String) -> void:
+	_rides = where
+	_rides_left = 2.0
 
 
 ## There is something new on the page of jobs.
@@ -434,7 +446,15 @@ func _process(delta: float) -> void:
 	_red = maxf(_red - delta * 0.7, 0.0)
 	_over_for = _over_for + delta if client != null and client.in_game and not client.state.alive else 0.0
 	_change_left = maxf(_change_left - delta, 0.0)
-	_black = maxf(_black - delta * 1.6, 0.0)
+	_rides_left -= delta
+	_black_for += delta
+	if _black == 1.0 and _rides != "" and _black_for < 5.0 and (_black_for < 1.1 or client.world != null and not client.world.ready_near(client.state.pos, 90.0)):
+		client.world.rush = true
+	elif _black > 0.0:
+		_black = maxf(_black - delta * 1.6, 0.0)
+		if _rides != "":
+			client.world.rush = false
+			_rides = "" if _black == 0.0 else _rides
 	if not _result.is_empty():
 		_result[3] += delta
 		if _result[3] > RESULT_FOR:
@@ -476,7 +496,7 @@ func _draw_face() -> void:
 		return
 	var st := client.state
 	var mid := size * 0.5
-	_map.visible = not client.scoped and not fitting()
+	_map.visible = not client.scoped and not fitting() and not (_rides != "" and _black > 0.6)
 	if client.scoped:
 		_draw_scope(size, mid)
 	if _red > 0.0:
@@ -506,8 +526,11 @@ func _draw_face() -> void:
 	if client.task != null:
 		_draw_task(top + 20.0)
 	elif client.has_job:
-		_panel(Rect2(20, top + 20, 270, 58))
-		var person := client.job_kind != Protocol.CARGO
+		var mates := Array(client.job_with).map(func(eid: int) -> String: return client.names.get(eid, "?"))
+		_panel(Rect2(20, top + 20, 270, 58 if mates.is_empty() else 80))
+		if not mates.is_empty():
+			_text(Vector2(34, top + 89), "With %s" % ", ".join(mates), 14, Color("8fe3ff"), HORIZONTAL_ALIGNMENT_LEFT, 242)
+		var person := client.job_kind in [Protocol.RIDER, Protocol.COMING]
 		_text(Vector2(34, top + 45), ("Passenger, %s" if person else "Deliver for %s") % Money.text(client.job_pay), 16, UiKit.AMBER)
 		if client.job_kind == Protocol.COMING:
 			_text(Vector2(34, top + 67), "Wait until they are in", 14, UiKit.MUTED)
@@ -515,7 +538,7 @@ func _draw_face() -> void:
 			var left := maxi(int((client.job_until - client.server_time) / 60.0), 0)
 			_text(Vector2(34, top + 45), "%d:%02d" % [left / 60, left % 60], 16, UiKit.RED if left < 20 else UiKit.PAPER, HORIZONTAL_ALIGNMENT_RIGHT, 242)
 			var off := client.job_goal.distance_to(st.pos)
-			_text(Vector2(34, top + 67), "Stop in the circle to let them out" if person and off < 45.0 else "%s to go%s" % [miles(off), ", unharmed" if person else ""], 14, UiKit.MUTED)
+			_text(Vector2(34, top + 67), "Stop in the circle to let them out" if person and off < 45.0 else "Pick the cargo up again, %s" % miles(off) if client.job_kind == Protocol.DROPPED else "%s to go%s" % [miles(off), ", unharmed" if person else ""], 14, UiKit.MUTED)
 
 	# How much the police want one, and the money. The stars say it all: they are there
 	# while one is wanted, and blink while the police do not know where one is.
@@ -568,6 +591,8 @@ func _draw_face() -> void:
 	_draw_result(size)
 	if _black > 0.0:
 		_face.draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, smoothstep(0.0, 0.7, _black)))
+		if _rides != "":
+			_text(Vector2(0, size.y * 0.5), _rides, 30, Color(UiKit.PAPER, smoothstep(0.3, 0.9, _black)), HORIZONTAL_ALIGNMENT_CENTER, size.x)
 	_up_taken = _up_taken and Pad.down(JOY_BUTTON_DPAD_UP)
 	if (Input.is_physical_key_pressed(KEY_Z) or Pad.down(JOY_BUTTON_DPAD_UP) and not _up_taken) and not client.typing and not client.paused:
 		_draw_board(mid)
@@ -1224,9 +1249,11 @@ func _hint() -> Array:
 		return []
 	if not st.grounded and client.plan.ladder_at(st.pos) >= 0:
 		return ["climb", "climb the ladder"]
-	if not client.has_job and not client.occupied():
+	if not client.carries() and not client.occupied():
 		if client.task == null:
 			for d: Dictionary in client.drops.values():
+				if client.has_job and not client.is_lost(d): # one thing at a time
+					continue
 				if d.person and d.pos.distance_to(st.pos) < 4.0:
 					return ["", "They need a ride and pay %s. Come back in a car" % Money.text(d.pay)]
 				if not d.person and d.pos.distance_to(st.pos) < 4.0:

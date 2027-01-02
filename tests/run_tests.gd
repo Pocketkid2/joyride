@@ -2013,6 +2013,7 @@ func test_tyres_hold_well() -> void:
 		var g := absf(c.turn.y) * c.vel.length() / 9.81
 		check(g > CarDB.GRIP[m] * (0.75 if not tall else 0.45) and g > 0.6, "%s turns with %.2f g at 45 mph" % [called, g])
 		check(_slip(c) < 9.0 and not c.tipped(), "%s goes where it points: %.0f degrees off" % [called, _slip(c)])
+		check(c.vel.length() / absf(c.turn.y) < (30.5 if CarDB.MASS[m] < 2.5 else 36.0), "%s gets round a bend of %.0f m at 45 mph" % [called, c.vel.length() / absf(c.turn.y)])
 		_drive(c, 1.2, 0.0, 0.3)
 		check(absf(c.turn.y) < 0.05 and _slip(c) < 1.0, "%s goes straight when the stick is let go" % called)
 		c = _on_plain(m, 26.8)
@@ -2073,7 +2074,7 @@ func test_the_handbrake_brings_the_tail_round() -> void:
 		var without := _slip(c)
 		c = _on_plain(m, 20.0)
 		_drive(c, 0.7, 1.0, 0.0, true)
-		check(_slip(c) > 12.0 and _slip(c) > without * 3.0 and c.slides, "%s slides: %.0f degrees, %.0f without" % [CarDB.NAMES[m], _slip(c), without])
+		check(_slip(c) > 6.0 and _slip(c) < 17.0 and _slip(c) > without * 3.0 and c.slides, "%s slides, but not far: %.0f degrees, %.0f without" % [CarDB.NAMES[m], _slip(c), without])
 	# Let go of soon enough, it catches itself.
 	var c := _on_plain(CarDB.HERON, 20.0)
 	_drive(c, 0.4, 1.0, 0.0, true)
@@ -2629,6 +2630,8 @@ func test_a_crash_hurts_by_how_hard_it_is() -> void:
 	var out := []
 	for k in 240:
 		v.step()
+		if k == 12: # or it rolls on and bumps into them once more
+			v.game.remove(ram)
 		if out.is_empty():
 			out = _out_of(v, car)
 		if car.mode == Car.LOOSE and car.st.vel.length() > 1.5:
@@ -2637,7 +2640,6 @@ func test_a_crash_hurts_by_how_hard_it_is() -> void:
 	check(rolls > 20, "and it did roll: %d ticks" % rolls)
 	check(car.folk == 0 and out.size() == 2, "once it stands they do: %d" % out.size())
 	check(out.all(func(p: Person) -> bool: return p.st.alive and p.run_over < 0), "alive, and not run over")
-	v.game.remove(ram)
 	v.game.remove(car)
 	# Very hard, from behind: they die in their seats, and there they stay.
 	car = _with_two(v)
@@ -3192,6 +3194,213 @@ func test_cargo_pays() -> void:
 	had = v.p.cash
 	v.wait(0.7)
 	check(v.p.cargo == null and v.p.cash == had, "too late pays nothing")
+	_over(v)
+
+
+## A taxi to a town, from wherever one stands, for money.
+func test_taxis_take_one_there() -> void:
+	var stops := TaxiStops.all(_plan)
+	check(stops.size() == TaxiStops.WHERE.size() and stops.size() == 16, "%d stops" % stops.size())
+	var bad := PackedStringArray()
+	for s in stops:
+		var mid := Vector2.INF
+		for n: Array in _plan.names:
+			if n[0] == s.name:
+				mid = Vector2(n[1], n[2])
+		var g := _plan.ground(s.at.x, s.at.z, s.at.y + 1.0)
+		if not mid.is_finite() or mid.distance_to(Vector2(s.at.x, s.at.z)) > (1000.0 if s.name.ends_with("Airport") else 420.0):
+			bad.append("%s is far from it: %s" % [s.name, s.at])
+		elif g.y == Island.WATER or absf(g.x - s.at.y) > 0.05 or _plan.push_out(s.at.x, s.at.z, 0.5, s.at.y + 0.3, s.at.y + 1.8).distance_to(Vector2(s.at.x, s.at.z)) > 0.05:
+			bad.append("%s is no place to stand: %s" % [s.name, s.at])
+		elif _plan.road_room(s.at.x, s.at.z) < -1.6 or _plan.room_at(s.at) >= 0:
+			bad.append("%s is in the road or in a house: %s" % [s.name, s.at])
+		elif not s.name.ends_with("Airport") and _plan.road_room(s.at.x, s.at.z) > 0.8:
+			bad.append("%s is off the road: %s" % [s.name, s.at])
+	check(bad.is_empty(), "each is where one can stand: %s" % ", ".join(bad))
+	var v := _visit()
+	var all := range(stops.size())
+	v.put(_plan.clinics[1])
+	v.p.body.st.grounded = true
+	v.p.cash = 5000
+	var cost := TaxiStops.price(v.p.body.pos, stops[9])
+	check(cost > 40 and cost < 500, "a ride to %s is %d" % [stops[9].name, cost])
+	for k: int in all: # to each of them in turn, and there one stands and does not fall
+		var had := v.p.cash
+		var due := TaxiStops.price(v.p.body.pos, stops[k])
+		v.p.last_hurt = -10000
+		v.p.cash = 5000
+		v.game._ride_taxi(v.p, k)
+		if v.p.cash != 5000 - due:
+			bad.append("no ride to %s" % stops[k].name)
+			continue
+		v.wait(0.4)
+		if v.p.body.pos.distance_to(stops[k].at) > 1.5 or not v.p.body.st.grounded or v.p.body.st.health < 100:
+			bad.append("%s: they are at %s" % [stops[k].name, v.p.body.pos])
+		had = v.p.cash
+	check(bad.is_empty(), "one gets to each of them: %s" % ", ".join(bad))
+	# When there is none.
+	var at := v.p.body.pos
+	var st := v.p.body.st
+	var no := func(what: String) -> void:
+		var had := v.p.cash
+		v.game._ride_taxi(v.p, 0)
+		check(v.p.cash == had and v.p.body.pos.distance_to(stops[0].at) > 50.0, "no taxi %s" % what)
+	v.game._ride_taxi(v.p, 200)
+	v.p.cash = 30
+	no.call("without money")
+	v.p.cash = 5000
+	v.p.heat = ServerPlayer.STARS[0] + 5.0
+	no.call("while the police are after one")
+	v.p.heat = 0.0
+	v.p.last_hurt = v.game.tick
+	no.call("in the middle of a fight")
+	v.p.last_hurt = -10000
+	st.grounded = false
+	no.call("in midair")
+	st.grounded = true
+	v.p.cargo = Crate.new()
+	v.p.haul = Haul.new()
+	v.p.haul.by = v.p
+	v.p.haul.who.append(v.p)
+	no.call("with cargo")
+	v.p.cargo = null
+	var car := _aboard(v, v.p, CarDB.HERON, at)
+	no.call("out of a car")
+	v.game._leave_car(v.p.body)
+	st.grounded = true
+	st.car = 0
+	v.game._ride_taxi(v.p, 0)
+	check(v.p.body.pos.distance_to(stops[0].at) < 1.5 and car != null, "and with nothing in the way there is one")
+	_over(v)
+
+
+## Cargo that several take there together: who is in on it, who can go on with it, and who is paid.
+func test_cargo_together() -> void:
+	var v := _visit()
+	var crate: Crate = v.game.runs.crates[0]
+	var jobs := v.game.jobs
+	var near := _another(v, 12, crate.pos + Vector3(4, 0, 0))
+	var far := _another(v, 13, crate.pos + Vector3(900, 0, 0))
+	var other := _another(v, 14, crate.pos + Vector3(-600, 0, 0))
+	var thief := _another(v, 15, crate.pos + Vector3(-700, 0, 0))
+	for q: ServerPlayer in v.game.players.values():
+		q.protect_until = 1 << 40
+	jobs._one_crew(near, v.p)
+	jobs._one_crew(far, v.p)
+	v.put(crate.pos)
+	v.tap(InputCmd.TAKE)
+	var h := v.p.haul
+	check(h != null and h.who == [v.p, near] and near.cargo == null, "whoever of the crew is there is in on it")
+	check(far.haul == null and far.asked.get(v.p.body.eid) == h and other.asked.is_empty(), "the others of the crew are invited, and nobody else")
+	jobs.asks(far, Jobs.JOIN, v.p.body.eid)
+	check(far.haul == h and far.asked.is_empty(), "they say yes")
+	jobs.asks(near, Jobs.ASK, other.body.eid)
+	check(other.asked.get(near.body.eid) == h, "anybody can be invited, by any of them")
+	jobs.asks(other, Jobs.JOIN, near.body.eid)
+	check(other.haul == h and h.who.size() == 4, "and comes along")
+	check(jobs._bars(other, _offer(v, "dive_farm")) != "", "nothing else can be begun meanwhile")
+	# One puts it down, and another one goes on with it. The clock does not stop for that.
+	v.p.cargo_until -= 20 * GameServer.RATE
+	var due := v.p.cargo_until
+	v.tap(InputCmd.TAKE)
+	check(v.p.cargo == null and v.p.haul == h and h.by == null and h.crate != null and h.due == due, "it lies there, and is still theirs")
+	_bring(near, h.crate.pos)
+	v.game.runs.take(near)
+	check(near.cargo != null and near.cargo_until == due and h.by == near and h.who.size() == 4, "another one of them picks it up")
+	near.protect_until = 0
+	v.game.hurt(near.body, 500.0, null, near.body.pos)
+	v.wait(0.6)
+	check(near.cargo == null and near.haul == h and h.by == null, "and loses it as they die")
+	var lies := h.crate.pos
+	v.put(lies)
+	v.game.runs.take(v.p)
+	check(v.p.cargo != null and h.by == v.p, "the first one has it again")
+	# One leaves, and there they are.
+	jobs.asks(far, Jobs.QUIT, 0)
+	check(far.haul == null and h.who.size() == 3, "one can leave them")
+	jobs.asks(v.p, Jobs.ASK, far.body.eid)
+	jobs.asks(far, Jobs.JOIN, v.p.body.eid)
+	var goal := v.p.cargo.goal
+	var pay := v.p.cargo.pay
+	var had := [v.p.cash, far.cash, other.cash]
+	_bring(other, goal + Vector3(60, 0, 0))
+	_bring(far, goal + Vector3(900, 0, 0))
+	v.put(goal)
+	v.wait(0.7)
+	check(v.p.cash >= had[0] + pay and other.cash - had[2] == v.p.cash - had[0], "whoever is there is paid in full: %d and %d" % [v.p.cash - had[0], other.cash - had[2]])
+	check(far.cash == had[1], "and nobody else")
+	check([v.p, near, far, other].all(func(q: ServerPlayer) -> bool: return q.haul == null) and v.game.hauls.all.is_empty(), "then it is over for all of them")
+	# Somebody else gets it.
+	crate = v.game.runs._leave(_plan.spots[7], false)
+	v.put(crate.pos)
+	_bring(other, crate.pos + Vector3(2, 0, 0))
+	_bring(thief, crate.pos + Vector3(-2, 0, 0))
+	v.game.runs.take(v.p)
+	jobs.asks(v.p, Jobs.ASK, other.body.eid)
+	jobs.asks(other, Jobs.JOIN, v.p.body.eid)
+	jobs.asks(v.p, Jobs.ASK, thief.body.eid)
+	h = v.p.haul
+	check(h != null and h.who.has(other) and thief.asked.size() == 1, "once more, and a third one only thinks about it")
+	v.game.runs.drop(v.p)
+	v.game.runs.take(thief)
+	check(thief.cargo != null and thief.haul != h and v.p.haul == null and other.haul == null and thief.asked.is_empty(), "whoever is not in on it takes it away from them")
+	thief.cargo_until = v.game.tick
+	v.wait(0.7)
+	check(thief.cargo == null and thief.haul == null, "too late is too late: %s %s %s %s" % [thief.cargo, thief.haul, thief.body.st.alive, thief.cargo_until - v.game.tick])
+	# What one is told.
+	crate = v.game.runs._leave(_plan.spots[9], false)
+	v.put(crate.pos)
+	v.game.runs.take(v.p)
+	jobs.asks(v.p, Jobs.ASK, other.body.eid)
+	jobs.asks(other, Jobs.JOIN, v.p.body.eid)
+	v.game._on_gone(other.peer)
+	check(v.p.haul != null and v.p.haul.who == [v.p] and v.p.cargo != null, "one of them has left the server, and the first goes on alone")
+	v.game.runs.drop(v.p)
+	check(v.p.haul == null, "and alone it is over once it is put down")
+	_over(v)
+
+
+static func _bring(q: ServerPlayer, at: Vector3) -> void:
+	q.body.pos = at
+	q.body.st.pos = at
+
+
+## And somebody who rides with them.
+func test_a_passenger_together() -> void:
+	var v := _visit()
+	v.p.protect_until = 1 << 40
+	var f: Fare = null
+	for at in _plan.spots:
+		if f == null and not v.game.fares.curb(at).is_empty():
+			f = _hail(v, at)
+	var car := v.p.body.car
+	var jobs := v.game.jobs
+	v.tap(InputCmd.TAKE)
+	v.wait(10.0)
+	check(f.state == Fare.RIDES and v.p.haul != null, "somebody rides with them")
+	var h := v.p.haul
+	var q := _another(v, 12, car.pos + Vector3(300, 0, 0))
+	jobs.asks(v.p, Jobs.ASK, q.body.eid)
+	jobs.asks(q, Jobs.JOIN, v.p.body.eid)
+	check(q.haul == h and q.fare == null, "another one comes along")
+	# They take the wheel, and nothing is taken from anybody.
+	_bring(q, car.pos + Vector3(3, 0, 0))
+	car.riders[0] = null
+	v.p.body.car = null
+	v.p.body.st.car = 0
+	_take_wheel(v, q, car)
+	v.wait(0.3)
+	check(v.p.fare == f and f.by == v.p and q.haul == h and q.fare == null, "they can drive, and it stays the same ride")
+	# Whoever had them is far away, or dead. The other one goes on.
+	v.put(car.pos + Vector3(200, 0, 0))
+	v.wait(0.2)
+	check(f.state == Fare.RIDES and q.fare == f and v.p.fare == null and h.by == q and v.p.haul == h, "one stays behind, and the other one looks after them")
+	var had := [v.p.cash, q.cash]
+	_bring(v.p, f.goal + Vector3(20, 0, 0))
+	_set_down(v, car, f.goal, car.yaw)
+	v.wait(0.2)
+	check(v.p.cash - had[0] >= f.pay and q.cash - had[1] == v.p.cash - had[0], "both are paid in full: %d and %d of %d" % [v.p.cash - had[0], q.cash - had[1], f.pay])
+	check(v.p.haul == null and q.haul == null and v.game.fares.all.is_empty(), "and it is over")
 	_over(v)
 
 
@@ -5305,6 +5514,48 @@ func test_planes_fly() -> void:
 			bump = maxf(bump, c.bump)
 			t += 1
 		check(c.grounded and bump == 0.0 and c.pos.z > 400.0, "the %s lands: bump %.1f, stands at %.0f" % [n, bump, c.pos.z])
+
+
+## On the ground it stands on tires: they turn it, on the spot too, and they stop it.
+func test_planes_roll_on_tires() -> void:
+	for m in range(AirDB.FIRST, AirDB.FIRST + AirDB.PLANES):
+		if AirDB.floats(m):
+			continue
+		var n: String = CarDB.NAMES[m]
+		var large := CarDB.MASS[m] > 20.0
+		var put := func(speed: float, power: float) -> CarState:
+			var c := CarState.new()
+			c.model = m
+			AirMotor.put(c, _plan, Vector2(-4616, 2150), 0.0)
+			c.vel = c.forward() * speed
+			c.power = power
+			return c
+		var run := func(c: CarState, seconds: float, gas: float, rudder: float, hand := false) -> void:
+			var cmd := _stick(gas)
+			cmd.move_x = roundi(rudder * 127.0)
+			cmd.buttons = InputCmd.JUMP if hand else 0
+			for k in roundi(seconds * 60.0):
+				CarMotor.step(c, cmd, _plan, DT)
+				c.snap()
+		var c: CarState = put.call(0.0, 0.0)
+		run.call(c, 2.0, 1.0, 0.0)
+		check(c.vel.length() > 4.0, "%s: full throttle gets it rolling: %.1f m/s after two seconds" % [n, c.vel.length()])
+		c = put.call(0.0, 0.2)
+		var from := c.yaw
+		run.call(c, 3.0, 0.0, 1.0)
+		check(angle_difference(from, c.yaw) < (-0.4 if large else -1.0), "%s turns to the right where it stands: %.0f degrees" % [n, rad_to_deg(-angle_difference(from, c.yaw))])
+		c = put.call(6.0, 0.2)
+		run.call(c, 1.0, 0.0, -1.0)
+		check(c.vel.length() / maxf(c.turn.y, 0.01) < (15.0 if large else 8.0), "%s goes round in %.0f m" % [n, c.vel.length() / maxf(c.turn.y, 0.01)])
+		for hand: bool in [false, true]: # the engines still at half their power
+			var fast := AirDB.STALL[m - AirDB.FIRST]
+			c = put.call(fast, 0.5)
+			var at := c.pos
+			var t := 0
+			while c.vel.length() > 0.5 and t < 60 * 30:
+				run.call(c, DT, 0.0 if hand else -1.0, 0.0, hand)
+				t += 1
+			check(c.pos.distance_to(at) < fast * fast / (5.0 if large else 6.0), "%s stops from %.0f mph with %s in %.0f m" % [n, fast * 2.237, "the brake" if hand else "the throttle back", c.pos.distance_to(at)])
 
 
 func test_helicopters_fly() -> void:
@@ -8644,6 +8895,44 @@ func test_controller_plays() -> void:
 	_press(JOY_BUTTON_DPAD_DOWN, false)
 	await _ticks(20)
 	check(client.task == null and client.asked.is_empty() and mine_.asked.is_empty() and client._zoom == zoomed, "the cross down says no, and does nothing else")
+
+	# A taxi, from the map.
+	mine_.cash = 2000
+	await _ticks(20)
+	var stop := TaxiStops.all(_plan)[1]
+	var ask := func() -> void:
+		_press(JOY_BUTTON_BACK)
+		await _ticks(3)
+		_press(JOY_BUTTON_BACK, false)
+		map.view.middle = Vector2(stop.at.x, stop.at.z)
+		await _ticks(3)
+		_press(JOY_BUTTON_A)
+		await _ticks(3)
+		_press(JOY_BUTTON_A, false)
+		await _ticks(3)
+	await ask.call()
+	check(map._taxi != null and not client.guide.marked and root.gui_get_focus_owner() is Button, "A on a taxi asks whether one wants it")
+	_press(JOY_BUTTON_B)
+	await _ticks(3)
+	_press(JOY_BUTTON_B, false)
+	check(map._taxi == null and map.inside and client.paused, "and B leads back to the map")
+	_press(JOY_BUTTON_B)
+	await _ticks(3)
+	_press(JOY_BUTTON_B, false)
+	await _ticks(3)
+	if mine_.body.car != null:
+		game._leave_car(mine_.body)
+	mine_.body.st.grounded = true
+	mine_.last_hurt = -10000
+	mine_.heat = 0.0
+	await _ticks(20)
+	var fee := TaxiStops.price(client.state.pos, stop)
+	await ask.call()
+	_press(JOY_BUTTON_A)
+	await _ticks(3)
+	_press(JOY_BUTTON_A, false)
+	await _ticks(40)
+	check(not client.paused and client.state.pos.distance_to(stop.at) < 2.0 and absi(mine_.cash - (2000 - fee)) < 20, "A once more, and one is there, for %d: %s, %s" % [fee, client.state.pos, stop.at])
 
 	client.leave()
 	client.queue_free()

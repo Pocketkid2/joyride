@@ -13,6 +13,7 @@ const C_JOB := 7 ## u8 what, u16 which: begin or give up a job, or who is in one
 const C_PICK := 8 ## u16 which row of the DeskMenu that is open
 const C_WEAR := 6 ## u64 what one would like to look like, see Outfit: bought at the store one stands in
 const C_BODY := 9 ## u16 who one is from now on, see Outfit.body: that is free
+const C_TAXI := 11 ## u8 which of the TaxiStops one wants to be taken to
 const C_MODS := 10 ## u16 the paint and u8 the tint that one's car is to have, see Mods
 
 # --- server to client
@@ -30,7 +31,7 @@ const S_BOOM := 26 ## v3, u8 how big, see Flyer, u16 the grenade or rocket that 
 const S_NOTE := 27 ## u8 tone, string
 const S_CHAT := 28 ## string who, string what
 const S_DROPS := 29 ## u8 n, n x (u16 id, v3, u16 pay, u8 CARGO, TIDE or RIDER, u16 seconds it stays)
-const S_JOB := 30 ## u8 what you have to take somewhere: NOTHING, CARGO, RIDER or COMING, v3 where to, u16 seconds, u16 pay
+const S_JOB := 30 ## u8 what you have to take somewhere: NOTHING, CARGO, RIDER, COMING or DROPPED, v3 where to, u16 seconds, u16 pay, u8 1 if it is you who has it, u8 n, n x u16 who else is in on it
 const S_BUMP := 31 ## u16 car, u8 how hard: eighths of a m/s
 const S_PANES := 32 ## u8 1 if they break now, 2 if they were broken before, 0 if there are new ones, then a u16 for each: windows of buildings
 const S_FLY := 33 ## a grenade or a rocket, at its start or knocked off its way, see Flyer
@@ -39,14 +40,16 @@ const S_WEARS := 36 ## u16 who, u64 what they have bought to wear, see Outfit
 const S_FALL := 35 ## u16 who has died or been knocked over, direction and strength of what hit them, u8 how high up of 254, or THROWN
 const S_OFFERS := 37 ## u8 n, n x JobOffer: what there is to do, and the best of it. Each replaces the one with its number
 const S_TASK := 38 ## u8 1 if one is at a job, then its JobTask
-const S_CREW := 39 ## u8 n, n x u16 who is in one's crew, u8 m, m x (u16 who asks one along, u8 the number of the JobOffer, or 0 if it is into their crew)
+const S_CREW := 39 ## u8 n, n x u16 who is in one's crew, u8 m, m x (u16 who asks one along, u8 the number of the JobOffer, ASKS_CARGO, ASKS_RIDER, or 0 if it is into their crew)
 const S_WORK := 40 ## u16 thousandths of a second that something takes one is doing, or 0 for no longer, string what
 const S_RESULT := 41 ## u8 tone, string, string: how something went, in large letters
 const S_MENU := 42 ## a DeskMenu, or one byte 255: there is none any more
 const S_DARK := 43 ## u16 a bit for each police station that has no power
 const S_MODS := 45 ## u16 a car, and what it has got in a mod shop: u16 its paint, u8 its tint. With nothing behind it: pick something for the one you sit in
 const S_THUMP := 44 ## u16 whom a car has hit, u16 the car, u8 how hard
-enum { NOTHING, CARGO, TIDE, RIDER, COMING } ## what there is to deliver. RIDER is a person, and COMING one who still walks to the car
+enum { NOTHING, CARGO, TIDE, RIDER, COMING, DROPPED } ## what there is to deliver. RIDER is a person, COMING one who still walks to the car, and DROPPED is cargo that one of you has to pick up again
+const ASKS_CARGO := 255 ## in place of the number of a JobOffer: to help with their cargo
+const ASKS_RIDER := 254 ## or with their passenger
 const THROWN := 255 ## in place of how high up: out of their car through the windshield, and this fast
 const LIES := -128 ## sent as how far somebody looks up who lies on the ground, but will get up again
 const HANGS := 127 ## and the same for who hangs under a parachute

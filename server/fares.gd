@@ -168,8 +168,8 @@ func _comes(f: Fare, dt: float) -> void:
 		f.due = game.tick + int(f.time) * GameServer.RATE
 		f.by.body.car.left_at = game.tick
 		var where := game.plan.place_name(f.goal.x, f.goal.z)
-		game.note(f.by, Protocol.NOTE_GOOD, "\"%s. Take care, and I'll pay you %s.\"" % ["To " + where + ", please" if where != "" else "I'll show you the way", Money.text(f.pay)])
-		game.send_job(f.by)
+		_say(f, Protocol.NOTE_GOOD, "\"%s. Take care, and I'll pay you %s.\"" % ["To " + where + ", please" if where != "" else "I'll show you the way", Money.text(f.pay)])
+		_show(f)
 		return
 	f.comes_for += dt
 	if car == null or f.by.body.car != car or Job.flat(car.pos, p.pos) > FORGETS or p.st.health < f.well or f.comes_for > 25.0:
@@ -188,28 +188,29 @@ func _rides(f: Fare) -> void:
 		return
 	if p.st.health < f.well and not f.shaken:
 		f.shaken = true
-		game.note(f.by, Protocol.NOTE_PLAIN, "\"Hey, careful!\"")
+		_say(f, Protocol.NOTE_PLAIN, "\"Hey, careful!\"")
 	var drives := car.riders[0].owner if car.riders[0] != null else null
-	if drives != null and drives != f.by and drives.fare == null and drives.cargo == null and drives.job == null: # somebody else goes on with it
+	if drives != null and drives != f.by and drives.job == null and game.hauls.of(drives) == null: # somebody else goes on with it
 		var before := f.by
-		before.fare = null
-		game.note(before, Protocol.NOTE_BAD, "%s took your passenger along." % drives.name)
-		game.send_job(before)
-		f.by = drives
-		drives.fare = f
-		game.note(drives, Protocol.NOTE_GOOD, "There is a passenger in it. %s if they get there unharmed." % Money.text(f.pay))
-		game.send_job(drives)
+		if game.hauls.crew_of(before.haul, drives):
+			game.hauls.join(drives, before.haul)
+		else:
+			before.fare = null
+			game.hauls.end(before.haul, "%s took your passenger along." % drives.name)
+			f.by = drives
+			drives.fare = f
+			game.note(drives, Protocol.NOTE_GOOD, "There is a passenger in it. %s if they get there unharmed." % Money.text(f.pay))
+			game.hauls.begin(drives)
 	if game.tick > f.due:
 		_ends(f, "Too late. They would rather walk the rest.")
-	elif f.by.body.pos.distance_to(car.pos) > LEFT_ALONE:
+	elif f.by.body.pos.distance_to(car.pos) > LEFT_ALONE and not hand_over(f.by):
 		_ends(f, "Your passenger did not want to wait for you.")
 	elif car.st.vel.length() < STANDS and Job.flat(car.pos, f.goal) < DOOR and absf(car.pos.y - f.goal.y) < 7.0:
 		var left := float(f.due - game.tick) / GameServer.RATE
 		var extra := 0 if f.shaken else roundi(f.pay * clampf(left / f.time, 0.0, 0.4) / 5.0) * 5
-		f.by.cash += f.pay + extra
-		game.runs_done += 1
-		game.note(f.by, Protocol.NOTE_GOOD, "Delivered, safe and sound: %s%s." % [Money.text(f.pay), ", and %s for being quick" % Money.text(extra) if extra > 0 else ""])
-		_free(f)
+		var p_by := f.by
+		_lets_go(f)
+		game.hauls.arrives(p_by, f.goal, f.pay, extra, "Delivered, safe and sound")
 		_out(f)
 		_walks_off(f)
 		_over(f)
@@ -243,18 +244,49 @@ func _walks_off(f: Fare) -> void:
 
 
 func _tell(f: Fare, why: String) -> void:
-	if f.by != null:
-		game.note(f.by, Protocol.NOTE_BAD, why)
+	_say(f, Protocol.NOTE_BAD, why)
+
+
+## To everybody who takes them there.
+func _say(f: Fare, tone: int, text: String, but: ServerPlayer = null) -> void:
+	if f.by != null and f.by.haul != null:
+		game.hauls.say(f.by.haul, tone, text, but)
+
+
+func _show(f: Fare) -> void:
+	if f.by.haul != null:
+		game.hauls.tell(f.by.haul)
+
+
+func _lets_go(f: Fare) -> void:
+	f.by.fare = null
+	f.by = null
 
 
 ## Nobody has to look after them any more.
 func _free(f: Fare) -> void:
 	if f.by == null:
 		return
-	var p := f.by
-	f.by = null
+	var h := f.by.haul
+	_lets_go(f)
+	game.hauls.end(h)
+
+
+## Another one of those who take them there looks after them from now on, if one is near the
+## car. False if nobody is.
+func hand_over(p: ServerPlayer) -> bool:
+	var f := p.fare
+	if f == null or f.state != Fare.RIDES or f.a.p.car == null:
+		return false
+	var q := game.hauls.near(p, f.a.p.car.pos, LEFT_ALONE)
+	if q == null:
+		return false
 	p.fare = null
-	game.send_job(p)
+	q.fare = f
+	f.by = q
+	q.haul.by = q
+	_show(f)
+	return true
 
 
 ## That was that, and as soon as the car stands they are gone.
@@ -305,9 +337,9 @@ func hails(p: ServerPlayer) -> Fare:
 ## The key was pressed. True if that was meant for one of them.
 func press(p: ServerPlayer) -> bool:
 	if p.fare != null:
-		_set_down(p)
+		set_down(p)
 		return true
-	if p.cargo != null:
+	if p.cargo != null or game.hauls.of(p) != null:
 		return false
 	var f := hails(p)
 	if f == null:
@@ -324,27 +356,31 @@ func press(p: ServerPlayer) -> bool:
 	f.a.goal = Vector3.INF
 	f.a.strolls = false
 	p.fare = f
-	game.send_job(p)
+	game.hauls.begin(p)
 	game.send_drops()
 	return true
 
 
-func _set_down(p: ServerPlayer) -> void:
+## They get out here. False if they cannot.
+func set_down(p: ServerPlayer) -> bool:
 	var f := p.fare
 	var car := f.a.p.car
 	if car != null and (car.st.vel.length() > STANDS or AirDB.aloft(car.st)):
 		game.note(p, Protocol.NOTE_BAD, "They can only get out where you stop.")
-		return
+		return false
 	_out(f)
+	_say(f, Protocol.NOTE_BAD, "%s has let your passenger out." % p.name, p)
 	game.note(p, Protocol.NOTE_PLAIN, "They wait here for somebody else.")
 	_waits_here(f, f.a.p.pos)
+	return true
 
 
 ## Whoever took them has died, was arrested, or has left the island.
 func lose(p: ServerPlayer) -> void:
 	var f := p.fare
-	if f == null:
+	if f == null or hand_over(p):
 		return
+	_say(f, Protocol.NOTE_BAD, "%s cannot take your passenger any further." % p.name, p)
 	if f.state == Fare.COMES:
 		_waits_here(f, f.a.p.pos)
 	else:

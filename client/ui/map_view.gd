@@ -228,6 +228,9 @@ func _draw() -> void:
 			if inside.call(p) and (town or scale_px > 0.1):
 				if n[0] in _airfields() or n[0] == Fort.NAME: # below its sign
 					p.y += 17.0
+				elif n[0] in TaxiStops.WHERE:
+					var at_stop := TaxiStops.all(client.plan)[TaxiStops.WHERE.find(n[0])].at
+					p = spot.call(at_stop) + Vector2(0, 17)
 				draw_string_outline(font, p + Vector2(-90, 5), n[0], HORIZONTAL_ALIGNMENT_CENTER, 180, 15 if town else 12, 5, Color(0.03, 0.06, 0.07, 0.8))
 				draw_string(font, p + Vector2(-90, 5), n[0], HORIZONTAL_ALIGNMENT_CENTER, 180, 15 if town else 12, Color("f7f0dd") if town else Color("d5d9d2"))
 	for d: Dictionary in client.drops.values() if client.task == null else []:
@@ -414,8 +417,8 @@ func _draw_compass(mid: Vector2, font: Font) -> void:
 
 
 ## The signs of the places that matter, some 13 dots across.
-enum { GUNS, FOOD, GAS, HOSPITAL, POLICE, SHIRT, SCISSORS, BOATS, PLANES, RACE, CHALLENGE, MISSION, HEIST, GARAGE, ARMY, SPRAY }
-const SIGN_COLOURS: Array[Color] = [Color("ff8d7a"), Color("ffcf70"), Color("8fd0c8"), Color("f4f1e8"), Color("8fbfe6"), Color("b9d98a"), Color("e3a6cf"), Color("9fd8f0"), Color("f1f4f5"), Color("ffd23f"), Color("7fd6ff"), Color("ffa04d"), Color("7ddc8c"), Color("d9e4e8"), Color("ff7f6a"), Color("ff86d0")]
+enum { GUNS, FOOD, GAS, HOSPITAL, POLICE, SHIRT, SCISSORS, BOATS, PLANES, RACE, CHALLENGE, MISSION, HEIST, GARAGE, ARMY, SPRAY, TAXI }
+const SIGN_COLOURS: Array[Color] = [Color("ff8d7a"), Color("ffcf70"), Color("8fd0c8"), Color("f4f1e8"), Color("8fbfe6"), Color("b9d98a"), Color("e3a6cf"), Color("9fd8f0"), Color("f1f4f5"), Color("ffd23f"), Color("7fd6ff"), Color("ffa04d"), Color("7ddc8c"), Color("d9e4e8"), Color("ff7f6a"), Color("ff86d0"), Color("ffe14a")]
 
 
 ## A gas pump: the sign of gas stations, and that of the gauge.
@@ -493,6 +496,15 @@ static func symbol(on: CanvasItem, what: int, p: Vector2) -> void:
 			on.draw_rect(Rect2(p + Vector2(-1.4, 1.1), Vector2(6.4, 2.2)), Color(0.06, 0.1, 0.11))
 			for q: Vector2 in [Vector2(-1.6, -5.0), Vector2(-3.8, -6.3), Vector2(-3.8, -4.9), Vector2(-3.8, -3.5), Vector2(-6.0, -7.0), Vector2(-6.0, -4.9), Vector2(-6.0, -2.8)]:
 				on.draw_circle(p + q, 0.85, col)
+		TAXI: # a car with a light on its roof and a band of checks
+			on.draw_rect(Rect2(p + Vector2(-1.5, -5.8), Vector2(3.0, 1.7)), col)
+			on.draw_colored_polygon(PackedVector2Array([p + Vector2(-2.9, -3.6), p + Vector2(2.4, -3.6), p + Vector2(4.2, -0.6), p + Vector2(6.4, 0.0), p + Vector2(6.4, 3.4), p + Vector2(-6.4, 3.4), p + Vector2(-6.4, -0.6), p + Vector2(-4.4, -0.6)]), col)
+			var ink := Color(0.06, 0.1, 0.11)
+			for k in 5:
+				on.draw_rect(Rect2(p + Vector2(-5.4 + k * 2.3, 0.5 if k % 2 == 0 else 1.5), Vector2(1.3, 1.0)), ink)
+			for x: float in [-3.6, 3.6]:
+				on.draw_circle(p + Vector2(x, 3.6), 1.9, ink)
+				on.draw_circle(p + Vector2(x, 3.6), 1.2, col)
 		HEIST: # a bag of money, tied at the top
 			var bag := PackedVector2Array([p + Vector2(-3.4, -6.2), p + Vector2(-1.1, -5.3), p + Vector2(1.1, -6.2), p + Vector2(3.4, -5.3), p + Vector2(1.9, -3.0)])
 			for k in 11:
@@ -563,6 +575,9 @@ func _doors(here: Vector2) -> Array[Array]:
 			for q: Vector3 in list[0]:
 				if not turns or Vector2(q.x, q.z).distance_to(here) < reach:
 					_near.append([q, list[1], list[2]])
+		if not turns:
+			for s in TaxiStops.all(client.plan):
+				_near.append([s.at, TAXI, 0.0])
 	return _near
 
 
@@ -582,6 +597,19 @@ func _harbors(many: bool) -> PackedVector3Array:
 ## Where a player is by now, as far as one knows.
 func at_player(eid: int) -> Vector3:
 	return client.place_of_player(eid)
+
+
+## The taxi stop whose sign on the large map is under a place on it, or -1.
+func stop_at(p: Vector2) -> int:
+	var best := -1
+	var least := 13.0
+	var stops := TaxiStops.all(client.plan)
+	for k in stops.size():
+		var off := to_map(Vector2(stops[k].at.x, stops[k].at.z)).distance_to(p)
+		if off < least:
+			least = off
+			best = k
+	return best
 
 
 ## The player whose sign on the large map is under a place on it, or 0.

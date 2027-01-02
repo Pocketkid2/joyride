@@ -48,6 +48,7 @@ var crash: Crash
 var harbors: Harbors
 var runs: Runs
 var fares: Fares
+var hauls: Hauls
 var works: Works
 var holdups: Holdups
 var fleet: Fleet
@@ -104,6 +105,7 @@ func _ready() -> void:
 	police = Police.new(self)
 	runs = Runs.new(self)
 	fares = Fares.new(self)
+	hauls = Hauls.new(self)
 	works = Works.new(self)
 	holdups = Holdups.new(self)
 	fleet = Fleet.new(self)
@@ -651,6 +653,24 @@ func put_down(p: ServerPlayer, at: Vector3, vel: Vector3, yaw: float, packed: bo
 	st.spawns = (st.spawns + 1) & 255
 	p.body.pos = at
 	p.near.clear()
+
+
+## A taxi takes them there at once, for money.
+func _ride_taxi(p: ServerPlayer, which: int) -> void:
+	var stops := TaxiStops.all(plan)
+	if which >= stops.size():
+		return
+	var to := stops[which]
+	var why := TaxiStops.bars(p.body.st, to, p.cash, p.level() > 0, p.job != null, hauls.of(p) != null)
+	if why == "" and tick - p.last_hurt < TaxiStops.CALM * RATE:
+		why = "No taxi comes while somebody is after you."
+	if why != "":
+		note(p, Protocol.NOTE_BAD, why)
+		return
+	p.cash -= TaxiStops.price(p.body.st.pos, to)
+	works.stop(p)
+	put_down(p, to.at + Vector3(_rng.randf_range(-0.5, 0.5), 0.05, _rng.randf_range(-0.5, 0.5)), Vector3.ZERO, to.yaw, false)
+	p.body.st.grounded = true
 
 
 # ------------------------------------------------------------ getting in and out
@@ -1819,19 +1839,33 @@ func note_all(tone: int, text: String) -> void:
 
 func send_job(p: ServerPlayer) -> void:
 	var w := Protocol.writer(Protocol.S_JOB)
-	if p.cargo != null:
+	var h := p.haul
+	var by := p if h == null or p.cargo != null or p.fare != null else h.by
+	if by == null:
+		w.put_u8(Protocol.DROPPED)
+		Protocol.put_v3(w, h.crate.pos)
+		w.put_u16(maxi((h.due - tick) / RATE, 0))
+		w.put_u16(h.crate.pay)
+	elif by.cargo != null:
 		w.put_u8(Protocol.CARGO)
-		Protocol.put_v3(w, p.cargo.goal)
-		w.put_u16(maxi((p.cargo_until - tick) / RATE, 0))
-		w.put_u16(p.cargo.pay)
-	elif p.fare != null:
-		var rides := p.fare.state == Fare.RIDES
+		Protocol.put_v3(w, by.cargo.goal)
+		w.put_u16(maxi((by.cargo_until - tick) / RATE, 0))
+		w.put_u16(by.cargo.pay)
+	elif by.fare != null:
+		var rides := by.fare.state == Fare.RIDES
 		w.put_u8(Protocol.RIDER if rides else Protocol.COMING)
-		Protocol.put_v3(w, p.fare.goal if rides else p.fare.a.p.pos)
-		w.put_u16(maxi((p.fare.due - tick) / RATE, 0) if rides else int(p.fare.time))
-		w.put_u16(p.fare.pay)
+		Protocol.put_v3(w, by.fare.goal if rides else by.fare.a.p.pos)
+		w.put_u16(maxi((by.fare.due - tick) / RATE, 0) if rides else int(by.fare.time))
+		w.put_u16(by.fare.pay)
 	else:
 		w.put_u8(Protocol.NOTHING)
+		transport.send(p.peer, w.data_array, true)
+		return
+	var mates: Array[ServerPlayer] = h.mates(p) if h != null else ([] as Array[ServerPlayer])
+	w.put_u8(int(by == p))
+	w.put_u8(mates.size())
+	for q in mates:
+		w.put_u16(q.body.eid)
 	transport.send(p.peer, w.data_array, true)
 
 
@@ -1888,6 +1922,7 @@ func _on_gone(peer: int) -> void:
 		return
 	runs.drop(p)
 	fares.lose(p)
+	hauls.leave(p)
 	jobs.gone(p)
 	works.stop(p)
 	p.drove = null
@@ -1926,6 +1961,9 @@ func _on_packet(peer: int, data: PackedByteArray) -> void:
 		Protocol.C_PICK:
 			if data.size() >= 3:
 				menus.pick(p, r.get_u16())
+		Protocol.C_TAXI:
+			if data.size() >= 2:
+				_ride_taxi(p, r.get_u8())
 		Protocol.C_MODS:
 			if data.size() >= 4:
 				var coat := r.get_u16()

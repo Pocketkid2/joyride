@@ -151,12 +151,19 @@ func _show() -> void:
 		if not t.with.is_empty():
 			_told.add_child(_words("With %s." % ", ".join(Array(t.with).map(_name_of)), 15, Color("8fe3ff")))
 		if client.can_invite():
-			var flow := _flow(_told)
-			for eid in _others():
-				if not t.with.has(eid) and flow.get_child_count() < 15:
-					_small(flow, "Invite %s" % _name_of(eid), func() -> void: client.ask_job(Jobs.ASK, eid))
-			if flow.get_child_count() == 0:
-				flow.queue_free()
+			_invites(t.with)
+		_act("Give up", func() -> void:
+			client.ask_job(Jobs.QUIT))
+		_told.add_child(HSeparator.new())
+	elif client.has_job:
+		var person := client.job_kind in [Protocol.RIDER, Protocol.COMING]
+		_told.add_child(UiKit.label("You are at: %s, %s" % ["Passenger" if person else "Cargo", Money.text(client.job_pay)], 20, UiKit.AMBER))
+		if client.job_with.is_empty():
+			if not _others().is_empty():
+				_told.add_child(_words("You can invite any player, at any time. Each of you can drive, and whoever is there when %s paid in full." % ("they arrive is" if person else "it arrives is"), 15, UiKit.PAPER))
+		else:
+			_told.add_child(_words("With %s. Each of you can drive, and whoever is there when %s paid in full." % [", ".join(Array(client.job_with).map(_name_of)), "they arrive is" if person else "it arrives is"], 15, Color("8fe3ff")))
+		_invites(client.job_with)
 		_act("Give up", func() -> void:
 			client.ask_job(Jobs.QUIT))
 		_told.add_child(HSeparator.new())
@@ -195,6 +202,16 @@ func _show() -> void:
 		_act(says, func() -> void:
 			client.guide.set_mark(o.place.x, o.place.z)
 			client.hud.set_paused(false))
+
+
+## A button for everybody who is not in on it yet.
+func _invites(but: PackedInt32Array) -> void:
+	var flow := _flow(_told)
+	for eid in _others():
+		if not but.has(eid) and flow.get_child_count() < 15:
+			_small(flow, "Invite %s" % _name_of(eid), func() -> void: client.ask_job(Jobs.ASK, eid))
+	if flow.get_child_count() == 0:
+		flow.queue_free()
 
 
 func _is_at(o: JobOffer) -> bool:
@@ -291,7 +308,7 @@ static func _flow(into: Container) -> HFlowContainer:
 func _why_a_crew() -> String:
 	for o: JobOffer in client.offers.values():
 		if o.group in [JobOffer.MISSION, JobOffer.HEIST]:
-			return "A crew is invited to every mission and heist that one of you starts, and each of you is paid in full."
+			return "A crew is invited to every mission, heist, cargo and passenger that one of you takes on, and each of you is paid in full."
 	return "You see each other's names from far away, and nobody has to look for the others."
 
 

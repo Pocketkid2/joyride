@@ -93,9 +93,16 @@ func release(p: ServerPlayer) -> void:
 
 ## Whoever they have asked along cannot come any more.
 func _drop_asking(p: ServerPlayer) -> void:
+	forget_asking(func(eid: int, to: Variant) -> bool: return eid == p.body.eid and to is Job)
+
+
+## Every invitation that this is true of, by who has sent it and to what, is no longer there.
+func forget_asking(which: Callable) -> void:
 	for q: ServerPlayer in game.players.values():
-		if q.asked.get(p.body.eid) is Job:
-			q.asked.erase(p.body.eid)
+		var some := q.asked.keys().filter(func(eid: int) -> bool: return which.call(eid, q.asked[eid]))
+		for eid: int in some:
+			q.asked.erase(eid)
+		if not some.is_empty():
 			tell_crew(q)
 
 
@@ -123,6 +130,9 @@ func press(p: ServerPlayer) -> bool:
 		return p.job.press(p) or not p.job.leaves_time()
 	if p.cargo != null or p.fare != null:
 		return false
+	var h := game.hauls.of(p)
+	if h != null and h.by == null and h.crate.pos.distance_to(p.body.pos) < 4.5: # they pick that up
+		return false
 	for job in running:
 		if job is Race and (job as Race).takes(p):
 			(job as Race).join(p)
@@ -146,7 +156,7 @@ func start(p: ServerPlayer, o: Offer, here := false) -> bool:
 		return false
 	var who: Array[ServerPlayer] = []
 	for q in p.crew:
-		if who.size() < o.most and (q == p or Job.at(q).distance_to(Job.at(p)) < CLOSE and q.body.st.alive and q.job == null and q.cargo == null and q.fare == null):
+		if who.size() < o.most and (q == p or Job.at(q).distance_to(Job.at(p)) < CLOSE and q.body.st.alive and q.job == null and q.cargo == null and game.hauls.of(q) == null):
 			who.append(q)
 	for job in running: # another crew has begun it already
 		if job is Contest and job.offer == o and not job.over and (job as Contest).takes(who):
@@ -167,8 +177,13 @@ func _ask_along(p: ServerPlayer) -> void:
 		return
 	for q in p.crew:
 		if not p.job.who.has(q):
-			_ask(p, q)
-	if not p.knows_asking and game.players.size() > p.job.who.size():
+			invite(p, q)
+	mention_inviting(p, p.job.who.size())
+
+
+## Once in a while it helps to know that, if there is anybody else.
+func mention_inviting(p: ServerPlayer, are: int) -> void:
+	if not p.knows_asking and game.players.size() > are:
 		p.knows_asking = true
 		game.note(p, Protocol.NOTE_PLAIN, "Others can come along at any time. Invite them on the Jobs page of the menu.")
 
@@ -192,6 +207,8 @@ func _bars(p: ServerPlayer, o: Offer, here := false) -> String:
 		return "Get rid of your cargo first."
 	if p.fare != null:
 		return "Take your passenger there first."
+	if game.hauls.of(p) != null:
+		return "You are at something already. Finish it or give it up first."
 	if not o.anywhere and not here and not is_at(p, o):
 		return "That begins somewhere else. The Jobs page shows you the way."
 	if not JobOffer.fits(o.wants, p.body.car.st.model if p.body.car != null and p.body.st.seat == 0 else -1):
@@ -273,16 +290,18 @@ func asks(p: ServerPlayer, what: int, which: int) -> void:
 		QUIT:
 			if p.job != null:
 				p.job.quit(p)
+			else:
+				game.hauls.quit(p)
 		ASK:
 			var q := _player(which)
 			if q == null or q == p:
 				return
-			_ask(p, q)
+			invite(p, q)
 		JOIN:
 			var q := _player(which)
 			if q == null or not p.asked.has(which):
 				return
-			if p.asked[which] is Job:
+			if p.asked[which] != null:
 				_come_along(p, q)
 				return
 			p.asked.erase(which)
@@ -307,8 +326,8 @@ func asks(p: ServerPlayer, what: int, which: int) -> void:
 
 ## Somebody is asked to come along to what one is at, or into one's crew if that is nothing that
 ## others could come along to.
-func _ask(p: ServerPlayer, q: ServerPlayer) -> void:
-	var to: Job = p.job if p.job != null and p.job.shared() else null
+func invite(p: ServerPlayer, q: ServerPlayer) -> void:
+	var to: RefCounted = p.job if p.job != null and p.job.shared() else game.hauls.of(p) if p.job == null else null
 	if to.who.has(q) if to != null else p.crew.has(q):
 		return
 	if q.asked.has(p.body.eid) and q.asked[p.body.eid] == to:
@@ -316,6 +335,8 @@ func _ask(p: ServerPlayer, q: ServerPlayer) -> void:
 	var why := ""
 	if q.no_to.get(p.body.eid, 0) > game.tick:
 		why = "%s has just said no." % q.name
+	elif to is Haul:
+		pass
 	elif to != null:
 		why = to.bars(q, p) if to is not Duty else ""
 	elif p.crew.size() + q.crew.size() > CREW:
@@ -328,9 +349,10 @@ func _ask(p: ServerPlayer, q: ServerPlayer) -> void:
 	tell_crew(q)
 
 
-## They have said yes to a job that is under way.
+## They have said yes to something that is under way.
 func _come_along(p: ServerPlayer, by: ServerPlayer) -> void:
-	var job: Job = p.asked[by.body.eid]
+	var to: RefCounted = p.asked[by.body.eid]
+	var job := to as Job
 	var why := ""
 	if not p.body.st.alive:
 		why = "Not now."
@@ -342,23 +364,29 @@ func _come_along(p: ServerPlayer, by: ServerPlayer) -> void:
 		why = "Get rid of your cargo first, then say yes."
 	elif p.fare != null:
 		why = "Take your passenger there first, then say yes."
-	else:
+	elif game.hauls.of(p) != null:
+		why = "You are at something already. Finish it or give it up, then say yes."
+	elif job != null:
 		why = job.bars(p, by)
 	if why != "": # the invitation stays
 		game.note(p, Protocol.NOTE_BAD, why)
 		return
 	for eid: int in p.asked.keys(): # two of them may have asked
-		if p.asked[eid] == job:
+		if p.asked[eid] == to:
 			p.asked.erase(eid)
-	job.joins(p, by)
-	for q in job.mates(p):
-		game.note(q, Protocol.NOTE_GOOD, "%s comes along." % p.name)
+	if job != null:
+		job.joins(p, by)
+		for q in job.mates(p):
+			game.note(q, Protocol.NOTE_GOOD, "%s comes along." % p.name)
+	else:
+		game.hauls.join(p, to)
 	if p.crew.size() == 1 and by.crew.size() < CREW: # and to the next one as well
 		_one_crew(p, by)
 	tell_crew(p)
-	result(p, Protocol.NOTE_GOOD, job.offer.title, "With %s" % ", ".join(job.mates(p).map(func(q: ServerPlayer) -> String: return q.name)))
-	for q in job.who:
-		_tell(q)
+	result(p, Protocol.NOTE_GOOD, job.offer.title if job != null else "Passenger" if by.fare != null else "Cargo", "With %s" % ", ".join(to.mates(p).map(func(q: ServerPlayer) -> String: return q.name)))
+	if job != null:
+		for q in job.who:
+			_tell(q)
 
 
 func _one_crew(p: ServerPlayer, q: ServerPlayer) -> void:
@@ -397,9 +425,10 @@ func tell_crew(p: ServerPlayer) -> void:
 		w.put_u16(q.body.eid)
 	w.put_u8(p.asked.size())
 	for eid: int in p.asked:
-		var job: Job = p.asked[eid]
+		var to: RefCounted = p.asked[eid]
+		var h := to as Haul
 		w.put_u16(eid)
-		w.put_u8(job.offer.id if job != null else 0)
+		w.put_u8(0 if to == null else to.offer.id if h == null else Protocol.ASKS_RIDER if h.by != null and h.by.fare != null else Protocol.ASKS_CARGO)
 	game.transport.send(p.peer, w.data_array, true)
 
 

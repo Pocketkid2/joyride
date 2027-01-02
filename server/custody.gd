@@ -101,6 +101,9 @@ func book(p: ServerPlayer, stars: int) -> void:
 	var cargo := p.cargo
 	p.cargo = null
 	game.fares.lose(p)
+	if cargo != null:
+		game.hauls.end(p.haul, "The police have %s and the cargo." % p.name, p)
+	game.hauls.leave(p)
 	game.send_job(p)
 	game.works.stop(p)
 	game._leave_car(p.body)
@@ -247,7 +250,7 @@ func pick(p: ServerPlayer, s: Desks.Spot, code: int) -> bool:
 		var k := CARGO
 		for c in game.runs.crates.duplicate():
 			if c.yard == n and c.lost_by == p:
-				if k == code and p.cash >= price_of(c) and p.cargo == null and p.fare == null:
+				if k == code and p.cash >= price_of(c) and p.cargo == null and game.hauls.of(p) == null:
 					p.cash -= price_of(c)
 					c.yard = -1
 					game.runs.hand(p, c)

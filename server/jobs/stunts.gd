@@ -59,7 +59,7 @@ func fill() -> void:
 	for r: Array in game.plan.runways:
 		if r[0] == "High Mesa":
 			_short = Offer.new("landing", JobOffer.CHALLENGE, "Short Landing", "Land a plane on High Mesa and stop in as little space as you can. It counts from where the wheels first stay on the ground.")
-			_short.scored(JobOffer.FEET, 700, 450, 280, 500)
+			_short.scored(JobOffer.FEET, 600, 350, 200, 500)
 			_short.always = true
 			_short.at(Vector3(r[1], game.plan.ground(r[1], r[2]).x, r[2]))
 			office.offer(_short)

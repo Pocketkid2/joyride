@@ -287,7 +287,7 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 				# a highway the handbrake is first of all a brake.
 				var rate := sqrt(vx * vx + vy * vy)
 				fx = -vx * grip * clampf(0.35 + speed * 0.02, 0.5, 0.95) / (rate + 0.5)
-				fy = -clampf(vy / maxf(absf(vx) * peak * 1.6, 1.0), -1.0, 1.0) * grip * clampf(speed * 0.037 - 0.04, 0.28, 1.0)
+				fy = -clampf(vy / maxf(absf(vx) * peak * 1.6, 1.0), -1.0, 1.0) * grip * clampf(speed * 0.03 + 0.2, 0.45, 1.0)
 				if rate > 3.0:
 					slides = true
 			else:

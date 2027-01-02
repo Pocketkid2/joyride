@@ -109,17 +109,17 @@ processor, graphics, memory and network along the top.
 | Somebody invites you: yes; no | Y; N | D-pad up; D-pad down |
 | In the map: move | Drag, or W A S D | Left stick |
 | closer, further | Wheel, or E, Q | RT, LT or RB, LB |
-| set or clear a waypoint | Click, right click | A, X |
+| set or clear a waypoint; take a taxi | Click, right click; click a taxi | A, X; A on a taxi |
 | go after a player | Click them; Tab for the next one | A on them; press the right stick for the next one |
 | Camera; chat | C; T | D-pad down; D-pad left |
 | Menu | Esc | Menu |
 | Stats bar; full screen | F3; F11 | in the menu |
 
 **Driving.** The stick, or A and D, turns the front wheels, and only the tires move the
-car. They hold well, but what they hold they share out: who brakes hard steers less. In the
-streets the handbrake brings the tail round; steer into the slide to catch it. At highway
+car. They hold very well, but what they hold they share out: who brakes hard steers less. In the
+streets the handbrake tightens a turn and lets the tail come round a little. At highway
 speed it is first of all a brake. Only fast cars spin their wheels when they set off.
-Sixteen models differ in weight and in how high they sit. A sports car stays flat, an SUV
+Nineteen models differ in weight and in how high they sit. A sports car stays flat, an SUV
 leans, and a van, an off-roader, an ambulance or a box truck can be thrown on its side. If
 that happens, steer left or right to roll it back over. In the air the same stick tilts
 the car, forward and back as well as to the sides, so that it comes down on its wheels.
@@ -153,7 +153,8 @@ shows where. To take off, hold W until it is fast enough, then pull the nose up 
 down arrow. The throttle stays where you leave it. Let go of everything, and a plane flies on
 straight; too slow, and it drops its nose until it has air under its wings again. To land,
 take the power off early, come in low over the end of the runway and let it sink: it sets
-itself down softly. Hold S on the ground to back out of a gate. A helicopter hovers when you
+itself down softly. On the ground a plane rolls on its tires: hold S and the wheel brakes stop
+it, A and D steer it, on the spot too while the engine runs. Hold S for longer to back out of a gate. A helicopter hovers when you
 let go, W and S take it up and down, and the arrows tilt it to where it should go. The horn
 of the crop duster lets out its spray.
 
@@ -177,6 +178,12 @@ height or above it. Without a waypoint it names the nearest airfield. On a boat 
 chart: how deep the water is, where the harbors are, and a way that stays on the water.
 
 Click another player on the map, and the waypoint goes wherever they go.
+
+**Taxis.** Click one of the yellow taxis on the map, or press A on it with a controller, and a
+taxi takes you there right away, from wherever you are. There is one for every town, for eight
+quarters of the city, and for the airport. It costs $40 to about $400, by how far it is. A
+taxi takes only you, and it does not come while the police are after you, in the middle of a
+fight or a job, or as long as you have something to deliver.
 
 **The autopilot.** Press P at the wheel, or X on the controller. With a waypoint, or a job that
 wants you somewhere, it takes you there; without one it goes straight on. A car follows the
@@ -302,6 +309,11 @@ they want to go. They pay more than cargo does, but only if they get there unhar
 extra for being quick if you have shaken them up on the way. If they are hurt, they get out and
 pay nothing. Of cargo and passengers there are never more than five on the island at once.
 
+**Together.** Once you have cargo or a passenger, you can invite anybody on the server on the Jobs
+page. Your crew is invited by itself, and whoever of them stands next to you is in on it at once.
+All of you see the same circle, route and clock. Any of you can drive, or pick up cargo that
+another one has lost, and everybody who is there when it arrives is paid in full.
+
 ![A race down the canal](docs/pictures/race.jpg)
 ![Skydiving onto the beach](docs/pictures/skydive.jpg)
 ![Everything there is to do](docs/pictures/jobs.jpg)
@@ -382,8 +394,8 @@ are, so all of them can be played alone.
   minute pays, each one more than the last.
 
 On the same page you ask others on the server into your **crew**, up to four of you. Whenever one
-of you starts a mission or a heist, whoever stands close by is in it, and the others are invited
-wherever they are.
+of you starts a mission or a heist, or takes cargo or a passenger, whoever stands close by is in
+it, and the others are invited wherever they are.
 
 ## Host a server
 
