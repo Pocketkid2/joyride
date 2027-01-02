@@ -43,7 +43,7 @@ made to run on old machines: three graphics presets, every setting of them by it
 and the whole game, island included, is about forty megabytes beside the engine.
 
 **This is an original game.** It contains nothing from any other: no names, places,
-characters, maps, models, sounds or code. Contributions have to keep it that way. Cars, people,
+characters, maps, models, sounds or code. Contributions have to keep it that way. People,
 trees and sounds that people have given away for everybody to use are named [below](#licence).
 
 ## Play
@@ -437,7 +437,7 @@ Open this folder in it and press F5, or:
     tools/test_netcode.sh 8 60 50 15 0.02 # 8 bots, 60 s, 50 ms each way, jitter, 2% loss
     tools/world.sh                        # make the island anew, after changing its plan
     tools/models.sh plants FOLDER         # make the trees anew; downloads go to FOLDER
-    tools/models.sh cars FOLDER           # the same for the cars
+    tools/models.sh cars FOLDER           # the cars, drawn after tools/models/car_list.gd
     tools/models.sh people FOLDER         # and for the people
     tools/package.sh                      # the downloads (needs Godot's export templates)
 
@@ -464,10 +464,7 @@ mouse fix and everything about downloads and updates come from
 The recordings in `client/sounds/` are in the public domain; [their list](client/sounds/CREDITS.md)
 says who made them. So are the trees and rocks that those in `client/models/` are made of, all
 from [Poly Haven](https://polyhaven.com); [their list](client/models/CREDITS.md) names them.
-The **cars and trucks** are made of models by [Daniel Zhabotinsky](https://sketchfab.com/DanielZhabotinsky),
-which are not covered by the MIT license but by
-[Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/): use them for whatever
-you like, but name their maker. [The same list](client/models/CREDITS.md) says which is which.
+The **cars and trucks**, boats, planes and helicopters are drawn by the game itself and belong to it.
 The **people** are made of avatars from the
 [Microsoft Rocketbox library](https://github.com/microsoft/Microsoft-Rocketbox), copyright (c) 2020
 Microsoft, under its own [MIT license](client/models/CREDITS.md#people-peoplebin).

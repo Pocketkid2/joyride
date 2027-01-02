@@ -6,7 +6,10 @@
 
 const int BEAMS = 16;
 
-global uniform vec4 beam; // x: how many there are, y: how much one sees of them
+#ifndef BEAM
+#define BEAM
+global uniform vec4 beam; // x: how many there are, y: how much one sees of them, z, w: for mirror.gdshaderinc
+#endif
 uniform vec4 beam_at[BEAMS]; // where one begins; how wide it is there, and 4 times its row in light_walls
 uniform vec4 beam_to[BEAMS]; // which way it goes, and how bright it is
 uniform vec4 beam_from[BEAMS]; // where it was and pointed, on the ground, when that row was worked out

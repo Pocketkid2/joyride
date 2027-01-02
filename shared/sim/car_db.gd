@@ -39,7 +39,7 @@ const MASS: Array[float] = [1.1, 1.45, 2.2, 1.35, 1.95, 1.7, 2.15, 1.55, 1.65, 0
 		1.1, 0.8, 3.2, 5.2, 5.9, 2.2, 60.0, 7.0, 1.05, 1.4, 4.6, 7.6] ## tonnes
 ## How high up the middle of that weight is. Half the width between the wheels (TRACK) divided
 ## by it is what one can turn at before the wheels on the inside leave the road, in g.
-const CENTRE: Array[float] = [0.41, 0.37, 0.57, 0.3, 0.46, 0.39, 0.5, 0.41, 0.43, 0.39, 0.41, 0.93, 0.66, 0.35, 0.54, 0.41, 0.98, 0.47, 0.82,
+const CENTRE: Array[float] = [0.41, 0.37, 0.57, 0.3, 0.46, 0.39, 0.5, 0.41, 0.43, 0.39, 0.41, 0.87, 0.66, 0.35, 0.54, 0.41, 0.85, 0.47, 0.82,
 		0.18, 0.3, 0.4, 0.55, 0.45, 0.8, 0.3, 1.3, 2.0,
 		1.25, 1.35, 1.6, 1.75, 1.6, 1.9, 2.9, 1.5, 1.5, 1.45, 1.75, 1.9]
 const AHEAD: Array[float] = [0.2, 0.16, 0.15, -0.12, 0.12, 0.1, 0.1, 0.14, 0.06, 0.12, 0.16, -0.1, 0.0, 0.0, 0.05, 0.04, -0.1, 0.02, -0.05,
@@ -48,24 +48,29 @@ const AHEAD: Array[float] = [0.2, 0.16, 0.15, -0.12, 0.12, 0.1, 0.1, 0.14, 0.06,
 const SPRING: Array[float] = [120.0, 115.0, 105.0, 190.0, 110.0, 150.0, 100.0, 115.0, 130.0, 125.0, 110.0, 125.0, 105.0, 165.0, 95.0, 100.0, 125.0, 115.0, 135.0] ## how hard it is sprung
 
 # --- its size: that of the cars follows from their models, see CarShapes
-const HALF_LONG: Array[float] = [2.055, 2.284, 2.45, 2.257, 2.607, 2.636, 2.145, 2.581, 2.445, 1.345, 2.652, 3.174, 2.591, 2.272, 2.301, 2.567, 3.165, 2.31, 2.992,
+const HALF_LONG: Array[float] = [2.158, 2.4, 2.475, 2.338, 2.813, 2.634, 2.433, 2.429, 2.451, 1.388, 2.612, 3.211, 3.106, 2.228, 2.247, 2.606, 3.286, 2.365, 3.119,
 		1.55, 2.45, 3.15, 4.2, 5.8, 5.1, 5.4, 8.2, 13.5,
 		4.14, 3.44, 5.0, 6.68, 7.8, 5.0, 19.75, 7.4, 4.5, 4.75, 6.46, 7.7]
-const HALF_WIDE: Array[float] = [0.874, 0.85, 0.961, 0.994, 0.878, 0.923, 0.867, 0.919, 1.023, 0.764, 0.993, 1.11, 0.966, 0.908, 0.932, 0.939, 1.174, 0.889, 1.086,
+const HALF_WIDE: Array[float] = [0.913, 0.935, 0.983, 1.003, 1.02, 0.979, 0.985, 0.943, 0.991, 0.851, 0.988, 1.1, 1.08, 0.941, 0.9, 0.971, 1.135, 1.045, 1.13,
 		0.59, 0.95, 1.25, 1.35, 1.25, 1.7, 1.75, 2.7, 3.15,
 		0.56, 0.4, 0.58, 0.76, 0.8, 0.68, 1.88, 0.9, 0.66, 0.62, 1.3, 1.18]
-const HIGH: Array[float] = [1.543, 1.512, 1.988, 1.304, 1.876, 1.412, 1.52, 1.417, 1.331, 1.504, 1.717, 2.84, 2.409, 1.319, 1.909, 1.434, 2.575, 2.035, 2.68,
+const HIGH: Array[float] = [1.474, 1.456, 1.989, 1.228, 1.853, 1.473, 1.773, 1.474, 1.355, 1.554, 1.495, 2.85, 2.56, 1.296, 1.885, 1.484, 2.56, 1.844, 2.72,
 		1.1, 1.2, 2.0, 2.6, 1.5, 3.2, 2.0, 6.2, 7.2,
 		2.72, 2.25, 3.15, 4.52, 4.6, 3.9, 12.5, 4.05, 3.28, 3.1, 4.4, 5.3]
-const BASE: Array[float] = [2.585, 2.841, 3.135, 2.748, 3.013, 2.773, 2.665, 2.744, 2.761, 1.855, 3.189, 3.696, 3.396, 2.752, 2.609, 2.752, 3.981, 3.134, 3.333,
+const BASE: Array[float] = [2.63, 2.8, 3, 2.65, 3.22, 3.05, 2.88, 2.85, 2.74, 1.84, 2.92, 3.7, 3.6, 2.6, 2.58, 3.1, 3.9, 3.3, 3.55,
 		2.0, 3.0, 4.0, 5.0, 7.0, 6.5, 6.5, 10.0, 16.0,
 		1.7, 5.1, 6.75, 4.55, 6.05, 4.4, 15.6, 5.4, 2.35, 2.35, 2.95, 8.9] ## between the axles
 ## From its middle to the middle of the wheels on one side.
-const TRACK: Array[float] = [0.754, 0.736, 0.817, 0.768, 0.724, 0.768, 0.736, 0.776, 0.871, 0.617, 0.831, 0.967, 0.82, 0.775, 0.782, 0.798, 1.022, 0.713, 0.907]
+const TRACK: Array[float] = [0.77, 0.79, 0.82, 0.805, 0.84, 0.81, 0.82, 0.8, 0.805, 0.71, 0.82, 0.9, 0.84, 0.77, 0.775, 0.81, 0.93, 0.865, 0.9]
 
 const SEATS: Array[int] = [4, 4, 2, 2, 2, 4, 4, 4, 2, 2, 4, 2, 2, 2, 4, 4, 2, 4, 2,
 		2, 4, 4, 4, 4, 4, 4, 4, 4,
 		4, 2, 1, 4, 4, 4, 4, 2, 4, 4, 4, 4]
+
+
+## The color of one that has that number for its paint.
+static func coat(model: int, paint: int) -> Color:
+	return OWN[model] if OWN.has(model) else PAINTS[paint % PAINTS.size()]
 
 
 ## Which seats are taken in a car of the traffic, one bit each: always the driver's, and in
@@ -82,6 +87,8 @@ const TOUGH: Array[float] = [1.0, 1.0, 0.7, 1.1, 0.7, 0.6, 0.75, 1.0, 0.95, 1.25
 const PAINTS: Array[Color] = [Color("a8322a"), Color("2d5f8a"), Color("d9d6cc"), Color("33393b"), Color("c8932f"),
 		Color("4f8272"), Color("84888c"), Color("6c3f55"), Color("bd6233"), Color("a9c0c4"), Color("f0eee6"), Color("1c1f24"),
 		Color("243c5c"), Color("5d1f24"), Color("6b6f58"), Color("b9b2a0")]
+## What comes in a color of its own.
+const OWN := {POLICE: Color("131417"), TAXI: Color("e9ac12"), AMBULANCE: Color("eceae3"), ARMORED: Color("868e90"), PICKET: Color("666a48"), DROVER: Color("666a48")}
 
 ## Out of 32 cars in the street, or by the kerb.
 const _DRIVEN: Array[int] = [PLOVER, PLOVER, PLOVER, PLOVER, HERON, HERON, HERON, HERON, HERON, CURLEW, CURLEW, CURLEW, MORAINE, MORAINE, MORAINE, MORAINE,

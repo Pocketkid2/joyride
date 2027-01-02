@@ -101,7 +101,7 @@ static func _patch() -> ArrayMesh:
 
 func _exit_tree() -> void:
 	_walls.finish()
-	RenderingServer.global_shader_parameter_set("beam", Vector4.ZERO)
+	Looks.beams(0.0, 0.0)
 
 
 ## Every frame. `dark` is how dark it is, 0 to 1.
@@ -238,7 +238,7 @@ func follow(cars: Array[Remote], mine: Remote, cam: Camera3D, dark: float, delta
 		_walls.work_out(ask)
 	_halos.visible_instance_count = halos
 	_pools.visible_instance_count = pools
-	RenderingServer.global_shader_parameter_set("beam", Vector4(beams, strong, 0, 0))
+	Looks.beams(beams, strong)
 	if beams > 0:
 		for called in LIT:
 			var m := Looks.material(called)

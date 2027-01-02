@@ -344,7 +344,7 @@ func make_node(parent: Node3D) -> void:
 			var craft := CarDB.is_craft(model)
 			_level = CarKit.level_at(0.0, CarKit.NEAR)
 			node.mesh = CarKit.mesh(model, _level, folk != 0) if not craft else AirKit.near(model) if AirDB.is_air(model) else CraftKit.near(model)
-			node.set_instance_shader_parameter("paint", CarKit.STEEL if armored() else CarDB.PAINTS[paint % CarDB.PAINTS.size()] if not craft else CraftDB.paint(model, paint))
+			node.set_instance_shader_parameter("paint", CarDB.coat(model, paint) if not craft else CraftDB.paint(model, paint))
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		_:
 			node.mesh = LootKit.of(goods)

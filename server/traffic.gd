@@ -16,6 +16,7 @@ const STARTS := 26.0 ## metres before a crossing where a new one can still begin
 const SHORT := 30.0 ## metres between two crossings where not many fit in
 const AHEAD := 60.0 ## metres along their way that they look for others
 const PATIENCE := 14.0 ## seconds that somebody waits for a gap before they make one
+const YIELDS := 25.0 ## and that they stand before somebody who stands in their way themselves
 const LEAN := 3.6 ## m/s² sideways they are willing to feel in a bend
 const PER_PLAYER := 40
 const MOST := 400
@@ -105,6 +106,13 @@ func _step_car(car: Car, dt: float) -> void:
 				way = _after(car, way.next[0])
 				if way != null and not _may_go(car, way, left):
 					want = minf(want, _safe(left - _stop(car, way.source), 0.0))
+	if car.room < 1e8:
+		car.yields += dt
+		if car.yields < YIELDS:
+			want = minf(want, car.room)
+		car.room = INF
+	else:
+		car.yields = 0.0
 	if car.halts.is_valid():
 		want = minf(want, car.halts.call(car))
 	var ahead := game.something_ahead(car, 7.0 + car.speed * 1.6)
@@ -327,9 +335,74 @@ func _meet() -> void:
 		for dx in range(-1, 2):
 			for dz in range(-1, 2):
 				for b: Car in bins.get(c + Vector2i(dx, dz), []):
-					if a.lane != b.lane and b != a and a.pos.distance_squared_to(b.pos) < BIN * BIN and CarMotor.may_touch(a.st, b.st) and CarMotor.overlap(a.st, b.st) > 0.0:
-						_crash(a)
-						_crash(b)
+					if a.lane != b.lane and b != a and a.pos.distance_squared_to(b.pos) < BIN * BIN:
+						if CarMotor.may_touch(a.st, b.st) and CarMotor.overlap(a.st, b.st) > 0.0:
+							_crash(a)
+							_crash(b)
+						else:
+							_look_out(a, b)
+							if b.lane.turn < 0 and b.s >= BIN:
+								_look_out(b, a)
+
+
+## Where the rules for crossings are not enough, because one is long or a turn is narrow:
+## whoever is about to run into somebody from another lane brakes in time.
+func _look_out(a: Car, b: Car) -> void:
+	var to := b.pos - a.pos
+	var ahead := to.dot(a.st.forward())
+	if ahead < 0.0 or absf(to.y) > 3.0 or a.speed < 0.1 and b.speed < 0.1 and a.yields == 0.0:
+		return
+	var here := _further(b, 0.0)
+	# Are they in the way as they are now?
+	var far := 2.0 + a.speed * 0.2 + a.speed * a.speed / 10.0
+	var d := 0.5
+	while d < far:
+		if _would_touch(a, _further(a, d), b, here):
+			a.room = minf(a.room, _safe(d - 1.0, 0.0))
+			return
+		d += 1.25
+	# Or will they be? Then whoever can wait without being in the way themselves does, and if
+	# both can, the one who has the other more in front of them.
+	if b.speed < 0.5 or a.speed < 0.5:
+		return
+	for t: float in [0.35, 0.7, 1.05, 1.4]:
+		if _would_touch(a, _further(a, a.speed * t), b, _further(b, b.speed * t)):
+			var mine := _could_wait(a, b)
+			if mine and not _could_wait(b, a) or mine == _could_wait(b, a) and (-to.dot(b.st.forward()) < ahead):
+				a.room = 0.0
+			return
+
+
+## Whether somebody who brakes now stands where the other one can still pass.
+func _could_wait(car: Car, other: Car) -> bool:
+	var there := _further(car, 0.3 + car.speed * car.speed / (2.0 * BRAKE))
+	for d: float in [1.5, 3.0, 4.5, 6.0, 8.0]:
+		if _would_touch(car, there, other, _further(other, d)):
+			return false
+	return true
+
+
+## Where somebody is that much further along their way: the middle, and the direction.
+func _further(car: Car, by: float) -> Array[Vector3]:
+	var l := car.lane
+	var at := car.s + by
+	while at > l.length:
+		var on: RoadGraph.Lane = car.turn if l == car.lane and l.turn < 0 else l.next[0] if l.turn >= 0 else null
+		if on == null:
+			break
+		at -= l.length
+		l = on
+	var yaw := l.heading(at)
+	return [l.place(at), Vector3(-sin(yaw), 0.0, -cos(yaw))]
+
+
+static func _would_touch(a: Car, pa: Array[Vector3], b: Car, pb: Array[Vector3]) -> bool:
+	var wa := CarDB.HALF_WIDE[a.st.model]
+	var wb := CarDB.HALF_WIDE[b.st.model]
+	var la := pa[1] * (_half(a) - wa * 0.7)
+	var lb := pb[1] * (_half(b) - wb * 0.7)
+	var two := Geometry3D.get_closest_points_between_segments(pa[0] - la, pa[0] + la, pb[0] - lb, pb[0] + lb)
+	return Vector2(two[0].x - two[1].x, two[0].z - two[1].z).length() < wa + wb + 0.1
 
 
 func _crash(car: Car) -> void:

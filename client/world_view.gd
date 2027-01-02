@@ -702,6 +702,7 @@ func set_time(tick: float, delta: float) -> void:
 	var low := Color("1b2533").lerp(Color("b9d2e0").lerp(Color("a3adaf"), grey), day).lerp(Color("e39a68"), dusk * (1.0 - grey) * 0.75)
 	_sky.set_shader_parameter("top", top)
 	_sky.set_shader_parameter("low", low)
+	Looks.sky(top, low)
 	_sky.set_shader_parameter("sun_colour", sun_col * day)
 	_sky.set_shader_parameter("sun_dir", sun_dir)
 	_sky.set_shader_parameter("cloudy", lerpf(0.42, 1.0, grey))

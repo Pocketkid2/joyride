@@ -660,6 +660,13 @@ func across(n: int) -> Array[Lane]:
 		var way := (end - a.pts[a.pts.size() - 2]).normalized()
 		while a.stop < minf(5.0, a.length - 1.0) and out.any(func(w: Lane) -> bool: return w.source != a and _sweeps(w, end - way * a.stop, end + way * (NOSE - a.stop))):
 			a.stop += 0.4
+		# Who is past that place is in the way of those who come by there, wherever they go.
+		for w in out:
+			if w.source != a and _sweeps(w, end - way * a.stop, end + way * NOSE):
+				for v: Lane in a.next:
+					if not w.foes.has(v):
+						w.foes.append(v)
+						v.foes.append(w)
 	return out
 
 

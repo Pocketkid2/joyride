@@ -149,16 +149,21 @@ trees cost. Beyond 130 m a tree is two crossed cards with a picture of itself, a
 eight triangles. In all that costs what the simple trees cost that were there before. Those stay for
 old graphics cards (`TreeKit`), and Low uses them.
 
-**Cars are somebody's models, taken apart.** Each of the seventeen has twenty thousand triangles
-where it comes from. `tools/models/cars.gd` finds out which part is a door, a window, a lamp or a
-wheel, by its name and by where it is, cuts out doors that are not parts of their own, and writes
-down for `car.gdshader` what every corner turns about. Then it makes four of each: 7,000 triangles
-up to 22 m, 2,400 up to 60 m, a hull of 250 with pictures of the car on it beyond that, and one of
-100 for the cars that are parked in the distance, of which many go into one mesh. All pictures are
-on one array of textures, so every car is still one mesh and one call. The tool measures as well
+**Cars are drawn from numbers.** `tools/models/car_list.gd` has one entry for each of the nineteen:
+how the nose, the roof, the sides and the glass run, where wheels, doors, lamps and seats are, all
+in meters. `car_body.gd` makes one solid out of that, which for every place in space says how far
+it is from the skin. `sculpt.gd` lays one net of triangles over it, so the skin has no gaps and its
+normals are exact: reflections run smoothly over every edge. Then it cuts everything out of this
+skin that belongs to it, the wheel arches, windows, doors, lamps and grilles, with walls where the
+metal has an edge, and only then `shrink.gd` takes away the triangles nobody would miss. So nothing can be
+missing, and nothing overlaps. `cars.gd` makes four of each: 14,000 to 20,000 triangles up to 22 m, 3,000 to 4,000 up to 60 m,
+a hull of 250 with pictures of the car on it beyond that, and one of 100 for the cars that are
+parked in the distance, of which many go into one mesh. Every car is one mesh and one call.
+What shines is not looked up in a picture of the surroundings: `mirror.gdshaderinc` works out
+what of the sky and the ground a place on the paint shows. The tool measures as well
 where the seats, the steering wheel, the windows and the doors are (`CarShapes`), and everything
 that has to know asks there (`CarShape`): who sits how, where one gets in, what a bullet goes
-through. A new model needs one line in the tool, and after that `tools/lean_table.gd`.
+through. A new model needs one entry in the list, and after that `tools/lean_table.gd`.
 
 **Sidewalks know their street.** `Streets.walk_of` lays out both sides of every street once:
 slabs square to the curb, as long as they are wide, that come out even at the corners, lie like
@@ -242,7 +247,7 @@ cutting, filling a bag) is a `Works` with a bar, which ends when one walks off.
 tick on a fast machine. If measurements on slow servers ask for it, `Island.push_out`,
 `Island.look` and `CarMotor.step` move to C++ first: they are small, and have tests.
 
-## What works (0.32.0)
+## What works (0.33.0)
 
 - The island: a city, seven towns, farms, forest and mountains; 500 km of roads
 - Playgrounds and trees in the greens of the suburbs, bushes everywhere by what the land is
@@ -261,7 +266,8 @@ tick on a fast machine. If measurements on slow servers ask for it, `Island.push
   that without going through door or roof is worked out for every car by `tools/lean_table.gd`
 - Moving cars knock people over or kill them, and bodies fall as they were hit
 - Traffic that never drives through anything: whoever wants to cross a road claims the way across
-  first, and two cars that meet all the same become ordinary cars and crash (`server/traffic.gd`)
+  first and brakes for whoever is about to be in their way, and two cars that meet all the same
+  become ordinary cars and crash (`server/traffic.gd`)
 - Gas: 40 tanks and mileages (`shared/sim/fuel.gd`), worked out by client and server alike with
   every command of whoever drives. Pumps fill cars (`server/refuel.gd`), marinas and airfields the rest.
   The price follows from the place and the day alone, so the signs over the stations need nothing

@@ -17,6 +17,7 @@ const ARM := 0.50 ## from the shoulder to the fist
 const BENT := 0.24 ## the same with the elbow bent, so that the weapon stays behind the glass until it shoots
 const BARREL := 0.17 ## and from there to where a pistol ends
 const RIFLE := 0.62 ## the same from the shoulder for what is held with both hands
+const ROOM := 0.16 ## so far back goes who has the windshield right before them
 const BENDS := 0.42 ## metres somebody moves in their seat to get a clear line
 ## What somebody takes in hand who has nothing there that would do.
 const FIRST: Array[int] = [WeaponDB.PISTOL, WeaponDB.REVOLVER, WeaponDB.SMG, WeaponDB.CARBINE, WeaponDB.SHOTGUN, WeaponDB.HUNTING, WeaponDB.MACHINE_GUN,
@@ -176,9 +177,11 @@ static func _inside(m: int, seat: int, dir: Vector3) -> Way:
 	var from := CarShape.seat_at(m, seat) + Vector3(0, 0.72, -0.08)
 	var back := smoothstep(0.2, 0.8, dir.z)
 	from.x -= side * 0.24 * back
+	var room := ROOM * smoothstep(0.5, 0.9, -dir.z)
+	from -= dir * room
 	w.left = side > 0.0 and dir.z > -0.8 # the hand next to the middle, but ahead always the right one
 	w.blocked = true
-	w.hand = from + dir * BENT
+	w.hand = from + dir * (BENT + room)
 	w.at = w.hand + dir * BARREL
 	var all := CarGlass.panes(m)
 	var least := BENDS
@@ -205,14 +208,14 @@ static func _inside(m: int, seat: int, dir: Vector3) -> Way:
 			continue
 		least = off.length()
 		w.pane = k
-		var reach := clampf(far - BARREL - 0.05, BENT, ARM)
+		var reach := clampf(far - BARREL - 0.05, BENT, ARM + room)
 		w.out = far < reach + BARREL
 		w.blocked = false
 		w.hand = from + off + dir * reach
 		w.at = w.hand + dir * BARREL
 	if w.blocked and CarShape.is_open(m): # nothing over one's head there
 		for up: float in [0.0, 0.18, 0.36]:
-			if not _own(m, from + Vector3(0, up, 0) + dir * 0.3, dir):
+			if not _own(m, from + Vector3(0, up, 0) + dir * (0.3 + room), dir):
 				w.hand.y += up
 				w.at.y += up
 				w.blocked = false

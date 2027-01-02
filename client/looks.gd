@@ -8,6 +8,7 @@ enum { SKIN, COAT, LEGS, HAIR, OTHER, SHOE, HAT, EYE }
 static var _lamps: Array[ArrayMesh] = []
 static var _crate: ArrayMesh
 static var _mats := {}
+static var _beam := Vector4(0, 0, 0x3f78b4, 0xb9d2e0)
 
 
 static func material(shader: String) -> ShaderMaterial:
@@ -16,6 +17,22 @@ static func material(shader: String) -> ShaderMaterial:
 		m.shader = load("res://client/shaders/%s.gdshader" % shader)
 		_mats[shader] = m
 	return _mats[shader]
+
+
+## How many headlights there are to be seen, and how much of them.
+static func beams(many: float, strong: float) -> void:
+	_beam.x = many
+	_beam.y = strong
+	RenderingServer.global_shader_parameter_set("beam", _beam)
+
+
+## The color of the sky above and at the horizon, for what reflects it. Each goes along as
+## one number, in what `beam` has to spare: a parameter of its own would be a new project
+## setting, and everybody had to download the game again for it.
+static func sky(top: Color, low: Color) -> void:
+	_beam.z = top.to_rgba32() >> 8
+	_beam.w = low.to_rgba32() >> 8
+	RenderingServer.global_shader_parameter_set("beam", _beam)
 
 
 ## So that the last picture is gone before the engine is.

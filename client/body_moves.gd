@@ -1155,11 +1155,20 @@ func _reach_out(delta: float, aims: bool, sits: Pose, loads: float, empty: bool,
 	var at := sits.at + (Vector3(short.x * 0.45, maxf(short.y, 0.0) * 0.3, short.z * 0.4) * over + Vector3(0, 0, -0.03)) * up + Vector3(0, lift, on)
 	var side := 0.22 * up * out - clampf(short.x * 1.3, -0.35, 0.35) # the head to where the roof is higher, and the shoulder up
 	var bent := clampf(-short.z * 1.2 - short.y * 0.5, -0.10, 0.45)
+	var lies := CarShape.lean_of(car.model, seat)
+	var back := clampf((lies - 0.25) * 1.4, 0.0, 0.26) # whoever lies in a low car cannot sit up in it
+	back = maxf(back, minf((0.34 - absf(_fist.z - sits.at.z)) * 1.7, lies + 0.03) * smoothstep(0.5, 0.9, -dir.z) * (1.0 - out)) * up # nor lean over what they hold right before them
+	# And the head stays behind the windshield.
+	var glass: PackedVector3Array = CarGlass.panes(car.model)[CarGlass.WINDSHIELD]
+	if seat < 2 and not glass.is_empty():
+		var n := (glass[1] - glass[0]).cross(glass[3] - glass[0]).normalized()
+		var top := at + (Basis(Vector3.UP, twist) * Basis(Vector3.RIGHT, back * cos(twist) - 0.02 - bent) * Basis(Vector3.BACK, side + back * sin(twist)) * Vector3(0, 0.50, 0) + Vector3(0, 0.22, 0)) * tall
+		back += clampf(((top - glass[0]).dot(n) + 0.12) / (0.5 * maxf(-n.z, 0.3)), 0.0, 0.4) * up
 	place = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * tall), at - Vector3(0, HIPS, 0) * tall)
 	_legs(sits, at, tall)
 	var mine := place.affine_inverse()
 	hold.from_seat(self, delta, _armed, aims, raised, (mine * _fist) * over, dir, (mine * (sits.hand_l if lefty else sits.hand_r)) * over, (mine * (sits.hand_r if lefty else sits.hand_l)) * over,
-			Vector4(0.02 + bent, twist, side, 0.0), loads, empty, lefty)
+			Vector4(0.02 + bent - back * cos(twist), twist, side + back * sin(twist), 0.0), loads, empty, lefty)
 	head = Vector3(clampf(atan2(-_shows.x, -_shows.z), -1.9, 1.9) * up, clampf(asin(_shows.y), -0.7, 0.7) * up, 0.0)
 
 

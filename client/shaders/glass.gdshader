@@ -2,8 +2,9 @@ shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_disabled, shadows_disabled;
 // The windows of a car near by, and of a building one can go into. UV is metres from the middle of a window, UV2.x its
 // number, UV2.y how wide and how high it is. A broken one keeps a few splinters in its
-// frame.
+// frame. What is number 20 is the clear cover of a lamp, which stays whole.
 
+#include "mirror.gdshaderinc"
 global uniform float night;
 instance uniform vec4 state : instance_index(3); // burnt, health, headlights, broken windows
 instance uniform vec4 doors : instance_index(6); // as for the car
@@ -31,8 +32,10 @@ float hash(vec2 p) {
 
 void fragment() {
 	float flat_on = pow(1.0 - abs(dot(normalize(VIEW), NORMAL)), 2.0);
-	vec3 sky = mix(vec3(0.42, 0.53, 0.6), vec3(0.02, 0.03, 0.045), night);
-	float a = 0.2 + 0.55 * flat_on;
+	vec3 eye = normalize(mat3(INV_VIEW_MATRIX) * VIEW);
+	vec3 looks = normalize(mat3(INV_VIEW_MATRIX) * NORMAL) * (FRONT_FACING ? 1.0 : -1.0);
+	vec3 sky = around(reflect(-eye, looks));
+	float a = pane == 20 ? 0.04 + 0.5 * flat_on : 0.2 + 0.55 * flat_on;
 	if ((int(state.w + 0.5) >> pane) % 2 == 1) {
 		vec2 edge = half_size - abs(UV);
 		float near_edge = min(edge.x, edge.y);

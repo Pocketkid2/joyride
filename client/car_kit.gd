@@ -1,7 +1,7 @@
 class_name CarKit
 extends RefCounted
-## The nineteen cars as one sees them. They are models somebody has made after real ones,
-## see client/models/CREDITS.md; tools/models/cars.gd turns those into what is in one file here.
+## The nineteen cars as one sees them. tools/models draws them after the measures in car_list.gd there,
+## and puts all of them into one file here.
 ##
 ## Each is there four times: for close by, with everything one could look into; the same with a third of
 ## the corners; a hull with pictures of the car on it for further off; and a plainer one of those for
@@ -16,7 +16,6 @@ enum { NEAR, MID, FAR }
 
 const FILE := "res://client/models/cars.bin"
 const FROM: Array[float] = [22.0, 60.0] ## metres from which the second and the third will do
-const STEEL := Color("7d8486") ## the paint of an armored truck
 const FOLK_LOOKS: Array[int] = [1, 6, 0, 7] ## who sits where in cars nobody plays in, see Outfit
 
 static var _all := {} ## what is in the file: `cars`, each with near, mid, far and toy as arrays

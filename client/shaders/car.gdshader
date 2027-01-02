@@ -1,13 +1,15 @@
 shader_type spatial;
+render_mode cull_disabled;
 // A whole car in one mesh and one call. UV.x says what a face belongs to, UV.y which door
-// or seat, UV2 the axle a wheel turns about or the hinge of a door. CUSTOM0 is its place in
-// the pictures and on which layer of them that is, counted from 1; what is on none has only
-// its colour. Where a picture shows metal it is said how bright that is, and on the pictures
-// of a whole car from afar, what there is of its paint.
+// or seat, UV2 the axle a wheel turns about or the hinge of a door. CUSTOM0 is its place on
+// the picture with the lettering, and then 1 and half of how much it shines; what is not on that
+// picture has 0 there, and before it how much it shines and how much of that is metal. With -1 it is a place on the
+// pictures of whole cars from afar, which say in their fourth channel how much paint there is, and in the others what else.
 
 #include "folk.gdshaderinc"
 #include "lamps.gdshaderinc"
 #include "beams.gdshaderinc"
+#include "mirror.gdshaderinc"
 uniform sampler2DArray sheets : source_color, repeat_disable, filter_linear_mipmap_anisotropic;
 uniform sampler2D afar : source_color, repeat_disable, filter_linear_mipmap;
 instance uniform vec3 paint : source_color, instance_index(0) = vec3(0.6);
@@ -39,10 +41,9 @@ void vertex() {
 	spot = VERTEX;
 	part = int(UV.x + 0.5);
 	at_sheet = CUSTOM0.xyz;
-	if (part == 11) { // no two cars have the same plate: there are six in a row on their picture
+	if (part == 11) { // no two cars have the same plate: there are six in a row, and six rows
 		int which = int(fract(folk_skin.w * 7.31) * 36.0);
-		int rows[6] = {0, 1, 3, 8, 10, 11};
-		at_sheet.xy += vec2(float(which % 6) / 12.0, float(rows[which / 6]) / 24.0);
+		at_sheet.xy += vec2(float(which % 6) / 8.0, float(which / 6) / 16.0);
 	}
 	if (part == 8) { // those who sit in it
 		int seat = int(UV.y + 0.5);
@@ -95,9 +96,16 @@ void vertex() {
 void fragment() {
 	vec3 col = COLOR.rgb;
 	vec3 shine = vec3(0.0);
-	float rough = 0.75;
+	float gloss = 0.0;
 	float metal = 0.0;
-	vec4 seen = at_sheet.z > 0.5 && part != 8 ? texture(sheets, vec3(at_sheet.xy, at_sheet.z - 1.0)) : vec4(1.0);
+	float rough = 0.0; // for people it is known, for all else it follows from the gloss
+	if (at_sheet.z > 0.5 && part != 8) {
+		col *= texture(sheets, vec3(at_sheet.xy, floor(at_sheet.z) - 1.0)).rgb;
+		gloss = fract(at_sheet.z) * 2.0;
+	} else if (at_sheet.z > -0.5 && part != 8 && part != 10) {
+		gloss = at_sheet.x;
+		metal = at_sheet.y;
+	}
 	if (part == 8) { // the one who drives has colours of their own, the others some or other, unless all wear the same
 		bool leads = whose.z < 0.5;
 		int stuff = int(whose.x + 0.5);
@@ -107,38 +115,33 @@ void fragment() {
 		col = there.rgb;
 		rough = there.a;
 	} else if (part == 10) {
-		seen = texture(afar, at_sheet.xy);
-		col *= seen.rgb * mix(vec3(1.0), paint, seen.a);
-		rough = 0.35;
+		vec4 seen = texture(afar, at_sheet.xy);
+		col *= seen.rgb + paint * seen.a;
+		gloss = 0.7;
 	} else if (at_sheet.z < -0.5) { // a wheel or a lamp from the same pictures
 		vec4 own = texture(afar, at_sheet.xy);
-		col *= own.rgb * mix(vec3(1.0), paint, own.a);
-	} else if (at_sheet.z > 0.5) {
-		col *= seen.rgb;
-		metal = seen.a;
-		rough = mix(0.75, 0.2, metal);
+		col *= own.rgb + paint * own.a;
 	}
-	if (part == 1 || part == 9) {
-		col *= part == 1 ? paint : vec3(1.0);
-		rough = 0.24;
-		// A clear coat that shows the sky at a flat angle.
-		float flat_on = pow(1.0 - clamp(dot(normalize(VIEW), NORMAL), 0.0, 1.0), 3.0);
-		shine = vec3(0.3, 0.36, 0.4) * flat_on * 0.45 * (1.0 - 0.95 * night);
-	} else if (part == 2) {
-		rough = 0.08;
-		float flat_on = pow(1.0 - clamp(dot(normalize(VIEW), NORMAL), 0.0, 1.0), 2.0);
-		shine = vec3(0.3, 0.38, 0.43) * (0.08 + flat_on * 0.6) * (1.0 - 0.95 * night);
+	vec3 looks = normalize(mat3(INV_VIEW_MATRIX) * NORMAL);
+	if (part == 1) {
+		col *= paint;
 	} else if (part == 3) {
-		shine = vec3(1.0, 0.93, 0.78) * (0.3 + 0.7 * seen.g) * (0.06 + state.z * (1.2 + 2.2 * night));
-		rough = 0.15;
+		shine = vec3(1.0, 0.93, 0.78) * (0.06 + state.z * (1.2 + 2.2 * night));
 	} else if (part == 4) {
-		shine = vec3(1.0, 0.07, 0.04) * (0.4 + 0.6 * seen.r) * (0.04 + 0.7 * state.z + 2.4 * drive.z);
-		rough = 0.15;
+		shine = vec3(1.0, 0.07, 0.04) * (0.4 + 0.6 * smoothstep(0.3, 0.6, col.r)) * (0.04 + 0.7 * state.z + 2.4 * drive.z);
 	} else if (part == 6 || part == 7) {
 		float on = step(0.5, fract(TIME * 2.6 + (part == 6 ? 0.0 : 0.5))) * drive.w;
 		vec3 tint = col / max(max(col.r, col.g), max(col.b, 0.02));
 		shine = tint * tint * on * 6.0;
-		rough = 0.15;
+	}
+	if (gloss > 0.0) { // the sky in it and the ground, in paint at a flat angle, in chrome at any
+		vec3 eye = normalize(mat3(INV_VIEW_MATRIX) * VIEW);
+		float much = fresnel(dot(eye, looks)) * gloss * (part == 1 ? COLOR.g : 1.0);
+		shine += around(reflect(-eye, looks)) * mix(vec3(much), col, metal) * mix(0.3, 1.0, gloss);
+		col *= 1.0 - metal * 0.8;
+	}
+	if (part != 8) {
+		rough = mix(0.92, 0.22, gloss);
 	}
 	float soot = clamp(state.x + (1.0 - state.y) * 0.45, 0.0, 1.0);
 	vec3 burnt = vec3(0.02);
@@ -149,15 +152,36 @@ void fragment() {
 	}
 	ALBEDO = mix(col, burnt, soot * (part == 2 ? 0.4 : 0.94));
 	ROUGHNESS = mix(rough, 0.95, soot);
-	METALLIC = (part == 1 || part == 9 ? 0.25 : metal * 0.7) * (1.0 - soot);
+	METALLIC = metal * 0.3 * (1.0 - soot);
 	SPECULAR = 0.5;
 	EMISSION = shine * (1.0 - state.x);
 	vec3 at = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	vec3 looks = normalize(mat3(INV_VIEW_MATRIX) * NORMAL);
 	if (night > 0.01) {
 		EMISSION += ALBEDO * lamplight(at, looks, 0.0);
 	}
 	if (beam.x > 0.5) {
 		EMISSION += beams(at, looks, ALBEDO);
 	}
+	if (!FRONT_FACING && part != 8) { // one would look into the car through some crack: there it is dark
+		ALBEDO = vec3(0.004);
+		EMISSION = vec3(0.0);
+		ROUGHNESS = 1.0;
+		SPECULAR = 0.0;
+		METALLIC = 0.0;
+	}
+}
+
+// The sun on it. Where it only just touches a round surface the shadow has a ragged edge, so there the
+// light goes out before that.
+void light() {
+	float on = dot(NORMAL, LIGHT);
+	float much = max(on, 0.0) * smoothstep(0.06, 0.55, on);
+	DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * much / PI;
+	vec3 half_way = normalize(LIGHT + VIEW);
+	float a = max(ROUGHNESS * ROUGHNESS, 0.01);
+	float n = max(dot(NORMAL, half_way), 0.0);
+	float d = n * n * (a * a - 1.0) + 1.0;
+	float peak = a * a / (PI * d * d);
+	float f = 0.04 + 0.96 * pow(1.0 - max(dot(LIGHT, half_way), 0.0), 5.0);
+	SPECULAR_LIGHT += LIGHT_COLOR * ATTENUATION * much * SPECULAR_AMOUNT * peak * f * 0.5;
 }

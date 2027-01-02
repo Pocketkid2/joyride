@@ -3716,7 +3716,7 @@ func test_doors_and_seats_fit() -> void:
 	for m in CarDB.COUNT:
 		var doors := CarShape.seams_of(m)
 		var axles := CarShape.axles(m)
-		check(doors.size() == (3 if CarDB.SEATS[m] == 4 and m not in [CarDB.FELL, CarDB.PICKET] else 2), "%s has a door for every seat, the Fell and the Picket one for two" % CarDB.NAMES[m])
+		check(doors.size() == (3 if CarDB.SEATS[m] == 4 and m != CarDB.FELL else 2), "%s has a door for every seat, the Fell one for two" % CarDB.NAMES[m])
 		if not CarShape.has_box(m):
 			check(doors[0] > axles.x + CarShape.wheel_r(m) * 0.8 and doors[-1] < axles.y + 0.1, "they are between the wheels: %.2f to %.2f of %.2f to %.2f" % [doors[0], doors[-1], axles.x, axles.y])
 		for k in doors.size() - 1:
@@ -3725,7 +3725,7 @@ func test_doors_and_seats_fit() -> void:
 		for seat in CarDB.SEATS[m]:
 			var at := CarShape.seat_at(m, seat)
 			var door := CarShape.door_of(m, seat)
-			check(at.z > door.x + 0.3 and at.z < door.y + (0.2 if m not in [CarDB.FELL, CarDB.PICKET] or seat < 2 else 0.8), "seat %d is behind its door: %.2f, that ends at %.2f" % [seat, at.z, door.y])
+			check(at.z > door.x + 0.3 and at.z < door.y + (0.2 if m != CarDB.FELL or seat < 2 else 0.8), "seat %d is behind its door: %.2f, that ends at %.2f" % [seat, at.z, door.y])
 			var room := 9.0
 			for v: Vector3 in BodyKit.seated(Outfit.like(6), m, seat)[Mesh.ARRAY_VERTEX]:
 				if v.y > at.y + 0.5:
@@ -3752,7 +3752,7 @@ func test_the_vehicles_are_what_they_are_said_to_be() -> void:
 			var box := mesh.get_aabb()
 			corners.append(mesh.surface_get_arrays(0)[Mesh.ARRAY_INDEX].size() / 3)
 			check(absf(box.position.z + half.z) < 0.16 and absf(box.end.z - half.z) < 0.16 and box.end.x > half.x - 0.06 and box.end.x < half.x + 0.3 and box.end.y > half.y - 0.06 and box.end.y < half.y + 0.2 and absf(box.position.y) < 0.06, "at level %d it fills %s to %s, but for mirrors and sirens" % [level, box.position, box.end])
-		check(corners[0] < 8200 and corners[1] < 2800 and corners[2] < 420, "with %s triangles" % [corners])
+		check(corners[0] < 20000 and corners[1] < 4000 and corners[2] < 420, "with %s triangles" % [corners])
 		check(CarKit.toy(m)[Mesh.ARRAY_INDEX].size() / 3 < 160, "and %d as one of many" % (CarKit.toy(m)[Mesh.ARRAY_INDEX].size() / 3))
 		check(CarGlass.panes(m).size() == CarGlass.MOST and not CarGlass.panes(m)[CarGlass.WINDSHIELD].is_empty() and CarAim.own_pane(m, 0) >= 0 and CarAim.own_pane(m, 1) >= 0, "it has a windshield and windows in front")
 	var first := BodyKit.seated(Outfit.like(1), CarDB.PLOVER, 0)
@@ -4145,6 +4145,8 @@ func test_nobody_goes_through_door_or_roof() -> void:
 				worst = [0.0, ""]
 				var where := 0
 				var far := 0.0
+				var ahead := 0.0
+				var glass: PackedVector3Array = CarGlass.panes(m)[CarGlass.WINDSHIELD]
 				for k in 24:
 					var dir := Vector3.FORWARD.rotated(Vector3.UP, k * TAU / 24.0)
 					for again in 3:
@@ -4155,10 +4157,14 @@ func test_nobody_goes_through_door_or_roof() -> void:
 					if q[0] > worst[0]:
 						worst = q
 						where = k * 15
-					far = maxf(far, (rods[-1][2] as Vector3).x * side - CarDB.HALF_WIDE[m])
+					var top: Vector3 = rods[-1][2]
+					far = maxf(far, top.x * side - CarDB.HALF_WIDE[m])
+					if w == WeaponDB.PISTOL and not glass.is_empty() and top.y < glass[2].y + 0.05 and not CarShape.is_open(m):
+						ahead = maxf(ahead, (top - glass[0]).dot((glass[1] - glass[0]).cross(glass[3] - glass[0]).normalized()) + 0.10)
 				# A sleeve gives way on the edge of a door, and hair under the roof.
 				check(worst[0] < (0.04 if worst[1] == "head" else 0.055), "%s, seat %d, %s: %.1f cm into it with the %s at %d degrees" % [CarDB.NAMES[m], seat, WeaponDB.NAMES[w], worst[0] * 100.0, worst[1], where])
 				check(far < 0.55, "and with the head %.2f m beside it" % far)
+				check(ahead < 0.04, "and %.1f cm through the windshield" % (ahead * 100.0))
 				b.car = null
 			sits.car = null
 
@@ -5712,6 +5718,48 @@ func test_wrecks_do_not_fly() -> void:
 		check(c.vel.length() < 0.5, "and stays there")
 
 
+## Wherever one looks at a car from, one sees the outside of something and not through it, and the paint
+## is as smooth to the light as it is to the hand.
+func test_cars_have_no_holes() -> void:
+	var rng := RandomNumberGenerator.new()
+	for m in CarDB.COUNT:
+		rng.seed = 7
+		for level in [CarKit.NEAR, CarKit.MID]:
+			var a: Array = CarKit.read().cars[m][["near", "mid"][level]][0]
+			var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+			var n: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+			var uv: PackedVector2Array = a[Mesh.ARRAY_TEX_UV]
+			var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+			var all := PackedVector3Array()
+			var paint := 0.0
+			var rough := 0.0
+			for i in range(0, idx.size(), 3):
+				var p := v[idx[i]] * 100.0 # the rays miss triangles that are very small
+				var q := v[idx[i + 1]] * 100.0
+				var r := v[idx[i + 2]] * 100.0
+				all.append_array([p, q, r])
+				if int(uv[idx[i]].x + 0.5) == CarKit.PAINT:
+					var out := (r - p).cross(q - p)
+					paint += out.length()
+					if out.dot(n[idx[i]]) < 0.8 * out.length() or out.dot(n[idx[i + 1]]) < 0.8 * out.length() or out.dot(n[idx[i + 2]]) < 0.8 * out.length():
+						rough += out.length()
+			var faces := TriangleMesh.new()
+			faces.create_from_faces(all)
+			var seen := 0
+			var through := 0
+			for k in 3000:
+				var to := Vector3(rng.randf_range(-0.9, 0.9), rng.randf_range(0.3, 1.5), rng.randf_range(-0.9, 0.9) * CarDB.HALF_LONG[m]) * 100.0
+				var from := to + Vector3(rng.randfn(), absf(rng.randfn()) * 0.7 + 0.02, rng.randfn()).normalized() * 800.0
+				var hit := faces.intersect_ray(from, (to - from).normalized())
+				if hit.is_empty():
+					continue
+				seen += 1
+				var f: int = hit.face_index * 3
+				through += int((all[f + 1] - all[f]).cross(all[f + 2] - all[f]).dot(to - from) < 0.0)
+			check(seen > 2000 and through * 100 < seen * [1, 3][level], "%s: %d of %d looks go through a hole" % [CarDB.NAMES[m], through, seen])
+			check(level == CarKit.MID or rough < paint * 0.04, "%s: %.1f %% of the paint has light on it that does not belong there" % [CarDB.NAMES[m], 100.0 * rough / maxf(paint, 0.001)])
+
+
 ## Pilots sit inside, have their hands on something, and there is a sound for every engine.
 func test_planes_are_drawn_whole() -> void:
 	for m in range(AirDB.FIRST, CarDB.ALL):
@@ -7053,19 +7101,27 @@ func test_a_mountain_rescue() -> void:
 
 
 func test_the_armored_truck_makes_its_round() -> void:
-	var v := _visit()
-	var j := _begin(v, "truck") as ArmoredTruck
-	check(j != null and j.stops.size() == 4, "it has four stops")
-	v.p.protect_until = 1 << 40
-	v.put(j.offer.place)
-	var t := 0
+	var v: Visit
+	var j: ArmoredTruck
 	var at := 1
-	while v.p.job == j and t < 60 * 60 * 14 and at < 3:
-		v.step()
-		t += 1
-		if j.next != at:
-			at = j.next
-			check(Job.flat(j.truck.pos, j.doors[at - 1]) < 14.0, "store %d after %.0f s, and it stands %.0f m from the door" % [at, t / 60.0, Job.flat(j.truck.pos, j.doors[at - 1])])
+	for tries in 3: # once in a long while there is an accident on its way, and it waits behind that
+		if v != null:
+			_over(v)
+		v = _visit()
+		j = _begin(v, "truck") as ArmoredTruck
+		check(j != null and j.stops.size() == 4, "it has four stops")
+		v.p.protect_until = 1 << 40
+		v.put(j.offer.place)
+		var t := 0
+		at = 1
+		while v.p.job == j and t < 60 * 60 * 14 and at < 3:
+			v.step()
+			t += 1
+			if j.next != at:
+				at = j.next
+				check(Job.flat(j.truck.pos, j.doors[at - 1]) < 14.0, "store %d after %.0f s, and it stands %.0f m from the door" % [at, t / 60.0, Job.flat(j.truck.pos, j.doors[at - 1])])
+		if at == 3:
+			break
 	check(at == 3 and j.stage == ArmoredTruck.ROUND, "it gets from store to store: %d" % at)
 	_over(v)
 

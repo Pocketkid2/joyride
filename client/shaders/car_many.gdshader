@@ -16,7 +16,7 @@ void vertex() {
 void fragment() {
 	vec4 seen = texture(afar, UV);
 	bool dark = UV.x < -0.5;
-	ALBEDO = dark ? COLOR.rgb : seen.rgb * mix(vec3(1.0), COLOR.rgb, seen.a);
+	ALBEDO = dark ? COLOR.rgb : seen.rgb + COLOR.rgb * seen.a;
 	ROUGHNESS = dark ? 0.9 : 0.35;
 	METALLIC = 0.0;
 	SPECULAR = 0.5;

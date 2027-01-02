@@ -8,7 +8,10 @@ const SHOULDER := Vector3(0.185, 1.44, 0.0)
 const PELVIS := Vector3(0.0, 0.96, 0.0)
 const WAIST := Vector3(0.0, 1.05, 0.0)
 
-static var _metal := {}
+const CELL := 0.12 ## metres: in such cubes the triangles are kept, so that only those near by are looked at
+
+static var _metal := {} ## for every cube the triangles in it
+static var _asked := 0
 
 
 ## Somebody who has taken aim from that seat. `dir` is the car's own.
@@ -78,15 +81,22 @@ static func worst(m: int, side: float, all: Array, enough := 1e9, on_top := fals
 	for q: Array in all:
 		var thick: float = q[3]
 		var box := AABB(q[1], Vector3.ZERO).expand(q[2]).grow(thick)
-		for t: Array in parts:
-			if not box.intersects(t[3]):
-				continue
-			var d := thick - _off(q[1], q[2], t)
-			if d > deep:
-				deep = d
-				which = q[0]
-				if deep > enough:
-					return [deep, which]
+		_asked += 1
+		var from := Vector3i((box.position / CELL).floor())
+		var to := Vector3i((box.end / CELL).floor())
+		for x in range(from.x, to.x + 1):
+			for y in range(from.y, to.y + 1):
+				for z in range(from.z, to.z + 1):
+					for t: Array in parts.get(Vector3i(x, y, z), []):
+						if t[4] == _asked or not box.intersects(t[3]):
+							continue
+						t[4] = _asked
+						var d := thick - _off(q[1], q[2], t)
+						if d > deep:
+							deep = d
+							which = q[0]
+							if deep > enough:
+								return [deep, which]
 	return [deep, which]
 
 
@@ -115,11 +125,11 @@ static func is_out(m: int, seat: int, all: Array) -> bool:
 
 ## The painted triangles of one side, and the black posts between its windows: not the seats, which
 ## one sits on, nor the lining. Or whatever is on the roof, but for the antenna, which bends.
-static func _parts(m: int, side: float, on_top := false) -> Array:
+static func _parts(m: int, side: float, on_top := false) -> Dictionary:
 	var key := m * 4 + int(side > 0.0) + 2 * int(on_top)
 	if _metal.has(key):
 		return _metal[key]
-	var out := []
+	var out := {}
 	var a: Array = CarKit.read().cars[m].near[0]
 	var own: PackedVector3Array = CarGlass.panes(m)[2]
 	var foot := (own[0] + own[1]) * 0.5
@@ -150,7 +160,16 @@ static func _parts(m: int, side: float, on_top := false) -> Array:
 			continue
 		elif not paint and (part != CarKit.FIXED or box.position.y < foot.y + 0.08 or box.end.y > top.y + 0.1 or least < lerpf(foot.x, top.x, clampf((box.get_center().y - foot.y) / (top.y - foot.y), 0.0, 1.0)) - 0.06):
 			continue
-		out.append([p, q, r, box])
+		var it := [p, q, r, box, 0]
+		var low := Vector3i((box.position / CELL).floor())
+		var high := Vector3i((box.end / CELL).floor())
+		for x in range(low.x, high.x + 1):
+			for y in range(low.y, high.y + 1):
+				for z in range(low.z, high.z + 1):
+					var at := Vector3i(x, y, z)
+					if not out.has(at):
+						out[at] = []
+					out[at].append(it)
 	_metal[key] = out
 	return out
 

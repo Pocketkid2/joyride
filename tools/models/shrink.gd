@@ -11,6 +11,7 @@ var n: PackedVector3Array
 var uv: PackedVector2Array
 var idx: PackedInt32Array ## what is left of it, once `done` has been called
 var count := 0 ## triangles
+var light := 0.12 ## how much it counts that the light changes
 
 var _at: PackedInt32Array ## which place each corner is at
 var _place: PackedVector3Array
@@ -21,9 +22,12 @@ var _held: PackedByteArray ## those that are to stay
 var _dirty: PackedByteArray
 var _best: PackedInt32Array
 var _cost: PackedFloat32Array
+var _fair := 0.0
 
 
-func _init(p_v: PackedVector3Array, p_n: PackedVector3Array, p_uv: PackedVector2Array, p_idx: PackedInt32Array) -> void:
+## With `fair` how far a rim moves counts as much as it is, and not more the narrower the surface is.
+func _init(p_v: PackedVector3Array, p_n: PackedVector3Array, p_uv: PackedVector2Array, p_idx: PackedInt32Array, fair := false) -> void:
+	_fair = float(fair)
 	v = p_v
 	n = p_n
 	uv = p_uv
@@ -101,8 +105,8 @@ func _measure() -> void:
 		if side.length_squared() < 1e-14:
 			continue
 		var w := along.length_squared() * how
-		_add(a, side.normalized(), _place[a], w, 0.0)
-		_add(b, side.normalized(), _place[a], w, 0.0)
+		_add(a, side.normalized(), _place[a], w, w * _fair)
+		_add(b, side.normalized(), _place[a], w, w * _fair)
 
 
 ## Whether the picture jumps from one side of an edge to the other.
@@ -229,7 +233,7 @@ func _bends(p: int, q: int) -> float:
 		var is_ := (pb - pa).cross(pc - pa)
 		if is_.length_squared() < 1e-14 or was.normalized().dot(is_.normalized()) < 0.35:
 			return INF
-	return worst * here.distance_to(there) * 0.12
+	return worst * here.distance_to(there) * light
 
 
 ## For each corner of the mesh at the one place, which corner at the other takes over from
