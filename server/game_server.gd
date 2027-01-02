@@ -672,8 +672,12 @@ func _use(p: ServerPlayer) -> void:
 		var fast := b.car.st.vel.length()
 		if fast < 9.0:
 			b.car.left_at = tick
+			var from := b.car.st
+			var seat_ := b.st.seat
 			_leave_car(b)
-			b.st.busy = GET_OUT if fast < 3.0 else 0.35
+			b.st.busy = 0.35
+			if fast < Boarding.JUMPS:
+				b.st.busy = Boarding.seconds(Boarding.off(from, plan, seat_, b.st.pos), from.model, seat_) if CraftDB.is_boat(from.model) else GET_OUT
 		return
 	var car := car_near(b.st.pos, CarMotor.GET_IN, true)
 	if car == null or car.st.dead or car.st.vel.length() > 7.0:
@@ -706,6 +710,8 @@ func _use(p: ServerPlayer) -> void:
 	if car.slain >> seat & 1:
 		crash.haul_out(car, seat)
 		takes = GET_IN + DRAG
+	if CraftDB.is_boat(car.st.model):
+		takes = Boarding.seconds(Boarding.way(car.st, plan, seat, b.st.pos), car.st.model, seat)
 	car.touched = true
 	custody.takes_car(p, car)
 	car.riders[seat] = b
@@ -1223,10 +1229,15 @@ func fire(who: Person, by: ServerPlayer, weapon: int, from: Vector3, dirs: Array
 				else:
 					s = person.seen_at(at) if at >= 0.0 else Vector4(e.pos.x, e.pos.y, e.pos.z, e.yaw)
 				var d := _ray_person(from, dir, s, 0.75 if blow else 0.32)
+				var on_head := not blow and from.y + dir.y * d > s.y + 1.48
+				if by != null and not blow: # of those who are not players nobody aims that well
+					var at_head := _ray_head(from, dir, s, person.st.vel if person.car == null else Vector3.ZERO, person.tall() if person.car == null else 1.0)
+					on_head = at_head < 1e9
+					d = at_head if on_head else d if from.y + dir.y * d < s.y + SHOULDERS * (person.tall() if person.car == null else 1.0) else 1e9
 				if d < best and from.y + dir.y * d > low:
 					best = d
 					hit = e
-					head = not blow and from.y + dir.y * d > s.y + 1.48
+					head = on_head
 			elif e.kind == Protocol.CAR:
 				var s := e.seen_at(at) if at >= 0.0 else Vector4(e.pos.x, e.pos.y, e.pos.z, e.yaw)
 				var d := _ray_car(from, dir, s, (e as Car).st.model)
@@ -1246,7 +1257,7 @@ func fire(who: Person, by: ServerPlayer, weapon: int, from: Vector3, dirs: Array
 		var harm := WeaponDB.DAMAGE[weapon] * scale * (1.0 if best < reach * 0.5 else 0.7)
 		if hit is Person:
 			(hit as Person).shove(tick, dir * WeaponDB.STRENGTH[weapon] + Vector3(0, 0.7 if blow else 0.3, 0), clampf((from.y + dir.y * best - hit.pos.y) / 1.78, 0.1, 1.0) if not blow else 0.8)
-			hurt(hit, harm * (2.2 if head else 1.0) * (1.0 if (hit as Person).role != Person.SOLDIER else Garrison.lets_through(head)), by, from)
+			hurt(hit, harm_to(hit, weapon, harm, head, by != null), by, from)
 		else:
 			_hit_car(hit, by, weapon, from, dir, harm)
 	_tell_near(from, 260.0, w.data_array, false, by)
@@ -1381,10 +1392,19 @@ func _hit_car(car: Car, by: ServerPlayer, weapon: int, from: Vector3, dir: Vecto
 			hurt(rider, harm * 0.3, by, from)
 		else:
 			var to := CarShape.seat_at(car.st.model, rider.st.seat) + Vector3(0, 0.68, 0) - here
-			if (to - way * maxf(to.dot(way), 0.0)).length() < 0.5:
+			var past := (to - way * maxf(to.dot(way), 0.0)).length()
+			if by != null and _ray_head(here, way, _seated(car.st.model, rider.st.seat), Vector3.ZERO, 1.0) < 1e9:
+				hurt(rider, harm_to(rider, weapon, harm, true, true), by, from)
+			elif past < 0.5:
 				hurt(rider, harm * 0.8, by, from)
 	if by != null and car.mode == Car.POLICE:
 		police.report(by, 2.0, from, 80.0, 3)
+
+
+## Where somebody would have to stand for their head to be where it is in that seat.
+static func _seated(model: int, seat: int) -> Vector4:
+	var at := CarShape.seat_at(model, seat)
+	return Vector4(at.x, at.y + 0.79 - 1.65, at.z + sin(CarShape.lean_of(model, seat)) * 0.44, 0.0)
 
 
 ## A boat or a plane has no windows that break. Whoever sits in the line of fire is hit.
@@ -1400,6 +1420,33 @@ func _hit_craft(car: Car, by: ServerPlayer, weapon: int, from: Vector3, dir: Vec
 			var to := CarMotor.chest(car.st, rider.st.seat) - from
 			if (to - dir * maxf(to.dot(dir), 0.0)).length() < 0.42:
 				hurt(rider, harm * 0.8, by, from)
+
+
+## What is left of a shot or a blow once it gets to somebody. A bullet to the head kills, as long as
+## a player has fired it and no helmet is in the way; of a shotgun it takes three pellets.
+static func harm_to(who: Person, weapon: int, harm: float, head: bool, aimed: bool) -> float:
+	var soldier := who.role == Person.SOLDIER
+	if head:
+		harm *= TO_HEAD if aimed else 2.2
+		if aimed and not soldier and WeaponDB.PELLETS[weapon] == 1:
+			harm = maxf(harm, who.st.health)
+	return harm * (Garrison.lets_through(head) if soldier else 1.0)
+
+
+const SHOULDERS := 1.5 ## metres up: what flies by higher than that hits the head or nothing
+const TO_HEAD := 4.0
+const HEAD_R := 0.15
+
+
+## Where a bullet hits the head of somebody who goes that fast: whoever runs holds it lower,
+## and ahead of their feet.
+static func _ray_head(from: Vector3, dir: Vector3, s: Vector4, vel: Vector3, tall: float) -> float:
+	var flat := Vector3(vel.x, 0.0, vel.z)
+	var runs := smoothstep(2.0, 4.5, flat.length())
+	var to := Vector3(s.x, s.y + (1.65 - 0.10 * runs) * tall, s.z) + flat.normalized() * 0.19 * runs - from
+	var along := to.dot(dir)
+	var past := HEAD_R * HEAD_R - (to - dir * along).length_squared()
+	return along - sqrt(past) if past > 0.0 and along > 0.0 else 1e9
 
 
 static func _ray_person(from: Vector3, dir: Vector3, s: Vector4, r: float) -> float:

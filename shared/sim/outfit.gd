@@ -155,6 +155,11 @@ static func of(role: int, look: int, chosen := 0) -> Outfit:
 
 
 ## One of PEOPLE, in the first of all colours.
+## How tall they are, times somebody of 1.78 m. `look` is the number they came with.
+func tall(look: int) -> float:
+	return (0.94 if sex == WOMAN else 1.0) * (0.975 + (hash(look) >> 9 & 15) / 15.0 * 0.05)
+
+
 static func like(row: int) -> Outfit:
 	var p := PEOPLE[row]
 	var o := Outfit.new()

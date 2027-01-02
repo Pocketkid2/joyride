@@ -10,7 +10,7 @@ const RESTS_AFTER := 90 ## frames without anything new, and a parked car is left
 const PLAIN_FROM: Array[float] = [9.0, 15.0, 24.0] ## metres from which the plain shape of a person will do
 
 static var all := {} ## everybody and everything by number: people look for the car they are in
-static var heard := Callable() ## told where a door is opened, or shut if the second is true
+static var heard := Callable() ## told of which model a door is opened, where, or shut if the last is true
 static var opened := Callable() ## told whose parachute opens
 static var splashed := Callable() ## told where something falls into the water, how fast, and whether it is large
 
@@ -143,6 +143,7 @@ var _thrown := false ## out through a windshield, with the speed in `_push`
 var _swims := 0.0
 var _left := -10000 ## when the driver of a car lost it
 var _in := -1 ## the car they were in when last drawn
+var _fell := 0 ## how many steps of theirs on a boat have been counted
 var _in_seat := 0
 var _came_from := 0 ## and the one they have left last
 const RUNS_AT := 3.7 ## m/s from which on somebody runs
@@ -366,7 +367,7 @@ func locked() -> bool:
 func dress(what: int) -> void:
 	chosen = what
 	outfit = Outfit.of(role, look, chosen)
-	_tall = (0.94 if outfit.sex == Outfit.WOMAN else 1.0) * (0.975 + (hash(look) >> 9 & 15) / 15.0 * 0.05)
+	_tall = outfit.tall(look)
 	if node != null:
 		node.scale = Vector3.ONE * _tall
 		node.mesh = BodyKit.mesh_of(outfit, _plain, _shown, _in_left, _packed)
@@ -405,7 +406,7 @@ func rides() -> bool:
 ## Which door, 0 to 3, and how far.
 func open_door(which: int, how: float) -> void:
 	if (how > 0.0) != (_doors[which] > 0.0) and heard.is_valid():
-		heard.call(pos, how == 0.0)
+		heard.call(model, pos, how == 0.0)
 	_doors[which] = how
 	still = 0
 	if node != null:
@@ -563,7 +564,9 @@ func _through_the_glass(of: Remote) -> Transform3D:
 
 func _draw_person(plan: Island, delta: float, from: Vector3) -> void:
 	var up := alive()
-	_falls_in(delta, last.flags & Protocol.P_SWIMS != 0 and last.car == 0, false)
+	var wet := last.flags & Protocol.P_SWIMS != 0 and last.car == 0
+	if moves.car == null and last.car == _in:
+		_falls_in(delta, wet, false)
 	if last.car != _in or last.car != 0 and moves.car == null:
 		_change_over(up)
 	elif moves.car != null and not moves._leaves and moves.seat != last.seat:
@@ -576,6 +579,10 @@ func _draw_person(plan: Island, delta: float, from: Vector3) -> void:
 			_went = moves.car.vel if moves.car != null else Vector3.ZERO
 			return
 		moves.car = null
+		if wet and up and not _wet and splashed.is_valid(): # off a boat, and now they are in
+			splashed.call(Vector3(pos.x, Island.WATER_Y, pos.z), 4.0, false)
+		_wet = wet
+		_fell_y = pos.y
 	node.visible = last.car == 0
 	if not node.visible:
 		_no_doll()
@@ -782,8 +789,8 @@ func _change_over(up: bool) -> void:
 	if of != null and first and (not up or last.down): # whoever falls out of a car was in it until now
 		_stood_there = true
 	if of != null and of.node != null and not of._plain and up and not last.down and of._stood and not of._up_there() and pos.distance_to(of.pos) < of._reach(7.0):
-		var side := signf((of.node.transform.affine_inverse() * pos).x)
-		moves.get_out(of, _in_seat, side if side != 0.0 else -1.0)
+		var to := of.node.transform.affine_inverse() * pos
+		moves.get_out(of, _in_seat, signf(to.x) if to.x != 0.0 else -1.0, to, of.vel.length() > Boarding.JUMPS)
 		of.still = 0
 	else:
 		moves.car = null
@@ -820,8 +827,11 @@ func _ride(delta: float, from: Vector3) -> bool:
 		if up:
 			_shoots(delta, aims)
 		_tell_moves()
-	node.visible = true
+	node.visible = not moves.hidden
 	node.transform = c.node.transform * moves.place
+	if moves.footfalls != _fell:
+		_fell = moves.footfalls
+		steps += 1
 	var shows := moves.raised > (0.28 if CarAim.leans(moves.hold.weapon, last.seat) else 0.33) and not moves.hold.hidden()
 	_shape(node.position.distance_to(from), moves.hold.weapon if shows else WeaponDB.FISTS, moves.lefty)
 	_pace = moves.walks

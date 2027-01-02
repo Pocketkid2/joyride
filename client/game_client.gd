@@ -1435,8 +1435,8 @@ func _heard_of(r: Remote, mine: bool) -> void:
 
 
 ## Doors of cars, wherever somebody opens or shuts one.
-func _door(at: Vector3, shuts: bool) -> void:
-	sfx.at("door", at, 0.0 if shuts else -9.0, randf_range(0.95, 1.05) if shuts else 1.5)
+func _door(model: int, at: Vector3, shuts: bool) -> void:
+	sfx.door(model, at, shuts)
 
 
 func _splash(at: Vector3, how: float, large: bool) -> void:
@@ -1464,7 +1464,9 @@ func _sounds(delta: float) -> void:
 		var speed := Vector2(r.vel.x, r.vel.z).length()
 		if r.steps != _steps:
 			_steps = r.steps
-			if state.grounded and state.car == 0 and speed > 1.0:
+			if r.moves.on_deck():
+				sfx.step(r.node.global_position, Island.PAVING, false)
+			elif state.grounded and state.car == 0 and speed > 1.0:
 				sfx.step(r.pos, int(plan.look(r.pos.x, r.pos.z, r.pos.y + 1.0).y) if plan.room_at(r.pos) < 0 else Island.PAVING, speed > 5.0)
 	_sounds_due -= delta
 	if _sounds_due > 0.0:

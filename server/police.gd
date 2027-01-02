@@ -188,6 +188,10 @@ func _officer(o: Person, dt: float) -> void:
 			over = true
 		else:
 			goal = t.body.pos
+			if t.body.car != null and not CarDB.is_craft(t.body.car.st.model): # to the door, whichever side is nearer
+				var fwd := t.body.car.st.forward()
+				var right := Vector3(-fwd.z, 0.0, fwd.x)
+				goal += right * signf((o.pos - goal).dot(right) + 0.001) * (CarMotor.half_wide(t.body.car.st) + 0.7)
 			var sees := game.plan.clear(o.pos + Vector3(0, 1.6, 0), goal + Vector3(0, 1.2, 0))
 			if sees:
 				t.seen_tick = game.tick
@@ -209,6 +213,8 @@ func _officer(o: Person, dt: float) -> void:
 	var near := 1.0 if not over else 2.0
 	if cmd.buttons & InputCmd.AIM == 0:
 		var step := by_the_door(game.plan, o.pos, goal)
+		if Vector2(d.x, d.z).length() > near:
+			step = o.round_it.next(game, o, step, o.beat if over else null)
 		if step != goal:
 			d = step - o.pos
 			near = 0.3
@@ -221,6 +227,7 @@ func _officer(o: Person, dt: float) -> void:
 			cmd.move_x = 70 if o.eid % 2 == 0 else -70
 	cmd.quantize()
 	FootMotor.step(o.st, cmd, game.plan, dt)
+	WayRound.keep_out(game, o)
 	o.st.held = cmd.buttons
 	o.pos = o.st.pos
 	o.yaw = o.st.yaw

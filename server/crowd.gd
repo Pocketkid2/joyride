@@ -284,11 +284,18 @@ func _walk(p: Person, dt: float) -> void:
 	p.scared = maxf(p.scared - dt, 0.0)
 	var speed := HURRY if p.scared > 0.0 else p.pace
 	var to := p.st.pos
+	if p.way != Person.AWAY and _past_cars(p, speed, dt):
+		return
 	match p.way:
 		Person.ALONG:
-			var e := p.to_corner >> 2
+			var was := p.s
 			p.s = move_toward(p.s, p.until, speed * dt)
-			to = graph.pavement(e, p.to_corner & 1, p.s)
+			to = graph.pavement(p.to_corner >> 2, p.to_corner & 1, p.s)
+			var gap := to - p.pos
+			if gap.length() > speed * dt * 1.5: # where the road bends the pavement is longer, or shorter
+				gap = gap.limit_length(speed * dt * 1.2)
+				to = Vector3(p.pos.x + gap.x, game.plan.ground(p.pos.x + gap.x, p.pos.z + gap.z, p.pos.y + 0.6).x, p.pos.z + gap.z)
+				p.s = was
 			if p.s == p.until:
 				_choose(p)
 		Person.OVER:
@@ -310,6 +317,12 @@ func _walk(p: Person, dt: float) -> void:
 				p.a = -p.a
 				return
 			to = Vector3(out.x, g.x, out.y)
+			p.st.pos = to
+			WayRound.keep_out(game, p)
+			if p.st.pos != to: # along whatever stands there
+				to = p.st.pos
+				p.a = p.a.rotated(Vector3.UP, (0.06 if p.eid % 2 == 0 else -0.06))
+			p.st.pos = p.pos
 	p.st.vel = (to - p.st.pos) / dt
 	p.st.vel.y = 0.0
 	p.st.pos = to
@@ -317,6 +330,91 @@ func _walk(p: Person, dt: float) -> void:
 		p.st.yaw = atan2(-p.st.vel.x, -p.st.vel.z)
 	p.pos = p.st.pos
 	p.yaw = p.st.yaw
+
+
+## Where their way along the pavement or over a road leads, `s` metres from where it begins.
+func _way_at(p: Person, at: float) -> Vector3:
+	if p.way == Person.ALONG:
+		return graph.pavement(p.to_corner >> 2, p.to_corner & 1, at)
+	var flat := p.a.lerp(p.b, clampf(at / p.until, 0.0, 1.0))
+	return Vector3(flat.x, game.plan.ground(flat.x, flat.z, maxf(p.a.y, p.b.y) + 1.0).x, flat.z)
+
+
+const SEES := 5.0 ## metres ahead that they see a car in their way
+const WAITS := 3.0 ## seconds until they turn back if there is no way past it
+
+## Nobody walks through a car that stands on the pavement, or on a crossing: they leave their
+## way, go round it and come back to it behind it. True as long as they are busy with that.
+func _past_cars(p: Person, speed: float, dt: float) -> bool:
+	var ends := p.until
+	if p.beyond < 0.0:
+		if game.tick < p.looks_at:
+			return false
+		p.looks_at = game.tick + WayRound.EVERY + p.eid % 3
+		var boxes := WayRound.boxes_near(game, p.pos)
+		if boxes.is_empty():
+			return false
+		var here := Vector2(p.pos.x, p.pos.z)
+		var inside := func(at: Vector3, more: float) -> bool:
+			return boxes.any(func(b: Array) -> bool: return WayRound.through(b, Vector2(at.x, at.z), Vector2(at.x, at.z), more))
+		var ahead := _way_at(p, move_toward(p.s, ends, SEES))
+		if not boxes.any(func(b: Array) -> bool: return WayRound.through(b, here, Vector2(ahead.x, ahead.z), 0.3)):
+			return false
+		# The first place on their way behind it.
+		var at := p.s
+		var was := false
+		while absf(at - p.s) < absf(ends - p.s):
+			at = move_toward(at, ends, 0.5)
+			var blocked: bool = inside.call(_way_at(p, at), 0.45)
+			if was and not blocked:
+				break
+			was = was or blocked
+		p.stuck = 0.0
+		if inside.call(_way_at(p, at), 0.3): # it stands right where they were going
+			_turn_back(p)
+			return false
+		p.beyond = at
+	var goal := _way_at(p, p.beyond)
+	var step := p.round_it.next(game, p, goal)
+	var d := Vector3(step.x - p.pos.x, 0.0, step.z - p.pos.z)
+	var left := Vector2(goal.x - p.pos.x, goal.z - p.pos.z).length()
+	if left < maxf(speed * dt, 0.1):
+		p.s = p.beyond
+		p.beyond = -1.0
+		return false
+	var flat := p.pos + d.limit_length(speed * dt)
+	var out := game.plan.push_out(flat.x, flat.z, 0.3, p.pos.y + 0.5, p.pos.y + 1.7)
+	p.st.pos = Vector3(out.x, game.plan.ground(out.x, out.y, p.pos.y + 0.6).x, out.y)
+	WayRound.keep_out(game, p)
+	var went := Vector3(p.st.pos.x - p.pos.x, 0.0, p.st.pos.z - p.pos.z)
+	p.stuck = p.stuck + dt if went.length() < speed * dt * 0.3 else maxf(p.stuck - dt, 0.0)
+	if p.stuck > WAITS: # back where they have come from, which is always free
+		p.stuck = 0.0
+		_turn_back(p)
+		return true
+	p.st.vel = went / dt
+	if went.length_squared() > 1e-5:
+		p.st.yaw = atan2(-went.x, -went.z)
+	p.pos = p.st.pos
+	p.yaw = p.st.yaw
+	return true
+
+
+func _turn_back(p: Person) -> void:
+	var at := p.s
+	if p.way == Person.ALONG:
+		_go(p, p.to_corner, p.from_corner)
+	else:
+		var a := p.a
+		p.a = p.b
+		p.b = a
+		at = p.until - p.s
+		var from := p.from_corner
+		p.from_corner = p.to_corner
+		p.to_corner = from
+	p.s = at
+	p.beyond = at
+	p.looks_at = game.tick + 90
 
 
 ## Whoever has ended up in the water makes for the nearest land.
@@ -353,7 +451,7 @@ func _shore(at: Vector3) -> Vector3:
 func on_the_road(p: Person) -> bool:
 	if p.role == Person.CLERK:
 		return p.st.down > 0.0
-	return p.st.down > 0.0 or p.way == Person.AWAY or p.way == Person.OVER and (p.s >= 0.3 or p.scared > 0.0)
+	return p.st.down > 0.0 or p.way == Person.AWAY or p.beyond >= 0.0 or p.way == Person.OVER and (p.s >= 0.3 or p.scared > 0.0)
 
 
 ## Before stepping into a road: is it not yet time?
@@ -374,6 +472,7 @@ func _wait(p: Person) -> bool:
 func _go(p: Person, from: int, to: int) -> void:
 	p.from_corner = from
 	p.to_corner = to
+	p.beyond = -1.0
 	if from ^ to == 2:
 		p.way = Person.ALONG
 		p.s = graph.end_s(from)
@@ -488,7 +587,7 @@ func _spawn_near(roads: Array, least: float) -> bool:
 	var s := _rng.randf_range(minf(a, b), maxf(a, b))
 	var p := graph.pavement(e, from & 1, s)
 	var far := game.nearest_player(p)
-	if far < least or far > 148.0:
+	if far < least or far > 148.0 or WayRound.boxes_near(game, p).any(func(b: Array) -> bool: return WayRound.through(b, Vector2(p.x, p.z), Vector2(p.x, p.z), 0.5)):
 		return false
 	var who := spawn(p, _rng.randi())
 	_go(who, from, from ^ 2)

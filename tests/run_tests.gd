@@ -3327,9 +3327,13 @@ func test_somebody_needs_a_ride() -> void:
 		many += 1
 		v.tap(InputCmd.TAKE)
 		var t := 0.0
-		while f.state == Fare.COMES and t < 30.0:
+		while f.state == Fare.COMES and t < 30.0 and v.game.fares.all.has(f):
 			v.wait(0.1)
 			t += 0.1
+		if f.state == Fare.COMES and not v.game.fares.all.has(f): # cars have crashed right there, and they ran
+			many -= 1
+			v.p.fare = null
+			continue
 		slow = maxf(slow, t)
 		if f.state != Fare.RIDES:
 			stuck.append(str(f.a.p.pos.round()))
@@ -4689,7 +4693,7 @@ func test_trucks_get_round_corners() -> void:
 
 
 func test_sounds_are_there() -> void:
-	for file: String in Sfx.HORNS + Sfx.SIRENS + Sfx.TYRES + Sfx.CRASHES + Sfx.HOODS + (["siren_yelp"] as Array[String]):
+	for file: String in Sfx.HORNS + Sfx.SIRENS + Sfx.TYRES + Sfx.CRASHES + Sfx.HOODS + Sfx.doors_of(CarDB.HERON)[0] + Sfx.doors_of(CarDB.HERON)[1] + Sfx.doors_of(CarDB.BARROW)[0] + Sfx.doors_of(CarDB.BARROW)[1] + (["siren_yelp"] as Array[String]):
 		check(ResourceLoader.exists("res://client/sounds/%s.wav" % file), "%s is there" % file)
 	# The menus have the mix first, then every recording by itself.
 	check(Sfx.HORN_NAMES.size() == Sfx.HORNS.size() + 1 and Sfx.HORN_NOTE.size() == Sfx.HORNS.size(), "a name and a note for each horn")
@@ -4849,6 +4853,7 @@ func test_boats_can_be_taken() -> void:
 	v.wait(1.0)
 	check(v.p.body.car == null and v.p.body.st.alive, "F gets one out")
 	check(CarMotor.off_from(boat.st, v.p.body.pos) < CarMotor.GET_IN + 1.0, "next to it, %.1f m off" % CarMotor.off_from(boat.st, v.p.body.pos))
+	v.wait(2.5) # one is off it first
 	v.tap(InputCmd.USE)
 	check(v.p.body.car == boat, "and in again, be it out of the water")
 	_over(v)
@@ -8651,6 +8656,186 @@ func test_soldiers_wear_armor() -> void:
 	v.wait(0.2)
 	check(not s.alive() and v.p.heat <= hot, "one falls, and the police do not come for it")
 	check(g._empty.size() == 1, "their post is empty")
+	_over(v)
+
+
+## Somebody on the pavement, and a car that stands across it, or on it.
+func test_nobody_walks_through_a_parked_car() -> void:
+	var v := _visit()
+	var game := v.game
+	var crowd := game.crowd
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5 if not OS.has_environment("SEED") else int(OS.get_environment("SEED"))
+	var least := 1e9
+	var slowest := 0.0
+	var came := 0
+	var all := 0
+	for tries in 7:
+		var e := -1
+		while e < 0 or not crowd.graph.has_pavement(e) or absf(crowd.graph.end_s(e * 4) - crowd.graph.end_s(e * 4 + 2)) < 30.0 or absf(crowd.graph.end_s(e * 4) - crowd.graph.end_s(e * 4 + 2)) > 50.0:
+			e = rng.randi() % _plan.edge_a.size()
+		var from := e * 4 + rng.randi_range(0, 3)
+		v.put(crowd.graph.pavement(e, 0, crowd.graph.end_s(e * 4)) + Vector3(0, 30.0, 0)) # out of their way
+		for w in crowd.walkers.duplicate():
+			game.remove(w)
+		for c: Car in game.loose.duplicate():
+			if c != v.p.body.car:
+				game.remove(c)
+		crowd.walkers.clear()
+		var a := crowd.graph.end_s(from)
+		var b := crowd.graph.end_s(from ^ 2)
+		var mid := crowd.graph.pavement(e, from & 1, lerpf(a, b, 0.5))
+		var ahead := crowd.graph.pavement(e, from & 1, lerpf(a, b, 0.55)) - mid
+		var car := Car.new()
+		car.mode = Car.LOOSE
+		car.touched = true
+		car.st.model = [CarDB.PLOVER, CarDB.HERON, CarDB.TILLER, CarDB.DRAY][tries % 4]
+		CarMotor.put(car.st, _plan, mid, atan2(-ahead.x, -ahead.z) + [0.0, 0.5, PI * 0.5, 2.4][tries / 4 % 4])
+		car.pos = car.st.pos
+		car.left_at = game.tick
+		game.loose.append(car)
+		game.add(car)
+		var who := crowd.spawn(crowd.graph.corner_pos(from), rng.randi())
+		crowd._go(who, from, from ^ 2)
+		who.pace = 1.5
+		all += 1
+		var until := game.tick + int((absf(a - b) / 1.5 + 12.0) * NetConfig.TICK_RATE)
+		var was := who.pos
+		while game.tick < until and who.to_corner == from ^ 2 and who.from_corner == from:
+			v.p.body.st.pos = mid + Vector3(0, 30.0, 0)
+			v.p.body.st.vel = Vector3.ZERO
+			v.step()
+			if who.gone:
+				break
+			slowest = maxf(slowest, who.pos.distance_to(was))
+			was = who.pos
+			var box := WayRound.boxes_near(game, who.pos)
+			if not box.is_empty():
+				var d := Vector2(who.pos.x, who.pos.z) - (box[0][0] as Vector2)
+				least = minf(least, maxf(absf(d.dot(box[0][1])) - box[0][3].x, absf(d.dot(box[0][2])) - box[0][3].y))
+		came += int(who.to_corner != from ^ 2 and who.from_corner == from ^ 2)
+	check(least > 0.2, "they keep %.2f m clear of it" % least)
+	check(slowest < 0.35, "and never jump: %.2f m at once at the most" % slowest)
+	check(came >= all - 3, "%d of %d get past it, the others turn back" % [came, all])
+	_over(v)
+
+
+## There is a way from the dock and out of the water to each seat of each boat, and off it
+## again, and what one sees of it lasts as long as the server says.
+func test_ways_aboard_every_boat() -> void:
+	var plan := Island.get_it()
+	for m in range(CarDB.SPRAT, AirDB.FIRST):
+		for row: Array in Boarding.EDGE[m - CraftDB.FIRST]:
+			var high := 0.0
+			var wide := 0.0
+			var ribs := CraftKit.RIBS[m - CraftDB.FIRST]
+			for i in range(1, ribs.size()):
+				if row[0] >= ribs[i - 1][0] and row[0] <= ribs[i][0]:
+					var t: float = (row[0] - ribs[i - 1][0]) / (ribs[i][0] - ribs[i - 1][0])
+					high = lerpf(ribs[i - 1][2], ribs[i][2], t)
+					wide = lerpf(ribs[i - 1][1], ribs[i][1], t)
+			if m != CarDB.SPRAT and m != CarDB.HERRING and wide > 0.0: # those have a footwell and a tube instead
+				check(absf(row[2] - high) < 0.04 and row[1] < wide and row[1] > wide - 0.25, "the edge of the %s is where it is drawn: %.2f and %.2f, %.2f and %.2f" % [CarDB.NAMES[m], row[2], high, row[1], wide])
+		var cs := CarState.new()
+		cs.model = m
+		for k in plan.berths.size():
+			if plan.berth_long[k] * 0.5 >= minf(CarDB.HALF_LONG[m], 11.0):
+				BoatMotor.put(cs, plan, Vector3(plan.berths[k].x, Island.WATER_Y, plan.berths[k].y), plan.berths[k].z)
+				if BoatMotor.ashore(cs, plan, 0).y > cs.pos.y:
+					break
+		var b := Basis(Vector3.UP, cs.yaw)
+		for seat in CarDB.SEATS[m]:
+			var dock := BoatMotor.ashore(cs, plan, seat)
+			check(dock.y > cs.pos.y, "the %s lies at a dock" % CarDB.NAMES[m])
+			for where in 3:
+				for off in 2:
+					var from := dock
+					if where > 0: # swims, on either side
+						var s := 1.0 if where == 1 else -1.0
+						from = cs.pos + b * Vector3((CarDB.HALF_WIDE[m] + 0.7) * s, -FootMotor.FLOAT, Boarding.leaves(m, seat, s) if off else CarDB.HALF_LONG[m] * 0.3)
+					var legs := Boarding.off(cs, plan, seat, from) if off else Boarding.way(cs, plan, seat, from)
+					var what := "%s, seat %d, %s %s" % [CarDB.NAMES[m], seat, "off it" if off else "aboard", ["at the dock", "on the right", "on the left"][where]]
+					var ends := b.transposed() * (from - cs.pos)
+					check((legs[-1] if off else legs[0]).at.distance_to(ends) < 0.1, "%s: where they stand or swim" % what)
+					var near := (legs[0] if off else legs[-1]).at - CraftDB.seat(m, seat)
+					check(Vector2(near.x, near.z).length() < 0.95, "%s: and the seat, %.2f m from it" % [what, Vector2(near.x, near.z).length()])
+					for i in range(1, legs.size()):
+						var d := legs[i].at - legs[i - 1].at
+						var flat := Vector2(d.x, d.z).length()
+						match legs[i].how:
+							Boarding.WALK: check(absf(d.y) < maxf(flat * 0.35, 0.12) or legs[i].at.y < Boarding.WET, "%s: no wall to walk up, %.2f in %.2f m" % [what, d.y, flat])
+							Boarding.STEP, Boarding.RIM: check(absf(d.y) < 0.9 and flat < 1.45, "%s: one step, %.2f up and %.2f far" % [what, d.y, flat])
+							Boarding.CLIMB: check(d.y < 2.5 and flat < 1.3, "%s: one climb, %.2f up and %.2f far" % [what, d.y, flat])
+							Boarding.DROP: check(d.y < 0.0 and flat < 2.2, "%s: one jump, %.2f down and %.2f far" % [what, d.y, flat])
+					var long := Boarding.seconds(legs, m, seat)
+					check(long < (9.0 if m == CarDB.MERIDIAN else 5.5) and long > 0.9, "%s: takes %.1f seconds" % [what, long])
+					var boat := Remote.new()
+					boat.model = m
+					boat.cs = cs
+					boat.node = MeshInstance3D.new()
+					boat.node.transform = Transform3D(b, cs.pos)
+					root.add_child(boat.node)
+					var moves := BodyMoves.new()
+					if off:
+						moves.get_out(boat, seat, 1.0, ends, false)
+					else:
+						var p := BodyMoves.Pose.new()
+						p.at = ends + Vector3(0, BodyMoves.HIPS, 0)
+						moves.get_in(boat, seat, p, false, false)
+					check(absf(moves._times[-1] - long) < 0.02, "%s: and that is how long one sees it, %.2f and %.2f" % [what, moves._times[-1], long])
+					var was := Vector3.INF
+					var most := 0.0
+					var hid := false
+					while moves.with_car(0.02, from, cs.yaw, 1.0) and (off or moves._t < moves._times[-1]):
+						var hips := moves.place.origin + Vector3(0, moves.hips.y + BodyMoves.HIPS, 0)
+						if was != Vector3.INF and not moves.hidden and not hid:
+							most = maxf(most, was.distance_to(hips) / 0.02)
+						was = hips
+						hid = moves.hidden
+					check(most < 8.5, "%s: nobody is thrown about, %.1f m/s" % [what, most])
+					boat.node.free()
+
+
+## A bullet to the head kills, one that flies by next to it hits nobody.
+func test_shots_to_the_head() -> void:
+	var v := _visit()
+	var game := v.game
+	v.put(Vector3(Fort.GATE.x + 80.0, _plan.ground(Fort.GATE.x + 80.0, 214.0).x, 214.0))
+	var shoots := func(role: int, weapon: int, high: float, beside: float) -> int:
+		var who := Person.new()
+		who.role = role
+		who.look = 4
+		who.st.pos = v.p.body.pos + Vector3(12, 0, 3)
+		who.pos = who.st.pos
+		game.add(who)
+		v.wait(0.3)
+		var to := who.pos + Vector3(0, high * who.tall(), beside)
+		var from := to + Vector3(-6.0, 0, 0)
+		game.fire(v.p.body, v.p, weapon, from, [Vector3.RIGHT], -1.0, 1.0)
+		var left := who.st.health
+		game.remove(who)
+		return left
+	for w: int in [WeaponDB.PISTOL, WeaponDB.SMG, WeaponDB.REVOLVER, WeaponDB.CARBINE, WeaponDB.HUNTING, WeaponDB.MACHINE_GUN]:
+		check(shoots.call(Person.WALKER, w, 1.66, 0.0) == 0, "one shot to the head with a %s is enough" % WeaponDB.NAMES[w].to_lower())
+	check(shoots.call(Person.WALKER, WeaponDB.PISTOL, 1.2, 0.0) == ActorState.MAX_HEALTH - WeaponDB.DAMAGE[WeaponDB.PISTOL], "to the chest it is not")
+	check(shoots.call(Person.WALKER, WeaponDB.PISTOL, 1.66, 0.22) == ActorState.MAX_HEALTH, "and past the ear it hits nobody")
+	check(shoots.call(Person.WALKER, WeaponDB.PISTOL, 1.2, 0.22) < ActorState.MAX_HEALTH, "but an arm further down")
+	var through: int = shoots.call(Person.SOLDIER, WeaponDB.PISTOL, 1.66, 0.0)
+	check(through > 0 and through < 50, "a helmet stops one of them, and not two: %d left" % through)
+	# Somebody at the wheel, through the glass beside them.
+	var car := _give_car(v, CarDB.HERON)
+	var drives := _another(v, 23, _door(car, 0))
+	drives.body.car = car
+	drives.body.st.car = car.eid
+	drives.body.st.seat = 0
+	car.riders[0] = drives.body
+	v.wait(0.1)
+	var s := CarShape.seat_at(CarDB.HERON, 0) + Vector3(0, 0.79, sin(CarShape.lean_of(CarDB.HERON, 0)) * 0.44)
+	var head := car.st.pos + car.st.rot * s
+	var out := car.st.rot * Vector3.LEFT
+	drives.protect_until = 0
+	game.fire(v.p.body, v.p, WeaponDB.PISTOL, head + out * 5.0, [-out], -1.0, 1.0)
+	check(not drives.body.st.alive, "the same through the window of a car")
 	_over(v)
 
 

@@ -39,6 +39,12 @@ These are from freesound.org, under [CC0 1.0](https://creativecommons.org/public
 | `crash_1.wav` | A Peugeot 406 driven into a Ford Ka | [PauliusI](https://freesound.org/people/PauliusI/sounds/346299/) |
 | `crash_2.wav` | Car crash | [squareal](https://freesound.org/people/squareal/sounds/237375/) |
 | `crash_3.wav` | Car crash with breaking glass | [magnuswaker](https://freesound.org/people/magnuswaker/sounds/592388/) |
+| `door_open_1.wav`, `door_shut_1.wav` | Doors of a Scion xB | [jessestephens](https://freesound.org/s/46917/) |
+| `door_open_2.wav` | The door of a car being opened | [rnl](https://freesound.org/s/335102/) |
+| `door_open_3.wav`, `door_shut_2.wav`, `door_shut_3.wav` | The same, and being shut | [nmscher](https://freesound.org/s/86232/) |
+| `truck_open_1.wav`, `truck_shut_1.wav` | Doors of a RAM 1500 | [PostProdDog](https://freesound.org/s/537844/) |
+| `truck_open_2.wav` | The door of a truck being opened | [Jofae](https://freesound.org/s/361823/) |
+| `truck_shut_2.wav` | The door of a pickup being shut | [kyles](https://freesound.org/s/450225/) |
 | `hood_1.wav` to `hood_4.wav` | Somebody falls on the hood of a car | USC Cinema and/or Sunset Editorial Collection: [SSE Library: METAL](https://archive.org/details/SSE_Library_METAL), CC0 1.0 |
 | `step_concrete_1.wav` to `_6`, `step_asphalt_1.wav` to `_6` | Steps on asphalt, outdoors. Everything above 1.4 to 1.8 kHz was taken out, and the wind below 150 Hz | [Ryding](https://freesound.org/people/Ryding/sounds/94343/) |
 | `step_grass_1.wav` to `_6` | Running on wet grass | [saangosu](https://freesound.org/people/saangosu/sounds/781080/) |

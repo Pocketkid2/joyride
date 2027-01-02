@@ -33,6 +33,7 @@ class Pose:
 	var fist_l := 0.0
 	var fist_r := 0.0
 	var door := 0.0
+	var gone := false ## out of sight, on the way here
 
 
 	func to(b: Pose, t: float) -> Pose:
@@ -85,6 +86,11 @@ var _leaves := false
 var _dragged := false ## out of the car, by somebody at the same door
 var _door := 0
 var _side := -1.0
+var _boards := false ## it is a boat, and they are on their way aboard or off it
+var _leads := 1.0 ## the foot that goes first: 1 is the right one
+var _step := 0
+var footfalls := 0 ## how many steps they have taken there that one would hear
+var hidden := false ## they are behind a door
 var raised := 0.0 ## how far a weapon is up in a car, or how far they are out of its window
 var lefty := false ## they hold it in the left hand
 var head := Vector3.ZERO ## how far that is turned to the left then, and up, and where the knees point
@@ -265,6 +271,294 @@ func idle() -> bool:
 	return _guard == 0.0 and _up == 0.0 and _blow < 0.0 and _air == 0.0 and _landed == 0.0 and _flying == 0.0 and car == null
 
 
+# ------------------------------------------------------------ aboard a boat, and off it
+
+## Upright with both feet at a place on deck or ashore.
+static func _stands(at: Vector3, yaw: float) -> Pose:
+	var p := Pose.new()
+	var right := Basis(Vector3.UP, yaw) * Vector3.RIGHT
+	p.at = at + Vector3(0, HIPS - 0.015, 0)
+	p.low = at.y
+	p.yaw = yaw
+	p.foot_l = at + Vector3(0, 0.09, 0) - right * 0.1
+	p.foot_r = at + Vector3(0, 0.09, 0) + right * 0.1
+	_hangs(p, right)
+	return p
+
+
+## Arms down, wherever the hips are.
+static func _hangs(p: Pose, right: Vector3) -> void:
+	p.hand_l = p.at - right * 0.25 + Vector3(0, -0.04, 0)
+	p.hand_r = p.at + right * 0.25 + Vector3(0, -0.04, 0)
+	p.left = 0.0
+	p.right = 0.0
+	p.fist_l = 0.0
+	p.fist_r = 0.0
+
+
+## Arms out a little, so as not to fall.
+static func _balances(p: Pose, right: Vector3, ahead: Vector3, how: float) -> void:
+	p.hand_l = p.at - right * 0.48 + ahead * 0.16 + Vector3(0, 0.16, 0)
+	p.hand_r = p.at + right * 0.48 + ahead * 0.16 + Vector3(0, 0.16, 0)
+	p.left = how
+	p.right = how
+
+
+func _lead_foot(p: Pose, at: Vector3) -> void:
+	if _leads > 0.0:
+		p.foot_r = at
+	else:
+		p.foot_l = at
+
+
+func _other_foot(p: Pose, at: Vector3) -> void:
+	if _leads > 0.0:
+		p.foot_l = at
+	else:
+		p.foot_r = at
+
+
+func _aboard_by(legs: Array[Boarding.Leg], on: Pose) -> void:
+	_boards = true
+	for k in range(1, legs.size()):
+		_leg(legs, k)
+	var m := car.model
+	var pose := CraftDB.pose(m, seat)
+	var long := Boarding.SITS[pose]
+	if pose == CraftDB.RIDES:
+		_go(_swings(on, legs[-1].at), long * 0.5)
+		_go(on, long * 0.5)
+	elif pose == CraftDB.SITS:
+		_go(_stands(legs[-1].at, on.yaw), long * 0.3)
+		_go(_sinks(on, legs[-1].at), long * 0.35)
+		_go(on, long * 0.35)
+	else:
+		_go(on, long)
+
+
+func _off_by(legs: Array[Boarding.Leg]) -> void:
+	_boards = true
+	var on := _keys[0]
+	var pose := CraftDB.pose(car.model, seat)
+	var long := Boarding.SITS[pose]
+	if pose == CraftDB.RIDES:
+		_go(_swings(on, legs[0].at), long * 0.5)
+		_go(_stands(legs[0].at, on.yaw), long * 0.5)
+	elif pose == CraftDB.SITS:
+		_go(_sinks(on, legs[0].at), long * 0.45)
+		_go(_stands(legs[0].at, on.yaw), long * 0.55)
+	else:
+		_go(_stands(legs[0].at, on.yaw), long)
+	for k in range(1, legs.size()):
+		_leg(legs, k)
+	_keys[-1].feet = 0.0
+
+
+## Astride already, with the far leg still in the air behind them, and standing on the near one.
+func _swings(on: Pose, from: Vector3) -> Pose:
+	var p := _copy(on)
+	var s := 1.0 if from.x > 0.0 else -1.0
+	p.at = on.at + Vector3(s * 0.20, 0.24, 0.10)
+	p.low = p.at.y - HIPS
+	p.chest = Vector4(0.42, 0.0, s * 0.12, -0.1)
+	var near := Vector3(from.x, from.y + 0.09, from.z)
+	var far := on.at + Vector3(-s * 0.02, 0.16, 0.56)
+	p.foot_l = near if s < 0.0 else far
+	p.foot_r = far if s < 0.0 else near
+	p.feet = 1.0
+	return p
+
+
+## Halfway between standing in front of a seat and sitting on it.
+func _sinks(on: Pose, from: Vector3) -> Pose:
+	var p := _stands(from, on.yaw)
+	p.at = (from + Vector3(0, HIPS, 0)).lerp(on.at, 0.55)
+	p.low = p.at.y - HIPS
+	p.chest = Vector4(0.45, 0.0, 0.0, 0.05)
+	p.foot_l = _stands(from, on.yaw).foot_l.lerp(on.foot_l, 0.5)
+	p.foot_r = _stands(from, on.yaw).foot_r.lerp(on.foot_r, 0.5)
+	p.hand_l = p.at.lerp(on.hand_l, 0.7)
+	p.hand_r = p.at.lerp(on.hand_r, 0.7)
+	p.left = on.left * 0.6
+	p.right = on.right * 0.6
+	return p
+
+
+func _leg(legs: Array[Boarding.Leg], k: int) -> void:
+	var a := legs[k - 1].at
+	var b := legs[k].at
+	var long := Boarding.takes(legs, k)
+	var ahead := Vector3(b.x - a.x, 0, b.z - a.z)
+	var yaw := atan2(-ahead.x, -ahead.z) if ahead.length() > 0.08 else _keys[-1].yaw
+	ahead = Basis(Vector3.UP, yaw) * Vector3.FORWARD
+	var right := Basis(Vector3.UP, yaw) * Vector3.RIGHT
+	var then := legs[k + 1].how if k + 1 < legs.size() else -1
+	match legs[k].how:
+		Boarding.WALK:
+			var p := _stands(b, yaw)
+			if then == Boarding.WALK:
+				p.feet = 0.0
+			elif _keys[-1].feet > 0.0 and a.distance_to(b) > 0.5: # planted before and after, and on the way they walk
+				var mid := _stands(a.lerp(b, 0.5), yaw)
+				mid.feet = 0.0
+				_go(mid, long * 0.5)
+				long *= 0.5
+			_go(p, long)
+		Boarding.STEP:
+			_steps_to(a, b, yaw, ahead, right, long)
+		Boarding.RIM:
+			var up := b.y - a.y
+			var p := _stands(a, yaw) if _keys[-1].feet == 0.0 else _copy(_keys[-1])
+			p.yaw = yaw
+			p.feet = 1.0
+			_lead_foot(p, b + Vector3(0, 0.09, 0) + right * _leads * 0.06)
+			p.at = a.lerp(b, 0.5)
+			p.at.y = minf(a.y, b.y) + HIPS - 0.07 + maxf(up, 0.0) * 0.25
+			p.low = p.at.y - HIPS
+			p.chest = Vector4(0.16 + 0.4 * maxf(up, 0.0), 0, 0, 0.05)
+			_balances(p, right, ahead, 0.6)
+			_go(p, long * 0.5)
+			_on_the_rim(b, yaw, ahead, right, long * 0.5, then)
+		Boarding.CLIMB, Boarding.RUNGS:
+			_pulls_up(a, b, yaw, ahead, right, long, legs[k].how == Boarding.RUNGS, then)
+		Boarding.INSIDE:
+			var p := _stands(b, PI if _leaves else CraftDB.turned(car.model, seat))
+			p.gone = true
+			_go(p, long)
+		Boarding.DROP:
+			var p := _stands(a, yaw)
+			p.at += ahead * 0.1 - Vector3(0, 0.34, 0)
+			p.low = p.at.y - HIPS
+			p.chest = Vector4(0.55, 0, 0, -0.15)
+			p.hand_l = p.at - right * 0.3 - ahead * 0.3
+			p.hand_r = p.at + right * 0.3 - ahead * 0.3
+			p.left = 0.8
+			p.right = 0.8
+			_go(p, Boarding.CROUCHES * 0.6)
+			var up := _stands(a.lerp(b, 0.35), yaw)
+			up.at.y = maxf(a.y, b.y) + HIPS + 0.02
+			up.low = up.at.y - HIPS
+			up.foot_l = up.at - right * 0.11 + ahead * 0.12 - Vector3(0, 0.62, 0)
+			up.foot_r = up.at + right * 0.11 - ahead * 0.1 - Vector3(0, 0.72, 0)
+			up.chest = Vector4(0.15, 0, 0, 0.1)
+			up.hand_l = up.at - right * 0.5 + Vector3(0, 0.42, 0)
+			up.hand_r = up.at + right * 0.5 + Vector3(0, 0.42, 0)
+			up.left = 0.7
+			up.right = 0.7
+			_go(up, Boarding.CROUCHES * 0.4)
+			var down := _stands(b, yaw)
+			if b.y > Boarding.WET: # with their knees bent
+				var lands := _copy(down)
+				lands.at.y -= 0.26
+				lands.chest = Vector4(0.4, 0, 0, 0)
+				_go(lands, Boarding.falls(a.y - b.y))
+				_go(down, Boarding.LANDS)
+			else:
+				_go(down, Boarding.falls(a.y - b.y))
+
+
+## Up or down, one foot after the other.
+func _steps_to(a: Vector3, b: Vector3, yaw: float, ahead: Vector3, right: Vector3, long: float) -> void:
+	var up := b.y - a.y
+	var goal := _stands(b, yaw)
+	var p := _stands(a, yaw) if _keys[-1].feet == 0.0 else _copy(_keys[-1])
+	p.feet = 1.0
+	p.yaw = yaw
+	var there := b + Vector3(0, 0.09, 0) + right * _leads * 0.1
+	p.at = a.lerp(b, 0.5)
+	if up < -0.35: # down in one, and into the knees
+		_lead_foot(p, there + Vector3(0, 0.22, 0))
+		p.at.y = a.y + 0.72
+		p.chest = Vector4(0.25, 0, 0, 0.1)
+	else:
+		_lead_foot(p, there)
+		p.at.y = a.y + HIPS - 0.05 + (up * 0.3 if up > 0.0 else up * 0.6)
+		p.chest = Vector4(0.12 + absf(up) * 0.35, 0, 0, 0.08)
+	p.low = p.at.y - HIPS
+	_balances(p, right, ahead, 0.5)
+	_go(p, long * 0.5)
+	if up < -0.35:
+		var lands := _copy(goal)
+		lands.at.y -= 0.16
+		lands.chest = Vector4(0.28, 0, 0, 0.05)
+		_balances(lands, right, ahead, 0.4)
+		_go(lands, long * 0.3)
+		long *= 0.4
+	_go(goal, long * 0.5)
+	_leads = -_leads
+
+
+## Upright on the edge of the boat, on one foot, with the other already on its way over it.
+func _on_the_rim(b: Vector3, yaw: float, ahead: Vector3, right: Vector3, long: float, then: int) -> void:
+	var on := _stands(b, yaw)
+	if then != Boarding.WALK and then != -1:
+		on.at.y -= 0.08
+		on.low = on.at.y - HIPS
+		on.chest = Vector4(0.14, 0, 0, 0.12)
+		_lead_foot(on, b + Vector3(0, 0.09, 0) + right * _leads * 0.05)
+		_other_foot(on, b + Vector3(0, 0.34, 0) + ahead * 0.06 - right * _leads * 0.14)
+		_balances(on, right, ahead, 0.7)
+	_go(on, long)
+	_leads = -_leads
+
+
+## Both hands on the edge, up on straight arms, a foot next to them, and stand.
+func _pulls_up(a: Vector3, b: Vector3, yaw: float, ahead: Vector3, right: Vector3, long: float, rungs: bool, then: int) -> void:
+	var wet := a.y < Boarding.WET
+	var grips := b + Vector3(0, 0.05, 0)
+	var p := _stands(a, yaw)
+	var hands := func(q: Pose, l: Vector3, r: Vector3) -> void:
+		q.hand_l = l - right * 0.21
+		q.hand_r = r + right * 0.21
+		q.left = 1.0
+		q.right = 1.0
+		q.fist_l = 0.45
+		q.fist_r = 0.45
+	var dangle := func(q: Pose, l: Vector3, r: Vector3) -> void:
+		q.low = q.at.y - HIPS
+		q.foot_l = q.at - right * 0.1 + l
+		q.foot_r = q.at + right * 0.1 + r
+	if rungs: # hand over hand, its rungs a foot apart
+		const N := 5
+		var out := b - ahead * 0.42
+		for i in N:
+			var q := _stands(a, yaw)
+			q.at = Vector3(out.x, lerpf(-0.45, b.y - 0.62, float(i) / (N - 1)), out.z)
+			q.chest = Vector4(0.1, 0, 0, -0.2)
+			var odd := i % 2 == 1
+			dangle.call(q, Vector3(0, -0.46 if odd else -0.76, 0) + ahead * 0.2, Vector3(0, -0.76 if odd else -0.46, 0) + ahead * 0.2)
+			var high := Vector3(b.x, q.at.y, b.z) - ahead * 0.1
+			hands.call(q, high + Vector3(0, minf(0.85 if odd else 0.55, grips.y - q.at.y), 0), high + Vector3(0, minf(0.55 if odd else 0.85, grips.y - q.at.y), 0))
+			_go(q, long * (0.14 if i == 0 else 0.1))
+		long *= 0.657
+	else:
+		p.at = b - ahead * 0.36
+		p.at.y = maxf(b.y - 0.88, a.y + HIPS + 0.1) if wet else minf(a.y + HIPS - 0.03, b.y - 0.1)
+		p.chest = Vector4(0.12, 0, 0, -0.25)
+		if wet or a.y + HIPS - 0.03 > b.y - 0.1:
+			dangle.call(p, Vector3(0, -0.72, 0) - ahead * 0.16, Vector3(0, -0.78, 0) - ahead * 0.08)
+		else:
+			p.low = a.y
+			var stood := _stands(Vector3(p.at.x, a.y, p.at.z), yaw)
+			p.foot_l = stood.foot_l
+			p.foot_r = stood.foot_r
+		hands.call(p, grips, grips)
+		_go(p, long * 0.3)
+	var up := _stands(a, yaw)
+	up.at = b - ahead * 0.24 + Vector3(0, 0.14, 0)
+	up.chest = Vector4(0.5, 0, 0, -0.1)
+	dangle.call(up, Vector3(0, -0.74, 0) - ahead * 0.2, Vector3(0, -0.66, 0) - ahead * 0.28)
+	hands.call(up, grips, grips)
+	_go(up, long * 0.27)
+	var knee := _copy(up)
+	knee.at = b - ahead * 0.14 + Vector3(0, 0.50, 0)
+	knee.chest = Vector4(0.78, 0, 0, -0.15)
+	dangle.call(knee, Vector3(0, -0.78, 0) - ahead * 0.26, Vector3(0, -0.78, 0) - ahead * 0.26)
+	_lead_foot(knee, b + Vector3(0, 0.09, 0) + right * _leads * 0.1)
+	_go(knee, long * 0.24)
+	_on_the_rim(b, yaw, ahead, right, long * 0.19, then)
+
+
 # ------------------------------------------------------------ in and out of a car
 
 ## How somebody sits in a car, the hands at the wheel or on their knees.
@@ -405,6 +699,7 @@ static func slumped(m: int, seat_: int) -> Pose:
 
 func sit(in_it: Remote, seat_: int) -> void:
 	_slump = 0.0
+	_boards = false
 	car = in_it
 	seat = seat_
 	_leaves = false
@@ -421,40 +716,33 @@ func get_in(in_it: Remote, seat_: int, from: Pose, taken: bool, over: bool) -> v
 	car = in_it
 	seat = seat_
 	_leaves = false
+	_boards = false
 	var m := in_it.model
-	if CarDB.is_craft(m): # over the side, with a hop
+	if CarDB.is_craft(m):
 		_door = -1
 		var on := sitting(m, seat_)
 		from.feet = 0.0
 		from.low = from.at.y - HIPS
 		_keys = [from]
 		_times = [0.0]
-		if m >= AirDB.FIRST:
-			var step := _at_hatch(m, from.at.x)
-			_go(step, clampf(from.at.distance_to(step.at) / 5.0, 0.1, 0.8))
-			if on.low - step.low > 1.6: # up to a door that is higher than they are
-				var above_ := _copy(step)
-				above_.at.y = on.low + HIPS
-				above_.low = on.low
-				_go(above_, 0.5)
-			var inside := step.to(on, 0.5)
-			inside.at.y = maxf(inside.at.y, on.at.y + 0.1)
-			inside.low = on.low
-			inside.chest.x = 0.5
-			inside.feet = 0.3
-			_go(inside, 0.3)
-			_go(on, 0.35)
-			_t = 0.0
-			return
-		var hop := from.to(on, 0.55)
-		hop.at.y = maxf(from.at.y, on.at.y) + 0.3
-		hop.low = maxf(from.low, on.low) + 0.1
-		hop.feet = 0.3
-		hop.left = 0.3
-		hop.right = 0.3
-		_go(hop, clampf(from.at.distance_to(on.at) / 6.0, 0.25, 0.6))
-		_go(on, 0.4)
 		_t = 0.0
+		if m < AirDB.FIRST:
+			_aboard_by(Boarding.way(in_it.cs, Island.get_it(), seat_, in_it.cs.pos + Basis(Vector3.UP, in_it.cs.yaw) * (from.at - Vector3(0, HIPS, 0))), on)
+			return
+		var step := _at_hatch(m, from.at.x)
+		_go(step, clampf(from.at.distance_to(step.at) / 5.0, 0.1, 0.8))
+		if on.low - step.low > 1.6: # up to a door that is higher than they are
+			var above_ := _copy(step)
+			above_.at.y = on.low + HIPS
+			above_.low = on.low
+			_go(above_, 0.5)
+		var inside := step.to(on, 0.5)
+		inside.at.y = maxf(inside.at.y, on.at.y + 0.1)
+		inside.low = on.low
+		inside.chest.x = 0.5
+		inside.feet = 0.3
+		_go(inside, 0.3)
+		_go(on, 0.35)
 		return
 	var own := -1.0 if seat_ % 2 == 0 else 1.0
 	_side = signf(from.at.x) if over and seat_ < 2 and absf(from.at.x) > 0.2 else own
@@ -521,6 +809,7 @@ static func _at_hatch(m: int, side: float) -> Pose:
 
 ## Across to another seat of the same car.
 func slide(seat_: int) -> void:
+	_boards = false
 	var from := sitting(car.model, seat)
 	var to := sitting(car.model, seat_)
 	seat = seat_
@@ -538,8 +827,10 @@ func slide(seat_: int) -> void:
 
 
 ## Out of the car again, to wherever they stand: that is told with every step.
-func get_out(of: Remote, seat_: int, side: float) -> void:
+## `to` is where that is now, as the car has it, and `jumps` if it goes too fast to take one's time.
+func get_out(of: Remote, seat_: int, side: float, to := Vector3.ZERO, jumps := false) -> void:
 	_slump = 0.0
+	_boards = false
 	car = of
 	seat = seat_
 	_leaves = true
@@ -550,6 +841,10 @@ func get_out(of: Remote, seat_: int, side: float) -> void:
 		_door = -1
 		_keys = [sitting(m, seat_)]
 		_times = [0.0]
+		_t = 0.0
+		if m < AirDB.FIRST and not jumps:
+			_off_by(Boarding.off(of.cs, Island.get_it(), seat_, of.cs.pos + Basis(Vector3.UP, of.cs.yaw) * to))
+			return
 		var up := _copy(_keys[0])
 		up.at.y = up.low + HIPS + 0.05
 		up.left = 0.0
@@ -561,10 +856,9 @@ func get_out(of: Remote, seat_: int, side: float) -> void:
 			up = _at_hatch(m, side)
 			up.feet = 0.2
 			_go(up, 0.4)
-		var gone := _copy(up)
-		gone.feet = 0.0
-		_go(gone, 0.45)
-		_t = 0.0
+		var away_ := _copy(up)
+		away_.feet = 0.0
+		_go(away_, 0.45)
 		return
 	_door = _number(m, seat_, side)
 	var own := -1.0 if seat_ % 2 == 0 else 1.0
@@ -708,10 +1002,12 @@ func with_car(delta: float, at: Vector3, yaw: float, tall: float) -> bool:
 		delta = minf(delta, 0.0)
 	_t += delta
 	var last := _times[-1]
+	hidden = false
 	if _leaves and _t >= last:
 		if _door >= 0 and opens == null:
 			car.open_door(_door, 0.0)
 		car = null
+		_boards = false
 		return false
 	var k := 0
 	while k < _times.size() - 2 and _t >= _times[k + 1]:
@@ -728,6 +1024,13 @@ func with_car(delta: float, at: Vector3, yaw: float, tall: float) -> bool:
 		var t := clampf((_t - _times[k]) / maxf(_times[k + 1] - _times[k], 0.001), 0.0, 1.0)
 		walks = _keys[k].at.distance_to(to.at) / maxf(_times[k + 1] - _times[k], 0.001) if to.feet < 1.0 or p.feet < 1.0 else 0.0
 		var way := to.at - p.at
+		if _boards:
+			hidden = to.gone
+			if minf(to.feet, p.feet) > 0.0: # from one foot to the other, and not at a walk
+				walks = 0.0
+				if k > _step:
+					footfalls += 1
+			_step = k
 		if way.length() < 1.6:
 			walks = minf(walks, 2.3) # a quick step or two, not a run
 		var before := p
@@ -747,7 +1050,10 @@ func with_car(delta: float, at: Vector3, yaw: float, tall: float) -> bool:
 				if before.left > to.left or before.right > to.right:
 					p.left = before.left * (1.0 - smoothstep(0.0, 0.35, t))
 					p.right = before.right * (1.0 - smoothstep(0.0, 0.35, t))
-		if walks > 2.0 and not _leaves and k + 2 < _keys.size() and way.length() > 0.5: # looks where they go
+		if _boards:
+			if walks > 0.0: # first round, and then there
+				p.yaw = lerp_angle(before.yaw, to.yaw, smoothstep(0.0, minf(0.25 / maxf(_times[k + 1] - _times[k], 0.01), 1.0), t))
+		elif walks > 2.0 and not _leaves and k + 2 < _keys.size() and way.length() > 0.5: # looks where they go
 			p.yaw = lerp_angle(atan2(-way.x, -way.z), p.yaw, smoothstep(0.55, 1.0, t))
 	else:
 		walks = 0.0
@@ -948,6 +1254,11 @@ func slump(delta: float) -> void:
 ## Whether they sit still, so that nothing has to be worked out.
 func settled() -> bool:
 	return car != null and not _leaves and _t >= _times[-1] + 0.05 and (_slump == 0.0 or _slump >= 2.0)
+
+
+## Whether they are on their way aboard a boat, or off it.
+func on_deck() -> bool:
+	return car != null and _boards and _t < _times[-1]
 
 
 ## Sits already, or is at least behind the door.

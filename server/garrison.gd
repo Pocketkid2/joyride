@@ -225,6 +225,7 @@ class Soldier:
 			cmd.move_y = 100
 		cmd.quantize()
 		FootMotor.step(p.st, cmd, game.plan, dt)
+		WayRound.keep_out(game, p)
 		p.st.held = InputCmd.AIM
 		p.pos = p.st.pos
 		p.yaw = p.st.yaw

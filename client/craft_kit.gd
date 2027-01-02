@@ -695,7 +695,8 @@ func _halyard() -> void:
 	_pipes_both([Vector3(1.6, 1.08, -0.35), mast.lerp(top, 0.52) + Vector3(0.75, 0, 0.1), top], 0.01, _steel)
 	_pipe(top, Vector3(0, 1.1, 5.2), 0.01, _steel)
 	_pipe(top, Vector3(0, 1.28, -5.3), 0.012, _steel)
-	_rail(-5.2, 5.2, 0.6, 1.5, 0.08, 0.012)
+	_rail(-5.2, 1.6, 0.6, 1.5, 0.08, 0.012) # and a gap in it to come aboard
+	_rail(2.72, 5.2, 0.6, 1.3, 0.08, 0.012)
 	if under_way:
 		_sail(Vector3(0, 2.75, -0.62), Vector3(0, 2.75, 3.45), Vector3(0, 14.3, -0.5), Vector3(0, 14.3, -0.35), 0.75)
 		_sail(Vector3(0, 1.75, -5.15), Vector3(0.15, 1.9, -0.95), Vector3(0, 13.4, -0.95), Vector3(0, 13.4, -0.9), 0.6)
@@ -792,6 +793,16 @@ func _haddock() -> void:
 			for s: float in [-1.0, 1.0]:
 				k.column(Transform3D(Basis(Vector3.BACK, -s * PI * 0.5), Vector3(s * x, 0.95, z)), 0.42, 0.38, 0.18, 10, _black)
 	_rail(-7.4, -5.3, 0.55, 0.7, 0.07, 0.02)
+	if not plain: # a ladder on each side, for whoever comes out of the water
+		for s in 2:
+			var side := 1.0 if s == 0 else -1.0
+			var z: float = Boarding.LADDER[s]
+			var x := side * (_wide_at(z, 1.6) + 0.05)
+			for q: float in [-0.2, 0.2]:
+				_pipe(Vector3(x, -0.5, z + q), Vector3(x, 1.78, z + q), 0.02, _steel)
+				_pipe(Vector3(x, 1.78, z + q), Vector3(x - side * 0.2, 1.8, z + q), 0.02, _steel)
+			for r in 8:
+				_pipe(Vector3(x, -0.4 + 0.29 * r, z - 0.2), Vector3(x, -0.4 + 0.29 * r, z + 0.2), 0.018, _teak)
 	_lights(Vector3(1.78, 4.1, -4.1), Vector3(0, 8.08, -1.75))
 
 
@@ -803,8 +814,10 @@ func _meridian() -> void:
 	_deck(11.9, 12.2, _white)
 	_is(FIXED)
 	_box(Vector3(0, 0.42, 12.85), Vector3(2.6, 0.08, 0.68), _teak) # to swim from
-	_pair(Vector3(2.35, 1.0, 12.55), Vector3(0.35, 0.55, 0.34), _white)
-	_pair(Vector3(2.35, 1.3, 12.4), Vector3(0.35, 0.95, 0.2), _white)
+	for s in 4: # stairs up from there, on both sides
+		var top := 0.96 + 0.46 * s
+		_pair(Vector3(2.35, (top + 0.34) * 0.5, 12.9 - 0.26 * s), Vector3(0.35, (top - 0.34) * 0.5, 0.135), _white)
+		_pair(Vector3(2.35, top + 0.006, 12.9 - 0.26 * s), Vector3(0.3, 0.008, 0.11), _teak)
 	# Windows in the hull.
 	if not plain:
 		for z: float in [-5.0, -3.0, -1.0, 1.0, 3.0]:

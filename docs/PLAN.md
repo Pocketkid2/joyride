@@ -242,7 +242,7 @@ cutting, filling a bag) is a `Works` with a bar, which ends when one walks off.
 tick on a fast machine. If measurements on slow servers ask for it, `Island.push_out`,
 `Island.look` and `CarMotor.step` move to C++ first: they are small, and have tests.
 
-## What works (0.31.1)
+## What works (0.32.0)
 
 - The island: a city, seven towns, farms, forest and mountains; 500 km of roads
 - Playgrounds and trees in the greens of the suburbs, bushes everywhere by what the land is
@@ -273,6 +273,14 @@ tick on a fast machine. If measurements on slow servers ask for it, `Island.push
   leaning, drifting, tipping over and rolling back, and tilting in the air
   (`shared/sim/car_motor.gd`; the
   numbers of each model are in `car_db.gd`)
+- The way aboard a boat and off it, from the dock, a beach or the water, is a row of places for
+  each boat and seat (`shared/sim/boarding.gd`): over the edge with one foot first, pulled up by
+  both hands, up a ladder or stairs, through a door. The server takes from it how long one is
+  busy, `client/body_moves.gd` what it looks like
+- One bullet of a player to the head kills, except for soldiers in helmets (`_ray_head` in
+  `server/game_server.gd`); a head is as large as it looks, and sits lower in a car
+- Nobody on foot walks through what is parked: walkers, officers, soldiers and the people of a
+  job all go round it (`server/way_round.gd`)
 - Nine kinds of boats at docks, piers and marinas: take one, drive it with up to four
   aboard, run it on a beach, sink it
 - Eight kinds of planes and four of helicopters, at an airport, on four strips in the north,

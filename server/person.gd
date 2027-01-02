@@ -35,6 +35,10 @@ var idle := 0.0
 var pace := 1.4
 var scared := 0.0 ## seconds left of running
 var scare_from := Vector3.ZERO
+var round_it := WayRound.new() ## how they get past what stands in their way
+var beyond := -1.0 ## and if something does, how far along their way they are once they are past it
+var stuck := 0.0 ## seconds that they have not got any further
+var looks_at := 0 ## the tick at which they look again whether the way is free
 
 # --- a clerk's: behind the counter from a to b
 var room := -1 ## where they work, see Island.posts
@@ -61,6 +65,18 @@ func bystander() -> bool:
 ## Whether it is the officer at the counter of a police station.
 func guards() -> bool:
 	return role == CLERK and Outfit.store_of(look) == Rooms.POLICE
+
+
+## Times somebody of 1.78 m.
+func tall() -> float:
+	var key := Vector3i(role, look, chosen)
+	if key != _tall_of:
+		_tall_of = key
+		_tall = Outfit.of(role, look, chosen).tall(look)
+	return _tall
+
+var _tall := 1.0
+var _tall_of := Vector3i(-1, 0, 0)
 
 
 ## Several pellets in one tick add up.

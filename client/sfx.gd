@@ -1,7 +1,7 @@
 class_name Sfx
 extends Node3D
 ## Every sound. A few are worked out in code when the game starts; guns, blasts, horns,
-## sirens, tyres, crashes, steps and glass are recordings of the real thing, all given to
+## sirens, tyres, crashes, doors, steps and glass are recordings of the real thing, all given to
 ## the public domain (see client/sounds/CREDITS.md).
 
 const RATE := 22050
@@ -23,6 +23,9 @@ const FAR_BLASTS: Array[String] = ["blast_far_1", "blast_far_2"]
 const BOUNCES: Array[String] = ["bounce_1", "bounce_2", "bounce_3"]
 const THUDS: Array[String] = ["thud_1", "thud_2", "thud_3"] ## a body comes down
 const HOODS: Array[String] = ["hood_1", "hood_2", "hood_3", "hood_4"] ## or a car hits one
+## Doors being opened and shut: those of cars, and the larger ones of trucks and vans.
+const DOORS: Array[Array] = [["door_open_1", "door_open_2", "door_open_3"], ["door_shut_1", "door_shut_2", "door_shut_3"]]
+const TRUCK_DOORS: Array[Array] = [["truck_open_1", "truck_open_2"], ["truck_shut_1", "truck_shut_2"]]
 const HANDS: Array[String] = ["mag_out", "mag_in", "rack", "pump", "cylinder", "rounds", "shell", "mag_out_heavy", "mag_in_heavy", "bolt_heavy"] ## what loading sounds like
 const STEPS: Array[String] = ["step_asphalt", "step_concrete", "step_grass"] ## each has several, numbered
 ## What the engine of each boat sounds like, how much higher or lower than it was recorded, and
@@ -75,7 +78,6 @@ func _ready() -> void:
 		return s)
 	_make("empty", 0.05, func(t: float) -> float: return (_noise() * 0.3 + sin(TAU * 2100.0 * t)) * exp(-t * 130.0) * 0.5)
 	_make("punch", 0.14, func(t: float) -> float: return (_noise() * 0.4 + sin(TAU * 110.0 * t)) * exp(-t * 34.0) * 0.8)
-	_make("door", 0.2, func(t: float) -> float: return (_noise() * 0.35 + sin(TAU * 88.0 * t)) * exp(-t * 30.0) * 0.8)
 	_make("click", 0.05, func(t: float) -> float: return sin(TAU * 1500.0 * t) * exp(-t * 90.0) * 0.5)
 	_make("hit", 0.07, func(t: float) -> float: return sin(TAU * 880.0 * t) * exp(-t * 55.0) * 0.5)
 	_make("gate", 0.35, func(t: float) -> float: return (sin(TAU * 659.3 * t) + 0.5 * sin(TAU * 988.0 * t)) * exp(-t * 14.0) * 0.32)
@@ -87,7 +89,7 @@ func _ready() -> void:
 		_sounds["glass_%d" % n] = recorded("glass_%d" % n)
 	for file: String in ["splash_1", "splash_2", "chute_open", "fuel_in", "fuel_out"]:
 		_sounds[file] = recorded(file)
-	for list: Array in SHOTS + [CRASHES, BLASTS, FAR_BLASTS, BOUNCES, THUDS, HOODS, HANDS]:
+	for list: Array in SHOTS + DOORS + TRUCK_DOORS + [CRASHES, BLASTS, FAR_BLASTS, BOUNCES, THUDS, HOODS, HANDS]:
 		for file: String in list:
 			if not _sounds.has(file):
 				_sounds[file] = recorded(file)
@@ -213,6 +215,15 @@ func thud(where: Vector3, how: float) -> void:
 ## Somebody is hit by a car, at so many m/s.
 func thump(where: Vector3, how: float) -> void:
 	at(_another(HOODS), where, clampf(remap(how, 3.5, 20.0, -7.0, 5.0), -7.0, 5.0), clampf(remap(how, 3.5, 25.0, 1.08, 0.9), 0.9, 1.08))
+
+
+## A door of a vehicle, as it comes open or as it shuts.
+func door(model: int, where: Vector3, shuts: bool) -> void:
+	at(_another(doors_of(model)[1 if shuts else 0]), where, -2.0 if shuts else -4.0)
+
+
+static func doors_of(model: int) -> Array[Array]:
+	return TRUCK_DOORS if model in [CarDB.DRAY, CarDB.TILLER, CarDB.BARROW, CarDB.AMBULANCE, CarDB.FELL, CarDB.ARMORED, CarDB.PICKET, CarDB.DROVER] else DOORS
 
 
 ## All the recordings there are of one kind of step.

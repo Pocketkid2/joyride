@@ -141,7 +141,9 @@ cruiser, a sailboat and a trawler. Step up to one and take it. A boat has no bra
 of the throttle and it comes down into the water and slows, or give it full astern. The
 fast ones lift their bow, skip over the water and lean into a turn, the big ones need room
 and time. A sail comes up by itself, and a mast does not fit under every bridge. The boat
-sign on the map shows where many lie. Whoever falls in swims to a ladder and holds Space.
+sign on the map shows where many lie. Whoever falls in swims to a ladder and holds Space, or
+climbs aboard out of the water: every boat has its own way in, over the edge, up a ladder or
+up the stairs at the stern.
 
 **Planes and helicopters.** Ten kinds stand at the airport, on the strips and at the marinas,
 and two more at the military base, each after one that exists: a light plane, a bush plane, a crop duster, a twin turboprop, a
@@ -245,6 +247,9 @@ the way they were struck.
 longer if somebody has to be pulled out first. Until then the car stands, so get away
 before you are surrounded. The door you stand at decides where you sit: with four doors,
 four friends fit in one car. Only the one at the wheel drives.
+
+**Shooting.** Where a bullet hits matters: one to the head is enough for anybody but the
+soldiers, whose helmets hold off the first.
 
 **Shooting from cars.** Everybody in a car can. Whoever drives has one hand for it: handguns,
 knives and grenades, and only while they hold the button to aim. Passengers use anything. What

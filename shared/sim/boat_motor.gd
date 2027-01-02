@@ -308,7 +308,7 @@ static func ashore(c: CarState, plan: Island, seat: int) -> Vector3:
 			at.y = top if dry else maxf(top, Island.WATER_Y - FootMotor.FLOAT)
 			if plan.push_out(at.x, at.z, 0.3, at.y + 0.5, at.y + 1.7).distance_to(Vector2(at.x, at.z)) > 0.05:
 				continue
-			var far := Vector2(-sits.z - along, side * off - sits.x).length() + (0.0 if dry else 100.0) + maxf(at.y - c.pos.y - 0.8, 0.0) * 3.0
+			var far := Vector2(-Boarding.leaves(c.model, seat, side) - along, side * off - sits.x).length() + (0.0 if dry else 100.0) + maxf(at.y - c.pos.y - 0.8, 0.0) * 3.0
 			if far < least:
 				least = far
 				best = at
