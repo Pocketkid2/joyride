@@ -234,6 +234,8 @@ func _draw() -> void:
 				draw_string_outline(font, p + Vector2(-90, 5), n[0], HORIZONTAL_ALIGNMENT_CENTER, 180, 15 if town else 12, 5, Color(0.03, 0.06, 0.07, 0.8))
 				draw_string(font, p + Vector2(-90, 5), n[0], HORIZONTAL_ALIGNMENT_CENTER, 180, 15 if town else 12, Color("f7f0dd") if town else Color("d5d9d2"))
 	for d: Dictionary in client.drops.values() if client.task == null else []:
+		if d.driven: # whoever drives it is there instead
+			continue
 		var left: float = d.until - client.server_time
 		var col := Color("ffd36b") if d.tide else PERSON if d.person else Color("f0a848")
 		var age: float = (Time.get_ticks_msec() - d.since) / 1000.0
@@ -281,6 +283,8 @@ func _draw() -> void:
 	if client.task != null:
 		_draw_task(spot, font)
 	elif client.has_job:
+		if client.bound_for != client.job_goal: # first to the car that has it
+			_goal(spot.call(client.bound_for, true), Color("ffd36b"))
 		_goal(spot.call(client.job_goal, true), Color("ff7f50"))
 	if client.guide.marked:
 		_pin(spot.call(client.guide.mark, true))

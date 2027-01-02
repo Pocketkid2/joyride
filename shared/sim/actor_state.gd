@@ -26,6 +26,7 @@ var busy := 0.0 ## seconds left of getting in or out of a car, while one can do 
 var down := 0.0 ## seconds until they are on their feet again, knocked over; it only counts on the ground
 var packed := false ## wears a parachute
 var open := 0.0 ## how far it has opened, up to 1
+var carries := false ## a briefcase, and has only the other hand for a weapon
 var held := 0 ## buttons of the last command
 var car := 0 ## entity number of the car they are in
 var seat := 0 ## 0 drives
@@ -72,6 +73,7 @@ func copy_from(o: ActorState) -> void:
 	down = o.down
 	packed = o.packed
 	open = o.open
+	carries = o.carries
 	held = o.held
 	car = o.car
 	seat = o.seat
@@ -97,7 +99,7 @@ func write(w: StreamPeerBuffer) -> void:
 	Protocol.put_v3(w, vel)
 	w.put_float(yaw)
 	w.put_float(pitch)
-	w.put_u8(int(grounded) | int(swims) << 1 | int(alive) << 2 | int(packed) << 3 | int(open > 0.0) << 4)
+	w.put_u8(int(grounded) | int(swims) << 1 | int(alive) << 2 | int(packed) << 3 | int(open > 0.0) << 4 | int(carries) << 5)
 	w.put_u8(clampi(health, 0, 255))
 	w.put_u8(spawns & 255)
 	w.put_u8(slot)
@@ -130,6 +132,7 @@ static func read(r: StreamPeerBuffer) -> ActorState:
 	s.swims = flags & 2 != 0
 	s.alive = flags & 4 != 0
 	s.packed = flags & 8 != 0
+	s.carries = flags & 32 != 0
 	s.health = r.get_u8()
 	s.spawns = r.get_u8()
 	s.slot = r.get_u8()
@@ -156,4 +159,4 @@ static func read(r: StreamPeerBuffer) -> ActorState:
 func differs(o: ActorState) -> bool:
 	# In a car one is where the car is, which is compared by itself.
 	return car == 0 and (pos.distance_squared_to(o.pos) > 0.0001 or vel.distance_squared_to(o.vel) > 0.01) or car != o.car or seat != o.seat \
-			or slot != o.slot or mag != o.mag or spare != o.spare or owned != o.owned or absf(reload_left - o.reload_left) > 0.01 or absf(busy - o.busy) > 0.01 or absf(wind - o.wind) > 0.01 or absf(down - o.down) > 0.01 or absf(out - o.out) > 0.01 or packed != o.packed or absf(open - o.open) > 0.01
+			or slot != o.slot or mag != o.mag or spare != o.spare or owned != o.owned or absf(reload_left - o.reload_left) > 0.01 or absf(busy - o.busy) > 0.01 or absf(wind - o.wind) > 0.01 or absf(down - o.down) > 0.01 or absf(out - o.out) > 0.01 or packed != o.packed or carries != o.carries or absf(open - o.open) > 0.01

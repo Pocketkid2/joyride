@@ -676,6 +676,23 @@ static func off_from(c: CarState, at: Vector3) -> float:
 	return (at - fwd * clampf(at.dot(fwd), -half, half)).length()
 
 
+## Where one stands to put something into its trunk: behind it, in the middle.
+static func trunk(c: CarState) -> Vector3:
+	return foot(c) - c.forward() * (CarDB.HALF_LONG[c.model] + FootMotor.RADIUS + 0.15)
+
+
+## Whether somebody stands there, or close enough.
+static func at_trunk(c: CarState, at: Vector3) -> bool:
+	if CarDB.is_craft(c.model) or c.dead or c.vel.length_squared() > 1.0:
+		return false
+	var d := at - foot(c)
+	if absf(d.y) > 1.5:
+		return false
+	var fwd := c.forward()
+	var behind := -(d.x * fwd.x + d.z * fwd.z) - CarDB.HALF_LONG[c.model]
+	return behind > -0.25 and behind < 1.3 and absf(-d.x * fwd.z + d.z * fwd.x) < half_wide(c) + 0.25
+
+
 ## How far one car is inside another, in metres, and 0 if they do not touch.
 static func overlap(a: CarState, b: CarState) -> float:
 	return _between(a, b).w

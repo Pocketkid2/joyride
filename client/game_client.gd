@@ -57,9 +57,13 @@ var _sat := Vector2i(-1, -1) ## in which car I sat when that was last worked out
 var _glass_due: Array[Remote] = [] ## cars with a window broken
 var names := {}
 var board := {} ## number -> {cash, ping, at, level, cargo}
-var drops := {} ## number -> {pos, pay, tide, person, until: the tick it is gone, since: when it turned up, in ms}
+var drops := {} ## number -> {pos, pay, tide, person, trunk: it is in that of the car with this number, driven: somebody is at its wheel, until: the tick it is gone, since: when it turned up, in ms}
 var has_job := false
-var job_kind := Protocol.NOTHING ## CARGO, RIDER for a person, COMING while they walk to the car, or DROPPED for cargo that is to be picked up again
+var _cases := {} ## number of a car -> 1 more than what the case in its trunk looks like
+var job_kind := Protocol.NOTHING ## CARGO, RIDER for a person, COMING while they walk to the car, DROPPED for cargo that is to be picked up again, or STOWED for what is in a trunk
+var job_car := 0 ## the car it is in then, where that was when we last heard of it, and whether one of us drives it
+var job_at := Vector3.ZERO
+var job_led := false
 var job_mine := false ## it is I who has it, and not one of those I work with
 var job_with := PackedInt32Array() ## and these are they
 var job_goal := Vector3.ZERO
@@ -610,7 +614,15 @@ func _switch_lights() -> void:
 ## What there is to choose from, a bit for each weapon: at the wheel one has only one hand
 ## for it.
 func at_hand() -> int:
-	return state.owned if state.car == 0 or on_boat() else CarAim.choice(state.owned, state.seat)
+	if state.car != 0 and not on_boat():
+		return CarAim.choice(state.owned, state.seat)
+	if not state.carries:
+		return state.owned
+	var out := 0
+	for w in WeaponDB.COUNT:
+		if state.owned & (1 << w) and WeaponDB.ONE_HAND[w]:
+			out |= 1 << w
+	return out
 
 
 func at_wheel() -> bool:
@@ -662,6 +674,34 @@ func carries() -> bool:
 ## Whether that is the cargo which one of us has lost.
 func is_lost(d: Dictionary) -> bool:
 	return job_kind == Protocol.DROPPED and not d.is_empty() and not d.person and d.pos.distance_to(job_goal) < 1.0
+
+
+## Whether the car with the cargo in it is on its way: one sits in it, or one of us drives it.
+func with_case() -> bool:
+	return job_led or state.car != 0 and state.car == job_car
+
+
+## Where the car is that has the cargo in its trunk.
+func place_of_case() -> Vector3:
+	return remotes[job_car].pos if remotes.has(job_car) else job_at
+
+
+## The number of the car whose trunk one stands at, or 0, see Runs.trunk_at.
+func trunk_near() -> int:
+	var best := 0
+	var least := INF
+	if state.car != 0 or not state.alive:
+		return 0
+	for r: Remote in remotes.values():
+		if r.kind != Protocol.CAR or r.last == null or r.locked() or CarDB.is_craft(r.model) or r.pos.distance_squared_to(state.pos) > 64.0 or not CarMotor.at_trunk(r.cs, state.pos):
+			continue
+		if r.last.flags & Protocol.V_DRIVEN and not remotes.values().any(func(q: Remote) -> bool: return q.in_car() and q.last.car == r.eid and q.last.seat == 0):
+			continue # one of those in traffic
+		var off := CarMotor.trunk(r.cs).distance_squared_to(state.pos)
+		if off < least:
+			least = off
+			best = r.eid
+	return best
 
 
 ## Whether others can come along to what one is at.
@@ -719,6 +759,9 @@ func _hold_wheel(delta: float) -> void:
 func _needs_both() -> void:
 	if Time.get_ticks_msec() - _told_why > 6000:
 		_told_why = Time.get_ticks_msec()
+		if state.car == 0:
+			hud.note("That takes both hands. Put the case down first.", Protocol.NOTE_PLAIN)
+			return
 		hud.note("At the wheel you have one hand for a weapon: a pistol, a revolver, a knife or grenades.", Protocol.NOTE_PLAIN)
 
 
@@ -1016,7 +1059,7 @@ func occupied() -> bool:
 ## Where what I am at leads. A task goes before cargo.
 func _find_goal() -> void:
 	bound = has_job
-	bound_for = job_goal
+	bound_for = job_goal if job_kind != Protocol.STOWED or with_case() else place_of_case()
 	if task != null:
 		var m := task.goal()
 		bound = m != null
@@ -1059,7 +1102,7 @@ func _go_after(delta: float) -> void:
 
 ## Somebody who waits may still be walking to where they will stand.
 func place_of_drop(eid: int) -> Vector3:
-	return remotes[eid].pos if drops[eid].person and remotes.has(eid) else drops[eid].pos
+	return remotes[eid].pos if (drops[eid].person or drops[eid].trunk) and remotes.has(eid) else drops[eid].pos
 
 
 ## Seats next to and behind one at the wheel in which nobody sits.
@@ -1578,6 +1621,8 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 				e.sample(server_time)
 				remotes[s.eid] = e
 				_seats_due = true
+				if _cases.has(s.eid):
+					e.has_in_trunk(_cases[s.eid])
 				if state.car == s.eid:
 					my_car = e
 		Protocol.S_GONE:
@@ -1659,6 +1704,23 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 					me.dress(what)
 			elif remotes.has(who):
 				remotes[who].dress(what)
+		Protocol.S_HOLDS:
+			var who := r.get_u16()
+			var what := r.get_u8()
+			if who == my_eid:
+				me.carries = what
+			elif remotes.has(who):
+				remotes[who].carries = what
+		Protocol.S_TRUNK:
+			var which := r.get_u16()
+			var who := r.get_u16()
+			var what := r.get_u8()
+			if remotes.has(which):
+				remotes[which].open_trunk(what >> 1, what & 1 == 1)
+				if who == my_eid:
+					me.at_trunk(remotes[which].model)
+				elif remotes.has(who):
+					remotes[who].at_trunk(remotes[which].model)
 		Protocol.S_SWING:
 			var who := r.get_u16()
 			var weapon := r.get_u8()
@@ -1684,8 +1746,16 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 				var at := Protocol.get_v3(r)
 				var pay := r.get_u16()
 				var what := r.get_u8()
-				drops[eid] = {"pos": at, "pay": pay, "tide": what == Protocol.TIDE, "person": what == Protocol.RIDER, "until": server_time + r.get_u16() * RATE,
+				drops[eid] = {"pos": at, "pay": pay, "tide": what & 15 == Protocol.TIDE, "person": what == Protocol.RIDER, "trunk": what & Protocol.IN_TRUNK != 0, "driven": what & Protocol.DRIVEN != 0, "until": server_time + r.get_u16() * RATE,
 						"since": old[eid].since if old.has(eid) else Time.get_ticks_msec()}
+			var were := _cases
+			_cases = {}
+			for eid: int in drops:
+				if drops[eid].trunk:
+					_cases[eid] = (Crate.TIDE if drops[eid].tide else Crate.BOX) + 1
+			for eid: int in were.merged(_cases):
+				if remotes.has(eid):
+					remotes[eid].has_in_trunk(_cases.get(eid, 0))
 		Protocol.S_JOB:
 			job_kind = r.get_u8()
 			has_job = job_kind != Protocol.NOTHING
@@ -1698,6 +1768,10 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 				job_mine = r.get_u8() == 1
 				for k in r.get_u8():
 					job_with.append(r.get_u16())
+				if job_kind == Protocol.STOWED:
+					job_car = r.get_u16()
+					job_at = Protocol.get_v3(r)
+					job_led = r.get_u8() == 1
 			hud.jobs_changed()
 		Protocol.S_OFFERS:
 			for k in r.get_u8():

@@ -236,6 +236,7 @@ func step() -> void:
 			holdups.step(NetConfig.SLOW_DT)
 			custody.step()
 			parcels.step(NetConfig.SLOW_DT)
+			runs.watch()
 			jobs.step(NetConfig.SLOW_DT)
 			garrison.step(NetConfig.SLOW_DT)
 			fares.step(NetConfig.SLOW_DT)
@@ -744,6 +745,9 @@ func _use(p: ServerPlayer) -> void:
 	b.st.reload_left = 0.0
 	b.st.busy = takes
 	PlayerSim.ride(b.st, car.st)
+	if p.cargo != null and not CarDB.is_craft(car.st.model): # it goes into the trunk, and has to be taken out of there
+		runs.stow(p, car)
+		note(p, Protocol.NOTE_PLAIN, "Your case is in %s now. Take it out there when you arrive." % CarDB.trunk(car.st.model))
 
 
 ## From a passenger's seat to the wheel, once nobody sits there.
@@ -1074,7 +1078,7 @@ func _clear_wrecks() -> void:
 		if k >= loose.size():
 			continue # more than one of them went
 		var car := loose[k]
-		if car.riders != [null, null, null, null] or car.wanted and not car.st.dead:
+		if car.riders != [null, null, null, null] or car.wanted and not car.st.dead or not car.st.dead and runs.holds(car):
 			continue
 		var far := nearest_player(car.pos)
 		var since := tick - car.left_at
@@ -1631,7 +1635,7 @@ func _every_second() -> void:
 		w.put_u16(clampi(p.ping_ms, 0, 65535))
 		w.put_16(int(p.body.pos.x))
 		w.put_16(int(p.body.pos.z))
-		w.put_u8(p.level() | (8 if p.cargo != null else 0) | (16 if p.job is MostWanted else 0) | (32 if p.job is Duty else 0))
+		w.put_u8(p.level() | (8 if p.cargo != null or p.body.car != null and p.body.st.seat == 0 and runs.holds(p.body.car) else 0) | (16 if p.job is MostWanted else 0) | (32 if p.job is Duty else 0))
 	_tell_all(w.data_array, false)
 	# A server can end at any moment, and nobody asks it first. So what somebody has
 	# earned or bought is on the disk soon, and how many bullets they have left later.
@@ -1842,8 +1846,8 @@ func send_job(p: ServerPlayer) -> void:
 	var h := p.haul
 	var by := p if h == null or p.cargo != null or p.fare != null else h.by
 	if by == null:
-		w.put_u8(Protocol.DROPPED)
-		Protocol.put_v3(w, h.crate.pos)
+		w.put_u8(Protocol.DROPPED if h.crate.car == null else Protocol.STOWED)
+		Protocol.put_v3(w, h.crate.pos if h.crate.car == null else h.crate.goal)
 		w.put_u16(maxi((h.due - tick) / RATE, 0))
 		w.put_u16(h.crate.pay)
 	elif by.cargo != null:
@@ -1866,7 +1870,32 @@ func send_job(p: ServerPlayer) -> void:
 	w.put_u8(mates.size())
 	for q in mates:
 		w.put_u16(q.body.eid)
+	if by == null and h.crate.car != null:
+		w.put_u16(h.crate.car.eid)
+		Protocol.put_v3(w, h.crate.pos)
+		w.put_u8(int(hauls.led(h)))
 	transport.send(p.peer, w.data_array, true)
+
+
+## What they have in their hand, for everybody who sees them now or later.
+func _tell_case(p: ServerPlayer) -> void:
+	var has := p.cargo.looks() + 1 if p.cargo != null else 0
+	if has == p.body.holds:
+		return
+	p.body.holds = has
+	p.body.describe()
+	var w := Protocol.writer(Protocol.S_HOLDS)
+	w.put_u16(p.body.eid)
+	w.put_u8(has)
+	_tell_all(w.data_array, true)
+
+
+func tell_trunk(car: Car, by: ServerPlayer, look: int, goes_in: bool) -> void:
+	var w := Protocol.writer(Protocol.S_TRUNK)
+	w.put_u16(car.eid)
+	w.put_u16(by.body.eid)
+	w.put_u8(look * 2 + int(goes_in))
+	_tell_near(car.pos, NetConfig.SEE_CARS, w.data_array, true)
 
 
 func _drops_packet() -> PackedByteArray:
@@ -1880,10 +1909,10 @@ func _drops_packet() -> PackedByteArray:
 		w.put_u8(Protocol.RIDER)
 		w.put_u16(clampi((f.until - tick) / RATE, 0, 65535))
 	for c in runs.crates.slice(0, 255 - people.size()):
-		w.put_u16(c.eid)
+		w.put_u16(c.eid if c.car == null else c.car.eid)
 		Protocol.put_v3(w, c.pos)
 		w.put_u16(c.pay)
-		w.put_u8(Protocol.TIDE if c.tide else Protocol.CARGO)
+		w.put_u8((Protocol.TIDE if c.tide else Protocol.CARGO) | (0 if c.car == null else Protocol.IN_TRUNK | (Protocol.DRIVEN if c.car.riders[0] != null else 0)))
 		w.put_u16(clampi((c.until - tick) / RATE, 0, 65535))
 	return w.data_array
 

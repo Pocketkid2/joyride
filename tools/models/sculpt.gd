@@ -532,7 +532,7 @@ static func down(field: Object, p: Vector3, along: Vector3, deep: float) -> Vect
 			break
 		var steep := minf(slope(field, q).dot(along), -0.2)
 		far = clampf(far - d / steep, 0.0, 0.25)
-	return p + along * far
+	return p + along * (far if far < 0.12 else 0.045) # at a thin edge there is no such place
 
 
 ## Lowers what is `of`, and puts walls round it. What lies there then gets another label.

@@ -100,6 +100,7 @@ var model := 0
 var paint := 0
 var tint := 0 ## how dark its windows are, see Mods
 var goods := 0 ## what a crate looks like, see Crate
+var _faces := 0.0 ## and which way it stands
 var chute: MeshInstance3D ## over one that comes down from a plane
 var last: Sample ## the newest there is
 
@@ -185,6 +186,11 @@ var _in_left := false ## in its left hand
 var _packed := false ## and a parachute on their back
 var canopy: Canopy ## while they hang under one
 var opens := -1.0 ## how far that has opened; for others than oneself that is worked out
+var carries := 0 ## the briefcase they have: 1 more than what a Crate looks like, or 0
+var _case := 0 ## and the one that is in the hand as one sees it
+var _case_in := 0 ## and in the mesh
+var _at_trunk := 0.0 ## seconds until they are done at the trunk of a car
+var _over := 1.0 ## and how high they have to lift something for that
 var _dives := 0.0 ## how far they have turned over onto the air
 var _hangs := 0.0
 var tips := Vector2.ZERO ## where they push themselves in the air: to the right, and ahead, see ActorState.tips
@@ -210,6 +216,7 @@ func read_fixed(r: StreamPeerBuffer, p_kind: int) -> void:
 			out_of = r.get_u16()
 			_in_seat = r.get_u8()
 			chosen = r.get_u64()
+			carries = r.get_u8()
 		Protocol.CAR:
 			model = r.get_u8()
 			paint = r.get_u16()
@@ -221,6 +228,7 @@ func read_fixed(r: StreamPeerBuffer, p_kind: int) -> void:
 			skin = driver.skin()
 		_:
 			goods = r.get_u8()
+			_faces = r.get_u8() / 255.0 * TAU
 
 
 func push(s: Sample) -> void:
@@ -352,8 +360,7 @@ func make_node(parent: Node3D) -> void:
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		_:
 			node.mesh = LootKit.of(goods)
-			if goods == Crate.TIDE:
-				node.scale = Vector3.ONE * 1.5
+			node.rotation.y = _faces
 	parent.add_child(node)
 
 
@@ -374,7 +381,8 @@ func dress(what: int) -> void:
 	_tall = outfit.tall(look)
 	if node != null:
 		node.scale = Vector3.ONE * _tall
-		node.mesh = BodyKit.mesh_of(outfit, _plain, _shown, _in_left, _packed)
+		_case_in = _case
+		node.mesh = BodyKit.mesh_of(outfit, _plain, _shown, _in_left, _packed, _case)
 		Looks.dress(node, outfit)
 
 
@@ -455,6 +463,75 @@ func open_door(which: int, how: float) -> void:
 		_tell(&"doors", _doors)
 
 
+var _trunk_for := 0.0 ## seconds until somebody shuts it again
+var _lid := 0.0 ## how far it is open
+const SEES_IN := 40.0 ## metres
+var _loaded := 0 ## what stands in there: 1 more than what the Crate looks like, or 0
+var _loads := 0 ## and what will from the moment on that the one at it lets go of it, or has it in their hand
+var _case_node: MeshInstance3D
+var _sinks := 0.0 ## how far the case still is above the floor, as a share of the way
+const OPENS := 0.28 ## seconds until it is open
+const STAYS_OPEN := 1.0
+
+## Somebody is at the trunk and puts this in, or takes it out.
+func open_trunk(what: int, goes_in: bool) -> void:
+	if _trunk_for <= 0.0 and heard.is_valid() and CarDB.has_lid(model):
+		heard.call(model, pos, false)
+	_trunk_for = STAYS_OPEN
+	_loaded = 0 if goes_in else what + 1
+	_loads = what + 1 if goes_in else 0
+	_sinks = 0.0
+	still = 0
+
+
+## What everybody knows to be in there. One sees it only if that is open at the back.
+func has_in_trunk(what: int) -> void:
+	if _trunk_for > 0.0 or _lid > 0.0 or what == _loaded:
+		return
+	_loaded = what
+	_loads = what
+	_show_case()
+
+
+func _swing_trunk(delta: float) -> void:
+	still = 0
+	var before := _trunk_for
+	_trunk_for = maxf(_trunk_for - delta, 0.0)
+	if before > STAYS_OPEN - LETS_GO and _trunk_for <= STAYS_OPEN - LETS_GO and _loaded != _loads:
+		_sinks = 1.0 if _loads > 0 else 0.0
+		_loaded = _loads
+	_sinks = move_toward(_sinks, 0.0, delta / 0.16)
+	var was := _lid
+	_lid = move_toward(_lid, 1.0 if _trunk_for > 0.0 else 0.0, delta / OPENS)
+	if was > 0.06 and _lid <= 0.06 and heard.is_valid() and CarDB.has_lid(model):
+		heard.call(model, pos, true)
+	_tell(&"lid", smoothstep(0.0, 1.0, _lid))
+	_show_case()
+
+
+func _show_case() -> void:
+	var seen := _loaded > 0 and node != null and (_lid > 0.0 or not CarDB.has_lid(model))
+	if not seen:
+		if _case_node != null:
+			_case_node.queue_free()
+			_case_node = null
+		return
+	if _case_node == null or not is_instance_valid(_case_node):
+		_case_node = MeshInstance3D.new()
+		_case_node.rotation.y = PI * 0.5
+		node.add_child(_case_node)
+	_case_node.mesh = LootKit.of(_loaded - 1)
+	_case_node.layers = node.layers
+	var from := CarShape.boot_of(model)
+	from.y = lifts_to(model) - LootKit.HANDLE
+	_case_node.position = CarShape.boot_of(model).lerp(from, _sinks * _sinks)
+
+
+## How high the fist with a case is over the rim of a trunk.
+static func lifts_to(m: int) -> float:
+	return clampf(CarShape.lip_of(m) + 0.46, 0.98, 1.62)
+
+
 func draw(plan: Island, delta: float, from: Vector3) -> void:
 	if node == null or last == null:
 		return
@@ -463,6 +540,8 @@ func draw(plan: Island, delta: float, from: Vector3) -> void:
 	if far_sun != _far_sun:
 		_far_sun = far_sun
 		node.layers = WorldView.FAR_LAYER if far_sun else WorldView.NEAR_LAYER
+		if _case_node != null:
+			_case_node.layers = node.layers
 	match kind:
 		Protocol.PERSON:
 			_draw_person(plan, delta, from)
@@ -475,6 +554,15 @@ func draw(plan: Island, delta: float, from: Vector3) -> void:
 				_draw_car(plan, delta, from)
 		_:
 			_draw_crate(delta)
+
+
+const AT_TRUNK := 0.9 ## seconds that one is busy there
+const LETS_GO := 0.45 ## and until it is out of the hand, or in it
+
+## They put a briefcase into a trunk, or take one out.
+func at_trunk(m: int) -> void:
+	_at_trunk = AT_TRUNK
+	_over = lifts_to(m)
 
 
 ## It lies there. Or it comes down under a parachute, which falls in once it has landed.
@@ -581,7 +669,7 @@ func _lies(plan: Island, delta: float, off: float) -> bool:
 	_shape(off)
 	node.transform = doll.node_at
 	_tell(&"pose", Vector4(3.0, 0, 0, 0))
-	_tell(&"gait", Vector4.ZERO)
+	_tell(&"gait", Vector4(0, 0, 0, float(_case > 0)))
 	_tell(&"hips", Vector4.ZERO)
 	_tell(&"chest", Vector4.ZERO)
 	_tell(&"hand_l", doll.hand_l)
@@ -649,6 +737,8 @@ func _draw_person(plan: Island, delta: float, from: Vector3) -> void:
 	_tips = _tips.lerp(tips if in_sky else Vector2.ZERO, 1.0 - exp(-4.0 * delta))
 	_dives = move_toward(_dives, 1.0 if up and last.dives else 0.0, delta * (1.7 if in_sky else 6.0))
 	_hangs = move_toward(_hangs, 1.0 if up and last.hangs else 0.0, delta * (1.9 if in_sky else 6.0))
+	if _at_trunk <= AT_TRUNK - LETS_GO:
+		_case = carries
 	_shape(pos.distance_to(from), moves.hold.weapon if up and _swims < 0.5 and not moves.hold.hidden() else WeaponDB.FISTS)
 	var flat := Vector2(vel.x, vel.z)
 	var speed := flat.length() if up and not in_sky else 0.0
@@ -667,7 +757,8 @@ func _draw_person(plan: Island, delta: float, from: Vector3) -> void:
 	var has := last.slot if dry and not in_sky else WeaponDB.FISTS
 	var aims := dry and not in_sky and last.flags & Protocol.P_AIMS != 0
 	var holds := has != WeaponDB.FISTS or not moves.hold.idle()
-	if up and (not moves.idle() or flies or _aloft > 0.0 or aims or holds or _dives + _hangs > 0.0):
+	moves.hold.single = _case > 0
+	if up and (not moves.idle() or flies or _aloft > 0.0 or aims or holds or _dives + _hangs > 0.0 or _case > 0 or _at_trunk > 0.0):
 		var in_air := (flies or _aloft > 0.0 or in_sky) and dry
 		var stands := 1.0 - smoothstep(0.3, 1.6, _pace)
 		var gives_up := role == Person.CLERK and Outfit.store_of(look) != Rooms.POLICE or role == Person.CROOK and has == WeaponDB.FISTS # the officer at a counter does not
@@ -680,6 +771,11 @@ func _draw_person(plan: Island, delta: float, from: Vector3) -> void:
 			moves.hold.step(moves, delta, has, aims, pitch, loads if dry else -1.0, empty, 0.0 if in_air else stands, smoothstep(0.0, 1.0, _run))
 		moves.dive(delta, _dives, _tips.y)
 		moves.hang(delta, _hangs, _pulls(), _tips.y)
+		_at_trunk = maxf(_at_trunk - delta, 0.0)
+		if _case > 0 and _swims == 0.0 or _at_trunk > 0.0:
+			var moving := smoothstep(0.0, 0.45, _told.get(&"gait", Vector4.ZERO).y) * (1.0 - maxf(moves.foot_l.w, moves.foot_r.w))
+			var runs := smoothstep(0.0, 1.0, _run)
+			moves.carry(_phase, _pace, runs, moving * lerpf(0.02, 0.20 + 0.035 * _told.get(&"gait", Vector4.ZERO).y, runs), sin(PI * _at_trunk / AT_TRUNK) if _at_trunk > 0.0 else 0.0, _over)
 		_tell_moves()
 	elif moves.hips != Vector4.ZERO or moves.hand_l != Vector4.ZERO or moves.foot_l != Vector4.ZERO or moves.hand_r != Vector4.ZERO:
 		moves.on_foot(0.0, 1.0, false, false)
@@ -746,12 +842,15 @@ func _shape(off: float, weapon := WeaponDB.FISTS, left := false) -> void:
 	var far: float = PLAIN_FROM[Settings.detail]
 	var plain := off > far * (0.9 if _plain else 1.0) or not Settings.real_people
 	var pack := last.flags & Protocol.P_PACKED != 0 and last.car == 0
-	if plain != _plain or weapon != _shown or left != _in_left or pack != _packed:
+	if last.car != 0:
+		_case = 0
+	if plain != _plain or weapon != _shown or left != _in_left or pack != _packed or _case != _case_in:
+		_case_in = _case
 		_packed = pack
 		_plain = plain
 		_shown = weapon
 		_in_left = left
-		node.mesh = BodyKit.mesh_of(outfit, _plain, _shown, left, _packed)
+		node.mesh = BodyKit.mesh_of(outfit, _plain, _shown, left, _packed, _case)
 
 
 ## How far a stride goes at a speed: the faster the longer. The foot on the ground stays
@@ -770,7 +869,7 @@ func _walk(delta: float, speed: float, sign_ := 1.0) -> void:
 		steps += 1
 	if absf(_phase) > 512.0:
 		_phase = fposmod(_phase, 1.0)
-	_tell(&"gait", Vector4(fposmod(_phase, 1.0), stride, smoothstep(0.0, 1.0, _run), 1.0 if _shown != WeaponDB.FISTS else 0.0))
+	_tell(&"gait", Vector4(fposmod(_phase, 1.0), stride, smoothstep(0.0, 1.0, _run), 1.0 if _shown != WeaponDB.FISTS or _case > 0 else 0.0))
 
 
 ## How the ground rises, from where they have been; and whether they are in the air.
@@ -915,6 +1014,8 @@ func _draw_car(plan: Island, delta: float, from: Vector3) -> void:
 		_falls_in(delta, pos.y < Island.WATER_Y - 0.1, true)
 	var off := pos.distance_to(from)
 	var level := CarKit.level_at(off, _level)
+	if level == CarKit.MID and off < SEES_IN and (_trunk_for > 0.0 or _lid > 0.0) and CarDB.has_lid(model):
+		level = CarKit.NEAR # the plainer one has no trunk to look into
 	if level != _level:
 		_level = level
 		_plain = level == CarKit.FAR
@@ -942,6 +1043,8 @@ func _draw_car(plan: Island, delta: float, from: Vector3) -> void:
 		_rolled = fmod(_rolled + vel.dot(-want.z) * delta, TAU * 60.0 * CarShape.wheel_r(model))
 	if _painting > 0.0:
 		_dry(delta)
+	if _trunk_for > 0.0 or _lid > 0.0:
+		_swing_trunk(delta)
 	_tell(&"drive", Vector4(_rolled, steer * CarMotor.LOCK, 1.0 if last.flags & Protocol.V_BRAKES else 0.0, 1.0 if last.flags & Protocol.V_SIREN else 0.0))
 	_tell(&"state", Vector4(1.0 if last.flags & Protocol.V_DEAD else 0.0, last.hp / 100.0, 1.0 if last.flags & Protocol.V_LIT else 0.0, glass))
 	if off < 70.0:

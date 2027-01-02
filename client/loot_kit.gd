@@ -1,25 +1,30 @@
 class_name LootKit
 extends RefCounted
-## What missions and heists are about, as it lies there: a bag, a pallet and a package out of
-## a plane, and the door of a vault. Everything stands on the ground, in metres.
+## What one takes somewhere, as it stands there: a briefcase, a bag, a pallet and a package out of
+## a plane, and the door of a vault. Everything stands on the ground, in metres. A briefcase has
+## its long side along Z, and somebody can have it in their left hand, see BodyKit.
 
 const CHUTE_HIGH := 1.75 ## how far above its load the middle of a parachute is, in radii
 
+const HANDLE := 0.374 ## how high the handle of a briefcase is that stands on the ground
+
 static var _made := {}
+static var _in_hand := {}
 static var _chute: ArrayMesh
 
 
 static func forget() -> void:
 	_made.clear()
+	_in_hand.clear()
 	_chute = null
 
 
 static func of(look: int) -> ArrayMesh:
-	if look <= Crate.TIDE:
-		return Looks.crate()
 	if not _made.has(look):
 		var k := MeshKit.new()
 		match look:
+			Crate.BOX, Crate.TIDE:
+				_case(k, look == Crate.TIDE)
 			Crate.BAG:
 				_bag(k)
 			Crate.PALLET:
@@ -30,6 +35,93 @@ static func of(look: int) -> ArrayMesh:
 				_vault(k)
 		_made[look] = MeshKit.to_mesh(k.arrays(), Looks.material("prop"))
 	return _made[look]
+
+
+## A briefcase as the left hand has it that has closed round its handle: ready to go in with the arm.
+static func in_hand(look: int) -> Array:
+	if not _in_hand.has(look):
+		var k := MeshKit.new()
+		k.tag = Vector2(Looks.OTHER, 0)
+		k.tag1 = Vector2(BodyKit.GUN_L, GunKit.BODY)
+		_case(k, look == Crate.TIDE)
+		for i in k.v.size():
+			k.v[i] += GunKit.in_fist(-1.0) - Vector3(0, HANDLE, 0)
+		_in_hand[look] = k.arrays()
+	return _in_hand[look]
+
+
+## The rim of a case: a rectangle with round corners, so far inside the largest one.
+static func _rim(x: float, less: float) -> PackedVector3Array:
+	const LONG := 0.232
+	const HIGH := 0.335
+	const LOW := 0.006
+	const R := 0.034
+	var out := PackedVector3Array()
+	for c: Array in [[1.0, 1.0, 0], [-1.0, 1.0, 1], [-1.0, -1.0, 2], [1.0, -1.0, 3]]:
+		var mid := Vector2(c[0] * (LONG - R), (HIGH + LOW) * 0.5 + c[1] * ((HIGH - LOW) * 0.5 - R))
+		for i in 6:
+			var d := Vector2.from_angle((c[2] + i / 5.0) * PI * 0.5) * (R - less)
+			out.append(Vector3(x, mid.y + d.y, mid.x + d.x))
+	return out
+
+
+## Three or four corners that are seen from outside, whichever way round they are given.
+static func _facing(k: MeshKit, middle: Vector3, q: Array, col: Color) -> void:
+	var out := Vector3.ZERO
+	for p: Vector3 in q:
+		out += (p - middle) / q.size()
+	if (q[1] - q[0]).cross(q[2] - q[0]).dot(out) < 0.0:
+		q.reverse()
+	if q.size() == 4:
+		k.quad(q[0], q[1], q[2], q[3], col)
+	else:
+		k.tri(q[0], q[1], q[2], col)
+
+
+## Leather with brass on it. Or, for what the tide brings, metal that keeps the water out.
+static func _case(k: MeshKit, of_metal: bool) -> void:
+	var skin := MeshKit.hex("a9b0b4" if of_metal else "5b3820")
+	var edge := MeshKit.hex("7d868b" if of_metal else "3f2616")
+	var seam := MeshKit.hex("2a2e31" if of_metal else "1c110a")
+	var clasp := MeshKit.hex("d6dadc" if of_metal else "c79a3f")
+	var grip := MeshKit.hex("1d2022" if of_metal else "3a2213")
+	# From one side to the other: how far out, how far in from the rim, and its color from there on.
+	var rings: Array = [[-0.060, 0.032, edge], [-0.060, 0.028, skin], [-0.060, 0.014, edge], [-0.050, 0.002, edge], [-0.044, 0.0, skin], [-0.006, 0.0, seam], [-0.004, 0.004, seam], [0.004, 0.004, seam], [0.006, 0.0, skin], [0.044, 0.0, edge], [0.050, 0.002, edge], [0.060, 0.014, skin], [0.060, 0.028, edge], [0.060, 0.032, edge]]
+	var was := PackedVector3Array()
+	for n in rings.size():
+		var ring := _rim(rings[n][0], rings[n][1])
+		if n > 0:
+			for i in ring.size():
+				var j := (i + 1) % ring.size()
+				_facing(k, Vector3(0, 0.17, 0), [was[i], was[j], ring[j], ring[i]], rings[n - 1][2])
+		was = ring
+	for s: float in [-1.0, 1.0]: # both sides
+		var ring := _rim(s * 0.060, 0.032)
+		var mid := Vector3(s * 0.060, 0.17, 0)
+		for i in ring.size():
+			var j := (i + 1) % ring.size()
+			_facing(k, Vector3(0, 0.17, 0), [mid, ring[i], ring[j]], skin)
+		if of_metal: # grooves that make it stiff
+			for z: float in [-0.13, -0.065, 0.0, 0.065, 0.13]:
+				k.at_box(Vector3(s * 0.0595, 0.17, z), Vector3(0.0035, 0.125, 0.006), edge, Vector2(1.0, 0.98))
+	for z: float in [-0.135, 0.135]: # what it is shut with
+		k.at_box(Vector3(0, 0.336, z), Vector3(0.016, 0.004, 0.022), clasp)
+		k.at_box(Vector3(0.008, 0.342, z), Vector3(0.007, 0.004, 0.012), clasp.darkened(0.15))
+	for z: float in [-0.088, 0.088]: # what the handle is fixed to
+		k.at_box(Vector3(0, 0.338, z), Vector3(0.011, 0.006, 0.013), clasp)
+		k.box(Transform3D(Basis(Vector3.RIGHT, -signf(z) * 0.62), Vector3(0, 0.357, z * 0.84)), Vector3(0.008, 0.021, 0.007), grip)
+	for i in 8:
+		var a := i * TAU / 8.0
+		var b := (i + 1) * TAU / 8.0
+		var p := Vector3(cos(a) * 0.012, HANDLE + sin(a) * 0.009, 0)
+		var q := Vector3(cos(b) * 0.012, HANDLE + sin(b) * 0.009, 0)
+		var far := Vector3(0, 0, 0.066)
+		var mid := Vector3(0, HANDLE, 0)
+		_facing(k, mid, [p - far, q - far, q + far, p + far], grip)
+		_facing(k, mid, [mid + far, p + far, q + far], grip)
+		_facing(k, mid, [mid - far, p - far, q - far], grip)
+	for z: float in [-0.17, 0.17]: # and its feet
+		k.at_box(Vector3(0, 0.004, z), Vector3(0.03, 0.004, 0.008), seam)
 
 
 ## A round body lying along X, closed at both ends.

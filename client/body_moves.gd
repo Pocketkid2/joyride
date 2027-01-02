@@ -117,6 +117,8 @@ var _flying := 0.0
 func punch() -> void:
 	# Left, right, a hook with the left, one from below with the right.
 	_kind = _blows % 4 if _blow >= 0.0 and _blow < 1.2 else 0
+	if hold.single: # the left hand has something in it
+		_kind |= 1
 	_blows = _kind + 1
 	_blow = 0.0
 
@@ -252,6 +254,27 @@ static func _over(was: Vector4, to: Vector3, w: float) -> Vector4:
 	if was.w == 0.0:
 		return Vector4(to.x, to.y, to.z, w)
 	return was.lerp(Vector4(to.x, to.y, to.z, 1.0), w)
+
+
+const AT_SIDE := Vector3(-0.305, 0.845, 0.0) ## the middle of a fist with something heavy in it
+
+## With a briefcase in the left hand, after all the rest. It hangs from that hand and goes along a
+## little with each step: `beat` is how far they are with a stride, `pace` how fast they go, and `lean`
+## how far that alone makes them lean forward. `trunk` is how far they have reached into one, 0 to 1, and `over`
+## how high they lift it for that.
+func carry(beat: float, pace: float, run: float, lean: float, trunk: float, over := 0.98) -> void:
+	var swing := -cos(beat * TAU) * (0.045 + 0.055 * run) * smoothstep(0.2, 1.6, pace)
+	var at := (AT_SIDE + Vector3(0, 0.012 * absf(swing) * 10.0, swing)).lerp(Vector3(-0.17, over, -0.80), trunk)
+	chest.x += 0.34 * trunk
+	hips += Vector4(0, -0.05, 0, 0) * trunk
+	chest.z += 0.035 * (1.0 - trunk) # it pulls them over
+	var up := Basis(Vector3.UP, chest.y) * Basis(Vector3.RIGHT, -chest.x - lean) * Basis(Vector3.BACK, chest.z)
+	var by := up.transposed()
+	var fist := GunKit.wrist(Basis(Vector3.RIGHT, -swing * 0.9) * GunKit.hand(Vector3(0, 0, -1), Vector3(0, -1, 0)), at, -1.0)
+	var p := GunHold.WAIST + by * (fist.origin - GunHold.WAIST)
+	hand_l = Vector4(p.x, p.y, p.z, 1.0)
+	turn_l = GunHold._four(by * fist.basis)
+	fists.x = 0.95
 
 
 ## Both hands up, for as long as somebody is told to or is afraid.

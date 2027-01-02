@@ -4,6 +4,7 @@ extends RefCounted
 var name := ""
 var part := 0 ## see client/car_kit.gd
 var door := 0
+var door_was := 0 ## what it was called while it was made
 var pane := -1
 var hinge := Vector2.ZERO ## or the axle: how far back, how high
 var out := 0.0 ## and how far to the side

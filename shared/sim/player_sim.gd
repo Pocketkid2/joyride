@@ -113,6 +113,10 @@ static func _weapon(st: ActorState, cmd: InputCmd, dt: float, plan: Island = nul
 		var was := st.out
 		way = _raise(st, cmd, dt, car)
 		just = was < 1.0 and st.out >= 1.0
+	if st.carries and not WeaponDB.ONE_HAND[st.slot]:
+		st.slot = WeaponDB.FISTS
+		st.reload_left = 0.0
+		st.wind = 0.0
 	var w := st.slot
 	var pressed := cmd.buttons & InputCmd.FIRE != 0 and (WeaponDB.HOLDS[w] or just or st.held & InputCmd.FIRE == 0)
 	if car != null and (way == null or way.blocked):
@@ -129,7 +133,7 @@ static func _weapon(st: ActorState, cmd: InputCmd, dt: float, plan: Island = nul
 				st.spare[w] -= n
 				st.reload_left = WeaponDB.RELOAD[w] if WeaponDB.SINGLY[w] and st.mag[w] < WeaponDB.MAGAZINE[w] and st.spare[w] > 0 else 0.0
 	var pick := cmd.pick()
-	if pick >= 0 and pick < WeaponDB.COUNT and pick != w and st.owned & (1 << pick) and (car == null or CarAim.choice(st.owned, st.seat) & (1 << pick)):
+	if pick >= 0 and pick < WeaponDB.COUNT and pick != w and st.owned & (1 << pick) and (WeaponDB.ONE_HAND[pick] or not st.carries) and (car == null or CarAim.choice(st.owned, st.seat) & (1 << pick)):
 		if car != null and CarAim.leans(pick, st.seat) != CarAim.leans(w, st.seat):
 			st.out = 0.0
 		st.slot = pick

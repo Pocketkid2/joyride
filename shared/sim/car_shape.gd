@@ -47,6 +47,15 @@ static func floor_of(m: int) -> float:
 	return CarShapes.ALL[m].floor
 
 
+## Where a case stands that somebody has put into the trunk, and how high they have to lift it for that.
+static func boot_of(m: int) -> Vector3:
+	return CarShapes.ALL[m].boot
+
+
+static func lip_of(m: int) -> float:
+	return CarShapes.ALL[m].lip
+
+
 # ------------------------------------------------------------ doors
 
 ## Where the gaps before, between and behind the doors are.

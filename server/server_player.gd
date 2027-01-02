@@ -30,8 +30,14 @@ var seen_tick := 0
 
 var next_unit := -1 ## and the tick at which another car gets to where they are
 
-## The cargo they carry.
-var cargo: Crate = null
+## The cargo they have in their hand. The other one is free, so there is nothing in it then that
+## takes both.
+var cargo: Crate = null:
+	set(c):
+		if (c != null) != (cargo != null):
+			_takes_hold(c != null)
+		cargo = c
+var _put_by := -1 ## the weapon they have put away for that
 var cargo_until := 0
 var fare: Fare = null ## or whom they take somewhere, see Fares
 var haul: Haul = null ## and with whom, see Hauls. They may be in on it without having either
@@ -76,6 +82,20 @@ func owned() -> int:
 
 func level() -> int:
 	return stars(heat)
+
+
+func _takes_hold(of_it: bool) -> void:
+	var st := body.st
+	st.carries = of_it
+	if of_it and not WeaponDB.ONE_HAND[st.slot]:
+		_put_by = st.slot
+		st.slot = WeaponDB.FISTS
+		st.reload_left = 0.0
+		st.wind = 0.0
+	elif not of_it:
+		if _put_by >= 0 and st.slot == WeaponDB.FISTS and st.owned & (1 << _put_by):
+			st.slot = _put_by
+		_put_by = -1
 
 
 ## What they have chosen to wear when they are not on duty.

@@ -3109,7 +3109,8 @@ func test_getting_in_and_out() -> void:
 		var doors := {}
 		var near := CarKit.near(m).surface_get_arrays(0)
 		for uv: Vector2 in near[Mesh.ARRAY_TEX_UV]:
-			doors[int(uv.y)] = true
+			if uv.y < 5.5: # the rest is what opens at the back
+				doors[int(uv.y)] = true
 		check(doors.size() == (CarShape.seams_of(m).size() - 1) * 2 + 1, "%s has all its doors: %s" % [CarDB.NAMES[m], doors.keys()])
 		for side: float in [-1.0, 1.0]:
 			var moves := BodyMoves.new()
@@ -3195,6 +3196,227 @@ func test_cargo_pays() -> void:
 	v.wait(0.7)
 	check(v.p.cargo == null and v.p.cash == had, "too late pays nothing")
 	_over(v)
+
+
+## It is a briefcase, and one has it in one hand.
+func test_a_case_in_the_hand() -> void:
+	var v := _visit()
+	var st := v.p.body.st
+	var crate := v.game.runs._leave(_plan.spots[7], false)
+	crate.goal = _plan.spots[8]
+	v.put(crate.pos)
+	st.owned = (1 << WeaponDB.FISTS) | (1 << WeaponDB.PISTOL) | (1 << WeaponDB.SHOTGUN)
+	st.slot = WeaponDB.SHOTGUN
+	check(v.p.body.holds == 0 and not st.carries, "at first there is nothing in it")
+	v.tap(InputCmd.TAKE)
+	v.wait(0.1)
+	check(v.p.cargo == crate and st.carries and v.p.body.holds == crate.looks() + 1, "E takes it, and everybody can see that")
+	check(st.slot == WeaponDB.FISTS, "what takes both hands is put away")
+	var pick := func(w: int) -> void:
+		var c := InputCmd.new()
+		v.seq += 1
+		c.seq = v.seq
+		c.buttons = InputCmd.PICK * (w + 1)
+		c.quantize()
+		v.p.inputs.append(c)
+		v.game.step()
+	pick.call(WeaponDB.SHOTGUN)
+	check(st.slot == WeaponDB.FISTS, "and stays there")
+	v.wait(0.5)
+	pick.call(WeaponDB.PISTOL)
+	check(st.slot == WeaponDB.PISTOL, "a pistol can be used all the same")
+	v.wait(0.5)
+	pick.call(WeaponDB.FISTS)
+	v.tap(InputCmd.TAKE)
+	v.wait(0.1)
+	check(v.p.cargo == null and not st.carries and v.p.body.holds == 0 and st.slot == WeaponDB.SHOTGUN, "with empty hands they have what they had before")
+	# It stands beside them, where one can get at it: not in a wall, and not in the air.
+	var bad := PackedStringArray()
+	var many := 0
+	for k in range(0, _plan.spots.size(), 11):
+		for turn in 4:
+			var at := _plan.spots[k] + Basis(Vector3.UP, turn * PI * 0.5) * Vector3(0.0, 0.0, 1.5)
+			var free := _plan.push_out(at.x, at.z, FootMotor.RADIUS, at.y + 0.3, at.y + FootMotor.HEIGHT)
+			var g := _plan.ground(free.x, free.y, at.y + 1.0)
+			if g.y == Island.WATER or absf(g.x - at.y) > 0.5:
+				continue
+			st.pos = Vector3(free.x, g.x, free.y)
+			st.yaw = turn * PI * 0.5
+			st.grounded = true
+			many += 1
+			var put := v.game.runs.beside(v.p)
+			var h := _plan.ground(put.x, put.z, put.y + 0.3)
+			if put.distance_to(st.pos) > 0.9 or absf(h.x - put.y) > 0.05 or _plan.push_out(put.x, put.z, 0.1, put.y + 0.1, put.y + 0.5).distance_to(Vector2(put.x, put.z)) > 0.08:
+				bad.append("%s beside %s" % [put, st.pos])
+	check(many > 60 and bad.is_empty(), "of %d that are put down each stands well: %s" % [many, ", ".join(bad)])
+	_over(v)
+
+
+## It can go into a trunk, and there it stays until somebody takes it out again.
+func test_a_case_in_the_trunk() -> void:
+	var v := _visit()
+	v.p.protect_until = 1 << 40
+	var runs := v.game.runs
+	var from := _road()
+	var crate := runs._leave(from, false)
+	crate.goal = _near_spot(from, 900.0)
+	crate.pay = 400
+	v.put(from)
+	var car := _give_car(v, CarDB.HERON)
+	_set_down(v, car, from + Vector3(6, 0, 0))
+	runs.take(v.p)
+	var h := v.p.haul
+	check(v.p.cargo == crate and h != null, "somebody has it")
+	v.p.cargo_until -= 25 * GameServer.RATE
+	var due := v.p.cargo_until
+	# Anywhere else it is only put down.
+	v.put(CarMotor.foot(car.st) + car.st.forward() * 4.0)
+	check(runs.trunk_at(v.p) == null, "before the car there is no trunk")
+	v.put(CarMotor.trunk(car.st))
+	check(runs.trunk_at(v.p) == car, "but behind it")
+	v.tap(InputCmd.TAKE)
+	check(v.p.cargo == null and not v.p.body.st.carries and runs.holds(car) and v.p.haul == h and h.crate.car == car and h.due == due, "E puts it in there, and the clock goes on")
+	check(h.crate.pay == 400 and h.crate.goal == crate.goal and v.p.body.st.busy > 0.5, "it is the same, and that takes a moment")
+	var w := StreamPeerBuffer.new()
+	w.data_array = v.game._drops_packet()
+	w.seek(1)
+	var told := []
+	for k in w.get_u8():
+		var d := [w.get_u16(), Protocol.get_v3(w), w.get_u16(), w.get_u8(), w.get_u16()]
+		told.append(d)
+	var there: Array = told.filter(func(d: Array) -> bool: return d[0] == car.eid)
+	check(there.size() == 1 and there[0][3] == Protocol.CARGO | Protocol.IN_TRUNK, "everybody is told which car it is in")
+	check(v.game.ents.values().all(func(e: Ent) -> bool: return not (e is Crate) or e != h.crate), "and it stands nowhere else")
+	v.wait(1.0)
+	v.tap(InputCmd.TAKE)
+	check(v.p.cargo != null and v.p.cargo.pay == 400 and not runs.holds(car) and v.p.cargo_until == due and v.p.haul == h, "E takes it out again, and the clock is the same")
+	v.wait(1.0)
+	# Whoever gets in with it has it in the trunk.
+	v.put(_door(car, 0))
+	v.game._use(v.p)
+	check(v.p.body.car == car and v.p.cargo == null and runs.holds(car) and v.p.haul == h and h.due == due, "whoever gets in puts it into the trunk")
+	check(v.game.hauls.led(h), "and is known to drive it")
+	# One has to get out, take it out and walk in with it.
+	var had := v.p.cash
+	var goal := h.crate.goal
+	_set_down(v, car, goal)
+	v.wait(0.8)
+	check(v.p.cash == had and v.p.haul == h and runs.holds(car), "by car one delivers nothing")
+	_set_down(v, car, goal + Vector3(8, 0, 0))
+	v.game._leave_car(v.p.body)
+	v.wait(0.6)
+	v.put(goal)
+	v.wait(0.6)
+	check(v.p.cash == had and v.p.haul == h, "nor with empty hands")
+	v.put(CarMotor.trunk(car.st))
+	runs.take(v.p)
+	check(v.p.cargo != null and v.p.cargo_until == due, "out of the trunk")
+	v.put(goal + Vector3(Runs.DOOR + 0.9, 0, 0))
+	v.wait(0.6)
+	check(v.p.cargo != null and v.p.cash == had, "a few steps off is not there")
+	v.put(goal + Vector3(Runs.DOOR - 0.4, 0, 0))
+	v.wait(0.2)
+	check(v.p.cargo == null and v.p.haul == null and v.p.cash >= had + 400, "and there it pays: %d" % (v.p.cash - had))
+	check(runs.brought.size() == 1 and runs.brought[0].pos.distance_to(goal) < Runs.DOOR + 1.0 and v.game.ents.has(runs.brought[0].eid), "it stands there")
+	v.tap(InputCmd.TAKE)
+	check(v.p.cargo == null, "but not for taking")
+	v.game.tick += Runs.STANDS
+	v.wait(0.6)
+	check(runs.brought.is_empty(), "and not for ever")
+	_over(v)
+
+
+## What becomes of it with the car.
+func test_a_case_goes_with_the_car() -> void:
+	var v := _visit(true)
+	v.p.protect_until = 1 << 40
+	var runs := v.game.runs
+	var from := _road()
+	var thief := _another(v, 12, from + Vector3(40, 0, 0))
+	thief.protect_until = 1 << 40
+	var packed := func() -> Car: # a car with their cargo in it
+		v.p.cargo = null
+		if v.p.haul != null:
+			v.game.hauls.end(v.p.haul)
+		if v.p.body.car != null:
+			v.game._leave_car(v.p.body)
+		var c := runs._leave(from, false)
+		c.goal = _near_spot(from, 900.0)
+		v.p.body.st.busy = 0.0
+		v.put(from)
+		var car := _give_car(v, CarDB.HERON)
+		_set_down(v, car, from + Vector3(6, 0, 0))
+		runs.hand(v.p, c)
+		runs.stow(v.p, car)
+		return car
+	# Somebody drives away with it, and takes it out.
+	var car: Car = packed.call()
+	var h := v.p.haul
+	_bring(thief, _door(car, 0))
+	v.game._use(thief)
+	check(thief.body.car == car and runs.holds(car) and v.p.haul == h and not v.game.hauls.led(h), "another one has the car, and they are still after it")
+	_set_down(v, car, from + Vector3(120, 0, 0))
+	v.wait(0.6)
+	check(h.crate.pos.distance_to(car.pos) < 1.0 and h.crate.by == thief.body, "it goes where the car goes")
+	v.game._leave_car(thief.body)
+	v.wait(1.0)
+	_bring(thief, CarMotor.trunk(car.st))
+	thief.body.st.busy = 0.0
+	runs.take(thief)
+	check(thief.cargo != null and v.p.haul == null and thief.haul != null, "whoever takes it out has it")
+	runs.drop(thief)
+	# It is not for the garage.
+	car = packed.call()
+	check(v.game.fleet._bars(v.p, null, car).contains("cargo") or v.p.level() > 0, "a car with cargo in it is not put away: %s" % v.game.fleet._bars(v.p, null, car))
+	# It burns.
+	car.st.dead = true
+	v.wait(0.6)
+	check(not runs.holds(car) and v.p.haul == null and not runs.crates.any(func(c: Crate) -> bool: return c.car != null), "it burns with the car")
+	# Somebody clears the car away.
+	car = packed.call()
+	v.game.remove(car)
+	v.game.loose.erase(car)
+	v.wait(0.6)
+	check(v.p.haul != null and v.p.haul.crate != null and v.p.haul.crate.car == null and v.game.ents.has(v.p.haul.crate.eid), "without the car it stands there")
+	# It is too late for it.
+	car = packed.call()
+	v.p.haul.due = v.game.tick + 10
+	v.wait(1.2)
+	check(v.p.haul == null and not runs.holds(car), "nobody drives about with it for ever")
+	# Cars that somebody has cargo in are not cleared away while nobody is near.
+	car = packed.call()
+	car.left_at = v.game.tick - 1000000
+	_bring(v.p, from + Vector3(2500, 0, 0))
+	_bring(thief, from + Vector3(2500, 0, 20))
+	v.game._clear_wrecks()
+	check(not car.gone and runs.holds(car), "it is not cleared away")
+	# They are arrested, and it is with the police.
+	car = packed.call()
+	v.p.drove = car
+	v.p.body.st.busy = 0.0
+	v.p.protect_until = 0
+	v.game.arrest(v.p)
+	check(v.p.job is Jail and v.p.haul == null and not runs.holds(car) and runs.crates.any(func(c: Crate) -> bool: return c.yard >= 0 and c.lost_by == v.p), "when they are arrested it goes to the station with the car")
+	_over(v)
+
+
+## Every car has room for it, and what has a lid opens it.
+func test_every_car_has_a_trunk() -> void:
+	for m in CarDB.COUNT:
+		var boot := CarShape.boot_of(m)
+		var lip := CarShape.lip_of(m)
+		var back := CarDB.HALF_LONG[m]
+		check(boot.z > 0.4 and boot.z < back - 0.1 and absf(boot.x) < 0.6 and boot.y > 0.2 and boot.y < 1.7 and lip >= boot.y - 0.05 and lip < 1.7, "%s: the case stands at %s, and goes over %.2f" % [CarDB.NAMES[m], boot, lip])
+		var a: Array = CarKit.read().cars[m].near[0]
+		var uv: PackedVector2Array = a[Mesh.ARRAY_TEX_UV]
+		var uv2: PackedVector2Array = a[Mesh.ARRAY_TEX_UV2]
+		var n := 0
+		var hinged := true
+		for i in uv.size():
+			if uv[i].y > 5.5:
+				n += 1
+				hinged = hinged and uv[i].y < 9.5 and uv2[i].length() < back + 2.0
+		check((n > 50) == CarDB.has_lid(m) and hinged, "%s: %d corners move with the lid" % [CarDB.NAMES[m], n])
 
 
 ## A taxi to a town, from wherever one stands, for money.
@@ -8199,7 +8421,7 @@ func test_rivals_drive_off_with_it() -> void:
 		v.p.body.st.pos = j.gangs[0].at() + Vector3(0, 60, 0) if not j.gangs.is_empty() else v.p.body.st.pos # somebody watches them
 		v.p.body.pos = v.p.body.st.pos
 		v.wait(0.5)
-	check(j.over and v.p.job == null, "nobody has to win: they were there after %.0f s" % (v.game.tick / 60.0))
+	check(j.over and v.p.job == null, "nobody has to win: they were there after %.0f s%s" % [v.game.tick / 60.0, "" if j.over or j.gangs.is_empty() else ". Stage %d, they are at %s, %.0f m from the end of it, and have it: %s" % [j.stage, j.gangs[0].at(), Job.flat(j.gangs[0].at(), j.goals[1]), j.holder == null]])
 	_over(v)
 
 

@@ -15,6 +15,8 @@ const Signs := preload("res://tools/models/car_signs.gd")
 enum { FIXED, PAINT, GLASS, HEAD, TAIL, WHEEL, SIREN_L, SIREN_R, FOLK, LIVERY, PICTURE, PLATE }
 
 const GAP := 5 ## instead of the number of a door: the gap round one
+const LID := 6 ## and what opens at the back: the lid of the trunk, or the left one of two doors there
+const LEAF := 7 ## the right one of those two
 const ALL := AABB(Vector3(-9, -9, -9), Vector3(18, 18, 18))
 const FLANK := 0.25 ## what faces less to the side than that is not cut from there
 const THICK := 0.045 ## metres from the skin to the lining
@@ -46,6 +48,7 @@ const STUFF := {
 	dash = [FIXED, "27282a", 0.25, 0.0],
 	seat = [FIXED, "4d4a45", 0.15, 0.0],
 	floor = [FIXED, "17181a", 0.0, 0.0],
+	boot = [FIXED, "8c8c92", 0.0, 0.0],
 	screen = [FIXED, "10161c", 0.9, 0.0],
 	tire = [WHEEL, "18191a", 0.12, 0.0],
 	tread = [WHEEL, "101112", 0.05, 0.0],
@@ -87,6 +90,8 @@ var _cuts := 0
 var windows: Array[Dictionary] = []
 var doors: Array[PackedVector2Array] = []
 var field: Object ## the skin that is being cut: that of the body, or that of a box on it
+var lid := {} ## what opens at the back, see car_list.gd
+var lid_shape := PackedVector2Array() ## its outline as seen from behind, as far as it is on the right
 var signs := {} ## name -> what has a picture on it: seen from where, from where to where, and its place on the picture
 var stuff := {}
 
@@ -117,6 +122,130 @@ func _init(p_of: Dictionary, p_near: bool) -> void:
 		rear_corner = Sculpt.Sight.new(Vector3(1, 0, -1), Vector3(0, 1, 0), Vector3(1, 0, 1), Vector2(tail, 0)),
 	}
 	panes.resize(8)
+	_plan_lid()
+
+
+# ------------------------------------------------------------ what opens at the back
+
+## Its outline. What lies on the rim of the window at the back follows from that window, and where `at` ends below
+## the top of everything it is the plane `from` that it ends at.
+func _plan_lid() -> void:
+	lid = of.get("lid", {})
+	if lid.is_empty():
+		return
+	var at: Array = [[-3.0, lid.at[0][1], 0.0]] + lid.at
+	if lid.kind == "gate" and of.has("rear"):
+		var w: Dictionary = of.rear
+		for i in 8: # beside the window, and on over the edge of the roof
+			var y := lerpf(w.low - 0.02, maxf(w.high, body.c_roof.at(lid.from)), i / 7.0)
+			var z := body.c_back.at(y)
+			for again in 3:
+				z = body.c_back.at(y) - body.c_bow.y * pow((body.c_wide.at(z) - body.c_lean.at(y - body.c_belt.at(z))) / body.c_half, 2.0)
+			at.append([body.c_wide.at(z) - body.c_lean.at(y - body.c_belt.at(z)) - float(w.pillar) + 0.035, y, 0.04])
+	var top: float = lid.get("top", 4.0)
+	at.append([at[-1][0], top, lid.get("round", 0.05) if top < 4.0 else 0.0])
+	at.append([-3.0, top, 0.0])
+	lid_shape = Sculpt.shape(at, lid.get("round", 0.05))
+
+
+## How far a place is from the rim of it: negative within.
+func lid_at(p: Vector3) -> float:
+	if p.z < float(lid.from) - 0.3 or absf(p.x) > 1.6:
+		return 1.0
+	var q := Vector2(absf(p.x), p.y)
+	var off := INF
+	for i in lid_shape.size():
+		off = minf(off, q.distance_squared_to(Geometry2D.get_closest_point_to_segment(q, lid_shape[i], lid_shape[(i + 1) % lid_shape.size()])))
+	off = sqrt(off)
+	if Geometry2D.is_point_in_polygon(q, lid_shape):
+		off = -off
+	if lid.kind == "leaves": # it is two of them, and they meet in the middle
+		off = maxf(off, -q.x)
+	return Body.most(off, float(lid.from) - p.z, lid.get("round", 0.05))
+
+
+## The same for what it has inside: not for a floor or a wheel arch, which are further in than that.
+func _lid_back(p: Vector3, skin: Object) -> float:
+	return maxf(lid_at(p), -0.02 - float(skin.at(p)))
+
+
+func _lid_number() -> int:
+	return LEAF if lid.kind == "leaves" else LID
+
+
+## Cuts it out of the skin, with a gap all round.
+func _cut_lid(s: Sculpt, on: Object) -> void:
+	var number := _lid_number()
+	var metal := func(x: int) -> bool: return x & 7 == 0 and names[x >> 3] not in ["well", "gone", "under"]
+	if not near:
+		s.part(lid_at, metal, func(x: int) -> int: return x + number, on)
+		return
+	var gap: float = of.get("gap", 0.005) * 0.6
+	if lid.has("top"): # all of it is on what faces back
+		var all := lid_shape
+		if lid.kind == "leaves":
+			all = Sculpt.both(all, PackedVector2Array([Vector2(0, -9), Vector2(0, 9), Vector2(9, 9), Vector2(9, -9)]))
+		var behind := AABB(Vector3(-9, -9, lid.from), Vector3(18, 18, 18))
+		s.cut(Sculpt.grown(lid_shape, gap), sights.rear, metal, func(x: int) -> int: return x + GAP, on, behind, 0.2)
+		s.cut(Sculpt.grown(all, -gap), sights.rear, func(x: int) -> bool: return x & 7 == GAP, func(x: int) -> int: return x - GAP + number, on, behind, 0.0)
+		return
+	s.part(func(p: Vector3) -> float: return lid_at(p) - gap, metal, func(x: int) -> int: return x + GAP, on)
+	s.part(func(p: Vector3) -> float: return lid_at(p) + gap, func(x: int) -> bool: return x & 7 == GAP, func(x: int) -> int: return x - GAP + number, on)
+
+
+## What stands on it goes along with it: all that came to `s` after the first `from` triangles, each by itself or `as_one`.
+func _along(s: Sculpt, from: int, as_one := false) -> void:
+	if lid.is_empty() or lid.kind == "roll":
+		return
+	var number := _lid_number()
+	var mid := Vector3.ZERO
+	for t in range(from, s.label.size()):
+		mid += s.v[s.idx[t * 3]] / (s.label.size() - from)
+	for t in range(from, s.label.size()):
+		if s.label[t] & 7 == 0:
+			var p := mid if as_one else (s.v[s.idx[t * 3]] + s.v[s.idx[t * 3 + 1]] + s.v[s.idx[t * 3 + 2]]) / 3.0
+			if lid_at(p) < 0.0:
+				s.label[t] += number if s == half or p.x >= 0.0 else LID
+
+
+## The room behind it, with the back of the lid itself.
+func _boot(skin: Object, to: float) -> void:
+	if not near or lid.is_empty() or not lid.has("floor") or lid.kind == "gate":
+		return
+	var b := Solids.Boot.new()
+	b.skin = skin
+	b.wells = body.wells if skin == inside else []
+	b.deep = of.track - 0.3
+	b.floor_ = lid.floor
+	b.wide = lid.get("wide", 9.0)
+	if lid.kind == "deck": # it goes on below what lies behind the seats
+		b.front = lid.front if lid.has("front") else float(of.room.shelf[0]) + 0.05
+		b.under = (float(of.room.shelf[1]) if of.room.has("shelf") else 9.0) - 0.04
+		b.deck = float(lid.from) - 0.04
+	else:
+		b.front = lid.front
+	var s := Sculpt.skin(b, Vector3(-1.3, 0.0, b.front - 0.15), Vector3(1.3, 3.3, to + 0.1), 0.06)
+	s.label.fill(l("boot"))
+	s.part(_lid_back.bind(skin), any, into("gone") if lid.kind == "roll" else func(x: int) -> int: return x + _lid_number(), b)
+	s.open(is_("gone"), 0.0, into("boot"))
+	s.simpler(0.005)
+	s = s.copy(any, 0.0, true)
+	counts.boot = s.label.size()
+	half.add(s)
+
+
+## Where something stands that one has put in there, and how high one has to lift it for that.
+func boot_at() -> Vector4:
+	if of.has("bed"):
+		return Vector4(-0.17, of.bed[0], of.bed[1], of.bed[2])
+	var on: Object = null
+	for b: Dictionary in of.get("boxes", []):
+		if lid.has("box") and b.get("name", "") == lid.box:
+			on = Solids.Chest.new()
+			on.mid = Vector3(b.mid[0], b.mid[1], b.mid[2])
+			on.size = Vector3(b.size[0], b.size[1], b.size[2])
+	var low: float = lid.get("floor", room.floor_)
+	return Vector4(-0.17, low, on_skin(sights.rear, Vector2(0.17, low + 0.25), on)[0].z - 0.34, lid.at[0][1])
 
 
 # ------------------------------------------------------------ labels
@@ -156,6 +285,8 @@ func make() -> Array[Piece]:
 		_box(b)
 	field = body
 	_room()
+	if not lid.is_empty() and not lid.has("box"):
+		_boot(inside, sights.rear_corner.off.x)
 	_seats()
 	_dash()
 	_mirrors()
@@ -166,7 +297,9 @@ func make() -> Array[Piece]:
 		_lightbar(of.lightbar)
 	_wheels()
 	if near and of.has("spare"):
+		var was := whole.label.size()
 		_spare(of.spare)
+		_along(whole, was, true)
 	if of.has("screen"):
 		_screen(of.screen)
 	for e: Dictionary in of.get("sheets", []):
@@ -174,7 +307,10 @@ func make() -> Array[Piece]:
 	if near and of.has("wipers"):
 		_wipers(of.wipers)
 	for e: Dictionary in of.get("extras", []):
+		var was := [half.label.size(), whole.label.size()]
 		_extra(e)
+		_along(half, was[0], true)
+		_along(whole, was[1], true)
 	return done()
 
 
@@ -288,24 +424,24 @@ func _shell(s: Sculpt) -> void:
 			shape = Sculpt.shape(w.at)
 		s.cut(shape, sights.side, func(x: int) -> bool: return x & 7 != GAP, into("pane%d" % w.pane), body, ALL, FLANK)
 		windows.append({pane = w.pane, shape = shape, sight = sights.side, box = AABB(Vector3(-5, -5, -5), Vector3(10, 10, 10)), door = (w.door * 2 + 2) if w.has("door") else 0})
+	if not lid.is_empty() and not lid.has("box"):
+		_cut_lid(s, body)
 	for f: Dictionary in _usual() + of.get("features", []):
 		_feature(s, f, later)
 	counts.cut_holes = s.holes()
 	# Now that all is cut, what is open is opened, and what is lower is lowered.
 	if body.has_cabin: # the lining of the pillars and the roof: the skin once more, from inside
 		var r: Dictionary = of.room
-		var plate := s.copy(func(x: int) -> bool: return not names[x >> 3].begins_with("pane"), THIN, true, AABB(Vector3(-2, body.c_belt.at(0.0) - 0.09, r.front), Vector3(4, 3, r.back - r.front)))
+		var plate := s.copy(func(x: int) -> bool: return not names[x >> 3].begins_with("pane"), THIN, true, AABB(Vector3(-2, body.c_belt.at(0.0) - 0.09, r.front), Vector3(4, 3, _back() - r.front)))
 		for t in plate.label.size():
 			plate.label[t] = l("liner", plate.label[t] & 7 if plate.label[t] & 7 != GAP else 0)
 		plate.simpler(0.0015 if near else 0.008)
 		counts.plate = plate.label.size()
 		half.add(plate)
 	if near and not doors.is_empty():
-		var seal := s.copy(func(x: int) -> bool: return x & 7 == GAP, 0.03)
-		seal.label.fill(l("line"))
-		seal.simpler(0.002)
-		half.add(seal)
+		half.add(_seal(s))
 		s.open(func(x: int) -> bool: return x & 7 == GAP, 0.006, into("edge"), Vector3.ZERO, inside)
+		_meeting(s)
 	for w in windows:
 		var name := "pane%d" % w.pane
 		var glass := s.copy(is_(name), 0.004)
@@ -330,6 +466,26 @@ func _shell(s: Sculpt) -> void:
 	counts.shell = s.label.size()
 	counts.holes = s.holes()
 	half.add(s)
+
+
+## What one sees in the gaps: black, a little below the skin. Where two doors meet in the middle it is on those.
+func _seal(s: Sculpt) -> Sculpt:
+	var out: Sculpt = s.copy(func(x: int) -> bool: return x & 7 == GAP, 0.03)
+	out.label.fill(l("line"))
+	_meeting(out)
+	out.simpler(0.002)
+	return out
+
+
+## Where two doors meet in the middle, what is between them belongs to them.
+func _meeting(s: Sculpt) -> void:
+	if lid.get("kind", "") != "leaves":
+		return
+	for t in s.label.size():
+		if s.label[t] & 7 == 0 and s.label[t] >> 3 in [l("line") >> 3, l("edge") >> 3]:
+			var p := (s.v[s.idx[t * 3]] + s.v[s.idx[t * 3 + 1]] + s.v[s.idx[t * 3 + 2]]) / 3.0
+			if p.x < 0.015 and p.z > float(lid.from) and p.y > float(lid.at[0][1]) + 0.002 and p.y < float(lid.top) - 0.002:
+				s.label[t] += LEAF
 
 
 ## How far a place on the right is from the rim of that shape as seen from the side: negative within it.
@@ -433,18 +589,28 @@ func _lower(s: Sculpt, own: String, f: Dictionary, shape: PackedVector2Array, al
 		all = is_(own)
 	if f.get("lens", false):
 		var cover := s.copy(all, 0.0015)
-		cover.label.fill(l("lens"))
+		for t in cover.label.size():
+			cover.label[t] = l("lens", cover.label[t] & 7)
 		cover.simpler(0.001)
 		half.add(cover)
 	var same := func(x: int) -> int: return x
 	s.sink(all, f.deep, into(f.get("walls", "line")), same, Vector3.DOWN if f.see == "top" and f.deep > 0.1 else Vector3.ZERO)
 	var sight: Sculpt.Sight = sights[f.see]
+	var was := half.label.size()
 	for b: Dictionary in f.get("bars", []):
 		_bars(shape, sight, b)
 	for b: Array in f.get("bulbs", []):
 		_bulb(sight, Vector2(b[0], b[1]), b[2], f.deep)
 	for b: Dictionary in f.get("strips", []):
 		_strip(sight, Sculpt.line(b.at, b.get("round", 0.05)), b.get("wide", 0.012), b.get("sunk", 0.012), b.get("kind", "day"), b.get("thick", 0.008))
+	if f.get("rolls", false): # the door of a truck, with all that is on it
+		for t in s.label.size():
+			if all.call(s.label[t]):
+				s.label[t] += LID
+		for t in range(was, half.label.size()):
+			half.label[t] += LID
+	elif field == body or not lid.is_empty() and lid.has("box"):
+		_along(half, was)
 
 
 ## Where somebody who looks along there sees the skin, and which way it faces.
@@ -578,17 +744,30 @@ var room: Solids.Room
 
 ## The lining: what one sees of a car from its seats, and of its doors when they are open.
 func _room() -> void:
+	_lining()
+
+
+## How far back the room with the seats goes: as far as what opens there, or only to where the trunk begins.
+func _back() -> float:
+	if lid.get("kind", "") in ["gate", "door"]:
+		return 9.0
+	return minf(of.room.back, float(lid.from) - 0.08) if lid.get("kind", "") == "deck" else float(of.room.back)
+
+
+func _lining() -> void:
 	var r: Dictionary = of.room
 	room = Solids.Room.new()
 	room.skin = inside
 	room.wells = body.wells
 	room.deep = of.track - 0.3
 	room.front = r.front
-	room.back = r.back
+	room.back = _back()
 	room.floor_ = r.get("floor", 0.2)
 	room.shelf = Vector2(r.shelf[0], r.shelf[1]) if r.has("shelf") else room.shelf
+	if lid.get("kind", "") == "gate" and r.has("shelf"): # one sees how far down it goes there
+		room.shelf.y = lid.floor
 	room.nose = Vector2(r.nose[0], r.nose[1]) if r.has("nose") else room.nose
-	var s := Sculpt.skin(room, Vector3(-1.3, 0.0, room.front - 0.15), Vector3(body.half + 0.1, 3.0, room.back + 0.15), 0.05 if near else 0.1)
+	var s := Sculpt.skin(room, Vector3(-1.3, 0.0, room.front - 0.15), Vector3(body.half + 0.1, 3.0, minf(room.back, sights.rear_corner.off.x) + 0.15), 0.05 if near else 0.1)
 	s.label.fill(l("card"))
 	if body.has_cabin: # above that there is the lining of the pillars
 		var wall: float = float(r.back) - 0.07 if r.get("wall", false) else 9.0 # the one between the cab and what is behind it stays
@@ -603,6 +782,10 @@ func _room() -> void:
 			s.part(_beside(doors[k]), still, func(x: int) -> int: return x + 2 + k * 2, room)
 		else:
 			s.cut(doors[k], sights.side, still, func(x: int) -> int: return x + 2 + k * 2, room, ALL, FLANK)
+	if lid.get("kind", "") in ["gate", "door"]:
+		s.part(_lid_back.bind(inside), func(x: int) -> bool: return x & 7 == 0 and x >> 3 != l("gone") >> 3, func(x: int) -> int: return x + LID, room)
+		if r.has("shelf"): # what is behind the last seats is the trunk
+			s.part(func(p: Vector3) -> float: return float(r.shelf[0]) + 0.06 - p.z, func(x: int) -> bool: return x == l("card"), into("boot"), room)
 	s.open(is_("gone"), 0.0, into("card"))
 	for t in s.label.size():
 		if s.label[t] & 7 == 0 and s.label[t] >> 3 == l("card") >> 3 and s.n[s.idx[t * 3]].y + s.n[s.idx[t * 3 + 1]].y + s.n[s.idx[t * 3 + 2]].y < -2.4:
@@ -852,13 +1035,25 @@ func _box(b: Dictionary) -> void:
 	var alone := e.mid.x != 0.0
 	var step: float = b.get("step", 0.07) * (1.0 if near else 1.6)
 	var s := Sculpt.skin(e, e.mid - e.size - Vector3.ONE * step * 1.6 - Vector3(0, 0, absf(e.slope)), e.mid + e.size + Vector3.ONE * step * 1.6 + Vector3(0, e.arch, absf(e.slope)), step, not alone)
-	s.label.fill(l(b.kind))
+	s.label.fill(l(b.kind, b.get("door", 0)))
 	_lined = false
+	var opens: bool = not lid.is_empty() and lid.get("box", "") == b.get("name", "-")
+	if opens and lid.kind != "roll":
+		_cut_lid(s, e)
 	var later: Array[Callable] = []
 	for f: Dictionary in b.get("features", []):
 		var g := f.duplicate()
 		g.on = f.get("on", [b.kind])
 		_feature(s, g, later)
+	if opens and near:
+		var shell := Solids.Shell.new()
+		shell.of = e
+		shell.thick = lid.get("thick", THICK)
+		if lid.kind != "roll":
+			half.add(_seal(s))
+			s.open(func(x: int) -> bool: return x & 7 == GAP, 0.0005, into("edge"), Vector3.ZERO, shell)
+			_meeting(s)
+		_boot(shell, e.mid.z + e.size.z)
 	for c in later:
 		c.call()
 	s.simpler(b.get("fine", 0.0008) if near else 0.004, 0.3 if near else 0.12)
@@ -1002,10 +1197,12 @@ func _plates() -> void:
 				field = Solids.Chest.new()
 				field.mid = Vector3(b.mid[0], b.mid[1], b.mid[2])
 				field.size = Vector3(b.size[0], b.size[1], b.size[2])
-		var on := on_skin(sight, Vector2(0, p[1]))
+		var beside: float = p[4] if p.size() > 4 else 0.0
+		var on := on_skin(sight, Vector2(beside, p[1]))
 		field = body
 		var out := Vector3(0, on[1].y * 0.6, on[1].z).normalized()
-		var mid := Vector3(0, on[0].y, on[0].z) + out * float(p[2])
+		var mid := Vector3(beside, on[0].y, on[0].z) + out * float(p[2])
+		var was := whole.label.size()
 		var side := Vector3.UP.cross(out).normalized()
 		var up := out.cross(side)
 		_block([mid - side * 0.157 - up * 0.081, mid + side * 0.157 - up * 0.081, mid + side * 0.157 + up * 0.081, mid - side * 0.157 + up * 0.081], out * 0.006, "trim")
@@ -1016,9 +1213,11 @@ func _plates() -> void:
 		for c in corners:
 			whole.v.append(mid + side * c.x * 0.1524 + up * c.y * 0.0762 + out * 0.0075)
 			whole.n.append(out)
-		signs[own] = [p[0], Rect2(-0.1524, mid.y - 0.0762 * up.y, 0.3048, 0.1524 * up.y), "plates"]
+		signs[own] = [p[0], Rect2(-0.1524, mid.y - 0.0762 * up.y, 0.3048, 0.1524 * up.y), "plates", beside]
 		whole._facing(from, from + 1, from + 2, l(own))
 		whole._facing(from, from + 2, from + 3, l(own))
+		if p[0] == "rear":
+			_along(whole, was, true)
 
 
 ## Two wipers lying on the windshield, both with their arms to the driver's side.
@@ -1176,7 +1375,7 @@ func done() -> Array[Piece]:
 		var name: String = names[x >> 3]
 		if name.begins_with("pane") and name.to_int() >= 2:
 			return l("pane%d" % (name.to_int() + 1)) + (x & 7) - (1 if x & 7 else 0)
-		return x - (1 if x & 7 else 0))
+		return x - (1 if x & 7 not in [0, LID] else 0)) # the lid of a trunk is one thing
 	half.add(whole)
 	var by := {}
 	for t in half.label.size():
@@ -1219,6 +1418,7 @@ func _piece(name: String, door: int, those: PackedInt32Array) -> Piece:
 	var p := Piece.new()
 	p.name = name
 	p.door = door
+	p.door_was = door
 	if name.begins_with("pane"):
 		p.part = GLASS
 		p.pane = name.to_int()
@@ -1235,7 +1435,9 @@ func _piece(name: String, door: int, those: PackedInt32Array) -> Piece:
 	if p.part == WHEEL:
 		p.out = of.track
 		p.hinge = Vector2(body.wells[name.get_slice("|", 1).to_int()][0], of.tire[0])
-	if door > 0:
+	if door >= LID:
+		_hang(p)
+	elif door > 0:
 		var seams: Array = of.seams
 		var z: float = seams[(door - 1) >> 1]
 		p.hinge = Vector2((body.wide_at(0.6, z) - 0.04) * (1.0 if door % 2 == 0 else -1.0), z)
@@ -1251,11 +1453,36 @@ func _piece(name: String, door: int, those: PackedInt32Array) -> Piece:
 	return p
 
 
+## What that turns about which opens at the back, and the number it has in the game, which says how: 6 is the lid of a
+## trunk and 8 a tailgate, both hinged on top, 7 a door hinged at the side, and 9 rolls up.
+func _hang(p: Piece) -> void:
+	var z: float = lid.from
+	match lid.kind:
+		"deck", "gate":
+			p.door = 6 if lid.kind == "deck" else 8
+			p.hinge = Vector2(lid.hinge[0], lid.hinge[1]) if lid.has("hinge") else Vector2(on_skin(sights.top, Vector2(z + 0.02, 0.0))[0].y - 0.03, z + 0.02)
+		"leaves", "door":
+			p.door = 7
+			var wide: float = lid.at[-1][0]
+			var on := Solids.Chest.new() if lid.has("box") else null
+			for b: Dictionary in of.get("boxes", []):
+				if on != null and b.get("name", "") == lid.box:
+					on.mid = Vector3(b.mid[0], b.mid[1], b.mid[2])
+					on.size = Vector3(b.size[0], b.size[1], b.size[2])
+			var back := on_skin(sights.rear, Vector2(wide, (float(lid.at[0][1]) + float(lid.top)) * 0.5), on)[0].z
+			p.hinge = Vector2((wide + 0.015) * (-1.0 if p.door_was == LID and lid.kind == "leaves" else 1.0), back - 0.01)
+		"roll":
+			p.door = 9
+			p.hinge = Vector2(lid.top, 0.0)
+
+
 ## Where a corner of what has a picture on it is on that picture, which reads the right way round on both sides.
 func _on_sign(name: String, p: Vector3) -> Vector2:
 	var of_: Array = signs[name]
 	var rect: Rect2 = of_[1]
 	var q: Vector2 = (sights[of_[0]] as Sculpt.Sight).of(p)
+	if of_.size() > 3:
+		q.x -= of_[3]
 	var share := Vector2.ZERO
 	match of_[0]:
 		"side":

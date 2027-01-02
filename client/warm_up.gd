@@ -31,7 +31,7 @@ func _ready() -> void:
 	add_child(Curtain.new())
 	cam.add_child(_things)
 	_things.position = Vector3(0, 0, -9)
-	var meshes: Array[Mesh] = [Looks.crate()]
+	var meshes: Array[Mesh] = [LootKit.of(Crate.BOX), LootKit.of(Crate.TIDE), BodyKit.mesh_of(Outfit.like(0), false, WeaponDB.FISTS, false, false, 1)]
 	for weapon in WeaponDB.COUNT:
 		meshes.append(BodyKit.mesh(0, false, weapon))
 		meshes.append(BodyKit.mesh(0, true, weapon))

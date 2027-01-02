@@ -60,8 +60,14 @@ func _car(m: int) -> Dictionary:
 	var of: Dictionary = List.ALL[m]
 	var maker := Maker.new(of, true)
 	var parts := maker.make()
+	if OS.has_environment("HOLES"):
+		var holes := maker.see_through()
+		holes.sort_custom(func(a: Vector3, b: Vector3) -> bool: return a.z < b.z)
+		for k in range(0, holes.size(), maxi(holes.size() / 24, 1)):
+			print("    ", holes[k])
 	var car := {name = of.name, many = [], seen = maker.see_through().size(), steering = of.steering, seams = of.seams, sill = of.sill, floor = of.floor, seats = of.seats.map(func(s: Array) -> Vector4: return Vector4(s[0], s[1], s[2], s[3])), open = of.get("open", false)}
 	_measure(parts, of, car)
+	car.boot = maker.boot_at()
 	_panes(parts, car)
 	_lamps(parts, of, car)
 	_light(parts)
@@ -249,6 +255,7 @@ func _light(parts: Array[Piece]) -> void:
 			var side := out.cross(Vector3.UP if absf(out.y) < 0.9 else Vector3.RIGHT).normalized()
 			var b := Basis(side, out, side.cross(out))
 			var from := p.v[i] + out * (0.035 if coat else 0.004) # not what the gap beside a door does
+			var into := open if _stuff(p) == "boot" else closed # somebody looks in there only when it is open
 			var sky := 0.0
 			var whole := 0.0
 			var seen := false
@@ -258,13 +265,15 @@ func _light(parts: Array[Piece]) -> void:
 				if way.y < 0.0:
 					to = from + way * minf(3.0, maxf(from.y, 0.0) / -way.y)
 				whole += w.y
-				if closed.intersect_segment(from, to).is_empty():
+				if into.intersect_segment(from, to).is_empty():
 					sky += w.y * (1.0 if way.y >= 0.0 else 0.45)
 					seen = true
 				elif not seen and p.door == 0 and open.intersect_segment(from, to).is_empty():
 					seen = true
 			p.lit[i] = lerpf(0.6 if coat else 0.28, 1.0, clampf(sky / (whole * 0.72), 0.0, 1.0))
 			hidden[i] = int(not seen)
+			if p.door > 5 and not coat and _stuff(p) in ["boot", "card", "liner"]:
+				p.lit[i] = 0.8
 		if p.door == 0 and p.part != WHEEL:
 			var left := PackedInt32Array()
 			for i in range(0, p.idx.size(), 3):
@@ -833,6 +842,7 @@ func _shape(car: Dictionary, m: int) -> String:
 	return "	{ # %s\n" % List.ALL[m].name \
 			+ "		size = %s, base = %.3f, track = %.3f, shift = %.3f, wheel = %.3f,\n" % [v3.call(Vector3(car.wide, car.high, car.long)), car.base, car.axles[1].get_center().x, (car.axles[0].get_center().z + car.axles[2].get_center().z) * 0.5, car.wheel] \
 			+ "		seams = [%s], sill = %.3f, floor = %.3f,\n" % [", ".join(seams), car.sill, car.floor] \
+			+ "		boot = %s, lip = %.3f,\n" % [v3.call(Vector3(car.boot.x, car.boot.y, car.boot.z)), car.boot.w] \
 			+ "		seats = [%s], steering = %s,\n" % [", ".join(seats), v3.call(car.steering)] \
 			+ "		lamp = %s, tail = %s,\n" % [v3.call(car.lamp), v3.call(car.tail)] \
 			+ "		top = [%s],\n" % ", ".join(top) \

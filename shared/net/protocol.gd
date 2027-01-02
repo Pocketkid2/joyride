@@ -30,8 +30,8 @@ const S_HURT := 25 ## u8 damage, v3 from where
 const S_BOOM := 26 ## v3, u8 how big, see Flyer, u16 the grenade or rocket that was, or 0
 const S_NOTE := 27 ## u8 tone, string
 const S_CHAT := 28 ## string who, string what
-const S_DROPS := 29 ## u8 n, n x (u16 id, v3, u16 pay, u8 CARGO, TIDE or RIDER, u16 seconds it stays)
-const S_JOB := 30 ## u8 what you have to take somewhere: NOTHING, CARGO, RIDER, COMING or DROPPED, v3 where to, u16 seconds, u16 pay, u8 1 if it is you who has it, u8 n, n x u16 who else is in on it
+const S_DROPS := 29 ## u8 n, n x (u16 id, v3, u16 pay, u8 CARGO, TIDE or RIDER, u16 seconds it stays). With IN_TRUNK the id is that of the car it is in, with DRIVEN too somebody sits at its wheel
+const S_JOB := 30 ## u8 what you have to take somewhere: NOTHING, CARGO, RIDER, COMING, DROPPED or STOWED, v3 where to, u16 seconds, u16 pay, u8 1 if it is you who has it, u8 n, n x u16 who else is in on it. If STOWED, u16 the car, v3 where that is, u8 1 if one of you drives it
 const S_BUMP := 31 ## u16 car, u8 how hard: eighths of a m/s
 const S_PANES := 32 ## u8 1 if they break now, 2 if they were broken before, 0 if there are new ones, then a u16 for each: windows of buildings
 const S_FLY := 33 ## a grenade or a rocket, at its start or knocked off its way, see Flyer
@@ -46,8 +46,12 @@ const S_RESULT := 41 ## u8 tone, string, string: how something went, in large le
 const S_MENU := 42 ## a DeskMenu, or one byte 255: there is none any more
 const S_DARK := 43 ## u16 a bit for each police station that has no power
 const S_MODS := 45 ## u16 a car, and what it has got in a mod shop: u16 its paint, u8 its tint. With nothing behind it: pick something for the one you sit in
+const S_HOLDS := 46 ## u16 who, u8 the briefcase they carry from now on: 1 more than what a Crate looks like, or 0
+const S_TRUNK := 47 ## u16 a car whose trunk somebody opens, to put something in or to take it out, u16 who, u8 twice what the Crate looks like, and 1 more if it goes in
 const S_THUMP := 44 ## u16 whom a car has hit, u16 the car, u8 how hard
-enum { NOTHING, CARGO, TIDE, RIDER, COMING, DROPPED } ## what there is to deliver. RIDER is a person, COMING one who still walks to the car, and DROPPED is cargo that one of you has to pick up again
+enum { NOTHING, CARGO, TIDE, RIDER, COMING, DROPPED, STOWED } ## what there is to deliver. RIDER is a person, COMING one who still walks to the car, DROPPED is cargo that one of you has to pick up again, and STOWED is in the trunk of a car
+const IN_TRUNK := 16
+const DRIVEN := 32
 const ASKS_CARGO := 255 ## in place of the number of a JobOffer: to help with their cargo
 const ASKS_RIDER := 254 ## or with their passenger
 const THROWN := 255 ## in place of how high up: out of their car through the windshield, and this fast

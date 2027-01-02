@@ -26,6 +26,9 @@ func step() -> void: # twice a second
 		if not _lasts(h):
 			end(h)
 		elif h.by == null and game.tick > h.due:
+			if h.crate.car != null: # one does not drive about with that for ever
+				game.runs.crates.erase(h.crate)
+				game.send_drops()
 			end(h, "Too late. Nobody is waiting for the cargo any more.")
 
 
@@ -149,7 +152,31 @@ func dropped(p: ServerPlayer, c: Crate, due: int) -> void:
 	tell(h)
 
 
-## Those whose cargo lies there, or null.
+## It is in the trunk of a car now, and the clock goes on. That much is theirs, even if they are alone.
+func stowed(p: ServerPlayer, c: Crate, due: int) -> void:
+	var h := p.haul
+	if h == null:
+		return
+	h.by = null
+	h.crate = c
+	h.due = due
+	c.until = maxi(c.until, due + 60)
+	say(h, Protocol.NOTE_PLAIN, "The cargo is in the trunk of the %s." % CarDB.NAMES[c.car.st.model], p)
+	tell(h)
+
+
+func tell_of(h: Haul) -> void:
+	if h != null:
+		tell(h)
+
+
+## Whether one of them is at the wheel of the car with the cargo in it.
+func led(h: Haul) -> bool:
+	var drives: Person = h.crate.car.riders[0] if h.crate != null and h.crate.car != null else null
+	return drives != null and drives.owner != null and h.who.has(drives.owner)
+
+
+## Those whose cargo that is, or null.
 func whose(c: Crate) -> Haul:
 	for h in all:
 		if h.by == null and h.crate == c:

@@ -154,6 +154,8 @@ func _bars(p: ServerPlayer, s: Desks.Spot, car: Car) -> String:
 		return "somebody waits for it"
 	if p.level() > 0:
 		return "lose the police first"
+	if game.runs.holds(car):
+		return "there is cargo in the trunk"
 	if car.kept != null:
 		var by := whose(car)
 		if by != p:

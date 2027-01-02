@@ -10,6 +10,7 @@ render_mode cull_disabled;
 #include "lamps.gdshaderinc"
 #include "beams.gdshaderinc"
 #include "mirror.gdshaderinc"
+#include "lid.gdshaderinc"
 uniform sampler2DArray sheets : source_color, repeat_disable, filter_linear_mipmap_anisotropic;
 uniform sampler2D afar : source_color, repeat_disable, filter_linear_mipmap;
 instance uniform vec3 paint : source_color, instance_index(0) = vec3(0.6);
@@ -20,6 +21,7 @@ instance uniform vec4 folk : instance_index(4); // what the driver wears, and wh
 instance uniform vec4 folk_skin : instance_index(5); // their skin, and a number for all else
 instance uniform vec4 doors : instance_index(6); // how far each is open: front left and right, back left and right
 instance uniform float tint : instance_index(7); // how dark its windows are
+instance uniform float lid : instance_index(8); // how far what is at the back is open
 
 varying flat vec4 whose; // of those who sit in it: what this is made of, which face, which seat, and a number of their own
 varying flat int part;
@@ -67,7 +69,9 @@ void vertex() {
 			VERTEX = vec3(0.0, 0.3, 0.0);
 		}
 	}
-	if (part != 8 && part != 5 && UV.y > 0.5) { // on a door, which turns about its hinge
+	if (part != 8 && part != 5 && UV.y > 5.5) { // the lid of the trunk, or whatever it has there
+		lift(int(UV.y + 0.5), UV2, lid, VERTEX, NORMAL);
+	} else if (part != 8 && part != 5 && UV.y > 0.5) { // on a door, which turns about its hinge
 		float a = doors[int(UV.y + 0.5) - 1] * 1.15 * sign(UV2.x);
 		float c = cos(a);
 		float s = sin(a);

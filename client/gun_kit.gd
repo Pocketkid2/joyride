@@ -152,6 +152,10 @@ static func _hollow(side: float) -> Vector3:
 	return Vector3(-side * 0.038, -0.068, 0.0)
 
 
+static func in_fist(side: float) -> Vector3:
+	return _hollow(side)
+
+
 ## A hand by where its thumb points and, roughly, its fingers before they curl.
 static func hand(thumb: Vector3, fingers: Vector3) -> Basis:
 	var z := -thumb.normalized()

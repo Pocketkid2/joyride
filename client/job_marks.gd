@@ -84,8 +84,8 @@ func _find_drops() -> void:
 		return
 	for eid: int in client.drops:
 		var d: Dictionary = client.drops[eid]
-		if not _drops.has(eid) and _near(d.pos, here) and (not client.has_job or client.is_lost(d)):
-			_drops[eid] = [d.pos, _put(wall(client.plan, d.pos, 1.5 if d.person else 1.9, 0.9), Color(MapView.PERSON if d.person else LIES, 0.7))]
+		if not _drops.has(eid) and not d.trunk and _near(d.pos, here) and (not client.has_job or client.is_lost(d)):
+			_drops[eid] = [d.pos, _put(wall(client.plan, d.pos, 1.5, 0.9) if d.person else spot(client.plan, d.pos, 0.7, 0.45, 5.0), Color(MapView.PERSON if d.person else LIES, 0.7))]
 
 
 ## The ring in which what one has is delivered. It can be seen from as far as one sees.
@@ -98,7 +98,7 @@ func _find_goal() -> void:
 		_goal.queue_free()
 		_goal = null
 	if at.is_finite():
-		_goal = _put(wall(client.plan, at, Runs.DOOR if client.job_kind == Protocol.CARGO else Fares.DOOR, 3.0), Color(WANTED, 0.9))
+		_goal = _put(wall(client.plan, at, Fares.DOOR, 3.0) if client.job_kind == Protocol.RIDER else spot(client.plan, at, Runs.DOOR, 1.1, 45.0), Color(WANTED, 0.9))
 
 
 static func _near(at: Vector3, here: Vector3) -> bool:
@@ -169,6 +169,11 @@ static func _foot(plan: Island, at: Vector3, x: float, z: float) -> float:
 ## A wall of light round a place, standing on the ground however that goes up and down.
 static func wall(plan: Island, at: Vector3, reach: float, high: float) -> ArrayMesh:
 	var k := MeshKit.new()
+	_ring(k, plan, at, reach, high)
+	return MeshKit.to_mesh(k.arrays(), Looks.material("beam"))
+
+
+static func _ring(k: MeshKit, plan: Island, at: Vector3, reach: float, high: float) -> void:
 	var ring := PackedVector3Array()
 	for i in ROUND + 1:
 		var d := Vector2.from_angle(i * TAU / ROUND) * reach
@@ -176,7 +181,21 @@ static func wall(plan: Island, at: Vector3, reach: float, high: float) -> ArrayM
 	for i in ROUND:
 		var up := Vector3(0, high, 0)
 		k.quad(ring[i], ring[i + 1], ring[i + 1] + up, ring[i] + up, Color.WHITE, Vector2(0, 1), Vector2(0, 1), Vector2(1, 1), Vector2(1, 1))
+
+
+## The same for a place of a few steps only, with a thin light over it that one sees from afar.
+static func spot(plan: Island, at: Vector3, reach: float, high: float, beam: float) -> ArrayMesh:
+	var k := MeshKit.new()
+	_ring(k, plan, at, reach, high)
+	_light(k, Vector3(at.x, _foot(plan, at, at.x, at.z), at.z), clampf(reach * 0.2, 0.1, 0.3), beam, 0.55)
 	return MeshKit.to_mesh(k.arrays(), Looks.material("beam"))
+
+
+static func _light(k: MeshKit, foot: Vector3, r: float, high: float, much: float) -> void:
+	for i in 10:
+		var a := Vector2.from_angle(i * TAU / 10.0) * r
+		var b := Vector2.from_angle((i + 1) * TAU / 10.0) * r
+		k.quad(foot + Vector3(a.x, 0, a.y), foot + Vector3(b.x, 0, b.y), foot + Vector3(b.x, high, b.y), foot + Vector3(a.x, high, a.y), Color(1, 1, 1, much), Vector2(0, 0), Vector2(0, 0), Vector2(1, 0), Vector2(1, 0))
 
 
 ## A hoop to fly through, that way.
@@ -209,9 +228,5 @@ static func target(plan: Island, at: Vector3, reach: float) -> ArrayMesh:
 				p.append(Vector3(at.x + d.x, _foot(plan, at, at.x + d.x, at.z + d.y) + 0.12, at.z + d.y))
 			k.quad(p[0], p[1], p[2], p[3], Color(1, 1, 1, band[2]))
 	k.tag1 = Vector2.ZERO
-	for i in 10:
-		var a := Vector2.from_angle(i * TAU / 10.0) * 0.7
-		var b := Vector2.from_angle((i + 1) * TAU / 10.0) * 0.7
-		var foot := Vector3(at.x, at.y, at.z)
-		k.quad(foot + Vector3(a.x, 0, a.y), foot + Vector3(b.x, 0, b.y), foot + Vector3(b.x, 90.0, b.y), foot + Vector3(a.x, 90.0, a.y), Color(1, 1, 1, 0.6), Vector2(0, 0), Vector2(0, 0), Vector2(1, 0), Vector2(1, 0))
+	_light(k, at, 0.7, 90.0, 0.6)
 	return MeshKit.to_mesh(k.arrays(), Looks.material("beam"))

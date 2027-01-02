@@ -39,6 +39,36 @@ class Room:
 		return Body.most(d, Body.least(nose.x - p.z, nose.y - p.y, 0.03), 0.03)
 
 
+## What is left inside a box with walls so thick.
+class Shell:
+	var of: Object
+	var thick := 0.045
+
+	func at(p: Vector3) -> float:
+		return of.at(p) + thick
+
+
+## The room of a trunk, or where a van carries things. Under `under` it begins at `front`, and above that, where
+## somebody sits before it, at `deck`.
+class Boot:
+	var skin: Object
+	var wells: Array = []
+	var deep := 0.4
+	var front := 1.4
+	var under := 9.0
+	var deck := 9.0
+	var floor_ := 0.4
+	var wide := 9.0
+
+	func at(p: Vector3) -> float:
+		var d: float = skin.at(p)
+		for w: Array in wells:
+			d = Body.most(d, -maxf(Vector2(p.z - w[0], p.y - w[1]).length() - w[2] - 0.03, deep - 0.03 - absf(p.x)), 0.03)
+		d = Body.most(d, floor_ - p.y, 0.03)
+		d = Body.most(d, absf(p.x) - wide, 0.03)
+		return Body.most(d, Body.least(maxf(front - p.z, p.y - under), deck - p.z, 0.02), 0.03)
+
+
 ## A box with round edges. `arch` is how much higher its top is in the middle, `slope` how much
 ## further ahead its front is below than above, and with `ribs` it is cloth over bows, so far apart.
 class Chest:

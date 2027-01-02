@@ -145,11 +145,12 @@ static func key_of(o: Outfit, plain: bool) -> int:
 	return key | int(o.above == Outfit.APRON and _is_light(o)) << 15
 
 
-static func mesh_of(o: Outfit, plain := false, weapon := 0, left := false, pack := false) -> ArrayMesh:
+## `case` is the briefcase in their left hand: 1 more than what a Crate looks like, or 0.
+static func mesh_of(o: Outfit, plain := false, weapon := 0, left := false, pack := false, case := 0) -> ArrayMesh:
 	if _dressed != int(Settings.real_people):
 		_dress()
 	var key := key_of(o, plain)
-	var armed := key | weapon << 28 | int(left) << 32 | int(pack) << 33
+	var armed := key | weapon << 28 | int(left) << 32 | int(pack) << 33 | case << 36
 	if not _meshes.has(armed):
 		if not _bodies.has(key):
 			_bodies[key] = BodyKit.new().build(o, plain)
@@ -158,6 +159,8 @@ static func mesh_of(o: Outfit, plain := false, weapon := 0, left := false, pack 
 			a = _with(a, GunKit.in_hand(weapon, left), GunKit.LEAN[weapon])
 		if pack:
 			a = _with(a, _pack(o), 1.0)
+		if case > 0:
+			a = _with(a, LootKit.in_hand(case - 1), 1.0)
 		var m := ArrayMesh.new()
 		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
 		m.surface_set_material(0, Looks.material("person"))

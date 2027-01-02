@@ -45,6 +45,8 @@ var weapon := 0 ## what is in the hand, as far as one sees it
 var muzzle := Vector3.ZERO ## where that ends, from the feet
 var blade := 0.0 ## how much further than usual the chest is turned away from what they shoot at
 
+var single := false ## the left hand has something else to hold, see BodyMoves.carry
+
 var _next := 0
 var _swap := 0.0 ## seconds until the hand is back with another one
 var _aim := 0.0
@@ -96,8 +98,9 @@ func step(m: BodyMoves, delta: float, slot: int, aims: bool, pitch: float, loads
 	# One foot ahead of the other, as long as one stands.
 	var w := _aim * stands
 	if w > 0.0:
-		m.foot_l = Vector4(-0.13, 0.09, -0.20, w)
-		m.foot_r = Vector4(0.15, 0.09, 0.19, w)
+		var ahead := -1.0 if single and weapon in [WeaponDB.PISTOL, WeaponDB.REVOLVER] else 1.0
+		m.foot_l = Vector4(-0.13, 0.09, -0.20 * ahead, w)
+		m.foot_r = Vector4(0.15, 0.09, 0.19 * ahead, w)
 		m.hips += Vector4(0, -0.03 * w, 0, h.chest.y * 0.45 * w)
 
 
@@ -170,6 +173,9 @@ func _show(m: BodyMoves, h: Hold, empty: bool, strikes: Callable, off: Vector3) 
 		gun.w = GunKit.TRAVEL[weapon] * (1.0 if empty else smoothstep(0.75, 1.0, _kick))
 	elif GunKit.TRAVEL[weapon] > 0.0:
 		gun.w = GunKit.TRAVEL[weapon] * smoothstep(0.6, 1.0, _kick)
+	if single:
+		h.left = 0.0
+		gun = Vector4(0, gun.y if gun.y < -5.0 else 0.0, 0, gun.w)
 	if _blow >= 0.0:
 		h = strikes.call(h)
 	if _swap > 0.0: # down to the hip, and up again with another one
@@ -343,6 +349,8 @@ func _raised(pitch: float) -> Hold:
 	match weapon:
 		WeaponDB.PISTOL, WeaponDB.REVOLVER:
 			var b := Quaternion(Vector3.RIGHT, up)
+			if single: # the right shoulder ahead, and the arm straight
+				return _hold(Vector3(0.050, 1.590, 0.0) + b * Vector3(0, -BORE, -0.620), 0.0, up, 0.0, Vector4(0.03 - up * 0.30, 0.62, 0, -0.02), 1.0, 0.0)
 			var h := _hold(Vector3(0.030, 1.600, 0.02) + b * Vector3(0, -BORE, -0.500), 0.0, up, 0.0, Vector4(0.07 - up * 0.30, -0.10, 0, 0.10))
 			return h
 		WeaponDB.ROCKET:

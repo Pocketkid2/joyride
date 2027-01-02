@@ -98,7 +98,7 @@ func response(at: Vector3) -> float:
 ## Into a cell of the nearest station, and what they had with them into its yard.
 func book(p: ServerPlayer, stars: int) -> void:
 	var s := nearest(p.body.pos)
-	var cargo := p.cargo
+	var cargo := p.cargo if p.cargo != null else game.runs.from_trunk(p)
 	p.cargo = null
 	game.fares.lose(p)
 	if cargo != null:
@@ -125,6 +125,7 @@ func _shelve(c: Crate, s: int, p: ServerPlayer) -> void:
 	var into := -1.0 if on.x > 0.0 else 1.0 # away from the house
 	c = c.again()
 	c.pos = plan.in_room(rooms[s], Vector3(on.x - into * (n % 3) * 0.9, 0.0, on.y - n / 3 * 0.9))
+	c.yaw = plan.room_yaw(rooms[s])
 	c.yard = s
 	c.lost_by = p
 	c.until = game.tick + HELD

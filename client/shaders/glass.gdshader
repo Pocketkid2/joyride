@@ -5,10 +5,12 @@ render_mode blend_mix, depth_draw_never, cull_disabled, shadows_disabled;
 // frame. What is number 20 is the clear cover of a lamp, which stays whole.
 
 #include "mirror.gdshaderinc"
+#include "lid.gdshaderinc"
 global uniform float night;
 instance uniform vec4 state : instance_index(3); // burnt, health, headlights, broken windows
 instance uniform vec4 doors : instance_index(6); // as for the car
 instance uniform float tint : instance_index(7); // how dark they are, of a car from a mod shop
+instance uniform float lid : instance_index(8);
 
 varying flat int pane;
 varying flat vec2 half_size;
@@ -17,7 +19,9 @@ void vertex() {
 	pane = int(UV2.x + 0.5);
 	float whole = floor(UV2.y); // half its width in centimetres, and behind the point an eighth of its height in metres
 	half_size = vec2(whole * 0.01, (UV2.y - whole) * 4.0);
-	if (CUSTOM0.x > 0.5) { // in a door: which one, and its hinge
+	if (CUSTOM0.x > 5.5) {
+		lift(int(CUSTOM0.x + 0.5), CUSTOM0.yz, lid, VERTEX, NORMAL);
+	} else if (CUSTOM0.x > 0.5) { // in a door: which one, and its hinge
 		float a = doors[int(CUSTOM0.x + 0.5) - 1] * 1.15 * sign(CUSTOM0.y);
 		float c = cos(a);
 		float s = sin(a);

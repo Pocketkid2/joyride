@@ -6,7 +6,6 @@ extends RefCounted
 enum { SKIN, COAT, LEGS, HAIR, OTHER, SHOE, HAT, EYE }
 
 static var _lamps: Array[ArrayMesh] = []
-static var _crate: ArrayMesh
 static var _mats := {}
 static var _beam := Vector4(0, 0, 0x3f78b4, 0xb9d2e0)
 
@@ -54,7 +53,6 @@ static func forget() -> void:
 	PriceSigns.forget()
 	_mats.clear()
 	_lamps.clear()
-	_crate = null
 
 
 # ------------------------------------------------------------ people
@@ -89,15 +87,3 @@ static func lamp(near := true) -> ArrayMesh:
 			k.at_box(Vector3(0, 7.55, -1.85), Vector3(0.12, 0.03, 0.3), MeshKit.hex("e9dcc0"))
 			_lamps.append(MeshKit.to_mesh(k.arrays(), material("prop")))
 	return _lamps[0 if near else 1]
-
-
-static func crate() -> ArrayMesh:
-	if _crate == null:
-		var k := MeshKit.new()
-		var wood := MeshKit.hex("a9793f")
-		var strap := MeshKit.hex("2f6d74")
-		k.at_box(Vector3(0, 0.32, 0), Vector3(0.42, 0.3, 0.32), wood)
-		k.at_box(Vector3(0.2, 0.32, 0), Vector3(0.04, 0.31, 0.33), strap)
-		k.at_box(Vector3(-0.2, 0.32, 0), Vector3(0.04, 0.31, 0.33), strap)
-		_crate = MeshKit.to_mesh(k.arrays(), material("prop"))
-	return _crate

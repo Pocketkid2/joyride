@@ -1,8 +1,9 @@
 class_name Autopilot
 extends RefCounted
 ## Plays the game by itself, through the same commands a person gives. "run" does
-## cargo runs: walk to a car, drive to a crate, take it, deliver it. "shoot" stands
-## and fires at whoever walks by, to measure how shots land.
+## cargo runs: walk to a car, drive to a case, take it, get back into the car with it, drive, take it
+## out of the trunk, and carry it in. "shoot" stands and fires at whoever walks by, to measure
+## how shots land.
 
 var client: GameClient
 var kind := "run"
@@ -43,15 +44,15 @@ func _run(dt: float) -> InputCmd:
 	if not client.has_job:
 		var best := 1e9
 		for d: Dictionary in client.drops.values():
-			if d.pos.distance_to(st.pos) < best and not d.tide and not d.person:
+			if d.pos.distance_to(st.pos) < best and not d.tide and not d.person and not d.trunk:
 				best = d.pos.distance_to(st.pos)
 				goal = d.pos
 		if best > 1e8:
 			return cmd
 	_goal = goal
 	var off := st.pos.distance_to(goal)
-	if st.car != 0 and st.seat != 0:
-		cmd.move_y = 127 # over to the wheel
+	if st.car != 0 and st.seat != 0: # the wrong door
+		_use(cmd)
 		return cmd
 	if st.car != 0 and client.car != null:
 		driver.goal = goal
@@ -61,28 +62,36 @@ func _run(dt: float) -> InputCmd:
 				others.append(r.cs)
 		driver.blocked = Driver.in_the_way(client.car, others)
 		cmd = driver.drive(client.car, dt)
-		if off < 11.0 and not client.has_job:
+		if off < 11.0:
 			cmd.move_y = -127 if client.car.vel.dot(client.car.forward()) > 0.5 else 0
 			cmd.move_x = 0
 			if client.car.vel.length() < 2.0:
 				_use(cmd)
 		return cmd
-	if off < 3.5 and not client.has_job:
+	if off < Runs.REACH - 0.6 and not client.has_job:
 		if _clock - _last_use > 0.7: # by then the answer is here
 			_last_use = _clock
 			cmd.buttons |= InputCmd.TAKE
 		return cmd
 	var target := goal
-	if off > 55.0:
+	if client.has_job and client.job_kind == Protocol.STOWED and off < 55.0: # it is still in the trunk
+		if client.trunk_near() == client.job_car:
+			if _clock - _last_use > 0.7:
+				_last_use = _clock
+				cmd.buttons |= InputCmd.TAKE
+			return cmd
+		if client.remotes.has(client.job_car):
+			target = CarMotor.trunk((client.remotes[client.job_car] as Remote).cs)
+	elif off > 55.0:
 		var best := 1e9
 		var near := 1e9
 		for r: Remote in client.remotes.values():
-			if r.kind == Protocol.CAR and r.last.flags & (Protocol.V_DEAD | Protocol.V_DRIVEN) == 0 and r.vel.length() < 4.0 and r.last.flags & Protocol.V_SIREN == 0:
+			if r.kind == Protocol.CAR and not CarDB.is_craft(r.model) and r.last.flags & (Protocol.V_DEAD | Protocol.V_DRIVEN) == 0 and r.vel.length() < 4.0 and r.last.flags & Protocol.V_SIREN == 0:
 				var d := r.pos.distance_to(st.pos)
 				if d < best:
 					best = d
-					target = r.pos
-					near = CarMotor.off_from(r.cs, st.pos)
+					target = _wheel_door(r.cs)
+					near = CarMotor.off_from(r.cs, st.pos) if CarMotor.seat_from(r.cs, st.pos, 15) == 0 else 1e9
 		if near < CarMotor.GET_IN - 0.2:
 			_use(cmd)
 			return cmd
@@ -106,6 +115,12 @@ func _run(dt: float) -> InputCmd:
 			_nearest = 1e9
 			_tries += 1
 	return cmd
+
+
+## Where one stands to get in at the wheel.
+static func _wheel_door(c: CarState) -> Vector3:
+	var span := CarShape.door_of(c.model, 0)
+	return CarMotor.foot(c) + Basis(Vector3.UP, c.yaw) * Vector3(-CarDB.HALF_WIDE[c.model] - 0.6, 0.0, (span.x + span.y) * 0.5)
 
 
 func _use(cmd: InputCmd) -> void:

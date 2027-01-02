@@ -165,6 +165,12 @@ where the seats, the steering wheel, the windows and the doors are (`CarShapes`)
 that has to know asks there (`CarShape`): who sits how, where one gets in, what a bullet goes
 through. A new model needs one entry in the list, and after that `tools/lean_table.gd`.
 
+Its `lid` says what opens at the back: the lid of a trunk, a tailgate, a door, two of them, or one that
+rolls up. That is cut out of the skin like the doors, gets a back of its own and a trunk behind
+it with walls that follow the skin. In the finished mesh every corner that moves with it knows the
+line it turns about, and `lid.gdshaderinc` does the rest with one number for each car. Only the model for close up
+has a trunk to look into, so a car whose lid is open always uses that one (`Remote._draw_car`).
+
 **Sidewalks know their street.** `Streets.walk_of` lays out both sides of every street once:
 slabs square to the curb, as long as they are wide, that come out even at the corners, lie like
 a fan in bends and go round where a street ends. Where houses have gardens the half at the curb
@@ -247,7 +253,7 @@ cutting, filling a bag) is a `Works` with a bar, which ends when one walks off.
 tick on a fast machine. If measurements on slow servers ask for it, `Island.push_out`,
 `Island.look` and `CarMotor.step` move to C++ first: they are small, and have tests.
 
-## What works (0.35.0)
+## What works (0.36.0)
 
 - The island: a city, seven towns, farms, forest and mountains; 500 km of roads
 - Playgrounds and trees in the greens of the suburbs, bushes everywhere by what the land is
@@ -330,7 +336,9 @@ tick on a fast machine. If measurements on slow servers ask for it, `Island.push
   other players take part, a `Gang` does: a car full of people who chase, ram, shoot and steal
 - Cargo runs, the tide's cargo, stores, money and weapons that are kept. Cargo turns up for 10 to
   15 minutes, near whoever has the least of it around, and never more than five at once
-  (`server/runs.gd`). Up to two of the five are people who want to be taken somewhere, and pay
+  (`server/runs.gd`). It is a briefcase, and always in exactly one place: it stands somewhere, somebody has it in
+  one hand (`ActorState.carries`), or it is in the trunk of a car (`Crate.car`), goes where that goes
+  and burns with it. It is delivered only by walking in with it, within 1.6 m (`Runs.DOOR`). Up to two of the five are people who want to be taken somewhere, and pay
   only if they arrive unharmed (`server/fares.gd`)
 - Playing alone, hosting, joining, chat, graphics presets and single settings, a stats bar
 - A map to move about in, with waypoints and directions; in the air the small one is that of

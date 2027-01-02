@@ -104,7 +104,7 @@ processor, graphics, memory and network along the top.
 | Reload; the same at the wheel | R | X; hold LB, X |
 | Weapon wheel | Hold Tab | Hold LB |
 | Next weapon; the last one; one kind | Wheel; Tab; 1 to 8 | LB, RB |
-| Cargo, passengers; counters, garages, marinas, mod shops; gas; begin a job; pick a lock, cut the power | E | B |
+| Pick up a case, put it into a trunk, take it out; passengers; counters, garages, marinas, mod shops; gas; begin a job; pick a lock, cut the power | E | B |
 | Map; who is here | M; Z | View; D-pad up |
 | Somebody invites you: yes; no | Y; N | D-pad up; D-pad down |
 | In the map: move | Drag, or W A S D | Left stick |
@@ -299,8 +299,14 @@ them, with what they pay, your medals and the best on this server. *Show me the 
 waypoint on one. Go there and press E, or B on the controller.
 
 **Cargo** turns up now and then, mostly not far from somebody, and is there for 10 to 15 minutes.
-The map says what it pays and how long it will still be there. Whoever takes it first has so long
-to get it into the big orange circle where it is wanted, and everybody can see who has it. Every
+The map says what it pays and how long it will still be there. It is a briefcase, and you carry it
+in one hand: the other one can still use a pistol, a revolver, a knife or grenades. Go to the back of a car
+and press E, or B on the controller, and it goes into the trunk. If you just get in with it, it goes
+there as well. There it stays until somebody takes it out again, and that can be anybody: whoever
+drives off with the car has the case too, and if the car burns, so does the case.
+
+Where it is wanted stands a narrow orange light, only a few steps wide. Get out, take the case
+out of the trunk and carry it in there before the time is up. Everybody can see who has it. Every
 quarter of an hour the tide leaves something on the shore that pays about four times as much.
 
 **Passengers** wait by the road and want to be taken somewhere. Stop next to them in anything with
@@ -311,8 +317,8 @@ pay nothing. Of cargo and passengers there are never more than five on the islan
 
 **Together.** Once you have cargo or a passenger, you can invite anybody on the server on the Jobs
 page. Your crew is invited by itself, and whoever of them stands next to you is in on it at once.
-All of you see the same circle, route and clock. Any of you can drive, or pick up cargo that
-another one has lost, and everybody who is there when it arrives is paid in full.
+All of you see the same circle, route and clock. Any of you can drive, take the case out of the trunk
+or pick it up where another one has lost it, and everybody who is there when it arrives is paid in full.
 
 ![A race down the canal](docs/pictures/race.jpg)
 ![Skydiving onto the beach](docs/pictures/skydive.jpg)

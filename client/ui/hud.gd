@@ -538,7 +538,7 @@ func _draw_face() -> void:
 			var left := maxi(int((client.job_until - client.server_time) / 60.0), 0)
 			_text(Vector2(34, top + 45), "%d:%02d" % [left / 60, left % 60], 16, UiKit.RED if left < 20 else UiKit.PAPER, HORIZONTAL_ALIGNMENT_RIGHT, 242)
 			var off := client.job_goal.distance_to(st.pos)
-			_text(Vector2(34, top + 67), "Stop in the circle to let them out" if person and off < 45.0 else "Pick the cargo up again, %s" % miles(off) if client.job_kind == Protocol.DROPPED else "%s to go%s" % [miles(off), ", unharmed" if person else ""], 14, UiKit.MUTED)
+			_text(Vector2(34, top + 67), _what_now(off), 14, UiKit.MUTED)
 
 	# How much the police want one, and the money. The stars say it all: they are there
 	# while one is wanted, and blink while the police do not know where one is.
@@ -1093,6 +1093,24 @@ static func miles(m: float) -> String:
 	return "%d ft" % (roundi(m * 0.328084) * 10) if m < 300.0 else "%.1f mi" % (m / 1609.344)
 
 
+## What there is to do with what one takes somewhere. `off` is how far it still has to go.
+func _what_now(off: float) -> String:
+	match client.job_kind:
+		Protocol.RIDER:
+			return "Stop in the circle to let them out" if off < 45.0 else "%s to go, unharmed" % miles(off)
+		Protocol.DROPPED:
+			return "Pick the cargo up again, %s" % miles(off)
+		Protocol.STOWED:
+			if not client.with_case():
+				var of := client.place_of_case().distance_to(client.state.pos)
+				var car: Remote = client.remotes.get(client.job_car)
+				return "It is in %s, %s" % [CarDB.trunk(car.model) if car != null else "your car", miles(of)] if of > 12.0 else "Take the case out at the back"
+			return "%s to go" % miles(off) if off > 45.0 else "Park here and take the case out" if client.state.car == client.job_car else "Help them carry it in"
+	if client.job_mine and off < 45.0 and client.state.car == 0:
+		return "Carry the case into the light"
+	return "%s to go" % miles(off)
+
+
 ## How long something will still be there: "12 min", and towards the end "1:25".
 static func lasts(ticks: float) -> String:
 	var s := maxi(ceili(ticks / NetConfig.TICK_RATE), 0)
@@ -1119,11 +1137,11 @@ func _draw_marks() -> void:
 	if client.task != null:
 		_draw_task_marks(cam)
 	elif client.has_job:
-		marks.append([client.job_goal, Color("ff7f50"), ""])
+		marks.append([client.bound_for, Color("ff7f50"), ""])
 	else:
 		for eid: int in client.drops:
 			var d: Dictionary = client.drops[eid]
-			if d.pos.distance_to(client.state.pos) < (2500.0 if d.tide else 260.0):
+			if not d.driven and d.pos.distance_to(client.state.pos) < (2500.0 if d.tide else 260.0):
 				var left: float = d.until - client.server_time
 				marks.append([client.place_of_drop(eid), Color("ffd36b") if d.tide else MapView.PERSON if d.person else UiKit.AMBER, Money.text(d.pay) + ("  " + lasts(left) if left < 120.0 * NetConfig.TICK_RATE else "")])
 	if client.guide.marked:
@@ -1249,6 +1267,9 @@ func _hint() -> Array:
 		return []
 	if not st.grounded and client.plan.ladder_at(st.pos) >= 0:
 		return ["climb", "climb the ladder"]
+	var case := _case_hint()
+	if not case.is_empty():
+		return case
 	if not client.carries() and not client.occupied():
 		if client.task == null:
 			for d: Dictionary in client.drops.values():
@@ -1256,8 +1277,8 @@ func _hint() -> Array:
 					continue
 				if d.person and d.pos.distance_to(st.pos) < 4.0:
 					return ["", "They need a ride and pay %s. Come back in a car" % Money.text(d.pay)]
-				if not d.person and d.pos.distance_to(st.pos) < 4.0:
-					return ["take", "take the cargo, %s" % Money.text(d.pay)]
+				if not d.person and not d.trunk and d.pos.distance_to(st.pos) < Runs.REACH:
+					return ["take", "take the case, %s" % Money.text(d.pay)]
 		var store := shop_near()
 		if store >= 0 and not shop_open():
 			return ["take", Stores.HINTS[store]]
@@ -1296,6 +1317,28 @@ func _hint() -> Array:
 	if seat != 0:
 		return ["use", "%s of the %s" % [SEATS[seat], CarDB.NAMES[best.model]]]
 	return ["use", "%s the %s" % ["take" if best.last.flags & Protocol.V_DRIVEN else "drive", CarDB.NAMES[best.model]]]
+
+
+var _had_it := 0.0 ## seconds that one has carried the case one has now
+
+## With a case in one's hand, or at the back of a car with one in it.
+func _case_hint() -> Array:
+	var st := client.state
+	_had_it = _had_it + get_process_delta_time() if st.carries else 0.0
+	if client.occupied() or client.task != null:
+		return []
+	var back := client.trunk_near()
+	if back != 0:
+		var at := CarDB.trunk(client.remotes[back].model)
+		if st.carries:
+			return ["take", "put the case in %s" % at]
+		var d: Dictionary = client.drops.get(back, {})
+		if not d.is_empty() and d.trunk:
+			if client.has_job and client.job_car == back and client.job_kind == Protocol.STOWED:
+				return ["take", "take the case out of %s" % at]
+			if not client.has_job:
+				return ["take", "take the case out of %s, %s" % [at, Money.text(d.pay)]]
+	return ["take", "put the case down"] if st.carries and _had_it < 5.0 else []
 
 
 ## At the wheel, next to a pump.

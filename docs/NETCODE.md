@@ -103,6 +103,12 @@ which of the two they do. The flags for aiming and loading, for which nobody has
 there, say whether they steer ahead or back, so everybody sees them lean that way. How far the parachute has opened each client works out by itself; the server
 tells only the one who wears it.
 
+Whether somebody carries a briefcase, and what it looks like, is sent when they take it or let go of
+it, and with the rest of what one is told when they first come into view. While it is in a trunk
+it is nowhere by itself: in the list of cargo its number is then that of the car, and a flag says whether
+anybody drives it. That somebody puts it in or takes it out is told to those close by, and each
+client opens the lid, moves the arm and shuts it again by itself.
+
 Who a player is, man or woman, which face and color of skin, comes from their own copy of the
 game when they join and whenever they change it. The server does not write it down. It is the
 upper part of the number of their clothes, so everybody else learns it with that.

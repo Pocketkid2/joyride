@@ -109,6 +109,16 @@ static func parked(n: int) -> int:
 	return _PARKED[n & 31]
 
 
+## Where something goes that one puts into it, in words.
+static func trunk(model: int) -> String:
+	return ("the back of the %s" if model in [DRAY, TILLER, BARROW, AMBULANCE, ARMORED, PICKET, DROVER, FELL] else "the trunk of the %s") % NAMES[model]
+
+
+## Whether there is something to open at the back. A pickup and the army's big truck are open there.
+static func has_lid(model: int) -> bool:
+	return model < COUNT and model != TILLER and model != DROVER
+
+
 ## Whether it is anything but a car.
 static func is_craft(model: int) -> bool:
 	return model >= COUNT
