@@ -8385,6 +8385,11 @@ func test_controller_plays() -> void:
 
 	# The other one starts something, and asks one along.
 	var mine_: ServerPlayer = game.players.values()[0]
+	for k in 30: # a bullet to the head has killed them, which may happen: they come back
+		if other.body.st.alive:
+			break
+		await _ticks(30)
+	eid = other.body.eid
 	other.body.st.health = 100
 	game.jobs.asks(other, Jobs.START, game.jobs.by_key("rivals").id)
 	game.jobs.asks(other, Jobs.ASK, mine_.body.eid)
