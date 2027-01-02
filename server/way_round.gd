@@ -7,9 +7,11 @@ extends RefCounted
 const LOOKS := 11.0 ## metres ahead that they mind what stands there
 const EVERY := 15 ## ticks until they look again
 const STANDS := 9.0 ## (m/s)² up to which something stands, or nearly so
+const MINDS := 600 ## ticks that they still know about what they do not see any more
 
 var _by := Vector3.INF ## the corner they are on their way to
 var _at := 0 ## and the tick at which they look again
+var _seen := {} ## the tick at which they last saw each of the cars there, by its number
 
 
 ## Where to walk next in order to get to `to`. `but` is a car they want to get to itself.
@@ -20,7 +22,7 @@ func next(game: GameServer, who: Person, to: Vector3, but: Car = null) -> Vector
 	_by = Vector3.INF
 	var here := Vector2(who.pos.x, who.pos.z)
 	var there := Vector2(to.x, to.z)
-	var boxes := boxes_near(game, who.pos, but)
+	var boxes := _all_known(game, who.pos, but)
 	if not boxes.any(func(b: Array) -> bool: return through(b, here, there, 0.4)):
 		return to
 	# The shortest way from corner to corner until there is nothing more between.
@@ -57,23 +59,51 @@ func next(game: GameServer, who: Person, to: Vector3, but: Car = null) -> Vector
 	return to
 
 
+## What they see standing there, and what they have seen on the way. If they forgot that, they
+## could walk to and fro between two ways for ever: on either of them they would see what is in
+## their way there, and not any more what made them turn round on the other.
+func _all_known(game: GameServer, at: Vector3, but: Car) -> Array[Array]:
+	for car in _near(game, at):
+		_seen[car.eid] = game.tick
+	var boxes: Array[Array] = []
+	for eid: int in _seen.keys():
+		var car: Car = game.ents.get(eid)
+		if car == null or game.tick - _seen[eid] > MINDS or not _in_way(car, at):
+			_seen.erase(eid)
+		elif car != but:
+			boxes.append(_box(car))
+	return boxes
+
+
 ## What stands around there, each as a box: its middle, the way to its right, the way ahead,
 ## and how far it reaches those two ways.
 static func boxes_near(game: GameServer, at: Vector3, but: Car = null) -> Array[Array]:
 	var boxes: Array[Array] = []
-	for car in game.cars_around(at):
-		var m := car.st.model
-		if car == but or car.st.vel.length_squared() >= STANDS or absf(CarMotor.foot(car.st).y - at.y) > 1.6 or Job.flat(car.pos, at) > LOOKS + maxf(CarDB.HALF_LONG[m] - 3.0, 0.0):
-			continue
-		var fwd := car.st.forward()
-		var ahead := Vector2(fwd.x, fwd.z).normalized()
-		var half := Vector2(CarMotor.half_wide(car.st), CarDB.HALF_LONG[m])
-		if CarDB.is_craft(m): # one can walk below the wings
-			half = Vector2.ZERO
-			for ring in CarMotor.rings(m):
-				half = half.max(Vector2(absf(ring.y) + ring.z, absf(ring.x) + ring.z))
-		boxes.append([Vector2(car.st.pos.x, car.st.pos.z), Vector2(-ahead.y, ahead.x), ahead, half])
+	for car in _near(game, at):
+		if car != but:
+			boxes.append(_box(car))
 	return boxes
+
+
+static func _near(game: GameServer, at: Vector3) -> Array[Car]:
+	return game.cars_around(at).filter(func(car: Car) -> bool: return _in_way(car, at) and Job.flat(car.pos, at) <= LOOKS + maxf(CarDB.HALF_LONG[car.st.model] - 3.0, 0.0))
+
+
+## It stands, and on the ground that they walk on.
+static func _in_way(car: Car, at: Vector3) -> bool:
+	return car.st.vel.length_squared() < STANDS and absf(CarMotor.foot(car.st).y - at.y) <= 1.6
+
+
+static func _box(car: Car) -> Array:
+	var m := car.st.model
+	var fwd := car.st.forward()
+	var ahead := Vector2(fwd.x, fwd.z).normalized()
+	var half := Vector2(CarMotor.half_wide(car.st), CarDB.HALF_LONG[m])
+	if CarDB.is_craft(m): # one can walk below the wings
+		half = Vector2.ZERO
+		for ring in CarMotor.rings(m):
+			half = half.max(Vector2(absf(ring.y) + ring.z, absf(ring.x) + ring.z))
+	return [Vector2(car.st.pos.x, car.st.pos.z), Vector2(-ahead.y, ahead.x), ahead, half]
 
 
 ## Whether the straight line from one place to the other leads through that box, made so

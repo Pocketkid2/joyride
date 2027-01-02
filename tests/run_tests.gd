@@ -3868,27 +3868,59 @@ func test_people_walk_round_parked_cars() -> void:
 			for k in range(-1, 2 if turned == 0.0 else 1): # that way three would shut the street
 				var apart := (CarDB.HALF_WIDE[model] if turned == 0.0 else CarDB.HALF_LONG[model]) * 2.0 + 0.3
 				row.append(v.game.put_car(model, 1, from.lerp(to, 0.5) + side * apart * k, atan2(-way.x, -way.z) + turned))
-			var p := Person.new()
-			p.role = Person.WALKER
-			p.st.pos = from
-			p.st.grounded = true
-			p.pos = from
-			v.game.add(p)
-			var a := Actor.new(v.game, p)
-			a.goal = to
-			var inside := 0.0
-			var t := 0.0
-			while not a.there() and t < 20.0:
-				v.wait(0.05)
-				a.step(0.05)
-				t += 0.05
-				for c in row:
-					inside = minf(inside, CarMotor.off_from(c.st, p.pos) - FootMotor.RADIUS)
-			check(a.there() and t < 12.0, "round a row of the %s, %s, after %.1f s" % [CarDB.NAMES[model], "side by side" if turned == 0.0 else "one behind the other", t])
-			check(inside > -0.05, "and not through them: %.2f m" % inside)
-			v.game.remove(p)
+			var went := _walks(v, from, to, row)
+			check(went[0] < 12.0, "round a row of the %s, %s, after %.1f s" % [CarDB.NAMES[model], "side by side" if turned == 0.0 else "one behind the other", went[0]])
+			check(went[1] > -0.05, "and not through them: %.2f m" % went[1])
 			for c in row:
 				v.game.remove(c)
+	_over(v)
+
+
+## Sends somebody of a mission there on foot: the seconds that takes, 20 if they never get
+## there, and how deep they have been in one of those cars.
+func _walks(v: Visit, from: Vector3, to: Vector3, cars: Array[Car]) -> Array[float]:
+	var p := Person.new()
+	p.role = Person.WALKER
+	p.st.pos = from
+	p.st.grounded = true
+	p.pos = from
+	v.game.add(p)
+	var a := Actor.new(v.game, p)
+	a.goal = to
+	var inside := 0.0
+	var t := 0.0
+	while not a.there() and t < 20.0:
+		v.wait(0.05)
+		a.step(0.05)
+		t += 0.05
+		for c in cars:
+			inside = minf(inside, CarMotor.off_from(c.st, p.pos) - FootMotor.RADIUS)
+	v.game.remove(p)
+	return [t, inside]
+
+
+## Two ways between parked cars are as good as equal, and from either of them one sees what
+## is in the way there, and not any more what is in the other. Nobody walks to and fro
+## between them for ever.
+func test_nobody_walks_to_and_fro() -> void:
+	var v := _visit()
+	var strip: Array = _plan.runways[0]
+	var mid := Vector3(strip[1], _plan.ground_y(strip[1], strip[2]), strip[2])
+	v.put(mid + Vector3(12, 0, 0))
+	# Two rows of parked cars along a street, and between them a truck that stands askew.
+	var row: Array[Car] = []
+	for c: Array in [[CarDB.ARMORED, 0.0, 0.0, 0.0, -1.0], [6, -3.93, 3.07, -0.374, 0.927], [7, 1.47, 6.51, 0.374, -0.927], [13, 7.46, -18.44, -0.375, 0.927], [10, 4.66, -11.55, -0.375, 0.927]]:
+		row.append(v.game.put_car(c[0], 1, mid + Vector3(c[1], 0, c[2]), atan2(-c[3], -c[4])))
+	var slowest := 0.0
+	var stuck := 0
+	for k in 24:
+		var car := v.game.put_car(6, 1, mid + Vector3(0.9 + 0.25 * (k % 6), 0, -5.6 + 0.25 * (k / 6)), atan2(0.375, -0.927))
+		var t := _walks(v, mid + Vector3(1.0, 0, -7.9), mid + Vector3(0, 0, 3.99), row)[0]
+		stuck += int(t >= 20.0)
+		slowest = maxf(slowest, t)
+		v.game.remove(car)
+	check(stuck == 0, "%d of 24 never get to the back of the truck" % stuck)
+	check(slowest < 9.0, "the slowest take %.1f s" % slowest)
 	_over(v)
 
 
