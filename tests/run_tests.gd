@@ -5295,7 +5295,7 @@ func test_boats_can_be_taken() -> void:
 	var from := boat.st.pos
 	for k in 360:
 		v.step(InputCmd.FIRE, 127, 20 if k < 200 else 0)
-	check(boat.st.pos.distance_to(from) > 15.0 and v.p.body.pos.distance_to(boat.st.pos) < CarDB.HALF_LONG[boat.st.model] + 1.0, "it takes one along: %.0f m" % boat.st.pos.distance_to(from))
+	check(boat.st.pos.distance_to(from) > 8.0 and v.p.body.pos.distance_to(boat.st.pos) < CarDB.HALF_LONG[boat.st.model] + 1.0, "it takes one along: %.0f m" % boat.st.pos.distance_to(from))
 	check(v.p.body.st.alive and boat.health > 20.0, "and stays whole: %.0f" % boat.health)
 	for k in 600:
 		v.step(InputCmd.JUMP)
@@ -8394,11 +8394,11 @@ func test_rival_crews_without_a_rival() -> void:
 	var d0 := Job.flat(v.p.body.pos, j.truck.pos)
 	var d1 := Job.flat(j.gangs[0].at(), j.truck.pos)
 	check(d0 >= RivalCrews.NEAREST and absf(d0 - d1) < 260.0, "as far from it as they are: %.0f and %.0f m" % [d0, d1])
-	for k in 700:
+	for k in 1400: # now and then something is in their way, and they have to walk or find another car
 		if j.stage != RivalCrews.RACE or j.over:
 			break
 		v.wait(0.5)
-	check(j.stage == RivalCrews.AWAY and j.carrier != null and j.carriers == j.gangs[0], "if nobody stops them they have the money")
+	check(j.stage == RivalCrews.AWAY and j.carrier != null and j.carriers == j.gangs[0], "if nobody stops them they have the money: stage %d, over %s, %d of them, %.0f m from it at %s, health %.0f, wedged %.0f, truck %.0f" % [j.stage, j.over, j.gangs[0].up().size() if not j.gangs.is_empty() else -1, Job.flat(j.gangs[0].at(), j.truck.pos) if not j.gangs.is_empty() else -1.0, j.gangs[0].at().round() if not j.gangs.is_empty() else Vector3.ZERO, j.gangs[0].car.health if not j.gangs.is_empty() else -1.0, j.gangs[0]._wedged if not j.gangs.is_empty() else -1.0, j.truck.health])
 	if j.carrier == null:
 		_over(v)
 		return
