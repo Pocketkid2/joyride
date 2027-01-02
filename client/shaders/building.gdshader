@@ -132,7 +132,11 @@ void fragment() {
 			shelf = mix(shelf, vec3(0.55), step(f.y, 0.08));
 			col = mix(mix(vec3(0.16), wrap, 0.4), shelf, fine);
 		}
-		shine += col * mix(0.4, 0.62, night);
+		if (id > 1.1) { // somebody's home, see HomeKit
+			shine += col * vec3(1.0, 0.93, 0.81) * mix(id > 1.25 && id < 1.5 ? 0.74 : 0.52, id > 1.25 && id < 1.5 ? 0.62 : 0.58, night);
+		} else {
+			shine += col * mix(0.4, 0.62, night);
+		}
 	} else if (glazing > 0) {
 		int g = glazing;
 		vec2 size = CELL[g];

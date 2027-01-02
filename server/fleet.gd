@@ -32,6 +32,7 @@ class Kept:
 	var state := IN
 	var eid := 0 ## the car it is, while it is out
 	var fuel := 1.0 ## and what is in its tank while it is not
+	var slot := Vector3.ZERO ## in the garage of a home: where in it, and as y which way it looks, see Estate
 
 
 var game: GameServer
@@ -81,7 +82,7 @@ func lost(car: Car) -> void:
 
 func whose(car: Car) -> ServerPlayer:
 	for p: ServerPlayer in game.players.values():
-		if car.kept != null and p.fleet.has(car.kept):
+		if car.kept != null and (p.fleet.has(car.kept) or game.estate.owns_car(p, car.kept)):
 			return p
 	return null
 
@@ -160,7 +161,8 @@ func _bars(p: ServerPlayer, s: Desks.Spot, car: Car) -> String:
 		var by := whose(car)
 		if by != p:
 			return "that is %s's" % by.name if by != null else "somebody else's"
-		return ""
+		if p.fleet.has(car.kept):
+			return ""
 	if of(p, s.keeps).size() >= ROOM[s.keeps]:
 		return "no room left"
 	return ""
@@ -243,6 +245,9 @@ func put_away(p: ServerPlayer, car: Car) -> void:
 		it = Kept.new()
 		it.model = car.st.model
 		p.fleet.append(it)
+	elif not p.fleet.has(it): # until now it was kept in a garage of their own
+		game.estate.moves_out(p, it)
+		p.fleet.append(it)
 	it.paint = car.paint
 	it.tint = car.tint
 	it.state = IN
@@ -286,7 +291,11 @@ func _on_ring(it: Kept, s: Desks.Spot) -> Car:
 # ------------------------------------------------------------ kept between visits
 
 static func to_row(p: ServerPlayer) -> Array:
-	return p.fleet.map(func(k: Kept) -> Array: return [CarDB.NAMES[k.model], k.paint, int(k.state == WRECK), roundi(k.fuel * 100.0), k.tint])
+	return p.fleet.map(row_of)
+
+
+static func row_of(k: Kept) -> Array:
+	return [CarDB.NAMES[k.model], k.paint, int(k.state == WRECK), roundi(k.fuel * 100.0), k.tint]
 
 
 ## What is written down is its name. It used to be its number, until the army came in between.
@@ -301,13 +310,20 @@ static func from_row(p: ServerPlayer, rows: Variant) -> void:
 	if not rows is Array:
 		return
 	for row: Variant in rows:
-		if row is Array and row.size() in [3, 4, 5] and p.fleet.size() < 14:
-			var k := Kept.new()
-			k.model = _model(row[0])
-			if k.model < 0 or k.model >= CarDB.ALL:
-				continue
-			k.paint = int(row[1]) & 0xFFFF
-			k.state = WRECK if int(row[2]) == 1 else IN
-			k.fuel = clampf(int(row[3]) / 100.0, 0.0, 1.0) if row.size() >= 4 else 1.0 # before there was any gas
-			k.tint = clampi(int(row[4]), 0, Mods.TINTS.size() - 1) if row.size() == 5 else 0
+		var k := of_row(row)
+		if k != null and p.fleet.size() < 14:
 			p.fleet.append(k)
+
+
+static func of_row(row: Variant) -> Kept:
+	if not row is Array or row.size() not in [3, 4, 5]:
+		return null
+	var k := Kept.new()
+	k.model = _model(row[0])
+	if k.model < 0 or k.model >= CarDB.ALL:
+		return null
+	k.paint = int(row[1]) & 0xFFFF
+	k.state = WRECK if int(row[2]) == 1 else IN
+	k.fuel = clampf(int(row[3]) / 100.0, 0.0, 1.0) if row.size() >= 4 else 1.0 # before there was any gas
+	k.tint = clampi(int(row[4]), 0, Mods.TINTS.size() - 1) if row.size() == 5 else 0
+	return k

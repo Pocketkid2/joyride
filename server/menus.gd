@@ -24,6 +24,8 @@ func spot(p: ServerPlayer) -> Desks.Spot:
 
 ## The key was pressed. True if that was meant for one of these.
 func press(p: ServerPlayer) -> bool:
+	if game.estate.press(p):
+		return true
 	var s := spot(p)
 	if s == null:
 		return false
@@ -38,6 +40,12 @@ func press(p: ServerPlayer) -> bool:
 
 
 func pick(p: ServerPlayer, code: int) -> void:
+	if p.at_home != null:
+		if game.estate.pick(p, code):
+			game.estate.show_again(p)
+		else:
+			_close(p)
+		return
 	var s := spot(p)
 	if s == null or s.kind in [Desks.POWER, Desks.BAY, Desks.PAINTERS] or p.job != null and not p.job.leaves_time():
 		_close(p)

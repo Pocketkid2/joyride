@@ -10,7 +10,7 @@ var _failed := 0
 var _checks := 0
 var _plan: Island
 var _graph: RoadGraph
-var _port := 28000 + randi() % 1500
+var _port := 20000 + OS.get_process_id() % 110 * 250 ## so that several at once do not get in each other's way
 
 
 func _initialize() -> void:
@@ -3734,6 +3734,9 @@ func _hail(v: Visit, near: Vector3, model := CarDB.SKIFF) -> Fare:
 func test_somebody_needs_a_ride() -> void:
 	var v := _visit()
 	v.p.protect_until = 1 << 40
+	v.game.traffic.allowed = 0 # nobody runs into a car that is put down in the middle of the road
+	for c in v.game.traffic.cars.duplicate():
+		v.game.remove(c)
 	# Where they stand: at the curb, next to a road that a car can stop on.
 	var places: Array[Vector3] = []
 	var bad := ""
@@ -3797,7 +3800,7 @@ func test_somebody_needs_a_ride() -> void:
 	_set_down(v, car, f.goal, car.yaw)
 	v.wait(0.2)
 	check(v.p.fare == null and f.a.p.car == null and v.p.cash > had + f.pay, "there they pay %s, and something extra: %d" % [f.pay, v.p.cash - had - f.pay])
-	check(v.game.crowd.walkers.has(f.a.p) and v.game.fares.all.is_empty(), "and go their own way")
+	check(v.game.crowd.walkers.has(f.a.p) and not v.game.fares.all.has(f), "and go their own way")
 	# Hurt on the way.
 	f = _hail(v, places[9])
 	v.tap(InputCmd.TAKE)
@@ -3819,7 +3822,7 @@ func test_somebody_needs_a_ride() -> void:
 	check(f.state == Fare.RIDES, "for whoever comes next")
 	f.due = v.game.tick
 	v.wait(0.2)
-	check(v.p.fare == null and v.p.cash == had and v.game.fares.all.is_empty(), "too late pays nothing")
+	check(v.p.fare == null and v.p.cash == had and not v.game.fares.all.has(f), "too late pays nothing: %d" % (v.p.cash - had))
 	# Somebody else takes the car with them in it.
 	f = _hail(v, places[20])
 	v.tap(InputCmd.TAKE)
@@ -3835,9 +3838,9 @@ func test_somebody_needs_a_ride() -> void:
 	v.wait(0.5)
 	check(q.fare == null and f.a.p.car == null, "and if they die, nobody has")
 	# Shots nearby are not what one waits next to.
-	_hail(v, places[25])
-	v.game.crowd.scare(v.game.fares.all[0].a.p.pos + Vector3(8, 0, 0), 45.0)
-	check(v.game.fares.all.is_empty(), "they run from shots")
+	f = _hail(v, places[25])
+	v.game.crowd.scare(f.a.p.pos + Vector3(8, 0, 0), 45.0)
+	check(not v.game.fares.all.has(f), "they run from shots")
 	_over(v)
 
 
@@ -9212,6 +9215,305 @@ func test_stats_bar() -> void:
 	await process_frame
 
 
+# ------------------------------------------------------------ homes
+
+func test_homes_are_sound() -> void:
+	var odd := PackedStringArray()
+	var flats := 0
+	var garages := 0
+	var styles := {}
+	Homes.shut_all(_plan)
+	for h in _plan.homes:
+		flats += int(h.flat)
+		garages += int(not h.garage.is_empty())
+		if not h.flat:
+			styles[h.style] = true
+		var called := "%d, %s" % [h.n, h.name]
+		if h.price < 3000 or h.price > 250000 or h.name == "" or h.rooms.size() < 18:
+			odd.append("%s has %d rooms and costs %d" % [called, h.rooms.size() / 6, h.price])
+		if _plan.home_at(h.at(h.bed + Vector3(0, 0.1, 0))) != h or _plan.home_at(h.street) != null:
+			odd.append("%s is not where it is" % called)
+		if _plan.push_out(h.street.x, h.street.z, 0.35, h.street.y + 0.5, h.street.y + 1.7).distance_to(Vector2(h.street.x, h.street.z)) > 0.05 or _plan.ground(h.street.x, h.street.z, h.street.y + 0.3).y == Island.ROAD:
+			odd.append("nobody can stand before %s" % called)
+		if h.flat:
+			var q := h.at(h.lift)
+			if _plan.push_out(q.x, q.z, 0.34, q.y + 0.5, q.y + 1.7).distance_to(Vector2(q.x, q.z)) > 0.05 or absf(_plan.ground(q.x, q.z, q.y + 0.5).x - q.y) > 0.05 and absf(_plan.top_under(q.x, q.z, 0.3, q.y + 0.5) - q.y) > 0.05:
+				odd.append("nobody can stand in %s" % called)
+			continue
+		var s := Vector2(h.sign_at.x, h.sign_at.z)
+		if _plan.road_room(s.x, s.y) < 0.5 or absf(_plan.ground(s.x, s.y, h.sign_at.y + 1.0).x - h.sign_at.y) > 0.3 or _plan.push_out(s.x, s.y, 0.2, h.sign_at.y + 0.3, h.sign_at.y + 1.6).distance_to(s) > 0.05:
+			odd.append("the sign of %s is in the way" % called)
+		# In from outside if the door is open, and not if it is shut.
+		for wide_open: bool in [true, false] if h.n % 7 == 0 else [true]:
+			Homes.open(_plan, h, Homes.DOOR, wide_open)
+			var st := ActorState.new()
+			st.pos = h.street + Vector3(0, 0.05, 0)
+			st.grounded = true
+			var cmd := InputCmd.new()
+			cmd.move_y = 127
+			for k in 420:
+				var q := h.to(st.pos)
+				var to := Vector3(h.door.x, 0.0, -h.hz - 0.9) if absf(q.x - h.door.x) > 0.2 and q.z < -h.hz - 0.5 else Vector3(h.door.x, 0.0, -h.hz + 1.0)
+				cmd.yaw = h.yaw_of(atan2(-(to.x - q.x), -(to.z - q.z)))
+				cmd.quantize()
+				FootMotor.step(st, cmd, _plan, DT)
+				if h.to(st.pos).z > -h.hz + 0.5:
+					break
+			if h.holds(st.pos) and h.to(st.pos).z > -h.hz + 0.45 != wide_open:
+				odd.append("%s, door %s: they are at %s" % [called, "open" if wide_open else "shut", h.to(st.pos).snappedf(0.1)])
+		Homes.open(_plan, h, Homes.DOOR, false)
+	check(odd.is_empty(), "%d of %d are not as they should be: %s" % [odd.size(), _plan.homes.size(), "; ".join(odd.slice(0, 12))])
+	check(_plan.homes.size() >= 300 and flats >= 50 and garages >= 120 and styles.size() >= 9, "%d homes of %d styles, %d of them apartments, %d with a garage" % [_plan.homes.size(), styles.size(), flats, garages])
+
+
+## One that somebody can buy, as the test wants it.
+func _home(v: Visit, what: Callable) -> Homes.Home:
+	for h in _plan.homes:
+		if what.call(h):
+			v.game.estate.for_sale[h.n] = true
+			return h
+	return null
+
+
+func _heard(v: Visit, peer: int, kind: int) -> bool:
+	return v.game.transport._delayed.any(func(d: Array) -> bool: return d[1] == peer and d[2][0] == kind)
+
+
+func test_homes_can_be_bought() -> void:
+	var v := _visit()
+	var est := v.game.estate
+	check(est.for_sale.size() == Estate.STOCK, "%d are for sale" % est.for_sale.size())
+	var h := _home(v, func(x: Homes.Home) -> bool: return not x.flat and not x.garage.is_empty())
+	v.put(Vector3(h.sign_at.x, h.sign_at.y, h.sign_at.z) + Basis(Vector3.UP, h.sign_at.w) * Vector3(0, 0, -0.8))
+	v.p.cash = h.price - 1
+	check(est.press(v.p), "at the sign one learns what it costs")
+	var m := est.menu(v.p, v.p.at_home)
+	check(m.rows[0].code == Estate.BUY and not m.rows[0].on and m.note.contains("garage"), "and that one has too little: %s" % m.note)
+	v.game.menus.pick(v.p, Estate.BUY)
+	check(v.p.homes.is_empty() and v.p.cash == h.price - 1, "then there is no deal")
+	v.p.cash = h.price + 100
+	v.game.menus.pick(v.p, Estate.BUY)
+	check(v.p.homes.size() == 1 and v.p.cash == 100 and est.is_to(v.p, h.n) == Homes.MINE and not est.for_sale.has(h.n), "with enough there is")
+	v.game.menus.pick(v.p, Estate.BUY)
+	check(v.p.homes.size() == 1 and v.p.cash == 100, "but only once")
+	# In by the front door, which opens by itself, and shuts again.
+	var other := _another(v, 12, h.at(Vector3(h.door.x, 0.05, -h.hz - 0.8)))
+	v.wait(0.5)
+	check(est.is_to(other, h.n) == 0 and not Homes.is_open(_plan, h, Homes.DOOR), "it stays shut for anybody else")
+	other.body.st.pos = h.at(Vector3(h.door.x, 0.1, -h.hz + 1.2))
+	other.body.pos = other.body.st.pos
+	v.wait(0.6)
+	check(not h.holds(other.body.pos) and other.body.st.alive, "and whoever got in all the same is outside again: %s" % h.to(other.body.pos).snappedf(0.1))
+	other.body.st.pos = h.street + Vector3(40, 0, 0)
+	v.put(h.at(Vector3(h.door.x, 0.05, -h.hz - 0.8)))
+	v.wait(0.2)
+	check(Homes.is_open(_plan, h, Homes.DOOR), "it opens for whoever lives there")
+	for k in 40:
+		v.step(0, 127, 0, h.yaw_of(PI))
+	check(h.holds(v.p.body.pos, -0.3), "and they are in")
+	v.put(h.at(h.bed + Vector3(0, 0.05, 0)))
+	v.wait(1.5)
+	check(not Homes.is_open(_plan, h, Homes.DOOR) and h.holds(v.p.body.pos), "behind them it shuts, and they stay")
+	# Rest.
+	check(not est.press(v.p), "whoever is well does not go to bed")
+	v.p.body.st.health = 20
+	v.p.last_hurt = v.game.tick
+	est.press(v.p)
+	v.wait(0.5)
+	check(not v.game.works.busy(v.p), "nobody rests in the middle of a fight")
+	v.p.last_hurt = -10000
+	v.p.body.st.health = 20
+	v.tap(InputCmd.TAKE)
+	check(v.game.works.busy(v.p), "but otherwise")
+	v.wait(Estate.REST + 0.2)
+	check(v.p.body.st.health == ActorState.MAX_HEALTH, "and then is well: %d" % v.p.body.st.health)
+	# Somebody is invited.
+	v.put(h.at(Vector3(h.door.x, 0.05, -h.hz + 0.8)))
+	check(est.press(v.p), "at the door one sees to it")
+	v.game.menus.pick(v.p, Estate.GUESTS)
+	m = est.menu(v.p, v.p.at_home)
+	check(m.rows[0].says == "Friend 12" and m.rows[0].code == Estate.INVITE, "whoever is here can be invited")
+	v.game.transport.sim_lag_ms = 1e7
+	v.game.menus.pick(v.p, Estate.INVITE)
+	check(est.is_to(other, h.n) == Homes.GUEST and _heard(v, 12, Protocol.S_HOMES), "and hears of it")
+	v.put(h.street + Vector3(0, 0.05, 30))
+	v.wait(1.5)
+	other.body.st.pos = h.at(Vector3(h.door.x, 0.05, -h.hz - 0.8))
+	v.wait(0.3)
+	check(Homes.is_open(_plan, h, Homes.DOOR), "the door opens for them, too")
+	v.game.transport.sim_lag_ms = 0.0
+	for k in 90:
+		other.heat = ServerPlayer.STARS[0] + 5.0
+		v.step()
+	check(not Homes.is_open(_plan, h, Homes.DOOR), "but not with the police behind them")
+	other.heat = 0.0
+	other.body.st.pos = h.at(h.bed + Vector3(0, 0.05, 0))
+	other.body.pos = other.body.st.pos
+	v.wait(1.0)
+	check(h.holds(other.body.pos), "inside they may stay")
+	v.put(h.at(Vector3(h.door.x, 0.05, -h.hz - 0.8)))
+	est.press(v.p)
+	v.game.menus.pick(v.p, Estate.GUESTS)
+	v.game.menus.pick(v.p, Estate.NO_MORE)
+	v.wait(0.6)
+	check(est.is_to(other, h.n) == 0 and not h.holds(other.body.pos), "until they are not invited any more")
+	# Sold again.
+	v.game.menus.pick(v.p, Estate.MAIN)
+	v.game.menus.pick(v.p, Estate.SURE)
+	check(v.p.homes.size() == 1, "nobody sells by mistake")
+	v.game.menus.pick(v.p, Estate.SELL)
+	v.game.menus.pick(v.p, Estate.SURE)
+	check(v.p.homes.is_empty() and v.p.cash == 100 + roundi(h.price * 0.75 / 100.0) * 100 and est.for_sale.has(h.n), "three quarters come back: %d" % v.p.cash)
+	_over(v)
+
+
+func test_apartments_are_up_the_elevator() -> void:
+	var v := _visit()
+	var est := v.game.estate
+	var h := _home(v, func(x: Homes.Home) -> bool: return x.flat and x.level >= 2)
+	var odd := PackedStringArray()
+	for x in _plan.homes: # up to each of them and down again
+		if not x.flat:
+			continue
+		est.for_sale[x.n] = true
+		v.put(x.street + Vector3(0, 0.05, 0))
+		est.press(v.p)
+		v.game.menus.pick(v.p, Estate.GO)
+		v.wait(0.4)
+		var up := v.p.body.pos
+		if not x.holds(up, -0.2) or absf(up.y - x.y) > 0.1:
+			odd.append("%s: %s" % [x.name, x.to(up).snappedf(0.1)])
+			continue
+		est.press(v.p)
+		v.game.menus.pick(v.p, Estate.GO)
+		v.wait(0.4)
+		if v.p.body.pos.distance_to(x.street) > 1.0 or v.p.body.st.health < 100:
+			odd.append("%s: down they are at %s" % [x.name, v.p.body.pos])
+	check(odd.is_empty(), "one gets into each, and out again: %s" % "; ".join(odd))
+	v.put(h.street + Vector3(0, 0.05, 0))
+	v.p.cash = h.price
+	est.press(v.p)
+	v.game.menus.pick(v.p, Estate.BUY)
+	check(v.p.homes.size() == 1, "one buys it down in the street")
+	var friend := _another(v, 12, h.street + Vector3(0.3, 0.05, 0))
+	check(not est.press(friend), "there is nothing there for anybody else")
+	v.p.homes[0].guests[Estate._key(friend)] = friend.name
+	check(est.press(friend) and h.holds(friend.body.pos), "whoever is invited goes straight up")
+	v.p.heat = ServerPlayer.STARS[0] + 5.0
+	est.press(v.p)
+	v.game.menus.pick(v.p, Estate.GO)
+	check(not h.holds(v.p.body.pos), "nobody gets away from the police up there")
+	_over(v)
+
+
+func test_garages_at_home_keep_cars() -> void:
+	var word := "somebody with a house of their own"
+	var v := _visit(false, word)
+	var est := v.game.estate
+	var h := _home(v, func(x: Homes.Home) -> bool: return not x.garage.is_empty() and x.garage[1] - x.garage[0] > 5.5)
+	v.p.cash = h.price
+	v.put(h.at(Vector3(h.door.x, 0.05, -h.hz - 0.8)))
+	est.press(v.p)
+	v.game.menus.pick(v.p, Estate.BUY)
+	var out := h.at(Vector3(h.roll.x, h.garage[4], h.garage[2] - 9.0))
+	out.y = _plan.ground(out.x, out.z, h.y + 3.0).x
+	v.put(out + Vector3(0, 0.1, 0))
+	var car := v.game.put_car(CarDB.SKIFF, 9, out, h.yaw_of(PI))
+	car.touched = true
+	car.tint = 2
+	v.game.seat(v.p, car)
+	v.wait(0.3)
+	check(Homes.is_open(_plan, h, Homes.GARAGE), "the garage opens for its owner's car")
+	var mid := h.garage_middle()
+	for k in 900:
+		var q := h.to(car.pos)
+		v.step(InputCmd.JUMP if q.z > mid.z and car.st.vel.length() < 1.0 else 0, 0 if q.z > mid.z - 0.3 else 70 if car.st.vel.length() < 2.6 else 0, 0, h.yaw_of(PI))
+		if q.z > mid.z - 0.4 and car.st.vel.length() < 0.05:
+			break
+	check(h.in_garage(car.pos) and car.health > 99.0, "it is in there: %s" % h.to(car.pos).snappedf(0.1))
+	check(v.p.homes[0].cars.is_empty(), "as long as somebody is in it, it is not put away")
+	v.tap(InputCmd.USE)
+	v.wait(2.5)
+	check(v.p.homes[0].cars.size() == 1 and car.kept != null and h.in_garage(v.p.body.pos), "one gets out, and it is kept")
+	var stood := car.pos
+	v.put(h.street + Vector3(0, 0.05, 0))
+	v.wait(1.5)
+	check(not Homes.is_open(_plan, h, Homes.GARAGE), "the door shuts behind one")
+	# Another one may have it if they can get at it, and it comes back.
+	v.put(_plan.clinics[3] + Vector3(0, 0.1, 0))
+	v.wait(1.5)
+	check(car.gone and v.game.fleet.look(v.p.homes[0].cars[0]) == Fleet.IN, "from far away there is nothing to see")
+	v.put(h.street + Vector3(0, 0.05, 0))
+	v.wait(1.5)
+	var again := v.game.fleet.car_of(v.p.homes[0].cars[0])
+	check(again != null and again.pos.distance_to(stood) < 0.3 and again.paint == 9 and again.tint == 2 and absf(angle_difference(again.yaw, car.yaw)) < 0.05, "back home it stands where it stood")
+	# A second one beside it, which was in a public garage until now.
+	var k := Fleet.Kept.new()
+	k.model = CarDB.WREN
+	v.p.fleet.append(k)
+	var side := -1.45 if h.to(stood).x > mid.x - 0.1 else 1.45
+	var wren := v.game.put_car(CarDB.WREN, 3, h.at(Vector3(mid.x + side * (1.0 if absf(h.to(stood).x - mid.x) < 0.6 else 1.0), h.garage[4], h.garage[2] + 2.6)), h.yaw_of(0.0))
+	wren.kept = k
+	k.state = Fleet.OUT
+	k.eid = wren.eid
+	v.wait(1.2)
+	check(v.p.fleet.is_empty() and v.p.homes[0].cars.has(k), "what comes from a public garage is kept here from then on")
+	# From one visit to the next.
+	v.p.homes[0].guests["ab".repeat(32)] = "Somebody"
+	v.game._on_gone(11)
+	check(est.deeds.has(h.n) and not est.for_sale.has(h.n), "it stays theirs while they are away")
+	v.game.ledger.save()
+	_over(v)
+	v = _visit(false, word)
+	est = v.game.estate
+	check(v.p.homes.size() == 1 and v.p.homes[0].home == h and v.p.homes[0].paid == h.price and v.p.homes[0].guests.size() == 1 and not est.for_sale.has(h.n), "and another day it is there")
+	check(v.p.homes[0].cars.size() == 2 and v.p.homes[0].cars[0].model == CarDB.SKIFF and v.p.homes[0].cars[0].tint == 2, "with both cars")
+	v.put(h.street + Vector3(0, 0.05, 0))
+	v.wait(2.2)
+	var back: Array = v.p.homes[0].cars.map(func(c: Fleet.Kept) -> Car: return v.game.fleet.car_of(c))
+	check(back[0] != null and back[0].pos.distance_to(stood) < 0.3 and back[1] != null and h.in_garage(back[1].pos), "in the garage again")
+	# A wreck costs something.
+	v.game._explode(back[0])
+	v.p.cash = 9000
+	v.put(h.at(Vector3(h.door.x, 0.05, -h.hz - 0.8)))
+	v.p.body.st.health = 100
+	est.press(v.p)
+	v.game.menus.pick(v.p, Estate.GARAGE)
+	v.game.menus.pick(v.p, Estate.PAY_FOR)
+	check(v.p.cash == 9000 - Fleet.repair(CarDB.SKIFF) and v.p.homes[0].cars[0].state == Fleet.IN, "a wreck is repaired: %d" % v.p.cash)
+	v.game.menus.pick(v.p, Estate.LET_GO + 1)
+	check(v.p.homes[0].cars.size() == 1, "and one can give a car up")
+	# A home that is not on the island any more is paid back.
+	v.game._on_gone(11)
+	v.game.ledger._rows[v.game.ledger._rows.keys()[0]].homes[0].at[0] += 30
+	v.game.ledger._dirty = true
+	v.game.ledger.save()
+	_over(v)
+	v = _visit(false, word)
+	check(v.p.homes.is_empty() and v.p.cash >= h.price, "if it had to go, its money is back: %d" % v.p.cash)
+	_over(v)
+
+
+func test_homes_for_sale_change() -> void:
+	var v := _visit()
+	var est := v.game.estate
+	var soon := (est.shifts_at - v.game.tick) / 60.0 / GameServer.RATE
+	check(soon > 29.0 and soon < 60.1, "in %.0f minutes" % soon)
+	var here := est.for_sale.keys()[0] as int
+	v.put(_plan.homes[here].street + Vector3(0, 0.05, 0))
+	var shares: Array = []
+	for k in 6:
+		var was := est.for_sale.duplicate()
+		est.shifts_at = v.game.tick
+		v.wait(1.1)
+		var stays := est.for_sale.keys().filter(func(n: int) -> bool: return was.has(n)).size()
+		shares.append(1.0 - stays / float(was.size()))
+		check(est.for_sale.size() == Estate.STOCK and est.for_sale.has(here), "as many as before, and not the one somebody looks at")
+	check(shares.min() > 0.15 and shares.max() < 0.4, "a part of them is another: %s" % [shares])
+	check(est.shifts_at > v.game.tick + 29 * 60 * GameServer.RATE, "and then that lasts again")
+	_over(v)
+
+
 # ------------------------------------------------------------ versions, and the downloads
 
 func test_version_has_a_fingerprint() -> void:
@@ -9220,7 +9522,7 @@ func test_version_has_a_fingerprint() -> void:
 	check(mark.length() == 8 and mark.is_valid_hex_number() and BuildInfo.fingerprint() == mark, "eight hex digits, the same every time: %s" % mark)
 	check(id == "%s-%s" % [ProjectSettings.get_setting("application/config/version"), mark], "behind the version number: %s" % id)
 	var files := BuildInfo.files()
-	for path: String in ["res://main.gd", "res://shared/sim/car_motor.gd", "res://server/game_server.gd", "res://client/game_client.gd", "res://client/shaders/car.gdshader", "res://world/island.bin"]:
+	for path: String in ["res://main.gd", "res://shared/sim/car_motor.gd", "res://server/game_server.gd", "res://client/game_client.gd", "res://client/shaders/car.gdshader", "res://world/island.bin", "res://world/homes.bin"]:
 		check(files.has(path), "it covers %s" % path)
 	for path in files:
 		check(not path.begins_with("res://tests/") and not path.begins_with("res://tools/") and not path.begins_with("res://boot/"), "but not %s" % path)

@@ -42,7 +42,16 @@ func load_into(p: ServerPlayer) -> bool:
 ## Whether they have earned, spent or bought something since they were last stored.
 func is_news(p: ServerPlayer) -> bool:
 	var row: Variant = _rows.get(p.token)
-	return p.token != "" and (row == null or int(row.get("cash", 0)) != p.cash or int(row.get("owned", 0)) != p.owned() or int(row.get("wears", 0)) != p.clothes() or int(row.get("places", 0)) != p.places or row.get("fleet", []) != Fleet.to_row(p))
+	return p.token != "" and (row == null or int(row.get("cash", 0)) != p.cash or int(row.get("owned", 0)) != p.owned() or int(row.get("wears", 0)) != p.clothes() or int(row.get("places", 0)) != p.places or row.get("fleet", []) != Fleet.to_row(p) or row.get("homes", []) != Estate.to_row(p))
+
+
+## Calls that with the token, the name and the row of each home that anybody has.
+func each_home(what: Callable) -> void:
+	for token: String in _rows:
+		var row: Variant = _rows[token]
+		if row is Dictionary and row.get("homes") is Array:
+			for h: Variant in row.homes:
+				what.call(token, str(row.get("name", "")).left(20), h)
 
 
 func store(p: ServerPlayer) -> void:
@@ -52,7 +61,7 @@ func store(p: ServerPlayer) -> void:
 	for k in WeaponDB.COUNT:
 		ammo.append(p.body.st.spare[k] + p.body.st.mag[k])
 	_rows[p.token] = {"name": p.name, "cash": p.cash, "owned": p.owned(), "ammo": ammo, "wears": p.clothes(),
-			"medals": p.medals.duplicate(), "jumps": p.jumps, "bridges": p.bridges, "places": p.places, "fleet": Fleet.to_row(p)}
+			"medals": p.medals.duplicate(), "jumps": p.jumps, "bridges": p.bridges, "places": p.places, "fleet": Fleet.to_row(p), "homes": Estate.to_row(p)}
 	_dirty = true
 
 

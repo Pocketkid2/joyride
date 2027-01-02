@@ -127,6 +127,13 @@ static func _rehearse() -> void:
 				seen[sort] = true
 				if seen.size() % (level + 1) == 0 or on.ob_kind[o] != Island.OB_BLOCK:
 					kit.add(o)
+		for h in on.homes if level == 0 else []: # and of the homes
+			var sort := h.style | int(h.flat) << 4 | h.floors << 5 | int(h.garage.is_empty()) << 8 | 1 << 21
+			if not seen.has(sort):
+				seen[sort] = true
+				kit.hollow(h.ob)
+				for o in Homes.wings(on, h.ob) if not h.flat else PackedInt32Array():
+					kit.hollow(o)
 		for r in on.room_ob.size():
 			var sort := on.ob_look[on.room_ob[r]] & 15 | 1 << 20 | (on.ob_look[on.room_ob[r]] >> 16 & 1) << 8
 			if not seen.has(sort):

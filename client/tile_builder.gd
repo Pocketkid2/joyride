@@ -110,6 +110,7 @@ static func build(key: Vector3i) -> Built:
 		b._lines()
 		if key.z == NEAR:
 			b._tree_pits()
+			b._cellars()
 	b._bridges()
 	if key.z != FAR:
 		b._gores()
@@ -391,6 +392,24 @@ func _ground() -> void:
 	# Nobody sees the bottom of the sea. Where the land goes under is cut exactly, for from high
 	# up the depth of a picture is much too coarse to tell which of the two is on top.
 	k.cut_below(Island.WATER_Y, first)
+
+
+## No lawn comes up through the floor of a house one can go into.
+func _cellars() -> void:
+	var seen := {}
+	var n := int(size / Island.CELL)
+	for j in n:
+		for i in n:
+			for m in isl.homes_near(x0 + (i + 0.5) * Island.CELL, z0 + (j + 0.5) * Island.CELL):
+				var h := isl.homes[m]
+				if h.flat or seen.has(m):
+					continue
+				seen[m] = true
+				var to := h.frame().affine_inverse()
+				k.cut_out(to, Vector3(-h.hx + 0.02, -0.5, -h.hz + 0.02), Vector3(h.hx - 0.02, 1.0, h.hz - 0.02))
+				if not h.garage.is_empty():
+					var g := h.garage
+					k.cut_out(to, Vector3(g[0] - 0.08, g[4] - 0.5, g[2] - 0.08), Vector3(g[1] + 0.08, g[4] + 1.0, g[3] + 0.08))
 
 
 ## A square of open ground. Its corners are shared with its neighbours.

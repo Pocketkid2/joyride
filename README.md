@@ -15,6 +15,8 @@ clock, lose the police, and be on the shore when the tide leaves something worth
 ![Trying on clothes](docs/pictures/clothes.jpg)
 ![In a cell of the police station](docs/pictures/cell.jpg)
 ![A garage, for a car you keep](docs/pictures/garage.jpg)
+![A home one can buy](docs/pictures/home.jpg)
+![Its living room](docs/pictures/living_room.jpg)
 ![In a mod shop](docs/pictures/mods.jpg)
 ![The armored truck](docs/pictures/truck.jpg)
 ![Mountain rescue](docs/pictures/rescue.jpg)
@@ -104,7 +106,7 @@ processor, graphics, memory and network along the top.
 | Reload; the same at the wheel | R | X; hold LB, X |
 | Weapon wheel | Hold Tab | Hold LB |
 | Next weapon; the last one; one kind | Wheel; Tab; 1 to 8 | LB, RB |
-| Pick up a case, put it into a trunk, take it out; passengers; counters, garages, marinas, mod shops; gas; begin a job; pick a lock, cut the power | E | B |
+| Pick up a case, put it into a trunk, take it out; passengers; counters, garages, marinas, mod shops; gas; begin a job; pick a lock, cut the power; buy a home, take the elevator, rest | E | B |
 | Map; who is here | M; Z | View; D-pad up |
 | Somebody invites you: yes; no | Y; N | D-pad up; D-pad down |
 | In the map: move | Drag, or W A S D | Left stick |
@@ -245,6 +247,18 @@ $2,500, a **marina** four boat slips for $4,000, and an **airfield** a hangar fo
 helicopters for $10,000. Drive into the ring and press E, or B on the controller, to put away
 what you sit in. It is repaired there, and you can take it out at any garage, marina or airfield, today or next week. What
 is lost or in a police yard you get back for a fee. The big airliner fits into no hangar.
+
+**Homes.** About one house in a hundred has a *For sale* sign on its lawn, and some apartment
+buildings have one beside the entrance: 135 homes at a time, from a cabin for $6,000 to a mansion for
+$180,000. On the map they are green houses, with their price once you look closely. Every half hour to an
+hour some of the signs move on to others. The door opens by itself, so walk in and look around; up to an
+apartment you take the elevator. At the sign or the door, E or B on the controller buys it.
+
+Then it is yours and a yellow house on your map, today or next week, and nobody else gets in. At the
+front door you say who may come in, whenever they like. Lie down on the bed for a moment, and you are
+well again. If there is a garage, its door rolls up when you drive up to it. Leave your cars in there and they stand
+where you left them when you come back, whatever you did with them in between; only a wreck
+costs something. Sold again, a home brings three quarters of its price. With the police behind you no door opens.
 
 **Paint and tint.** Nine **mod shops**, marked with a spray can on the map, do cars and trucks of
 every size. Drive in, stop on the marks and press E, or B on the controller. You see the car from

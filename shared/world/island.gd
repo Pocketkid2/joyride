@@ -92,6 +92,12 @@ var fine_cell := PackedInt32Array() ## those squares of 16 m
 var fine_h := PackedFloat32Array() ## 25 heights of each, row by row, its roads included
 var _fine_of := PackedInt32Array() ## square of 16 m -> its number among them, or -1
 
+# Houses and apartments one can buy, which are hollow as well.
+var homes: Array[Homes.Home] = []
+var shells := {} ## square of 32 m -> the boxes in it that are only for drawing
+var _hollow := {} ## those boxes -> the home
+var _home_cells := {} ## square of 32 m -> the homes that reach into it
+
 var room_ob := PackedInt32Array()
 var room_y := PackedFloat32Array() ## its floor
 var room_low := PackedFloat32Array() ## the lowest ground round it
@@ -172,15 +178,23 @@ var _trees := {} ## square of 32 m -> what trees_in found, for the simulation an
 ## The one island there is. It takes a moment the first time.
 static func get_it() -> Island:
 	if _one == null:
-		var f := FileAccess.open(FILE, FileAccess.READ)
-		var size := f.get_32()
-		_one = Island.new(bytes_to_var(f.get_buffer(f.get_length() - 4).decompress(size, FileAccess.COMPRESSION_ZSTD)))
+		_one = Island.new(unpack())
 	return _one
 
 
-func _init(d: Dictionary) -> void:
+## What is in the file.
+static func unpack() -> Dictionary:
+	var f := FileAccess.open(FILE, FileAccess.READ)
+	var size := f.get_32()
+	return bytes_to_var(f.get_buffer(f.get_length() - 4).decompress(size, FileAccess.COMPRESSION_ZSTD))
+
+
+## `rows` are the homes one can buy, if not those that come with the game: see tools/world/homes.gd.
+func _init(d: Dictionary, rows: Variant = null) -> void:
 	for key: String in d:
 		set(key, d[key])
+	homes = Homes.read() if rows == null else Homes.from_rows(rows)
+	_hollow = Homes.hollow(self, homes)
 	_fine_of.resize(M * M)
 	_fine_of.fill(-1)
 	for n in fine_cell.size():
@@ -191,7 +205,10 @@ func _init(d: Dictionary) -> void:
 	_has_floor.resize(M * M)
 	_planted.resize(CELLS * CELLS)
 	for o in ob_x.size():
-		_index(o)
+		if _hollow.has(o):
+			_shell(o)
+		else:
+			_index(o)
 	for t in tree_x.size():
 		_planted[_cell(tree_x[t], tree_z[t])].append(t)
 	_has_lot.resize(M * M)
@@ -281,7 +298,78 @@ func _furnish() -> void:
 					_room_cells[c] = PackedInt32Array()
 				_room_cells[c].append(r)
 	room_panes.append(pane_ob.size())
+	for h in homes:
+		_settle(h)
 	_print = hash([ob_x, ob_z, ob_y1, h, fine_h, pt_x, pt_y, clinics, spots, tree_x, tree_z, tree_kind]) & 0xFFFFFFFF
+
+
+# ------------------------------------------------------------ homes
+
+## The box of a house one can go into is only there for whoever draws it: nobody bumps into that.
+func _shell(o: int) -> void:
+	var c := _cell(ob_x[o], ob_z[o])
+	if not shells.has(c):
+		shells[c] = PackedInt32Array()
+	shells[c].append(o)
+
+
+## Its walls, its floors and its furniture, and its doors, which are shut.
+func _settle(h: Homes.Home) -> void:
+	for k in range(0, h.parts.size(), 8):
+		var what := int(h.parts[k])
+		if what in Homes.SEEN_ONLY:
+			continue
+		var x0 := h.parts[k + 1]
+		var x1 := h.parts[k + 2]
+		var z0 := h.parts[k + 5]
+		var z1 := h.parts[k + 6]
+		_box_of(h, Vector2(x0 + x1, z0 + z1) * 0.5, (x1 - x0) * 0.5, (z1 - z0) * 0.5, h.y + h.parts[k + 3], h.y + h.parts[k + 4])
+		if what == Rooms.FLOOR:
+			_paves(ob_x.size() - 1, absf(h.c) * (x1 - x0) * 0.5 + absf(h.s) * (z1 - z0) * 0.5, absf(h.s) * (x1 - x0) * 0.5 + absf(h.c) * (z1 - z0) * 0.5)
+	if not h.flat:
+		h.door_ob[Homes.DOOR] = ob_x.size()
+		_box_of(h, Vector2(h.door.x, -h.hz + Homes.WALL * 0.5), h.door.y, 0.05, h.y, h.y + h.door.z)
+	if not h.garage.is_empty():
+		h.door_ob[Homes.GARAGE] = ob_x.size()
+		_box_of(h, Vector2(h.roll.x, h.garage[2] - Homes.THIN * 0.5), h.roll.y, 0.05, h.y + h.garage[4], h.y + h.garage[4] + h.roll.z)
+	var ex := h.hx + h.hz + 12.0
+	for cz in range(int((h.z - ex + HALF) / CELL), int((h.z + ex + HALF) / CELL) + 1):
+		for cx in range(int((h.x - ex + HALF) / CELL), int((h.x + ex + HALF) / CELL) + 1):
+			var c := cz * CELLS + cx
+			if not _home_cells.has(c):
+				_home_cells[c] = PackedInt32Array()
+			_home_cells[c].append(h.n)
+
+
+func _box_of(h: Homes.Home, at: Vector2, hx: float, hz: float, y0: float, y1: float) -> void:
+	ob_kind.append(OB_ROOM)
+	ob_x.append(h.x + at.x * h.c - at.y * h.s)
+	ob_z.append(h.z + at.x * h.s + at.y * h.c)
+	ob_hx.append(hx)
+	ob_hz.append(hz)
+	ob_c.append(h.c)
+	ob_s.append(h.s)
+	ob_y0.append(y0)
+	ob_y1.append(y1)
+	ob_look.append(0)
+	_index(ob_x.size() - 1)
+
+
+## The home somebody is in, its garage included, or null.
+func home_at(p: Vector3) -> Homes.Home:
+	for n: int in _home_cells.get(_cell(p.x, p.z), PackedInt32Array()):
+		if homes[n].holds(p) or homes[n].in_garage(p):
+			return homes[n]
+	return null
+
+
+## The home a box of the island belongs to that is only there for drawing.
+func home_of(o: int) -> Homes.Home:
+	return _hollow.get(o)
+
+
+func homes_near(x: float, z: float) -> PackedInt32Array:
+	return _home_cells.get(_cell(x, z), PackedInt32Array())
 
 
 func room_plan(r: int) -> Rooms.Plan:
@@ -386,6 +474,12 @@ func room_door(r: int) -> PackedVector3Array:
 	var o := room_ob[r]
 	var x := room_plan(r).door
 	return PackedVector3Array([in_room(r, Vector3(x, 0.0, -ob_hz[o] - 1.0)), in_room(r, Vector3(x, 0.0, -ob_hz[o] + 1.1))])
+
+
+## Something that is not always in the way: a door that opens, for one.
+func lift_box(o: int, y0: float, y1: float) -> void:
+	ob_y0[o] = y0
+	ob_y1[o] = y1
 
 
 ## A pane that is broken lies where nobody can touch it.

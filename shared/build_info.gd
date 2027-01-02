@@ -20,7 +20,7 @@ extends RefCounted
 ## whenever the sources are not there.
 
 const DIRS: Array[String] = ["res://client", "res://server", "res://shared"]
-const FILES: Array[String] = ["res://main.gd", "res://main.tscn", "res://world/island.bin"]
+const FILES: Array[String] = ["res://main.gd", "res://main.tscn", "res://world/island.bin", "res://world/homes.bin"]
 const TYPES: Array[String] = ["gd", "tres", "tscn", "gdshader"]
 const STAMP := "res://build_id.txt"
 

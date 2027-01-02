@@ -1247,6 +1247,10 @@ func _hint() -> Array:
 	var gas := _gas_hint()
 	if not gas.is_empty():
 		return gas
+	if st.car == 0:
+		var home := _home_hint()
+		if not home.is_empty():
+			return home
 	if not client.occupied() and not shop_open() and (st.car == 0 or client.at_wheel()):
 		var desk := Desks.near(client.plan, st.pos if client.car == null else client.car.pos, client.car)
 		if desk != null:
@@ -1401,6 +1405,30 @@ func _desk_hint(s: Desks.Spot) -> Array:
 	if client.car != null:
 		return ["take", "put the %s away" % CarDB.NAMES[client.car.model]]
 	return ["take", ["see your cars", "see your boats", "see your planes and helicopters"][s.keeps]]
+
+
+## At the sign, the door, the elevator or the bed of a home.
+func _home_hint() -> Array:
+	var st := client.state
+	var w := Homes.at_hand(client.plan, st.pos, client.homes)
+	if w == null or not Homes.counts(w, st.carries, client.occupied()):
+		return []
+	var h := w.home
+	match w.what:
+		Homes.AT_BED:
+			return ["take", "lie down and rest until you are well"] if st.health < ActorState.MAX_HEALTH else []
+		Homes.AT_LIFT:
+			return ["take", "take the elevator down"] if w.is_ == Homes.GUEST else ["take", "take the elevator down, or %s" % ("buy this apartment" if w.is_ == Homes.FOR_SALE else "see to your home")]
+		Homes.AT_STREET:
+			match w.is_:
+				Homes.GUEST:
+					return ["take", "go up to %s's apartment" % client.hosts.get(h.n, "?")]
+				Homes.MINE:
+					return ["take", "go up to your apartment, or see to it"]
+			return ["take", "see the apartment that is for sale here, %s" % Money.text(h.price)]
+	if w.is_ == Homes.MINE:
+		return ["take", "see to your home: invite others%s, or sell it" % ("" if h.garage.is_empty() else ", your cars")]
+	return ["take", "buy this home, %s" % Money.text(h.price)]
 
 
 ## In the ring where something begins.

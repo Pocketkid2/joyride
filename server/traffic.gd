@@ -27,6 +27,7 @@ const BEYOND := 455.0
 ## How many cars there should be on each 64 m of road, by class.
 const OFTEN: Array[float] = [0.75, 0.0, 0.85, 0.42, 0.13, 0.2, 0.0, 0.0]
 
+var allowed := MOST ## a test may want the streets empty
 var game: GameServer
 var graph: RoadGraph
 var cars: Array[Car] = []
@@ -453,7 +454,7 @@ func populate(p: ServerPlayer) -> void:
 ## comes into being where somebody can watch it do so, unless that is a long way off.
 func _fill(p: ServerPlayer, roads: Array, wanted: int, least: float, most: float, tries: int, watched: bool) -> void:
 	for k in tries:
-		if wanted <= 0 or cars.size() >= MOST:
+		if wanted <= 0 or cars.size() >= allowed:
 			break
 		var e := pick(roads, _rng)
 		if e < 0:

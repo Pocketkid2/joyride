@@ -221,6 +221,8 @@ func _draw() -> void:
 			if inside.call(p):
 				draw_circle(p, 8.5, Color(0.06, 0.1, 0.11, 0.85))
 				symbol(self, sign_of(o), p)
+	if not charts and client.task == null:
+		_draw_homes(spot, inside, font)
 	if not turns:
 		for n: Array in client.plan.names:
 			var p: Vector2 = spot.call(Vector3(n[1], 0, n[2]))
@@ -301,6 +303,32 @@ func _draw() -> void:
 	if turns: # where north is
 		var n := mid + Vector2(0, -1).rotated(angle) * (mid.x - 12.0)
 		draw_string(font, n + Vector2(-8, 5), "N", HORIZONTAL_ALIGNMENT_CENTER, 16, 13, Color("f2ead8"))
+
+
+## Homes: one's own and those one is invited to always, and what is for sale from nearer by.
+func _draw_homes(spot: Callable, inside: Callable, font: Font) -> void:
+	for n: int in client.homes:
+		var what: int = client.homes[n]
+		if what == Homes.FOR_SALE and not turns and scale_px < 0.19:
+			continue
+		var h := client.plan.homes[n]
+		var p: Vector2 = spot.call(h.street)
+		if not inside.call(p):
+			continue
+		var col := [SIGN_COLOURS[HOME], Color("ffd23f"), MATE][what - 1] as Color
+		draw_circle(p, 8.5 if what != Homes.FOR_SALE else 7.5, Color(0.06, 0.1, 0.11, 0.85))
+		house(self, p, col, 1.0 if what != Homes.FOR_SALE else 0.8)
+		if turns or what == Homes.FOR_SALE and scale_px < 0.3:
+			continue
+		var says := Money.text(h.price) if what == Homes.FOR_SALE else "Your home" if what == Homes.MINE else "%s's home" % client.hosts.get(n, "?")
+		draw_string_outline(font, p + Vector2(11, 4), says, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 4, Color(0.03, 0.06, 0.07, 0.8))
+		draw_string(font, p + Vector2(11, 4), says, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col.lightened(0.4))
+
+
+static func house(on: CanvasItem, p: Vector2, col: Color, big: float) -> void:
+	on.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -6.2) * big, p + Vector2(6.6, -0.4) * big, p + Vector2(-6.6, -0.4) * big]), col)
+	on.draw_rect(Rect2(p + Vector2(-4.6, -0.6) * big, Vector2(9.2, 6.0) * big), col)
+	on.draw_rect(Rect2(p + Vector2(-1.4, 1.2) * big, Vector2(2.8, 4.2) * big), Color(0.06, 0.1, 0.11))
 
 
 ## Somebody who wants to be taken somewhere.
@@ -421,8 +449,8 @@ func _draw_compass(mid: Vector2, font: Font) -> void:
 
 
 ## The signs of the places that matter, some 13 dots across.
-enum { GUNS, FOOD, GAS, HOSPITAL, POLICE, SHIRT, SCISSORS, BOATS, PLANES, RACE, CHALLENGE, MISSION, HEIST, GARAGE, ARMY, SPRAY, TAXI }
-const SIGN_COLOURS: Array[Color] = [Color("ff8d7a"), Color("ffcf70"), Color("8fd0c8"), Color("f4f1e8"), Color("8fbfe6"), Color("b9d98a"), Color("e3a6cf"), Color("9fd8f0"), Color("f1f4f5"), Color("ffd23f"), Color("7fd6ff"), Color("ffa04d"), Color("7ddc8c"), Color("d9e4e8"), Color("ff7f6a"), Color("ff86d0"), Color("ffe14a")]
+enum { GUNS, FOOD, GAS, HOSPITAL, POLICE, SHIRT, SCISSORS, BOATS, PLANES, RACE, CHALLENGE, MISSION, HEIST, GARAGE, ARMY, SPRAY, TAXI, HOME }
+const SIGN_COLOURS: Array[Color] = [Color("ff8d7a"), Color("ffcf70"), Color("8fd0c8"), Color("f4f1e8"), Color("8fbfe6"), Color("b9d98a"), Color("e3a6cf"), Color("9fd8f0"), Color("f1f4f5"), Color("ffd23f"), Color("7fd6ff"), Color("ffa04d"), Color("7ddc8c"), Color("d9e4e8"), Color("ff7f6a"), Color("ff86d0"), Color("ffe14a"), Color("8be08b")]
 
 
 ## A gas pump: the sign of gas stations, and that of the gauge.
@@ -500,6 +528,8 @@ static func symbol(on: CanvasItem, what: int, p: Vector2) -> void:
 			on.draw_rect(Rect2(p + Vector2(-1.4, 1.1), Vector2(6.4, 2.2)), Color(0.06, 0.1, 0.11))
 			for q: Vector2 in [Vector2(-1.6, -5.0), Vector2(-3.8, -6.3), Vector2(-3.8, -4.9), Vector2(-3.8, -3.5), Vector2(-6.0, -7.0), Vector2(-6.0, -4.9), Vector2(-6.0, -2.8)]:
 				on.draw_circle(p + q, 0.85, col)
+		HOME:
+			house(on, p, col, 1.0)
 		TAXI: # a car with a light on its roof and a band of checks
 			on.draw_rect(Rect2(p + Vector2(-1.5, -5.8), Vector2(3.0, 1.7)), col)
 			on.draw_colored_polygon(PackedVector2Array([p + Vector2(-2.9, -3.6), p + Vector2(2.4, -3.6), p + Vector2(4.2, -0.6), p + Vector2(6.4, 0.0), p + Vector2(6.4, 3.4), p + Vector2(-6.4, 3.4), p + Vector2(-6.4, -0.6), p + Vector2(-4.4, -0.6)]), col)

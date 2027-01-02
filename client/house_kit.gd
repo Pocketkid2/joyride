@@ -59,6 +59,8 @@ var _id := 0.0
 var _pal := 0
 var _chance := 0
 var _style := 0
+var _gap: Homes.Home = null ## if one can go into it, so that its doors are holes
+var _front := false ## and the front door is in this box
 
 
 func _init(p_isl: Island, p_level: int) -> void:
@@ -103,6 +105,8 @@ func tile(x0: float, z0: float, size: float) -> void:
 				# Every one belongs to one square of 32 m only.
 				if x >= i * Island.CELL - Island.HALF and x < (i + 1) * Island.CELL - Island.HALF and z >= j * Island.CELL - Island.HALF and z < (j + 1) * Island.CELL - Island.HALF:
 					add(o)
+			for o: int in isl.shells.get(j * Island.CELLS + i, PackedInt32Array()):
+				hollow(o)
 			for r in isl.rooms_near((i + 0.5) * Island.CELL - Island.HALF, (j + 0.5) * Island.CELL - Island.HALF):
 				var o := isl.room_ob[r]
 				if Island._cell(isl.ob_x[o], isl.ob_z[o]) == j * Island.CELLS + i:
@@ -111,6 +115,30 @@ func tile(x0: float, z0: float, size: float) -> void:
 		var p := isl.cranes[m]
 		if p.x >= x0 and p.z >= z0 and p.x < x0 + size and p.z < z0 + size:
 			_crane(p, isl.crane_yaws[m], m)
+
+
+## A house one can go into, something that belongs to it, or a block with an apartment like that:
+## the same as any other from outside, with a hole where there is a door. Nothing of it reaches into
+## the rooms, which come with the house itself.
+func hollow(o: int) -> void:
+	var h := isl.home_of(o)
+	if level > 0:
+		add(o)
+		return
+	_gap = h
+	_front = o == h.ob and not h.flat
+	var first := k.idx.size()
+	add(o)
+	_gap = null
+	_front = false
+	if not h.flat:
+		var to := h.frame().affine_inverse()
+		k.cut_out(to, Vector3(-h.hx + 0.03, -0.3, -h.hz + 0.03), Vector3(h.hx - 0.03, h.each * h.floors - 0.1, h.hz - 0.03), first)
+		if not h.garage.is_empty():
+			var g := h.garage
+			k.cut_out(to, Vector3(g[0] - Homes.THIN + 0.03, g[4] - 0.2, g[2] - Homes.THIN + 0.03), Vector3(g[1] + Homes.THIN - 0.03, g[5] + 0.06, g[3] + Homes.THIN - 0.03), first)
+	if o == h.ob:
+		HomeKit.add(self, h)
 
 
 ## From here on everything is measured in the directions of this box.
@@ -147,7 +175,7 @@ func add(o: int) -> void:
 		y1 = line.x
 	var floors := (look >> 4) & 63
 	# Low houses in the distance hide next to nothing, but there are ten thousand of them.
-	if level < 2 and y1 - y0 > (4.0 if level == 0 else 12.0) and kind in [Island.OB_TOWER, Island.OB_BLOCK, Island.OB_HOUSE, Island.OB_SHOP, Island.OB_SHED]:
+	if _gap == null and level < 2 and y1 - y0 > (4.0 if level == 0 else 12.0) and kind in [Island.OB_TOWER, Island.OB_BLOCK, Island.OB_HOUSE, Island.OB_SHOP, Island.OB_SHED]:
 		# One can look through under a house on stilts.
 		_solid(hx * 0.95, hz * 0.95, y0 if kind != Island.OB_HOUSE or _style != STILTS else y0 + 3.0, y1 - 0.1)
 	match kind:
@@ -259,6 +287,23 @@ func _wall(a: Vector2, b: Vector2, y0: float, y1: float, floor_y: float, col: Co
 			Vector2(0, y0 - floor_y), Vector2(w, y0 - floor_y), Vector2(w, y1 - floor_y), Vector2(0, y1 - floor_y))
 
 
+## Four walls with a hole in the front one: its middle, half as wide as it is, and from where to
+## where it goes up.
+func _ring_with_gap(hx: float, hz: float, y0: float, y1: float, floor_y: float, col: Color, cell: float, at: float, half: float, low: float, high: float) -> void:
+	_wall(Vector2(-hx, hz), Vector2(hx, hz), y0, y1, floor_y, col, cell)
+	_wall(Vector2(hx, hz), Vector2(hx, -hz), y0, y1, floor_y, col, cell)
+	_wall(Vector2(-hx, -hz), Vector2(-hx, hz), y0, y1, floor_y, col, cell)
+	var per := maxf(roundf(hx * 2.0 / cell), 1.0) * cell / (hx * 2.0) if cell > 0.0 else 1.0
+	for p: Array in [[hx, at + half, y0, y1], [at - half, -hx, y0, y1], [at + half, at - half, high, y1], [at + half, at - half, y0, low]]:
+		var a: float = p[0]
+		var b: float = p[1]
+		var from: float = p[2]
+		var to: float = p[3]
+		if a - b > 0.001 and to - from > 0.001:
+			_quad(Vector3(a, from, -hz), Vector3(b, from, -hz), Vector3(b, to, -hz), Vector3(a, to, -hz), col,
+					Vector2((hx - a) * per, from - floor_y), Vector2((hx - b) * per, from - floor_y), Vector2((hx - b) * per, to - floor_y), Vector2((hx - a) * per, to - floor_y))
+
+
 ## Walls with windows from `floor_y` up as far as whole floors go, plain ones above
 ## and a foundation below.
 func _storeys(hx: float, hz: float, y0: float, y1: float, floor_y: float, each: float, stuff: int, windows: int, col: Color, foot := true) -> void:
@@ -269,7 +314,10 @@ func _storeys(hx: float, hz: float, y0: float, y1: float, floor_y: float, each: 
 		_ring(-hx, -hz, hx, hz, y0, floor_y, floor_y, _c("9a9890") if foot else col)
 	if top > floor_y + 0.1:
 		_mat(stuff, windows)
-		_ring(-hx, -hz, hx, hz, floor_y, top, floor_y, col, cell)
+		if _front:
+			_ring_with_gap(hx, hz, floor_y, top, floor_y, col, cell, _gap.door.x, _gap.door.y, floor_y, floor_y + _gap.door.z)
+		else:
+			_ring(-hx, -hz, hx, hz, floor_y, top, floor_y, col, cell)
 	if y1 > top + 0.02:
 		_mat(stuff)
 		_ring(-hx, -hz, hx, hz, top, y1, floor_y, col)
@@ -405,6 +453,13 @@ func _door(x: float, z: float, floor_y: float, col: Color, wide := 0.52, tall :=
 	_mat(PLASTER)
 	k.tag.y = 0.0
 	var trim := _c("f4f1e8")
+	if _gap != null and not _gap.flat: # the door itself moves, see HomeView
+		for s: float in [-1.0, 1.0]:
+			_slab(Vector3(x + s * (wide + 0.12), floor_y + tall * 0.5 + 0.08, z - 0.03), Vector3(0.12, tall * 0.5 + 0.1, 0.045), trim)
+		_slab(Vector3(x, floor_y + tall + 0.09, z - 0.03), Vector3(wide, 0.09, 0.045), trim)
+		_mat(GLOW)
+		_box(Vector3(x + wide + 0.42, floor_y + 1.95, z - 0.1), Vector3(0.06, 0.1, 0.07), _c("ffe2a0"))
+		return
 	_box(Vector3(x, floor_y + tall * 0.5 + 0.08, z - 0.03), Vector3(wide + 0.24, tall * 0.5 + 0.1, 0.045), trim)
 	_box(Vector3(x, floor_y + tall * 0.5, z - 0.06), Vector3(wide, tall * 0.5, 0.045), col)
 	for s: float in [-0.5, 0.5]:
@@ -417,6 +472,20 @@ func _door(x: float, z: float, floor_y: float, col: Color, wide := 0.52, tall :=
 	_box(Vector3(x + wide * 0.8, floor_y + 1.0, z - 0.13), Vector3(0.03, 0.03, 0.04), _c("c9c4b6"))
 	_mat(GLOW)
 	_box(Vector3(x + wide + 0.42, floor_y + 1.95, z - 0.1), Vector3(0.06, 0.1, 0.07), _c("ffe2a0"))
+
+
+## What colour the front door of a house has, and whether there is glass in it.
+static func front_door(style: int, pal: int) -> Color:
+	return _c("6d5a45") if style == SPANISH else _of(DOORS, pal >> 1)
+
+
+static func glass_door(style: int, chance: int) -> bool:
+	return style in [CRAFTSMAN, BUNGALOW, VICTORIAN, MANSION, MODERN] or style == RANCH and chance & 32 == 0
+
+
+## And that of a garage.
+static func roll_door(chance: int) -> Color:
+	return [_c("f4f1e8"), _c("e8e4d8"), _c("6d5a45"), _c("54616a"), _c("f4f1e8"), _c("cfc9b8")][chance >> 5 & 7 if chance >> 5 < 6 else 0]
 
 
 ## Steps before a door that no path leads to, as many as it takes down to the ground.
@@ -718,7 +787,11 @@ func _house(o: int, hx: float, hz: float, y0: float, y1: float, _floors: int, lo
 			if stuff == BATTENS or stuff == BOARDS: # a skirt of stone along the front
 				if level == 0:
 					_mat(STONE)
-					_box(Vector3(0, floor_y + 0.3, -hz - 0.04), Vector3(hx * 0.98, 0.42, 0.05), _c("a9a79d"))
+					if _gap == null:
+						_box(Vector3(0, floor_y + 0.3, -hz - 0.04), Vector3(hx * 0.98, 0.42, 0.05), _c("a9a79d"))
+					else:
+						for p: Vector2 in [Vector2(-hx * 0.98, x - 0.75), Vector2(x + 0.75, hx * 0.98)]:
+							_box(Vector3((p.x + p.y) * 0.5, floor_y + 0.3, -hz - 0.04), Vector3((p.y - p.x) * 0.5, 0.42, 0.05), _c("a9a79d"))
 			_shutters(hx, -hz, floor_y, each, 1, cell, door, clampi(int((x + hx) / (hx * 2.0) * maxi(roundi(hx * 2.0 / cell), 1)), 0, 9))
 		CRAFTSMAN, BUNGALOW:
 			var x := door_x(_style, hx, _chance)
@@ -821,7 +894,7 @@ func _bits(hx: float, hz: float, y1: float, floor_y: float, _rise: float, side: 
 		k.column(_t * Transform3D(Basis(Vector3.RIGHT, -1.1), Vector3(-side * hx * 0.8, y1 + 0.35, -hz - 0.2)), 0.05, 0.36, 0.1, 9, _c("b0b4b4"))
 	# A back door with its steps, unless something was built there or the hill is in the way.
 	var out := _t * Vector3(-side * hx * 0.35, 0, hz + 0.8)
-	if isl.ground(out.x, out.z, -1e9).x > floor_y + 0.2 or isl.push_out(out.x, out.z, 0.2, floor_y + 0.3, floor_y + 1.5, false) != Vector2(out.x, out.z):
+	if _gap != null or isl.ground(out.x, out.z, -1e9).x > floor_y + 0.2 or isl.push_out(out.x, out.z, 0.2, floor_y + 0.3, floor_y + 1.5, false) != Vector2(out.x, out.z):
 		return
 	_stoop(-side * hx * 0.35, hz, floor_y, 0.45, 1.0)
 	_mat(PLASTER)
@@ -951,7 +1024,14 @@ func _modern(hx: float, hz: float, y0: float, y1: float, floor_y: float, floors:
 	var w := hx * 0.3
 	var x := door_x(MODERN, hx, _chance)
 	_mat(PLANKS if _chance & 4 else STONE)
-	_box(Vector3(x, (floor_y + y1) * 0.5, -hz - 0.06), Vector3(w, (y1 - floor_y) * 0.5 + 0.1, 0.1), _c("a57d63") if _chance & 4 else _c("9b9a94"))
+	var clad := _c("a57d63") if _chance & 4 else _c("9b9a94")
+	if _gap == null:
+		_box(Vector3(x, (floor_y + y1) * 0.5, -hz - 0.06), Vector3(w, (y1 - floor_y) * 0.5 + 0.1, 0.1), clad)
+	else:
+		var d := _gap.door
+		for s: float in [-1.0, 1.0]:
+			_box(Vector3(x + s * (w + d.y) * 0.5, (floor_y + y1) * 0.5, -hz - 0.06), Vector3((w - d.y) * 0.5, (y1 - floor_y) * 0.5 + 0.1, 0.1), clad)
+		_slab(Vector3(x, (floor_y + d.z + y1 + 0.1) * 0.5, -hz - 0.06), Vector3(d.y, (y1 + 0.1 - floor_y - d.z) * 0.5, 0.1), clad)
 	_door(x, -hz - 0.12, floor_y, _of(DOORS, _pal >> 1), 0.6, 2.4, true)
 	if floors > 1: # a balcony with a wall of glass
 		var bx := -side * hx * 0.32
@@ -1005,7 +1085,8 @@ func _on_stilts(o: int, hx: float, hz: float, y0: float, y1: float, floor_y: flo
 
 func _garage_door(x: float, z: float, y: float, half: float, high: float, col: Color) -> void:
 	_mat(GARAGE_DOOR)
-	_quad(Vector3(x + half, y, z - 0.05), Vector3(x - half, y, z - 0.05), Vector3(x - half, y + high, z - 0.05), Vector3(x + half, y + high, z - 0.05), col, Vector2(0, 0), Vector2(half * 2.0, 0), Vector2(half * 2.0, high), Vector2(0, high))
+	if _gap == null:
+		_quad(Vector3(x + half, y, z - 0.05), Vector3(x - half, y, z - 0.05), Vector3(x - half, y + high, z - 0.05), Vector3(x + half, y + high, z - 0.05), col, Vector2(0, 0), Vector2(half * 2.0, 0), Vector2(half * 2.0, high), Vector2(0, high))
 	if level > 0:
 		return
 	_mat(PLASTER)
@@ -1059,7 +1140,11 @@ func _garage(o: int, hx: float, hz: float, y0: float, y1: float, look: int) -> v
 			stuff = SHINGLE if _chance & 1 == 0 else BOARDS
 			col = _of(WOOD, _pal)
 	_mat(stuff)
-	_ring(-hx, -hz, hx, hz, y0, y1, y0, col)
+	if _gap != null:
+		var low := _gap.y + _gap.garage[4]
+		_ring_with_gap(hx, hz, y0, y1, y0, col, 0.0, 0.0, _gap.roll.y, low, low + _gap.roll.z)
+	else:
+		_ring(-hx, -hz, hx, hz, y0, y1, y0, col)
 	if _style == MODERN:
 		_parapet(hx, hz, y1, 0.3, col, _c("b9b6ab"))
 	else:
@@ -1073,8 +1158,8 @@ func _garage(o: int, hx: float, hz: float, y0: float, y1: float, look: int) -> v
 	if high < 1.2:
 		return
 	var half := hx - 0.45
-	var door := [_c("f4f1e8"), _c("e8e4d8"), _c("6d5a45"), _c("54616a"), _c("f4f1e8"), _c("cfc9b8")][_chance >> 5 & 7 if _chance >> 5 < 6 else 0] as Color
-	if half > 2.3 and _chance & 64: # two doors side by side
+	var door := roll_door(_chance)
+	if half > 2.3 and _chance & 64 and _gap == null: # two doors side by side
 		for s: float in [-1.0, 1.0]:
 			_garage_door(s * (half * 0.5 + 0.06), -hz, y, half * 0.5 - 0.12, high, door)
 	else:

@@ -56,11 +56,17 @@ func _find_starts() -> void:
 		var at := Vector3.INF
 		if id is Desks.Spot and not client.occupied():
 			at = (id as Desks.Spot).at
+		elif id is Homes.Home and client.homes.get(id.n, 0) in [Homes.MINE, Homes.GUEST]:
+			at = (id as Homes.Home).street
 		elif id is int and client.offers.has(id) and client.task == null:
 			at = client.offers[id].place
 		if not at.is_finite() or not _near(at, here):
 			_starts[id].queue_free()
 			_starts.erase(id)
+	for n: int in client.homes: # where one gets up to an apartment that one may go into
+		var h := client.plan.homes[n]
+		if h.flat and client.homes[n] != Homes.FOR_SALE and not _starts.has(h) and _near(h.street, here):
+			_starts[h] = _put(wall(client.plan, h.street, 1.0, 1.0), Color(KEEPS, 0.55))
 	if client.occupied():
 		return
 	for o: JobOffer in client.offers.values():

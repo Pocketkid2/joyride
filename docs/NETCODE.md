@@ -109,6 +109,11 @@ it is nowhere by itself: in the list of cargo its number is then that of the car
 anybody drives it. That somebody puts it in or takes it out is told to those close by, and each
 client opens the lid, moves the arm and shuts it again by itself.
 
+Which homes are for sale, which are one's own and where one is invited is a list of their numbers, sent
+when one joins and whenever anything about it changes. That a door of a home opens or shuts is
+told to everybody at once and reliably, and both sides move the same box for it. Everything else about homes is in
+`world/homes.bin`, which both have.
+
 Who a player is, man or woman, which face and color of skin, comes from their own copy of the
 game when they join and whenever they change it. The server does not write it down. It is the
 upper part of the number of their clothes, so everybody else learns it with that.

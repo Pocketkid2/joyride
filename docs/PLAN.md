@@ -171,6 +171,17 @@ it with walls that follow the skin. In the finished mesh every corner that moves
 line it turns about, and `lid.gdshaderinc` does the rest with one number for each car. Only the model for close up
 has a trunk to look into, so a car whose lid is open always uses that one (`Remote._draw_car`).
 
+**Homes are hollow houses.** Ten thousand houses are boxes. `tools/world/homes.gd` takes some hundreds
+of them, divides them into rooms (`tools/world/floor_plan.gd`: living room and kitchen below, stairs, a
+hall, bedrooms and a bath), puts furniture where none of it is before a window or a door, and then walks
+through every one of them as a player would, from the porch to the bed, and drives a car into the
+garage. What does not work is left out. `world/homes.bin` has the 360 that are left. In the game the
+island gets their walls and furniture in place of the solid box (`Island._shell`), and the house is drawn
+with holes for its doors and, close up, with its rooms (`HouseKit.hollow`, `HomeKit`). The ground is cut out below them
+(`TileBuilder._cellars`). The doors are boxes that go a kilometre down while they are open
+(`Homes.open`), on the server and on every client, so nobody is ever held up by a door one sees open.
+Whose a home is, who may come in and what is for sale only the server knows (`server/estate.gd`).
+
 **Sidewalks know their street.** `Streets.walk_of` lays out both sides of every street once:
 slabs square to the curb, as long as they are wide, that come out even at the corners, lie like
 a fan in bends and go round where a street ends. Where houses have gardens the half at the curb
@@ -253,7 +264,7 @@ cutting, filling a bag) is a `Works` with a bar, which ends when one walks off.
 tick on a fast machine. If measurements on slow servers ask for it, `Island.push_out`,
 `Island.look` and `CarMotor.step` move to C++ first: they are small, and have tests.
 
-## What works (0.36.0)
+## What works (0.37.0)
 
 - The island: a city, seven towns, farms, forest and mountains; 500 km of roads
 - Playgrounds and trees in the greens of the suburbs, bushes everywhere by what the land is
@@ -340,6 +351,9 @@ tick on a fast machine. If measurements on slow servers ask for it, `Island.push
   one hand (`ActorState.carries`), or it is in the trunk of a car (`Crate.car`), goes where that goes
   and burns with it. It is delivered only by walking in with it, within 1.6 m (`Runs.DOOR`). Up to two of the five are people who want to be taken somewhere, and pay
   only if they arrive unharmed (`server/fares.gd`)
+- Homes to buy: 300 houses and 60 apartments with rooms and furniture, 135 of them for sale at a time,
+  and every 30 to 60 minutes a third of the signs changes. Owners invite whom they like, rest in
+  bed, and keep up to six cars in the garage, where they stand as they were left (`server/estate.gd`)
 - Playing alone, hosting, joining, chat, graphics presets and single settings, a stats bar
 - A map to move about in, with waypoints and directions; in the air the small one is that of
   an airplane, on the water a chart. A waypoint can also go after a player
@@ -365,8 +379,8 @@ Each step is a version that can be played, and is done when its last line is tru
    people at the wheel. Damage one can see, tire marks, motorbikes and a lorry, recorded
    engines for the cars as well.
    *Done when people drive around for no reason.*
-3. **Places.** Stores of six kinds are open. So are police stations, garages and mod shops. Next the
-   hospital, a bar, one's own flat. A dozen landmarks made by hand.
+3. **Places.** Stores of six kinds are open. So are police stations, garages and mod shops. Homes can be bought.
+   Next the hospital and a bar. A dozen landmarks made by hand.
    *Done when players say where to meet without the map.*
 4. **Work.** Races, challenges, police stations, garages, missions, heists, playing as police and
    crews against each other are there. Next: what players miss once they have played them.

@@ -154,6 +154,63 @@ func cut_below(y: float, first := 0) -> void:
 	glow = now[5]
 
 
+## Takes away whatever of the faces from `first` on lies inside a box: `to` turns places into
+## its own directions, where it goes from `low` to `high`.
+func cut_out(to: Transform3D, low: Vector3, high: Vector3, first := 0) -> void:
+	var out := idx.slice(0, first)
+	var any := false
+	for t in range(first, idx.size(), 3):
+		var of: Array[int] = [idx[t], idx[t + 1], idx[t + 2]]
+		var p: Array[Vector3] = [to * v[of[0]], to * v[of[1]], to * v[of[2]]]
+		var least := p[0].min(p[1]).min(p[2])
+		var most := p[0].max(p[1]).max(p[2])
+		if least.x >= high.x or least.y >= high.y or least.z >= high.z or most.x <= low.x or most.y <= low.y or most.z <= low.z:
+			out.append_array(PackedInt32Array(of))
+			continue
+		any = true
+		for side in 6: # what is beyond each side stays, the rest goes on to the next
+			var axis := side % 3
+			var far: Array[float] = []
+			for q in p:
+				far.append(q[axis] - high[axis] if side < 3 else low[axis] - q[axis])
+			var kept: Array[int] = []
+			var rest: Array[int] = []
+			var rest_p: Array[Vector3] = []
+			for m in of.size():
+				var w := (m + 1) % of.size()
+				if far[m] >= 0.0:
+					kept.append(of[m])
+				if far[m] <= 0.0:
+					rest.append(of[m])
+					rest_p.append(p[m])
+				if far[m] * far[w] < 0.0:
+					var s := far[m] / (far[m] - far[w])
+					var a := _mixed(of[m], of[w], s)
+					kept.append(a)
+					rest.append(a)
+					rest_p.append(p[m].lerp(p[w], s))
+			for m in range(2, kept.size()):
+				out.append_array(PackedInt32Array([kept[0], kept[m - 1], kept[m]]))
+			of = rest
+			p = rest_p
+			if of.size() < 3:
+				break
+	if any:
+		idx = out
+
+
+## A new corner between two others.
+func _mixed(a: int, b: int, t: float) -> int:
+	v.append(v[a].lerp(v[b], t))
+	n.append(n[a].lerp(n[b], t).normalized())
+	c.append(c[a].lerp(c[b], t))
+	uv.append(uv[a].lerp(uv[b], t))
+	uv2.append(uv2[a])
+	if not glow.is_empty():
+		glow.append(lerpf(glow[a], glow[b], t))
+	return v.size() - 1
+
+
 func _between(a: int, b: int, y: float, cuts: Dictionary) -> int:
 	var key := Vector2i(mini(a, b), maxi(a, b))
 	if cuts.has(key):

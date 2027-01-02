@@ -37,6 +37,9 @@ var hud: Hud
 var cam: Camera3D
 var things: Node3D
 var glazing: RoomGlass
+var home_view: HomeView
+var homes := {} ## the number of a home -> what it is to one, see Homes
+var hosts := {} ## and of those one is invited to -> whose it is
 
 # --- me
 var my_eid := 0
@@ -432,7 +435,7 @@ func _reconcile() -> void:
 		prev.copy_from(state)
 		prev_car = car.clone()
 		return
-	if srv.spawns != state.spawns and srv.pos.distance_to(state.pos) > 60.0:
+	if srv.spawns != state.spawns and (srv.pos.distance_to(state.pos) > 60.0 or plan.home_at(srv.pos) != plan.home_at(state.pos)):
 		hud.blink()
 	if was != null and was[1] != null and srv_car != null and car != null and state.seat == 0 and srv.car == state.car:
 		_tank_up(srv_car.fuel - was[1].fuel)
@@ -1033,6 +1036,7 @@ func _process(delta: float) -> void:
 	signals.follow(cam.global_position, now, delta)
 	price_signs.follow(cam.global_position, now, delta)
 	glazing.follow(cam.global_position, Day.dark_at(now), delta)
+	home_view.follow(cam.global_position, Day.dark_at(now), delta)
 	_smoke(delta)
 	wakes.follow(_cars, cam.global_position, delta)
 	_sounds(delta)
@@ -1311,6 +1315,9 @@ func _place_camera(delta: float, _f: float) -> void:
 		_cam_dist = 0.0
 	var at := pivot + b.z * _cam_dist
 	at.y = maxf(at.y, maxf(plan.ground(at.x, at.z, at.y + 0.5).x, Island.WATER_Y) + 0.3)
+	var home := plan.home_at(at)
+	if home != null and home.in_garage(at): # below its door, which hangs under the ceiling
+		at.y = minf(at.y, home.y + home.garage[4] + home.roll.z - 0.05)
 	_shake = maxf(_shake - delta * 1.6, 0.0)
 	at += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * _shake * _shake * 0.35
 	cam.global_transform = Transform3D(b, at)
@@ -1804,6 +1811,20 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 			works = 0.0
 		Protocol.S_MENU:
 			hud.serve(DeskMenu.read(r))
+		Protocol.S_HOMES:
+			homes.clear()
+			hosts.clear()
+			for k in r.get_u16():
+				homes[r.get_u16()] = Homes.FOR_SALE
+			for k in r.get_u8():
+				homes[r.get_u16()] = Homes.MINE
+			for k in r.get_u8():
+				var n := r.get_u16()
+				homes[n] = Homes.GUEST
+				hosts[n] = Protocol.get_text(r)
+		Protocol.S_HOME_DOOR:
+			var key := r.get_u16()
+			home_view.swing(key >> 1, key & 1, r.get_u8() == 1)
 		Protocol.S_MODS:
 			if r.get_available_bytes() < 5:
 				hud.open_mods()
@@ -1905,6 +1926,9 @@ func _welcome(r: StreamPeerBuffer) -> void:
 	add_child(things)
 	glazing = RoomGlass.new(plan)
 	add_child(glazing)
+	Homes.shut_all(plan)
+	home_view = HomeView.new(self)
+	add_child(home_view)
 	fx = Fx.new()
 	add_child(fx)
 	wakes = Wakes.new()

@@ -82,6 +82,13 @@ static func _write(k: MeshKit, side: float, at: Vector2, high: float, text: Stri
 
 
 static func _word(k: MeshKit, side: float, at: Vector2, high: float, text: String) -> void:
+	var all := letters(text)
+	for m in range(0, all.size(), 3):
+		k.tri(_on(side, at + all[m] * high), _on(side, at + all[m + 1] * high), _on(side, at + all[m + 2] * high), Color("e9e6da"))
+
+
+## The triangles of a text that is about 1 high, from left to right.
+static func letters(text: String) -> PackedVector2Array:
 	if not _words.has(text):
 		var t := TextMesh.new()
 		t.text = text
@@ -101,9 +108,7 @@ static func _word(k: MeshKit, side: float, at: Vector2, high: float, text: Strin
 				p.reverse()
 			out.append_array(p)
 		_words[text] = out
-	var all: PackedVector2Array = _words[text]
-	for m in range(0, all.size(), 3):
-		k.tri(_on(side, at + all[m] * high), _on(side, at + all[m + 1] * high), _on(side, at + all[m + 2] * high), Color("e9e6da"))
+	return _words[text]
 
 
 static func forget() -> void:
