@@ -87,7 +87,7 @@ func _ready() -> void:
 	_make("bad", 0.6, func(t: float) -> float: return (sin(TAU * 220.0 * t) * exp(-t * 6.0) + (sin(TAU * 174.6 * (t - 0.14)) * exp(-(t - 0.14) * 5.0) if t > 0.14 else 0.0)) * 0.32)
 	for n: int in [1, 2, 3]:
 		_sounds["glass_%d" % n] = recorded("glass_%d" % n)
-	for file: String in ["splash_1", "splash_2", "chute_open", "fuel_in", "fuel_out"]:
+	for file: String in ["splash_1", "splash_2", "chute_open", "fuel_in", "fuel_out", "spray"]:
 		_sounds[file] = recorded(file)
 	for list: Array in SHOTS + DOORS + TRUCK_DOORS + [CRASHES, BLASTS, FAR_BLASTS, BOUNCES, THUDS, HOODS, HANDS]:
 		for file: String in list:

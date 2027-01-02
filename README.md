@@ -103,7 +103,7 @@ processor, graphics, memory and network along the top.
 | Reload; the same at the wheel | R | X; hold LB, X |
 | Weapon wheel | Hold Tab | Hold LB |
 | Next weapon; the last one; one kind | Wheel; Tab; 1 to 8 | LB, RB |
-| Cargo, passengers; counters, garages, marinas; gas; begin a job; pick a lock, cut the power | E | B |
+| Cargo, passengers; counters, garages, marinas, mod shops; gas; begin a job; pick a lock, cut the power | E | B |
 | Map; who is here | M; Z | View; D-pad up |
 | Somebody invites you: yes; no | Y; N | D-pad up; D-pad down |
 | In the map: move | Drag, or W A S D | Left stick |
@@ -237,6 +237,12 @@ $2,500, a **marina** four boat slips for $4,000, and an **airfield** a hangar fo
 helicopters for $10,000. Drive into the ring and press E, or B on the controller, to put away
 what you sit in. It is repaired there, and you can take it out at any garage, marina or airfield, today or next week. What
 is lost or in a police yard you get back for a fee. The big airliner fits into no hangar.
+
+**Paint and tint.** Nine **mod shops**, marked with a spray can on the map, do cars and trucks of
+every size. Drive in, stop on the marks and press E, or B on the controller. You see the car from
+all sides in one of 24 colors or in any you mix yourself, and its windows in five steps from clear
+to limo black. You pay when you like it: $300 for paint, $50 to $250 for the windows. Everybody
+sees it, and a car from your garage stays that way. With the police behind you they do nothing.
 
 **Weapons.** Eight kinds on one wheel: fists, bats and knives, handguns, submachine guns,
 shotguns, rifles, grenades, and heavy ones like the rocket launcher. Each is loaded the way

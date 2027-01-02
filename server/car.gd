@@ -10,6 +10,7 @@ static var dark := 0.0 ## see Day.dark_at
 var mode := LOOSE
 var st := CarState.new()
 var paint := 0
+var tint := 0 ## how dark its windows are, see Mods
 var health := 100.0
 var riders: Array[Person] = [null, null, null, null] ## the players in it
 var folk := 0 ## seats on which somebody else sits, a bit for each: who drives in traffic, or an officer
@@ -91,6 +92,7 @@ func describe() -> void:
 	var w := StreamPeerBuffer.new()
 	w.put_u8(st.model)
 	w.put_u16(paint)
+	w.put_u8(tint)
 	w.put_u16(driver_look)
 	fixed = w.data_array
 

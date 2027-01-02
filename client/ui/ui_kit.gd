@@ -60,15 +60,24 @@ static func button(text: String, done: Callable) -> Button:
 
 ## Start at the first button, for whoever has no mouse in their hand.
 static func focus_first(panel: Control) -> void:
-	var buttons := panel.find_children("*", "Button", true, false)
+	var buttons := _buttons(panel)
 	if not buttons.is_empty():
-		(buttons[0] as Button).grab_focus.call_deferred()
+		buttons[0].grab_focus.call_deferred()
 
 
 static func focus_last(panel: Control) -> void:
-	var buttons := panel.find_children("*", "Button", true, false)
+	var buttons := _buttons(panel)
 	if not buttons.is_empty():
-		(buttons[-1] as Button).grab_focus.call_deferred()
+		buttons[-1].grab_focus.call_deferred()
+
+
+## Those one can go to.
+static func _buttons(panel: Control) -> Array[Button]:
+	var out: Array[Button] = []
+	for b: Button in panel.find_children("*", "Button", true, false):
+		if b.focus_mode != Control.FOCUS_NONE:
+			out.append(b)
+	return out
 
 
 static func label(text: String, size := 16, col := PAPER) -> Label:

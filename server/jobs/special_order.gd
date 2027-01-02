@@ -115,7 +115,11 @@ func late() -> void:
 
 
 func what() -> String:
-	return "%s %s" % [COLOURS[car.paint % COLOURS.size()], CarDB.NAMES[car.st.model]]
+	return "%s %s" % [color_of(car), CarDB.NAMES[car.st.model]]
+
+
+static func color_of(of: Car) -> String:
+	return COLOURS[of.paint % COLOURS.size()] if of.paint & Mods.MIXED == 0 else Mods.named(Mods.unmixed(of.paint)).to_lower()
 
 
 func task(p: ServerPlayer) -> JobTask:

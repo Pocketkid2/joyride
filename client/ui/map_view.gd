@@ -414,8 +414,8 @@ func _draw_compass(mid: Vector2, font: Font) -> void:
 
 
 ## The signs of the places that matter, some 13 dots across.
-enum { GUNS, FOOD, GAS, HOSPITAL, POLICE, SHIRT, SCISSORS, BOATS, PLANES, RACE, CHALLENGE, MISSION, HEIST, GARAGE, ARMY }
-const SIGN_COLOURS: Array[Color] = [Color("ff8d7a"), Color("ffcf70"), Color("8fd0c8"), Color("f4f1e8"), Color("8fbfe6"), Color("b9d98a"), Color("e3a6cf"), Color("9fd8f0"), Color("f1f4f5"), Color("ffd23f"), Color("7fd6ff"), Color("ffa04d"), Color("7ddc8c"), Color("d9e4e8"), Color("ff7f6a")]
+enum { GUNS, FOOD, GAS, HOSPITAL, POLICE, SHIRT, SCISSORS, BOATS, PLANES, RACE, CHALLENGE, MISSION, HEIST, GARAGE, ARMY, SPRAY }
+const SIGN_COLOURS: Array[Color] = [Color("ff8d7a"), Color("ffcf70"), Color("8fd0c8"), Color("f4f1e8"), Color("8fbfe6"), Color("b9d98a"), Color("e3a6cf"), Color("9fd8f0"), Color("f1f4f5"), Color("ffd23f"), Color("7fd6ff"), Color("ffa04d"), Color("7ddc8c"), Color("d9e4e8"), Color("ff7f6a"), Color("ff86d0")]
 
 
 ## A gas pump: the sign of gas stations, and that of the gauge.
@@ -486,6 +486,13 @@ static func symbol(on: CanvasItem, what: int, p: Vector2) -> void:
 			on.draw_rect(Rect2(p + Vector2(-4.0, -0.8), Vector2(8.0, 6.0)), Color(0.06, 0.1, 0.11))
 			for k in 3:
 				on.draw_line(p + Vector2(-3.4, 0.6 + k * 1.7), p + Vector2(3.4, 0.6 + k * 1.7), col, 0.9)
+		SPRAY: # a can of spray paint that is used
+			on.draw_rect(Rect2(p + Vector2(-1.4, -1.4), Vector2(6.4, 7.4)), col)
+			on.draw_colored_polygon(PackedVector2Array([p + Vector2(-1.4, -1.9), p + Vector2(0.0, -3.5), p + Vector2(3.6, -3.5), p + Vector2(5.0, -1.9)]), col)
+			on.draw_rect(Rect2(p + Vector2(0.6, -6.0), Vector2(2.4, 2.1)), col)
+			on.draw_rect(Rect2(p + Vector2(-1.4, 1.1), Vector2(6.4, 2.2)), Color(0.06, 0.1, 0.11))
+			for q: Vector2 in [Vector2(-1.6, -5.0), Vector2(-3.8, -6.3), Vector2(-3.8, -4.9), Vector2(-3.8, -3.5), Vector2(-6.0, -7.0), Vector2(-6.0, -4.9), Vector2(-6.0, -2.8)]:
+				on.draw_circle(p + q, 0.85, col)
 		HEIST: # a bag of money, tied at the top
 			var bag := PackedVector2Array([p + Vector2(-3.4, -6.2), p + Vector2(-1.1, -5.3), p + Vector2(1.1, -6.2), p + Vector2(3.4, -5.3), p + Vector2(1.9, -3.0)])
 			for k in 11:
@@ -552,7 +559,7 @@ func _doors(here: Vector2) -> Array[Array]:
 		_near.clear()
 		var reach := size.length() / 0.26 + 100.0
 		var tills := client.plan.tills
-		for list: Array in [[tills[Rooms.PETROL], GAS, 0.19], [tills[Rooms.DINER], FOOD, 0.19], [tills[Rooms.BURGERS], FOOD, 0.19], [tills[Rooms.CLOTHES], SHIRT, 0.19], [tills[Rooms.HAIR], SCISSORS, 0.19], [client.plan.clinics, HOSPITAL, 0.1], [client.plan.stations, POLICE, 0.1], [tills[Rooms.GUNS], GUNS, 0.0], [tills[Rooms.GARAGE], GARAGE, 0.1], [_airfields().values(), PLANES, 0.0], [_floats(), PLANES, 0.35], [_harbors(true), BOATS, 0.1], [_harbors(false), BOATS, 0.35], [[Fort.middle()], ARMY, 0.0]]:
+		for list: Array in [[tills[Rooms.PETROL], GAS, 0.19], [tills[Rooms.DINER], FOOD, 0.19], [tills[Rooms.BURGERS], FOOD, 0.19], [tills[Rooms.CLOTHES], SHIRT, 0.19], [tills[Rooms.HAIR], SCISSORS, 0.19], [client.plan.clinics, HOSPITAL, 0.1], [client.plan.stations, POLICE, 0.1], [tills[Rooms.GUNS], GUNS, 0.0], [tills[Rooms.GARAGE], GARAGE, 0.1], [tills[Rooms.MODS], SPRAY, 0.1], [_airfields().values(), PLANES, 0.0], [_floats(), PLANES, 0.35], [_harbors(true), BOATS, 0.1], [_harbors(false), BOATS, 0.35], [[Fort.middle()], ARMY, 0.0]]:
 			for q: Vector3 in list[0]:
 				if not turns or Vector2(q.x, q.z).distance_to(here) < reach:
 					_near.append([q, list[1], list[2]])

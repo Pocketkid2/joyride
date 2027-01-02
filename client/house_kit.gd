@@ -40,6 +40,7 @@ const BOXES: Array[String] = ["b04a35", "2f6f88", "c8902f", "5d7a52", "8a8f91", 
 const HEDGE: Array[String] = ["4f6b34", "587539", "466030", "5f7a3d"]
 const PLAY: Array[String] = ["d8432f", "2f78c4", "f0b429", "3f9a4c"]
 const SIGNS: Array[String] = ["d23b2e", "1f6fb0", "e0a02a", "2f8a5a", "7b3fa0", "e8562a", "14857d", "c22e6a"]
+const SPRAYS: Array[String] = ["d8322b", "f07a1e", "f4c91f", "5cb538", "1ea7a0", "2a6fd6", "7a3cc0", "e0408f", "f5f3ee", "1b1d20"] ## what is in the cans of a mod shop
 
 static var _colours := {}
 
@@ -72,7 +73,7 @@ static func prepare() -> void:
 	if not _colours.is_empty():
 		return
 	var all := {}
-	for list: Array[String] in [STUCCO, WOOD, LADIES, PASTEL, DARK_ROOF, CLAY, BRICKS, TOWER_COLOURS, GLASSES, TRIM, DOORS, BOXES, SIGNS, HEDGE, PLAY, BLOCKS, RUBBLE, QUAYS, FieldKit.ARMY]:
+	for list: Array[String] in [STUCCO, WOOD, LADIES, PASTEL, DARK_ROOF, CLAY, BRICKS, TOWER_COLOURS, GLASSES, TRIM, DOORS, BOXES, SIGNS, SPRAYS, HEDGE, PLAY, BLOCKS, RUBBLE, QUAYS, FieldKit.ARMY]:
 		for hex in list:
 			all[hex] = MeshKit.hex(hex)
 	for hex: String in ["7b4d3d", "8b9090", "3d4244", "9a9890", "b9b6ab", "6b5a48", "8d7358", "f4f1e8", "2a2d2f", "c9c4b6", "4a5558", "2f7f9a", "d7d0bf", "c9622f", "2f7f86", "ff5a36", "ffe2a0", "2c3436", "1f6d74", "b33a2c",
@@ -1908,6 +1909,9 @@ func room(r: int) -> void:
 	var top := isl.room_top[r]
 	_begin(o)
 	_in_town = Rooms.in_town(isl.ob_look[o])
+	if _style == Rooms.MODS: # what lies before it is a CarPark
+		_mod_shop(r, hx, hz, y, top)
+		return
 	if level < 2:
 		_apron(hx, hz, y)
 	if _style == Rooms.POLICE or _style == Rooms.GARAGE:
@@ -2089,6 +2093,176 @@ func _hall(r: int, hx: float, hz: float, y: float, top: float) -> void:
 	k.tag.y = 0.0
 	_box(Vector3(plan.door - off.x, y + 0.01, -hz + 0.8), Vector3(0.75, 0.012, 0.5), _c("2c3436"))
 	_t = whole
+
+
+## A dark hall with bright stripes and a huge can of paint on its roof. One drives in through the
+## wide opening, which is never shut.
+func _mod_shop(r: int, hx: float, hz: float, y: float, top: float) -> void:
+	var plan := isl.room_plan(r)
+	var side := signf(plan.bay.x)
+	var out := _c("3d4244")
+	var col := _of(SPRAYS, _pal % 8)
+	var up := y + Rooms.TALL
+	_mat(CONCRETE)
+	_ring(-hx, -hz, hx, hz, isl.room_low[r] - (4.0 if level == 2 else 0.0), y, y, _c("9a9890"))
+	_parapet(hx, hz, top, 0.7, out, _c("9b9a94"))
+	if level > 0:
+		_mat(PLASTER)
+		_ring(-hx, -hz, hx, hz, y, top, y, out)
+	else:
+		_mat(PLASTER)
+		_ring(-hx, -hz, hx, hz, up, top, y, out)
+	_mat(PLASTER)
+	k.tag.y = 0.0
+	_box(Vector3(0, up + 0.85, -hz - 0.05), Vector3(hx + 0.03, 0.62, 0.08), col)
+	# The can, with a shoulder, a rim and a cap.
+	var can := Vector3(-side * (hx - 1.7), top + (0.7 if level == 2 else 0.0), -hz + 1.8)
+	var n := 16 if level == 0 else 8
+	k.column(_t * Transform3D(Basis.IDENTITY, can), 0.85, 0.85, 2.5, n, col, false)
+	k.column(_t * Transform3D(Basis.IDENTITY, can + Vector3(0, 0.55, 0)), 0.87, 0.87, 0.9, n, _c("f4f1e8"), false)
+	k.column(_t * Transform3D(Basis.IDENTITY, can + Vector3(0, 2.5, 0)), 0.85, 0.5, 0.35, n, _c("9da3a4"), false)
+	k.column(_t * Transform3D(Basis.IDENTITY, can + Vector3(0, 2.85, 0)), 0.42, 0.36, 0.6, n, _c("2c3436"))
+	if level == 2:
+		return
+	FieldKit._words(self, "MOD SHOP", Vector3(0, up + 0.44, -hz - 0.14), 0.82, _c("ffffff"))
+	_mat(PLASTER)
+	k.tag.y = 0.0
+	for m in 3: # the stripes, up both sides and the back
+		var c := [col, _c("f4f1e8"), _of(SPRAYS, _pal % 8 + 3)][m] as Color
+		for s: float in [-1.0, 1.0]:
+			var z := -hz + 2.2 + m * 0.95
+			var a := Vector3(s * (hx + 0.02), y + 0.1, z)
+			var b := Vector3(s * (hx + 0.02), top - 0.1, z + 3.4)
+			var w := Vector3(0, 0, 0.32)
+			if s > 0.0:
+				_quad(a + w, a - w, b - w, b + w, c)
+			else:
+				_quad(a - w, a + w, b + w, b - w, c)
+		var x := -hx + 3.0 + m * 0.95
+		_quad(Vector3(x - 0.32, y + 0.1, hz + 0.02), Vector3(x + 0.32, y + 0.1, hz + 0.02), Vector3(x + 3.72, top - 0.1, hz + 0.02), Vector3(x + 3.08, top - 0.1, hz + 0.02), c)
+	if level > 0:
+		_quad(Vector3(plan.bay.x + Rooms.BAY, y, -hz - 0.02), Vector3(plan.bay.x - Rooms.BAY, y, -hz - 0.02), Vector3(plan.bay.x - Rooms.BAY, y + Rooms.BAY_HIGH, -hz - 0.02), Vector3(plan.bay.x + Rooms.BAY, y + Rooms.BAY_HIGH, -hz - 0.02), _c("1c2022"))
+		_mat(PLASTER, SHOP)
+		var a := -hx if side > 0.0 else plan.bay.x + Rooms.BAY + 0.4
+		var b := plan.bay.x - Rooms.BAY - 0.4 if side > 0.0 else hx
+		_wall(Vector2(b, -hz - 0.02), Vector2(a, -hz - 0.02), y, y + Rooms.HIGH, y, out, 4.0)
+		return
+	_in_the_mod_shop(plan, hx, hz, y, out, col)
+
+
+func _in_the_mod_shop(plan: Rooms.Plan, hx: float, hz: float, y: float, out: Color, col: Color) -> void:
+	var up := y + Rooms.TALL
+	var bay := plan.bay.x
+	var paint := _c("d9d6cb")
+	_mat(CONCRETE, INDOORS)
+	_flat(hx, hz, y + 0.01, _c("a9a79d"))
+	_mat(PLASTER, INDOORS)
+	_quad(Vector3(-hx, up, -hz), Vector3(hx, up, -hz), Vector3(hx, up, hz), Vector3(-hx, up, hz), _c("b0b4b4"))
+	_mat(GLOW)
+	for s: float in [-1.0, 1.0]: # long tubes over both sides of the car
+		_box(Vector3(bay + s * 1.9, up - 0.08, -0.3), Vector3(0.09, 0.05, 2.9), _c("ffffff"))
+		_quad(Vector3(bay + s * 1.9 - 0.09, up - 0.13, -3.2), Vector3(bay + s * 1.9 + 0.09, up - 0.13, -3.2), Vector3(bay + s * 1.9 + 0.09, up - 0.13, 2.6), Vector3(bay + s * 1.9 - 0.09, up - 0.13, 2.6), _c("ffffff"))
+	for z: float in [-hz * 0.5, hz * 0.45]:
+		var x := -signf(bay) * (hx - 2.6)
+		_quad(Vector3(x - 0.9, up - 0.02, z - 0.15), Vector3(x + 0.9, up - 0.02, z - 0.15), Vector3(x + 0.9, up - 0.02, z + 0.15), Vector3(x - 0.9, up - 0.02, z + 0.15), _c("ffffff"))
+	_mat(PLASTER, INDOORS) # the door for cars, rolled up, and the rails it runs in
+	k.column(_t * Transform3D(Basis(Vector3.UP, Vector3.LEFT, Vector3.BACK), Vector3(bay + Rooms.BAY, y + Rooms.BAY_HIGH + 0.34, -hz + 0.46)), 0.26, 0.26, Rooms.BAY * 2.0, 10, _c("9da3a4"))
+	for s: float in [-1.0, 1.0]:
+		_box(Vector3(bay + s * (Rooms.BAY + 0.05), y + Rooms.BAY_HIGH * 0.5, -hz + 0.24), Vector3(0.05, Rooms.BAY_HIGH * 0.5, 0.06), _c("e9b51c"))
+	# Where the car goes: a frame of yellow on the floor, with a drain in its middle.
+	var yellow := _c("e9b51c")
+	for s: float in [-1.0, 1.0]:
+		_stripe(Rect2(bay + s * 1.75 - 0.05, -4.3, 0.1, 7.9), y, yellow)
+	_stripe(Rect2(bay - 1.8, 3.5, 3.6, 0.1), y, yellow)
+	_stripe(Rect2(bay - 0.16, -3.0, 0.32, 5.0), y, _c("54616a"))
+	for p in plan.parts:
+		var at := p.at + Vector3(0, y, 0)
+		match p.what:
+			Rooms.WALL, Rooms.LINTEL:
+				var frame := p.half.y <= 0.05 or minf(p.half.x, p.half.z) <= 0.06
+				_two_faced(at, p.half, hx, hz, PLASTER, _c("9da3a4") if frame else out, paint, y)
+			Rooms.COUNTER:
+				_mat(PLASTER, INDOORS)
+				_box(at, p.half, col.darkened(0.25), false)
+				_slab(at + Vector3(0, p.half.y, 0), Vector3(p.half.x + 0.04, 0.03, p.half.z + 0.04), _c("2c3436"))
+				_till(Vector3(plan.till.x, y + 1.08, plan.till.y), at, p.half)
+			Rooms.BENCH:
+				_mat(PLASTER, INDOORS)
+				_box(at, p.half, _c("2c3436"))
+			Rooms.CANS:
+				_cans(at, p.half)
+			Rooms.TOOLS:
+				_tools(at, p.half, col)
+			Rooms.TIRES:
+				_mat(PLASTER, INDOORS)
+				for m in 4:
+					var turn := Basis(Vector3.UP, m * 0.7)
+					k.column(_t * Transform3D(turn, Vector3(at.x + (m % 2) * 0.03, y + m * 0.23, at.z)), 0.34, 0.34, 0.21, 12, _c("1c2022"))
+				k.column(_t * Transform3D(Basis.IDENTITY, Vector3(at.x + 0.03, y + 0.9, at.z)), 0.21, 0.19, 0.01, 10, _c("b0b4b4"))
+			Rooms.BIN: # the compressor: a tank on feet with a motor on it
+				_mat(PLASTER, INDOORS)
+				k.column(_t * Transform3D(Basis(Vector3.UP, Vector3.LEFT, Vector3.BACK), Vector3(at.x + p.half.x, y + 0.42, at.z)), 0.25, 0.25, p.half.x * 2.0, 12, _c("c43a2e"))
+				for s: float in [-1.0, 1.0]:
+					_box(Vector3(at.x + s * (p.half.x - 0.2), y + 0.1, at.z), Vector3(0.04, 0.1, 0.2), _c("2c3436"))
+				_box(Vector3(at.x - 0.1, y + 0.84, at.z), Vector3(0.22, 0.18, 0.16), _c("2c3436"))
+				k.column(_t * Transform3D(Basis(Vector3.RIGHT, Vector3.FORWARD, Vector3.UP), Vector3(at.x + 0.35, y + 0.86, at.z + 0.1)), 0.17, 0.17, 0.08, 12, _c("9da3a4"))
+	_mat(GLOW)
+	_box(Vector3(plan.door, y + Rooms.HEAD + 0.25, -hz - 0.02), Vector3(0.62, 0.12, 0.03), _c("ff5a36"))
+	_mat(PLASTER)
+	k.tag.y = 0.0
+	_box(Vector3(plan.door, y + 0.01, -hz + 0.8), Vector3(0.75, 0.012, 0.5), _c("2c3436"))
+
+
+func _stripe(r: Rect2, y: float, col: Color) -> void:
+	y += 0.022
+	_quad(Vector3(r.position.x, y, r.end.y), Vector3(r.end.x, y, r.end.y), Vector3(r.end.x, y, r.position.y), Vector3(r.position.x, y, r.position.y), col)
+
+
+## Boards along a wall, full of cans of paint in order of their color.
+func _cans(at: Vector3, half: Vector3) -> void:
+	_mat(PLASTER, INDOORS)
+	var y := at.y - half.y
+	for m in 5:
+		_slab(Vector3(at.x, y + 0.1 + m * 0.5, at.z), Vector3(half.x, 0.018, half.z), _c("7f8b8f"))
+		if m == 4:
+			break
+		var n := int((half.x * 2.0 - 0.1) / 0.15)
+		for i in n:
+			var h := hash([_id, m, i])
+			if h % 9 == 0:
+				continue
+			var c := _of(SPRAYS, i * SPRAYS.size() / n + m * 3)
+			var x := at.x - half.x + 0.12 + i * 0.15
+			_box(Vector3(x, y + 0.225 + m * 0.5, at.z - 0.06), Vector3(0.045, 0.105, 0.045), c)
+			_box(Vector3(x, y + 0.35 + m * 0.5, at.z - 0.06), Vector3(0.028, 0.022, 0.028), _c("f4f1e8"))
+	for s: float in [-1.0, 0.0, 1.0]:
+		_box(Vector3(at.x + s * (half.x - 0.02), at.y, at.z), Vector3(0.02, half.y, half.z), _c("5f6a6c"))
+
+
+## A workbench with a tool chest on it, and a board with tools on the wall behind.
+func _tools(at: Vector3, half: Vector3, col: Color) -> void:
+	_mat(PLANKS, INDOORS)
+	_slab(at + Vector3(0, half.y - 0.04, 0), Vector3(half.x, 0.04, half.z), _c("a57d63"))
+	_mat(PLASTER, INDOORS)
+	var wall := signf(at.x)
+	for s: float in [-1.0, 1.0]:
+		_box(at + Vector3(0, -0.04, s * (half.z - 0.08)), Vector3(half.x - 0.05, half.y - 0.04, 0.05), _c("5f6a6c"))
+	_slab(at + Vector3(0, -0.45, 0), Vector3(half.x - 0.05, 0.02, half.z - 0.1), _c("5f6a6c"))
+	var chest := at + Vector3(wall * 0.05, half.y + 0.24, -half.z + 0.5)
+	_box(chest, Vector3(0.22, 0.24, 0.36), col)
+	for m in 4:
+		_slab(chest + Vector3(-wall * 0.225, -0.17 + m * 0.11, 0), Vector3(0.008, 0.01, 0.3), _c("9da3a4"))
+	_box(at + Vector3(0, half.y + 0.07, half.z - 0.5), Vector3(0.1, 0.07, 0.14), _c("2f5fb0")) # a vise
+	_box(at + Vector3(0, half.y + 0.12, half.z - 0.85), Vector3(0.045, 0.12, 0.045), _of(SPRAYS, _chance))
+	_box(at + Vector3(0.1 * wall, half.y + 0.12, half.z - 1.05), Vector3(0.045, 0.12, 0.045), _of(SPRAYS, _chance + 4))
+	var board := Vector3(at.x + wall * (half.x - 0.02), at.y + half.y + 0.95, at.z)
+	_slab(board, Vector3(0.015, 0.5, half.z - 0.15), _c("a57d63"))
+	for m in 11:
+		var h := hash([_chance, m])
+		var z := lerpf(-half.z + 0.4, half.z - 0.4, m / 10.0)
+		var long := 0.12 + (h & 7) * 0.02
+		_slab(board + Vector3(-wall * 0.025, 0.3 - long, z), Vector3(0.012, long, 0.018), _c("9da3a4"))
+		_slab(board + Vector3(-wall * 0.027, 0.3, z), Vector3(0.016, 0.05, 0.03 + (h >> 3 & 3) * 0.012), _c("c43a2e") if h & 8 else _c("2c3436"))
 
 
 func _inside_hall(plan: Rooms.Plan, y: float, off: Vector3, wide: float, hz: float, top: float, out: Color, band: Color) -> void:

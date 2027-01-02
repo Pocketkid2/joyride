@@ -3,17 +3,17 @@ extends RefCounted
 ## What one can buy, and where. Every kind of store is a kind of building one can go
 ## into, see Rooms, and one buys at its till.
 
-const KINDS: Array[int] = [Rooms.GUNS, Rooms.DINER, Rooms.BURGERS, Rooms.PETROL, Rooms.CLOTHES, Rooms.HAIR, Rooms.POLICE, Rooms.GARAGE]
+const KINDS: Array[int] = [Rooms.GUNS, Rooms.DINER, Rooms.BURGERS, Rooms.PETROL, Rooms.CLOTHES, Rooms.HAIR, Rooms.POLICE, Rooms.GARAGE, Rooms.MODS]
 
-const NAMES := {Rooms.GUNS: "Gun store", Rooms.DINER: "Diner", Rooms.BURGERS: "Burger bar", Rooms.PETROL: "Gas station", Rooms.CLOTHES: "Clothing store", Rooms.HAIR: "Hair salon", Rooms.POLICE: "Police station", Rooms.GARAGE: "Garage"}
-const HINTS := {Rooms.GUNS: "see what the gun store sells", Rooms.DINER: "see the menu", Rooms.BURGERS: "see the menu", Rooms.PETROL: "see what the gas station sells", Rooms.CLOTHES: "try on some clothes", Rooms.HAIR: "get a haircut", Rooms.POLICE: "talk to the officer", Rooms.GARAGE: "talk about your cars"}
+const NAMES := {Rooms.GUNS: "Gun store", Rooms.DINER: "Diner", Rooms.BURGERS: "Burger bar", Rooms.PETROL: "Gas station", Rooms.CLOTHES: "Clothing store", Rooms.HAIR: "Hair salon", Rooms.POLICE: "Police station", Rooms.GARAGE: "Garage", Rooms.MODS: "Mod shop"}
+const HINTS := {Rooms.GUNS: "see what the gun store sells", Rooms.DINER: "see the menu", Rooms.BURGERS: "see the menu", Rooms.PETROL: "see what the gas station sells", Rooms.CLOTHES: "try on some clothes", Rooms.HAIR: "get a haircut", Rooms.POLICE: "talk to the officer", Rooms.GARAGE: "talk about your cars", Rooms.MODS: "ask about paint and tint"}
 
 ## Here one goes up to whoever stands behind the counter. For clothes and haircuts it is
 ## enough to be in the store.
-const AT_COUNTER: Array[int] = [Rooms.GUNS, Rooms.DINER, Rooms.BURGERS, Rooms.PETROL, Rooms.POLICE, Rooms.GARAGE]
+const AT_COUNTER: Array[int] = [Rooms.GUNS, Rooms.DINER, Rooms.BURGERS, Rooms.PETROL, Rooms.POLICE, Rooms.GARAGE, Rooms.MODS]
 const REACH := 2.8 ## metres between the two
 ## And here nothing is for sale from a list: the server says what they can do for one, see Desks.
-const DESKS: Array[int] = [Rooms.POLICE, Rooms.GARAGE]
+const DESKS: Array[int] = [Rooms.POLICE, Rooms.GARAGE, Rooms.MODS]
 
 ## Name, price, the weapon it is (-1 for none), ammunition, and health it gives back. What
 ## is no weapon but has ammunition is ammunition for all the weapons one has, but for
@@ -53,6 +53,7 @@ const GOODS := {
 	Rooms.HAIR: [],
 	Rooms.POLICE: [],
 	Rooms.GARAGE: [],
+	Rooms.MODS: [],
 }
 
 

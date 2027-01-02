@@ -1,7 +1,7 @@
 class_name Rooms
 extends RefCounted
 ## Buildings one can go into: gas stations, diners, burger bars, gun stores, clothing
-## stores, hair salons, police stations and garages. What they sell is in Stores.
+## stores, hair salons, police stations, garages and mod shops. What they sell is in Stores.
 ##
 ## The island keeps only where each stands and how large it is. What it is made of
 ## follows from that, here, for whoever asks: the island gets boxes to walk on and to
@@ -12,7 +12,7 @@ extends RefCounted
 
 ## What a part is.
 enum { FLOOR, WALL, LINTEL, ROOF, COUNTER, SHELF, COOLER, TABLE, BENCH, STOOL, KITCHEN, BIN, RACK, HANGERS, MIRROR, CHAIR, DUMMY,
-		DESK, BUNK, BARS, YARD, POWER, SOLID, BOXES }
+		DESK, BUNK, BARS, YARD, POWER, SOLID, BOXES, CANS, TOOLS, TIRES }
 
 ## Styles, as in tools/world/build.gd.
 const DINER := 1
@@ -23,6 +23,7 @@ const CLOTHES := 10
 const HAIR := 11
 const POLICE := 12
 const GARAGE := 13
+const MODS := 14
 
 const FENCE := 2.3 ## how high the wall round a police yard is: one can just climb over
 
@@ -34,6 +35,10 @@ const DOOR := 0.95 ## half as wide as the way in
 const PANE := 2.3 ## no window is much wider than this
 const BAR := 0.05 ## half of what stands between two of them
 const STEP_UP := 0.1 ## the floor is this much above the ground outside
+
+const TALL := 4.4 ## to the ceiling of a mod shop, which vans drive into
+const BAY_HIGH := 3.7 ## the way in for them
+const BAY := 2.7 ## and half as wide as that is
 
 
 class Part:
@@ -81,8 +86,21 @@ class Plan:
 	# --- a garage's
 	var ring := Vector2.ZERO ## outside, where cars are taken in and brought out
 
+	# --- a mod shop's
+	var bay := Vector2.ZERO ## where a car stands while they work on it, its nose to the back
+
 
 static var _made := {}
+
+
+## How high it is to the ceiling.
+static func high(style: int) -> float:
+	return TALL if style == MODS else HIGH
+
+
+## Where in the front of a mod shop cars drive in.
+static func bay_x(hx: float, chance: int) -> float:
+	return (hx - 4.9) * (1.0 if chance & 1 else -1.0)
 
 
 ## Whether it lies at the foot of a taller house, right on the sidewalk, and not behind
@@ -107,6 +125,9 @@ static func of(style: int, hx: float, hz: float, chance: int) -> Plan:
 		return p
 	if style == GARAGE:
 		_garage(p, hx, hz, side)
+		return p
+	if style == MODS:
+		_mods(p, hx, hz, side)
 		return p
 	p.door = side * hx * (0.12 if style == PETROL else 0.3)
 	_add(p, FLOOR, -hx, hx, -2.2, 0.0, -hz, hz)
@@ -143,7 +164,7 @@ static func _add(p: Plan, what: int, x0: float, x1: float, y0: float, y1: float,
 
 
 ## A stretch of wall that is mostly glass.
-static func _windows(p: Plan, a: Vector2, b: Vector2, out: Vector2) -> void:
+static func _windows(p: Plan, a: Vector2, b: Vector2, out: Vector2, up := HIGH) -> void:
 	var l := a.distance_to(b)
 	var t := (b - a) / l
 	var n := maxi(ceili((l - 0.3) / PANE), 1)
@@ -152,7 +173,7 @@ static func _windows(p: Plan, a: Vector2, b: Vector2, out: Vector2) -> void:
 		var u := a + t * from
 		var v := a + t * to
 		_add(p, what, minf(u.x, v.x) - thick.x, maxf(u.x, v.x) + thick.x, y0, y1, minf(u.y, v.y) - thick.y, maxf(u.y, v.y) + thick.y)
-	box.call(LINTEL, 0.0, l, HEAD, HIGH)
+	box.call(LINTEL, 0.0, l, HEAD, up)
 	box.call(WALL, 0.0, l, 0.0, SILL)
 	var each := l / n
 	for k in n + 1:
@@ -374,3 +395,39 @@ static func _garage(p: Plan, hx: float, hz: float, s: float) -> void:
 	p.clerk_from = Vector2(s * (-hx + 1.0), 2.3)
 	p.clerk_to = Vector2(s * (ends - 1.9), 2.3)
 	p.ring = Vector2(s * (ends + hx) * 0.5, -hz - 5.0)
+
+
+## One tall hall: cars drive in on one side, always open, and on the other there is a counter
+## with somebody behind it and a wall full of paint.
+static func _mods(p: Plan, hx: float, hz: float, s: float) -> void:
+	var back := hz - W * 2.0
+	var bay := hx - 4.9
+	var box := func(what: int, x0: float, x1: float, y0: float, y1: float, z0: float, z1: float) -> void:
+		_add(p, what, s * x0, s * x1, y0, y1, z0, z1)
+	_add(p, FLOOR, -hx, hx, -2.2, 0.0, -hz, hz)
+	_add(p, ROOF, -hx, hx, TALL, TALL + 1.0, -hz, hz)
+	# The front: a window, the door, another one, and the way in for cars.
+	var door := -hx + 2.9
+	p.door = s * door
+	var z := -hz + W
+	for w: Vector2 in [Vector2(-hx, door - DOOR), Vector2(door + DOOR, bay - BAY - 0.4)]:
+		_windows(p, Vector2(minf(w.x * s, w.y * s), z), Vector2(maxf(w.x * s, w.y * s), z), Vector2(0, -1), TALL)
+	box.call(LINTEL, door - DOOR, door + DOOR, HEAD, TALL, -hz, -hz + W * 2.0)
+	box.call(WALL, bay - BAY - 0.4, bay - BAY, 0.0, TALL, -hz, -hz + W * 2.0)
+	box.call(LINTEL, bay - BAY, bay + BAY, BAY_HIGH, TALL, -hz, -hz + W * 2.0)
+	box.call(WALL, bay + BAY, hx, 0.0, TALL, -hz, -hz + W * 2.0)
+	for side: float in [-1.0, 1.0]:
+		box.call(WALL, side * hx - W * (1.0 + side), side * hx + W * (1.0 - side), 0.0, TALL, -hz + W * 2.0, back)
+	box.call(WALL, -hx, hx, 0.0, TALL, back, hz)
+	# Where one talks to them, and what they have.
+	box.call(COUNTER, -hx + W * 2.0, -hx + 3.4, 0.0, 1.05, 1.0, 1.6)
+	box.call(CANS, -hx + 0.5, bay - BAY - 0.2, 0.0, 2.3, back - 0.4, back)
+	box.call(BENCH, -hx + 0.3, -hx + 0.8, 0.0, 0.48, -hz + 0.9, -hz + 2.9)
+	# Beside the car a bench full of tools, and behind it new tires and a compressor.
+	box.call(TOOLS, hx - W * 2.0 - 0.62, hx - W * 2.0, 0.0, 0.95, -2.6, 1.4)
+	box.call(TIRES, hx - 1.0, hx - 0.3, 0.0, 0.92, back - 0.85, back - 0.15)
+	box.call(BIN, bay - 0.9, bay + 0.4, 0.0, 1.05, back - 0.62, back - 0.05)
+	p.bay = Vector2(s * bay, -0.5)
+	p.till = Vector2(s * (-hx + 2.0), 0.3)
+	p.clerk_from = Vector2(s * (-hx + 1.0), 2.5)
+	p.clerk_to = Vector2(s * (-hx + 3.6), 2.5)

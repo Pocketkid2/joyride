@@ -13,6 +13,7 @@ const C_JOB := 7 ## u8 what, u16 which: begin or give up a job, or who is in one
 const C_PICK := 8 ## u16 which row of the DeskMenu that is open
 const C_WEAR := 6 ## u64 what one would like to look like, see Outfit: bought at the store one stands in
 const C_BODY := 9 ## u16 who one is from now on, see Outfit.body: that is free
+const C_MODS := 10 ## u16 the paint and u8 the tint that one's car is to have, see Mods
 
 # --- server to client
 const S_WELCOME := 16 ## u16 own entity, u32 the fingerprint of the island, u32 tick
@@ -43,6 +44,7 @@ const S_WORK := 40 ## u16 thousandths of a second that something takes one is do
 const S_RESULT := 41 ## u8 tone, string, string: how something went, in large letters
 const S_MENU := 42 ## a DeskMenu, or one byte 255: there is none any more
 const S_DARK := 43 ## u16 a bit for each police station that has no power
+const S_MODS := 45 ## u16 a car, and what it has got in a mod shop: u16 its paint, u8 its tint. With nothing behind it: pick something for the one you sit in
 const S_THUMP := 44 ## u16 whom a car has hit, u16 the car, u8 how hard
 enum { NOTHING, CARGO, TIDE, RIDER, COMING } ## what there is to deliver. RIDER is a person, and COMING one who still walks to the car
 const THROWN := 255 ## in place of how high up: out of their car through the windshield, and this fast

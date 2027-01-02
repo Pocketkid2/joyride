@@ -11,6 +11,7 @@ var _menu: PauseMenu
 var _shop: PanelContainer
 var _shop_list: VBoxContainer
 var fits: Fitting ## the other kind of store
+var mods: ModPanel ## and what is open in a mod shop
 var _served := false ## what is open is what the server offers at one of the Desks, and where one was then
 var _served_at := Vector3.ZERO
 var _served_in := 0
@@ -106,6 +107,9 @@ func _make_shop() -> void:
 	fits = Fitting.new()
 	fits.client = client
 	_centre(fits, 0.5)
+	mods = ModPanel.new()
+	mods.client = client
+	_centre(mods, 0.52)
 
 
 ## What this kind of store sells.
@@ -171,10 +175,22 @@ func serve(m: DeskMenu) -> void:
 	_mouse()
 
 
+## The mod shop is ready for the car one sits in.
+func open_mods() -> void:
+	if _menu.visible or _line.visible or shop_open() or not client.at_wheel() or client.my_car == null:
+		return
+	client.face_car()
+	mods.open(client.my_car, toggle_shop)
+	UiKit.focus_first(mods)
+	_mouse()
+
+
 ## One has left whoever had something to offer.
 func _walked_off() -> bool:
 	if not client.state.alive:
 		return true
+	if mods.visible:
+		return not client.at_wheel() or client.my_car != mods.car or Desks.near(client.plan, client.car.pos, client.car) == null
 	if _served and _shop.visible:
 		return client.state.car != _served_in or client.state.pos.distance_to(_served_at) > (3.0 if _served_in == 0 else 14.0) or client.occupied()
 	return shop_near() < 0
@@ -207,12 +223,13 @@ func wants_mouse() -> bool:
 
 
 func shop_open() -> bool:
-	return _shop != null and (_shop.visible or fits.visible)
+	return _shop != null and (_shop.visible or fits.visible or mods.visible)
 
 
-## Whether one tries on clothes or sits at the hairdresser's, and looks at oneself.
+## Whether one tries on clothes or sits at the hairdresser's, and looks at oneself. Or at the car,
+## in a mod shop.
 func fitting() -> bool:
-	return fits != null and fits.visible
+	return fits != null and (fits.visible or mods.visible)
 
 
 ## The kind of store one can buy something in where one stands, or -1: at the counter from
@@ -243,6 +260,9 @@ func toggle_shop() -> void:
 	if shop_open():
 		if fits.visible: # whoever has not paid gives it back
 			client.me.dress(client.wears)
+		if mods.visible:
+			mods.give_back()
+			mods.visible = false
 		_served = false
 		_shop.visible = false
 		fits.visible = false
@@ -518,13 +538,13 @@ func _draw_face() -> void:
 			_face.draw_line(mid + d * 9.0, mid + d * 17.0, UiKit.RED if _hit_over else Color.WHITE, 2.5)
 
 	# Speed.
-	if client.car != null:
+	if client.car != null and not fitting():
 		_text(Vector2(size.x - 250, size.y - 222), "%d" % int(Vector2(client.car.vel.x, client.car.vel.z).length() * 2.23694), 34, UiKit.PAPER, HORIZONTAL_ALIGNMENT_RIGHT, 168)
 		_text(Vector2(size.x - 58, size.y - 222), "mph", 14, UiKit.MUTED)
 		if client.flies():
 			_draw_flight(size)
 		_draw_gauge(size)
-	elif st.alive and (st.open > 0.0 or FootMotor.rushes(st)):
+	elif client.car == null and st.alive and (st.open > 0.0 or FootMotor.rushes(st)):
 		_draw_fall(size)
 	if st.packed and st.alive:
 		_draw_pack(Vector2(312, y + 27))
@@ -1219,7 +1239,7 @@ func _hint() -> Array:
 			if clerk == null:
 				var room := client.plan.room_at(st.pos)
 				var kind := client.plan.store_at(st.pos, 2.0)
-				if room >= 0 and kind not in Stores.DESKS and Stores.by_counter(client.plan, room, st.pos):
+				if room >= 0 and kind != Rooms.POLICE and Stores.by_counter(client.plan, room, st.pos):
 					return ["take", "empty the register"]
 				return ["", "There is nobody behind the counter"]
 			elif not clerk.serves() and kind_sells(clerk):
@@ -1306,6 +1326,8 @@ func _desk_hint(s: Desks.Spot) -> Array:
 		if client.dark >> Desks.station_of(client.plan, s.room) & 1 == 1:
 			return ["", "The power is off"]
 		return ["take", "switch off their power"]
+	if s.kind == Desks.BAY:
+		return ["", "Drive a car in here for new paint or window tint"] if client.car == null else ["take", "paint the %s or tint its windows" % CarDB.NAMES[client.car.model]]
 	if client.car != null:
 		return ["take", "put the %s away" % CarDB.NAMES[client.car.model]]
 	return ["take", ["see your cars", "see your boats", "see your planes and helicopters"][s.keeps]]

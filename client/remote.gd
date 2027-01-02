@@ -98,6 +98,7 @@ var role := 0
 var look := 0
 var model := 0
 var paint := 0
+var tint := 0 ## how dark its windows are, see Mods
 var goods := 0 ## what a crate looks like, see Crate
 var chute: MeshInstance3D ## over one that comes down from a plane
 var last: Sample ## the newest there is
@@ -212,6 +213,7 @@ func read_fixed(r: StreamPeerBuffer, p_kind: int) -> void:
 		Protocol.CAR:
 			model = r.get_u8()
 			paint = r.get_u16()
+			tint = r.get_u8()
 			cs.model = model
 			var who := r.get_u16()
 			var driver := Outfit.of(Person.WALKER if not armored() else Person.GUARD, who)
@@ -345,6 +347,8 @@ func make_node(parent: Node3D) -> void:
 			_level = CarKit.level_at(0.0, CarKit.NEAR)
 			node.mesh = CarKit.mesh(model, _level, folk != 0) if not craft else AirKit.near(model) if AirDB.is_air(model) else CraftKit.near(model)
 			node.set_instance_shader_parameter("paint", CarDB.coat(model, paint) if not craft else CraftDB.paint(model, paint))
+			if tint > 0:
+				node.set_instance_shader_parameter("tint", Mods.dark(tint))
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		_:
 			node.mesh = LootKit.of(goods)
@@ -372,6 +376,44 @@ func dress(what: int) -> void:
 		node.scale = Vector3.ONE * _tall
 		node.mesh = BodyKit.mesh_of(outfit, _plain, _shown, _in_left, _packed)
 		Looks.dress(node, outfit)
+
+
+## What a car looks like to whoever tries a color on it, until they say so or leave.
+func try_on(p_paint: int, p_tint: int) -> void:
+	if node != null:
+		node.set_instance_shader_parameter("paint", CarDB.coat(model, p_paint))
+		node.set_instance_shader_parameter("tint", Mods.dark(p_tint))
+
+
+const SHAKES := 0.8 ## seconds that they shake the can
+const DRIES := 1.4 ## and that it takes to paint one
+var _painting := 0.0 ## and what is left of them
+var _coat_was := Color.WHITE
+var _tint_was := 0.0
+
+## Somebody has had it painted: one sees the new color come over the old.
+func repaint(p_paint: int, p_tint: int) -> void:
+	_coat_was = CarDB.coat(model, paint)
+	_tint_was = Mods.dark(tint)
+	paint = p_paint
+	tint = p_tint
+	_painting = SHAKES + DRIES
+
+
+func being_painted() -> bool:
+	return _painting > 0.0
+
+
+## Whether the can is open just now.
+func being_sprayed() -> bool:
+	return _painting > 0.0 and _painting < DRIES
+
+
+func _dry(delta: float) -> void:
+	_painting = maxf(_painting - delta, 0.0)
+	var t := smoothstep(0.0, 1.0, 1.0 - minf(_painting / DRIES, 1.0))
+	node.set_instance_shader_parameter("paint", _coat_was.lerp(CarDB.coat(model, paint), t))
+	node.set_instance_shader_parameter("tint", lerpf(_tint_was, Mods.dark(tint), t))
 
 
 ## Tells the shader something about this one only if it is news.
@@ -898,6 +940,8 @@ func _draw_car(plan: Island, delta: float, from: Vector3) -> void:
 		node.set_instance_shader_parameter("sits", _sits)
 	if off < FAR_OFF:
 		_rolled = fmod(_rolled + vel.dot(-want.z) * delta, TAU * 60.0 * CarShape.wheel_r(model))
+	if _painting > 0.0:
+		_dry(delta)
 	_tell(&"drive", Vector4(_rolled, steer * CarMotor.LOCK, 1.0 if last.flags & Protocol.V_BRAKES else 0.0, 1.0 if last.flags & Protocol.V_SIREN else 0.0))
 	_tell(&"state", Vector4(1.0 if last.flags & Protocol.V_DEAD else 0.0, last.hp / 100.0, 1.0 if last.flags & Protocol.V_LIT else 0.0, glass))
 	if off < 70.0:

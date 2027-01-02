@@ -143,6 +143,8 @@ var _body_at := 0.0
 var _fit_t := 0.0 ## from looking over one's own shoulder to looking at oneself, while one tries something on
 var _fit_yaw := 0.0 ## where one looks from then, and how far one has turned around
 var _spun := 0.0
+var _mist := 0.0 ## puffs of paint still to come, see _spray()
+var _mod_t := 0.0 ## and from driving a car to looking at it in a mod shop
 var _presses := 0 ## buttons that went down since the last tick
 var _gas := 0.0 ## for the sound of the engine
 var _stick := Vector2.ZERO ## of a plane, as far as the arrow keys have got it: right, forward
@@ -720,6 +722,8 @@ func _read_keys() -> InputCmd:
 		cmd.buttons |= InputCmd.PICK * (_pick + 1)
 		_pick = -1
 	if paused or typing or hud.fitting():
+		if hud.mods.visible: # it stays where it is
+			cmd.buttons |= InputCmd.JUMP
 		return cmd
 	var k := func(code: Key) -> bool: return Input.is_physical_key_pressed(code)
 	var move := Vector2(float(k.call(KEY_D)) - float(k.call(KEY_A)), float(k.call(KEY_W)) - float(k.call(KEY_S)))
@@ -1174,6 +1178,16 @@ func _place_camera(delta: float, _f: float) -> void:
 				to = atan2(-my_car.vel.x, -my_car.vel.z) # however it tumbles, look where it flies
 			_yaw = lerp_angle(_yaw, to, 1.0 - exp(-3.2 * delta))
 			_pitch = lerpf(_pitch, -0.16, 1.0 - exp(-2.0 * delta))
+		_mod_t = move_toward(_mod_t, 1.0 if hud.mods.visible else 0.0, delta * 2.5)
+		if hud.mods.visible:
+			_turn_round(delta)
+			_yaw = lerp_angle(_yaw, _fit_yaw + _spun, 1.0 - exp(-6.0 * delta))
+			_pitch = lerpf(_pitch, -0.14, 1.0 - exp(-6.0 * delta))
+		if _mod_t > 0.0: # it goes round the car, and looks past the panel on the right
+			var t := smoothstep(0.0, 1.0, _mod_t)
+			pivot = pivot.lerp(my_car.pos + Vector3(0, CarDB.HIGH[my_car.model] * 0.5, 0), t)
+			dist = lerpf(dist, _off_car().x, t)
+			side = lerpf(side, _off_car().y, t)
 	else:
 		pivot = me.pos + Vector3(0, 1.62, 0)
 		if me.doll != null: # along with the body
@@ -1202,7 +1216,7 @@ func _place_camera(delta: float, _f: float) -> void:
 			_yaw = lerp_angle(_yaw, state.yaw, 1.0 - exp(-3.0 * delta))
 		_fit_t = move_toward(_fit_t, 1.0 if hud.fitting() else 0.0, delta * 2.5)
 		if hud.fitting():
-			_spun += (float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)) + Pad.stick(false).x) * delta * 2.6
+			_turn_round(delta)
 			_yaw = lerp_angle(_yaw, _fit_yaw, 1.0 - exp(-6.0 * delta))
 			_pitch = lerpf(_pitch, -0.08, 1.0 - exp(-6.0 * delta))
 		if _fit_t > 0.0:
@@ -1279,6 +1293,8 @@ func _smoke(delta: float) -> void:
 		if r.kind != Protocol.CAR or r.last == null:
 			continue
 		var off := r.pos.distance_squared_to(cam.global_position)
+		if r.being_sprayed() and off < 6400.0:
+			_spray(r, delta)
 		if off > 14400.0 and (off > 810000.0 or not AirDB.is_air(r.model) or r.last.hp >= 45): # a burning plane is seen from afar
 			continue
 		r.smoke_due -= delta
@@ -1620,7 +1636,7 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 			var what := r.get_u64()
 			if who == my_eid:
 				wears = what
-				if hud.fitting():
+				if hud.fits.visible:
 					hud.fits.bought()
 				else:
 					me.dress(what)
@@ -1691,6 +1707,11 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 			works = 0.0
 		Protocol.S_MENU:
 			hud.serve(DeskMenu.read(r))
+		Protocol.S_MODS:
+			if r.get_available_bytes() < 5:
+				hud.open_mods()
+			else:
+				_painted(remotes.get(r.get_u16()), r.get_u16(), r.get_u8())
 		Protocol.S_DARK:
 			var before := dark
 			dark = r.get_u16()
@@ -2027,6 +2048,41 @@ func wear(o: Outfit) -> void:
 	transport.send(NetTransport.SERVER_PEER, w.data_array, true)
 
 
+## Has the car one sits in painted, see Mods.
+func mod(paint: int, tint: int) -> void:
+	var w := Protocol.writer(Protocol.C_MODS)
+	w.put_u16(paint)
+	w.put_u8(tint)
+	transport.send(NetTransport.SERVER_PEER, w.data_array, true)
+
+
+## Somebody has had a car painted.
+func _painted(it: Remote, paint: int, tint: int) -> void:
+	if it == null or it.node == null:
+		return
+	it.repaint(paint, tint)
+	sfx.at("spray", it.pos + Vector3(0, 1, 0), 3.0)
+	if hud.mods.visible and hud.mods.car == it:
+		hud.mods.bought()
+
+
+## The mist while they do it, all round the car.
+func _spray(it: Remote, delta: float) -> void:
+	_mist += delta * 70.0
+	while _mist >= 1.0:
+		_mist -= 1.0
+		_cloud(it)
+
+
+func _cloud(it: Remote) -> void:
+	var c := CarDB.coat(it.model, it.paint).lightened(0.15)
+	c.a = 0.26
+	var side := 1.0 if randf() < 0.5 else -1.0
+	var b := it.shown_basis
+	var at := it.pos + b.x * side * (CarDB.HALF_WIDE[it.model] + 0.3) + b.z * randf_range(-1.0, 1.0) * CarDB.HALF_LONG[it.model] + Vector3(0, randf_range(0.4, CarDB.HIGH[it.model]), 0)
+	fx.puff(at, 0.16, c, 1.0, 0.9, -b.x * side * 0.5 + Vector3(0, 0.15, 0))
+
+
 func say(text: String) -> void:
 	var w := Protocol.writer(Protocol.C_CHAT)
 	w.put_utf8_string(text)
@@ -2036,6 +2092,32 @@ func say(text: String) -> void:
 ## How high above the floor the camera looks at whoever tries something on, from how far,
 ## and how far to their left it stands, for the panel is on the right.
 const _FIT := {Rooms.CLOTHES: Vector3(0.98, 2.75, 0.85), Rooms.HAIR: Vector3(1.58, 1.1, 0.36)}
+
+
+## From before it and a little to one side, the one with more room.
+func face_car() -> void:
+	_spun = 0.0
+	var from := my_car.pos + Vector3(0, CarDB.HIGH[my_car.model] * 0.5 + 0.4, 0)
+	var far := _off_car()
+	var most := -INF
+	for k in range(-7, 8):
+		var off := k * 0.12
+		var yaw := my_car.yaw + PI + off
+		var right := Vector3(cos(yaw), 0.0, -sin(yaw))
+		var aside := clampf(plan.ray(from, right, far.y + 0.3) - 0.3, 0.0, far.y)
+		var room := minf(plan.ray(from + right * aside, Vector3(sin(yaw), 0.15, cos(yaw)).normalized(), far.x + 0.35), far.x) + aside * 0.5 - absf(absf(off) - 0.6) * 1.2
+		if room > most:
+			most = room
+			_fit_yaw = yaw
+
+
+## How far behind and how far beside the middle of the car one looks at it from in a mod shop.
+func _off_car() -> Vector2:
+	return Vector2(3.4 + CarDB.HALF_LONG[my_car.model], 1.5)
+
+
+func _turn_round(delta: float) -> void:
+	_spun += (float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)) + Pad.stick(false).x) * delta * 2.6
 
 
 ## From where one sees most of oneself in the store: the way that has the most room.

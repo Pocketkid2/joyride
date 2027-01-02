@@ -19,6 +19,7 @@ instance uniform vec4 state : instance_index(3); // burnt, health, headlights, b
 instance uniform vec4 folk : instance_index(4); // what the driver wears, and which seats are taken, by the living and by the dead
 instance uniform vec4 folk_skin : instance_index(5); // their skin, and a number for all else
 instance uniform vec4 doors : instance_index(6); // how far each is open: front left and right, back left and right
+instance uniform float tint : instance_index(7); // how dark its windows are
 
 varying flat vec4 whose; // of those who sit in it: what this is made of, which face, which seat, and a number of their own
 varying flat int part;
@@ -129,10 +130,12 @@ void fragment() {
 		shine = vec3(1.0, 0.93, 0.78) * (0.06 + state.z * (1.2 + 2.2 * night));
 	} else if (part == 4) {
 		shine = vec3(1.0, 0.07, 0.04) * (0.4 + 0.6 * smoothstep(0.3, 0.6, col.r)) * (0.04 + 0.7 * state.z + 2.4 * drive.z);
+	} else if (part == 2) {
+		col *= 1.0 - 0.85 * tint;
 	} else if (part == 6 || part == 7) {
 		float on = step(0.5, fract(TIME * 2.6 + (part == 6 ? 0.0 : 0.5))) * drive.w;
-		vec3 tint = col / max(max(col.r, col.g), max(col.b, 0.02));
-		shine = tint * tint * on * 6.0;
+		vec3 pure = col / max(max(col.r, col.g), max(col.b, 0.02));
+		shine = pure * pure * on * 6.0;
 	}
 	if (gloss > 0.0) { // the sky in it and the ground, in paint at a flat angle, in chrome at any
 		vec3 eye = normalize(mat3(INV_VIEW_MATRIX) * VIEW);

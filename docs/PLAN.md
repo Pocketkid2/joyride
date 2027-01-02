@@ -247,7 +247,7 @@ cutting, filling a bag) is a `Works` with a bar, which ends when one walks off.
 tick on a fast machine. If measurements on slow servers ask for it, `Island.push_out`,
 `Island.look` and `CarMotor.step` move to C++ first: they are small, and have tests.
 
-## What works (0.33.0)
+## What works (0.34.0)
 
 - The island: a city, seven towns, farms, forest and mountains; 500 km of roads
 - Playgrounds and trees in the greens of the suburbs, bushes everywhere by what the land is
@@ -307,6 +307,8 @@ tick on a fast machine. If measurements on slow servers ask for it, `Island.push
   box (`server/custody.gd`). How fast the police come depends on how far the nearest station with
   power is
 - Garages, boat slips and hangars for what one keeps (`server/fleet.gd`)
+- Mod shops one drives into, for any color of paint and five tints of the windows. What one picks
+  shows on the car at once and is paid for afterwards (`server/paint_jobs.gd`, `shared/sim/mods.gd`)
 - Stores one can rob, with a gun at the counter (`server/holdups.gd`)
 - Missions and heists for one to four, each in a file of its own in `server/jobs`: driving the
   getaway, stealing a car to order, dropping packages to boats at night, flying hurt hikers
@@ -350,7 +352,7 @@ Each step is a version that can be played, and is done when its last line is tru
    people at the wheel. Damage one can see, tire marks, motorbikes and a lorry, recorded
    engines for the cars as well.
    *Done when people drive around for no reason.*
-3. **Places.** Stores of six kinds are open. So are police stations and garages. Next the
+3. **Places.** Stores of six kinds are open. So are police stations, garages and mod shops. Next the
    hospital, a bar, one's own flat. A dozen landmarks made by hand.
    *Done when players say where to meet without the map.*
 4. **Work.** Races, challenges, police stations, garages, missions, heists, playing as police and

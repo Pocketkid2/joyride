@@ -33,6 +33,7 @@ These are from freesound.org, under [CC0 1.0](https://creativecommons.org/public
 | `horn_boat.wav` | Horn of a tour boat in New York | [TRP](https://freesound.org/people/TRP/sounds/577494/) |
 | `horn_ship.wav` | Horn of a freighter | [tierrafilm](https://freesound.org/s/420716/) |
 | `fuel_in.wav`, `fuel_runs.wav`, `fuel_out.wav` | A car being filled up at a gas station until the nozzle clicks off | [WryFighter](https://freesound.org/people/WryFighter/sounds/451551/) |
+| `spray.wav` | A can of spray paint being shaken and used | [Eoghan_HS](https://freesound.org/people/Eoghan_HS/sounds/875275/) |
 | `splash_1.wav` | Somebody jumps into a pool | [NIkhill Kumar](https://freesound.org/s/320330/) |
 | `splash_2.wav` | Something big falls into the water | [qubodup](https://freesound.org/people/qubodup/sounds/442773/) |
 | `glass_1.wav` to `glass_3.wav` | Glass breaking | [TRP](https://freesound.org/people/TRP/sounds/575211/) |

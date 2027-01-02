@@ -276,7 +276,7 @@ func _lost(why: String) -> void:
 
 
 static func looks(car: Car) -> String:
-	return "%s %s" % [SpecialOrder.COLOURS[car.paint % SpecialOrder.COLOURS.size()], CarDB.NAMES[car.st.model]]
+	return "%s %s" % [SpecialOrder.color_of(car), CarDB.NAMES[car.st.model]]
 
 
 static func _a(thing: String) -> String:

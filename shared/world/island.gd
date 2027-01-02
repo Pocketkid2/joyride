@@ -156,7 +156,7 @@ var _top := PackedFloat32Array() ## and the highest ground in it
 var _has_deck := PackedByteArray()
 var _has_bank := PackedByteArray() ## 1 where a wall holds back the earth beside a road
 var _banks := {} ## square of 16 m -> those walls
-var _has_floor := PackedByteArray() ## 1 where there is a quay or a dock, whose top is ground like any other
+var _has_floor := PackedByteArray() ## 1 where there is a quay, a dock or the floor of a store, whose top is ground like any other
 var _floors := {} ## square of 16 m -> those
 var ramps := PackedInt32Array() ## to jump off with a car: the box of the high end of each. It rises along its x
 var ladders := PackedVector4Array() ## down the walls of quays: where, how high up they go, and which way they face
@@ -255,6 +255,8 @@ func _furnish() -> void:
 		var p := room_plan(r)
 		for part in p.parts:
 			_put(OB_ROOM, r, Vector2(part.at.x, part.at.z), part.half.x, part.half.z, room_y[r] + part.at.y - part.half.y, room_top[r] if part.what == Rooms.ROOF else room_y[r] + part.at.y + part.half.y)
+			if part.what == Rooms.FLOOR:
+				_paves(ob_x.size() - 1, absf(ob_c[o]) * part.half.x + absf(ob_s[o]) * part.half.z, absf(ob_s[o]) * part.half.x + absf(ob_c[o]) * part.half.z)
 		var style := ob_look[o] & 15
 		if not tills.has(style):
 			tills[style] = PackedVector3Array()
@@ -339,7 +341,7 @@ func room_at(p: Vector3) -> int:
 	for r in rooms_near(p.x, p.z):
 		var q := to_room(r, p)
 		var o := room_ob[r]
-		if _room_in[r].has_point(Vector2(q.x, q.z)) and q.y > -0.6 and q.y < Rooms.HIGH:
+		if _room_in[r].has_point(Vector2(q.x, q.z)) and q.y > -0.6 and q.y < Rooms.high(ob_look[o] & 15):
 			return r
 	return -1
 
@@ -440,6 +442,17 @@ static func _cell(x: float, z: float) -> int:
 	return clampi(int((z + HALF) / CELL), 0, CELLS - 1) * CELLS + clampi(int((x + HALF) / CELL), 0, CELLS - 1)
 
 
+## Wheels stand on its top as on any other ground. `ex` and `ez` are how far it reaches.
+func _paves(o: int, ex: float, ez: float) -> void:
+	for cz in range(int((ob_z[o] - ez + HALF) / STEP), int((ob_z[o] + ez + HALF) / STEP) + 1):
+		for cx in range(int((ob_x[o] - ex + HALF) / STEP), int((ob_x[o] + ex + HALF) / STEP) + 1):
+			var c := cz * M + cx
+			_has_floor[c] = 1
+			if not _floors.has(c):
+				_floors[c] = PackedInt32Array()
+			_floors[c].append(o)
+
+
 func _index(o: int) -> void:
 	var ex := absf(ob_c[o]) * ob_hx[o] + absf(ob_s[o]) * ob_hz[o]
 	var ez := absf(ob_s[o]) * ob_hx[o] + absf(ob_c[o]) * ob_hz[o]
@@ -459,13 +472,7 @@ func _index(o: int) -> void:
 	elif ob_kind[o] == OB_QUAY or ob_kind[o] == OB_DOCK or ob_kind[o] == OB_JUMP and ob_look[o] & 2 == 0:
 		if ob_kind[o] == OB_JUMP and ob_look[o] & 1:
 			ramps.append(o)
-		for cz in range(int((ob_z[o] - ez + HALF) / STEP), int((ob_z[o] + ez + HALF) / STEP) + 1):
-			for cx in range(int((ob_x[o] - ex + HALF) / STEP), int((ob_x[o] + ex + HALF) / STEP) + 1):
-				var c := cz * M + cx
-				_has_floor[c] = 1
-				if not _floors.has(c):
-					_floors[c] = PackedInt32Array()
-				_floors[c].append(o)
+		_paves(o, ex, ez)
 		# As HouseKit draws them.
 		if ob_kind[o] == OB_QUAY and ob_look[o] >> 4 & 3 == 1 and ob_hx[o] > 5.0:
 			var way := Vector2(ob_s[o], -ob_c[o])
@@ -704,7 +711,7 @@ func ground(x: float, z: float, y := 1e9) -> Vector2:
 	return Vector2(l.x + l.z, l.y)
 
 
-## The highest quay or dock under a place that is not above `y`, or -1e9.
+## The highest quay, dock or floor of a store under a place that is not above `y`, or -1e9.
 func floor_under(x: float, z: float, y: float) -> float:
 	var best := -1e9
 	for o: int in _floors.get(clampi(int((z + HALF) / STEP), 0, M - 1) * M + clampi(int((x + HALF) / STEP), 0, M - 1), PackedInt32Array()):
@@ -722,7 +729,7 @@ func floor_under(x: float, z: float, y: float) -> float:
 
 
 ## The same with the height of the kerb apart, in z: wheels roll over that. `bare` leaves
-## out quays and docks.
+## out quays, docks and floors.
 func look(x: float, z: float, y := 1e9, bare := false) -> Vector3:
 	var gx := clampf((x + HALF) / STEP, 0.0, M - 0.001)
 	var gz := clampf((z + HALF) / STEP, 0.0, M - 0.001)

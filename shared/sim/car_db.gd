@@ -70,6 +70,8 @@ const SEATS: Array[int] = [4, 4, 2, 2, 2, 4, 4, 4, 2, 2, 4, 2, 2, 2, 4, 4, 2, 4,
 
 ## The color of one that has that number for its paint.
 static func coat(model: int, paint: int) -> Color:
+	if paint & Mods.MIXED: # somebody has had it painted
+		return Mods.unmixed(paint)
 	return OWN[model] if OWN.has(model) else PAINTS[paint % PAINTS.size()]
 
 

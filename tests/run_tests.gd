@@ -1729,7 +1729,8 @@ func test_stores_stand_on_level_ground() -> void:
 				most = maxf(most, y)
 		check(most - least < 0.36 and absf(most - _plan.room_y[r]) < 0.35, "the ground before %d is level: %.2f to %.2f, the floor at %.2f" % [r, least, most, _plan.room_y[r]])
 	check(by.get(Rooms.PETROL, 0) >= 12 and by.get(Rooms.DINER, 0) >= 9 and by.get(Rooms.BURGERS, 0) >= 9 and by.get(Rooms.CLOTHES, 0) >= 9 and by.get(Rooms.HAIR, 0) >= 9, "there are enough of each: %s" % by)
-	var stores: int = _plan.room_ob.size() - by.get(Rooms.POLICE, 0) - by.get(Rooms.GARAGE, 0)
+	var stores: int = _plan.room_ob.size() - by.get(Rooms.POLICE, 0) - by.get(Rooms.GARAGE, 0) - by.get(Rooms.MODS, 0)
+	check(by.get(Rooms.MODS, 0) >= 8 and by.get(Rooms.MODS, 0) <= 12, "%d mod shops" % by.get(Rooms.MODS, 0))
 	check(stores <= 80 and by.get(Rooms.GARAGE, 0) <= 12 and _plan.clinics.size() <= 18 and _plan.stations.size() <= 16, "and not so many that they clutter the map: %d stores, %d garages, %d hospitals, %d police stations" % [stores, by.get(Rooms.GARAGE, 0), _plan.clinics.size(), _plan.stations.size()])
 	for a in _plan.room_ob.size():
 		for b in a:
@@ -6040,7 +6041,7 @@ func test_stations_and_garages_are_sound() -> void:
 			if (c.pos - s.at).dot(fwd) < 6.0:
 				odd.append("a truck does not get away from the garage at %s" % s.at)
 	check(odd.is_empty(), "stations and garages: %s" % ["; ".join(odd)])
-	check(kinds.get(Desks.FRONT, 0) >= 9 and kinds.get(Desks.RING, 0) >= 7 and kinds.get(Desks.DOCK, 0) == 6 and kinds.get(Desks.APRON, 0) == 5, "enough of each: %s" % kinds)
+	check(kinds.get(Desks.FRONT, 0) >= 9 and kinds.get(Desks.RING, 0) >= 7 and kinds.get(Desks.BAY, 0) >= 8 and kinds.get(Desks.PAINTERS, 0) == kinds.get(Desks.BAY, 0) and kinds.get(Desks.DOCK, 0) == 6 and kinds.get(Desks.APRON, 0) == 5, "enough of each: %s" % kinds)
 
 
 func test_an_arrest_leads_to_a_cell() -> void:
@@ -6283,6 +6284,152 @@ func test_garages_keep_cars() -> void:
 	_over(v)
 
 
+## Everything with wheels gets in from the street and onto the marks, stands on the floor there,
+## touches nothing, and gets out backwards again.
+func test_every_car_fits_into_the_mod_shops() -> void:
+	var odd := PackedStringArray()
+	var shops := _plan.rooms_of(Rooms.MODS)
+	for n in shops.size():
+		var r := shops[n]
+		var o := _plan.room_ob[r]
+		var lot: CarPark = _plan.lots.filter(func(l: CarPark) -> bool: return l.ob == o)[0]
+		var by := _plan.room_plan(r)
+		var gate := lot.gates[0]
+		for k in lot.gates.size():
+			if absf(lot.gates[k].x - by.bay.x) < absf(gate.x - by.bay.x):
+				gate = lot.gates[k]
+		for m in CarDB.COUNT:
+			if (m + n) % 3 != 0 and m not in [CarDB.BARROW, CarDB.AMBULANCE]: # enough to see it
+				continue
+			var say := func(what: String) -> void: odd.append("shop %d, %s: %s" % [n, CarDB.NAMES[m], what])
+			var c := CarState.new()
+			c.model = m
+			CarMotor.put(c, _plan, _plan.in_room(r, Vector3(gate.x, 0.0, gate.z - 1.5)), _plan.room_yaw(r, PI))
+			var cmd := InputCmd.new()
+			var was := 0.0
+			var t := 0
+			var bump := 0.0
+			while t < 900 and _plan.to_room(r, c.pos).z < by.bay.y - 1.5:
+				var q := _plan.to_room(r, c.pos)
+				var goal := _plan.room_yaw(r, atan2(-(by.bay.x - q.x), -4.0)) # towards a point ahead of it in the line of the marks
+				cmd.move_x = clampi(int(-angle_difference(c.yaw, goal) * 260.0), -127, 127)
+				cmd.move_y = 80 if c.vel.length() < 3.5 else 0
+				cmd.quantize()
+				CarMotor.step(c, cmd, _plan, DT)
+				bump = maxf(bump, was - c.vel.length())
+				was = c.vel.length()
+				t += 1
+			if t >= 900:
+				say.call("gets no further than %s" % _plan.to_room(r, c.pos))
+				continue
+			if bump > 1.2:
+				say.call("hits something, %.1f m/s lost at once" % bump)
+			cmd.move_x = 0
+			cmd.move_y = 0
+			cmd.buttons = InputCmd.JUMP
+			for k in 90:
+				CarMotor.step(c, cmd, _plan, DT)
+			var q := _plan.to_room(r, c.pos)
+			var foot := CarMotor.foot(c).y - _plan.room_y[r]
+			if Vector2(q.x - by.bay.x, q.z - by.bay.y).length() > 1.0 or absf(c.right_up()) > 0.03 or absf(foot) > 0.04:
+				say.call("stands at %s, %.2f m over the floor, leaning %.3f" % [q, foot, c.right_up()])
+			cmd.buttons = 0
+			cmd.move_y = -90
+			for k in 420:
+				var goal := _plan.room_yaw(r, PI)
+				cmd.move_x = clampi(int(angle_difference(c.yaw, goal) * 260.0), -127, 127)
+				cmd.quantize()
+				CarMotor.step(c, cmd, _plan, DT)
+				if _plan.to_room(r, c.pos).z < gate.y:
+					break
+			if _plan.to_room(r, c.pos).z > gate.y + 0.5:
+				say.call("does not get out: %s" % _plan.to_room(r, c.pos))
+	check(odd.is_empty(), "every car gets into the mod shops: %d do not: %s" % [odd.size(), "; ".join(odd.slice(0, 8))])
+
+
+func test_cars_get_paint_and_tint() -> void:
+	# A color that somebody has mixed goes through as it was, near enough.
+	var far := 0.0
+	for c in Mods.COLORS:
+		var back := Mods.unmixed(Mods.mixed(c[1]))
+		far = maxf(far, maxf(absf(back.r - c[1].r), maxf(absf(back.g - c[1].g), absf(back.b - c[1].b))))
+		check(Mods.named(back) == c[0], "%s is still called that" % c[0])
+	check(far < 0.02, "and hardly anything is lost: %.3f" % far)
+	var word := "somebody who likes blue"
+	var v := _visit(true, word)
+	var blue := Mods.mixed(Color("1a54b8"))
+	var bay := _spot(Desks.BAY, 2)
+	v.put(bay.at)
+	v.p.cash = 1000
+	v.game.paint.pick(v.p, blue, 3)
+	check(v.game.paint.car_of(v.p) == null and v.p.cash == 1000, "on foot there is nothing to paint")
+	var car := _give_car(v, CarDB.HERON)
+	car.paint = 3
+	CarMotor.put(car.st, _plan, bay.at, bay.out)
+	car.pos = car.st.pos
+	v.game.seat(v.p, car)
+	v.wait(0.5)
+	check(v.p.body.car == car and v.game.menus.spot(v.p) == bay and v.game.paint.car_of(v.p) == car, "on the marks they take a look at it")
+	check(v.game.paint.press(v.p), "and ask what it is to be")
+	v.p.heat = 20.0
+	v.game.paint.pick(v.p, blue, 3)
+	check(car.paint == 3 and v.p.cash == 1000, "not with the police behind one")
+	v.p.heat = 0.0
+	car.wanted = true
+	v.game.paint.pick(v.p, blue, 3)
+	check(car.paint == 3 and v.p.cash == 1000, "nor what somebody waits for as it is")
+	car.wanted = false
+	v.game.paint.pick(v.p, blue, 9)
+	v.game.paint.pick(v.p, 5, 0)
+	check(car.paint == 3 and car.tint == 0 and v.p.cash == 1000, "nonsense buys nothing")
+	v.p.cash = 499
+	v.game.paint.pick(v.p, blue, 3)
+	check(car.paint == 3 and car.tint == 0 and v.p.cash == 499, "nor does too little money")
+	v.p.cash = 1000
+	v.game.paint.pick(v.p, blue, 3)
+	check(car.paint == blue and car.tint == 3 and v.p.cash == 500, "paint and dark windows for %d" % (1000 - v.p.cash))
+	v.game.paint.pick(v.p, blue, 3)
+	check(v.p.cash == 500, "what it has already costs nothing")
+	v.game.paint.pick(v.p, blue, 0)
+	check(car.tint == 0 and v.p.cash == 450, "the film comes off again")
+	v.game.paint.pick(v.p, blue, 4)
+	var friend := _another(v, 12, bay.at + Vector3(20, 0, 20))
+	v.game.paint.pick(friend, 0, 0)
+	check(car.paint == blue and friend.body.car == null, "only whoever sits in it has a say")
+	# Whoever comes later sees it like that, too.
+	var told := Remote.new()
+	told.read_fixed(Protocol.reader(car.fixed), Protocol.CAR)
+	check(told.paint == blue and told.tint == 4, "and everybody is told: %x, %d" % [told.paint, told.tint])
+	check(CarDB.coat(CarDB.HERON, blue).b > 0.6, "it is blue")
+	check(SpecialOrder.color_of(car) == "blue", "and is called so")
+	# It stays so in a garage, and from one visit to the next.
+	v.p.places = 1
+	var ring := _spot(Desks.RING, 1)
+	CarMotor.put(car.st, _plan, ring.at, ring.out)
+	car.pos = car.st.pos
+	v.wait(0.3)
+	v.game.menus.pick(v.p, Fleet.AWAY)
+	v.wait(0.1)
+	check(v.p.fleet.size() == 1 and car.gone, "it is put away")
+	v.game._on_gone(11)
+	v.game.ledger.save()
+	v.game.queue_free()
+	v = _visit(false, word)
+	v.put(ring.at)
+	v.game.menus.pick(v.p, Fleet.TAKE)
+	var out := v.p.body.car
+	check(out != null and out.paint == blue and out.tint == 4, "and comes out again another day as it was")
+	# What is kept is painted for good, without having to be put away.
+	if out != null:
+		CarMotor.put(out.st, _plan, bay.at, bay.out)
+		out.pos = out.st.pos
+		v.wait(0.3)
+		v.p.cash = 1000
+		v.game.paint.pick(v.p, Mods.mixed(Color.RED), 1)
+		check(v.p.fleet[0].paint == out.paint and v.p.fleet[0].tint == 1 and out.paint == Mods.mixed(Color.RED), "what one keeps stays as it was painted last")
+	_over(v)
+
+
 func test_slips_and_hangars() -> void:
 	var v := _visit()
 	v.p.places = 7
@@ -6371,6 +6518,9 @@ func test_stores_can_be_robbed() -> void:
 	check(v.game.works.busy(v.p), "with nobody behind the counter one empties it oneself")
 	v.wait(5.4)
 	check(v.p.cash > had and friend.cash == v.p.cash - had, "each of the crew gets %d" % friend.cash)
+	# Everybody else behind a counter has a register.
+	for kind: int in Stores.KINDS:
+		check(Holdups.PAYS.has(kind) == (kind != Rooms.POLICE), "%s: %s" % [Stores.NAMES[kind], "there is money in it" if kind != Rooms.POLICE else "there is none in it"])
 	# The officer at a counter is no clerk.
 	v.at_till(Rooms.POLICE)
 	clerk = v.game.crowd.clerks[_plan.room_at(v.p.body.pos)]
@@ -8230,6 +8380,35 @@ func test_controller_plays() -> void:
 	_press(JOY_BUTTON_B, false)
 	await _ticks(20)
 	check(not mine.st.fills and not client.fills and theirs.cash < 100, "B again, and it stops: $%d left" % theirs.cash)
+	# In a mod shop B opens what they have, the cross goes from color to color, and A takes one.
+	var bay := _spot(Desks.BAY, 1)
+	CarMotor.put(mine.st, _plan, bay.at, bay.out)
+	theirs.cash = 1000
+	await _ticks(60)
+	var push := func(button: JoyButton) -> void:
+		_press(button)
+		await _ticks(3)
+		_press(button, false)
+		await _ticks(3)
+	await push.call(JOY_BUTTON_B)
+	await _ticks(20)
+	var panel := client.hud.mods
+	check(panel.visible and Pad.menu, "B on the marks opens the mod shop")
+	await push.call(JOY_BUTTON_DPAD_RIGHT)
+	await push.call(JOY_BUTTON_DPAD_DOWN)
+	await push.call(JOY_BUTTON_A)
+	var red := Mods.mixed(Mods.COLORS[9][1])
+	check(panel._paint == red and client.my_car.paint != red, "A takes the color one has gone to: %s" % Mods.named(Mods.unmixed(panel._paint)))
+	for k in 5:
+		await push.call(JOY_BUTTON_DPAD_DOWN)
+	await push.call(JOY_BUTTON_DPAD_RIGHT)
+	check(panel._tint == 1, "further down one picks how dark the windows are: %d" % panel._tint)
+	await push.call(JOY_BUTTON_DPAD_DOWN)
+	await push.call(JOY_BUTTON_A)
+	await _ticks(20)
+	check(mine.paint == red and mine.tint == 1 and client.my_car.paint == red and client.my_car.tint == 1 and theirs.cash == 600, "and pays: $%d left" % theirs.cash)
+	await push.call(JOY_BUTTON_B)
+	check(not client.hud.shop_open() and not Pad.menu and client.state.car != 0, "B closes it")
 	theirs.cash = had
 	CarMotor.put(mine.st, _plan, was[0], was[1])
 	await _ticks(30)

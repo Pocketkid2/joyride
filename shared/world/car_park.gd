@@ -1,7 +1,8 @@
 class_name CarPark
 extends RefCounted
 ## The parking lot in front of a strip mall, a big store or a motel: asphalt with painted
-## bays between the shops and the sidewalk, and one or two ways in from the street.
+## bays between the shops and the sidewalk, and one or two ways in from the street. Before a
+## mod shop there are no bays: one drives straight through to where they paint cars.
 ##
 ## It follows from the building, the roads and whatever else stands there, so it is in no
 ## file. Everything is measured in the building's own directions: x along its front, the
@@ -23,6 +24,7 @@ const ROWS := {
 	0: [[WALK, 2.1], [BAYS, LONG], [ASPHALT, 6.9], [BAYS, LONG]],
 	2: [[WALK, 2.3], [ASPHALT, 5.9], [BAYS, LONG], [BAYS, LONG], [ASPHALT, 5.9], [BAYS, LONG]],
 	5: [[WALK, 1.9], [BAYS, LONG], [ASPHALT, 6.6], [BAYS, LONG]],
+	Rooms.MODS: [[ASPHALT, 9.6]],
 }
 
 var ob := 0 ## its building
@@ -113,7 +115,8 @@ func _gate_end(p: Vector2) -> float:
 func _lay(isl: Island) -> bool:
 	var hx := isl.ob_hx[ob]
 	near = -isl.ob_hz[ob]
-	var rows: Array = ROWS[isl.ob_look[ob] & 15]
+	var style := isl.ob_look[ob] & 15
+	var rows: Array = ROWS[style]
 	var deep := 0.0
 	for r: Array in rows:
 		deep += r[1]
@@ -133,7 +136,7 @@ func _lay(isl: Island) -> bool:
 	if n % 2 == 1:
 		ends[n] = ends[n - 1]
 	for k in n + 1:
-		if ends[k] > near - rows[0][1] - LONG - 5.0: # not even one row
+		if ends[k] > near - (rows[0][1] + LONG + 5.0 if style != Rooms.MODS else LONG): # not even one row
 			free[k] = 0
 	_look_about(isl, near - DEEPEST)
 	for b in _boxes:
@@ -162,11 +165,11 @@ func _lay(isl: Island) -> bool:
 	far = maxf(near - deep, street + 0.35)
 	for easy: bool in [false, true]:
 		if gates.is_empty():
-			_find_gates(isl, ends, lo, easy)
+			_find_gates(isl, ends, lo, easy, Rooms.bay_x(hx, isl.ob_look[ob] >> 16) if style == Rooms.MODS else INF)
 	if gates.is_empty():
 		return false
 	_paint(rows)
-	return not bays.is_empty()
+	return style == Rooms.MODS or not bays.is_empty()
 
 
 ## Where the sidewalk begins straight ahead of `x`, looked for from so many metres on; INF if
@@ -205,12 +208,12 @@ func _look_about(isl: Island, to: float) -> void:
 
 ## One way in, or two if it is wide: where the sidewalk runs straight and neither a tree nor a
 ## sign is in the way. If there is no such place an `easy` look finds one nearer to a crossing,
-## or one where a tree has to go.
-func _find_gates(isl: Island, ends: PackedFloat32Array, lo: float, easy: bool) -> void:
+## or one where a tree has to go. If it is known where it should be, `there`, that is how it is done.
+func _find_gates(isl: Island, ends: PackedFloat32Array, lo: float, easy: bool, there := INF) -> void:
 	var wide := x1 - x0
 	var many := 2 if wide > 34.0 else 1
 	for m in many:
-		var want := lerpf(x0, x1, 0.5 if many == 1 else (0.2 if m == 0 else 0.8))
+		var want := lerpf(x0, x1, 0.5 if many == 1 else (0.2 if m == 0 else 0.8)) if there == INF else clampf(there, x0 + GATE, x1 - GATE)
 		for k in int(wide / 0.5) * 2: # the nearest place to where it should be
 			var x := want + (k + 1) / 2 * (0.5 if k & 1 else -0.5)
 			if x < x0 + GATE or x > x1 - GATE:

@@ -55,6 +55,7 @@ var refuel: Refuel
 var garrison: Garrison
 var custody: Custody
 var menus: Menus
+var paint: PaintJobs
 var parcels: Parcels
 var jobs: Jobs
 var ledger: Ledger
@@ -110,6 +111,7 @@ func _ready() -> void:
 	garrison = Garrison.new(self)
 	custody = Custody.new(self)
 	menus = Menus.new(self)
+	paint = PaintJobs.new(self)
 	parcels = Parcels.new(self)
 	jobs = Jobs.new(self)
 	if keeps_ledger:
@@ -1924,6 +1926,10 @@ func _on_packet(peer: int, data: PackedByteArray) -> void:
 		Protocol.C_PICK:
 			if data.size() >= 3:
 				menus.pick(p, r.get_u16())
+		Protocol.C_MODS:
+			if data.size() >= 4:
+				var coat := r.get_u16()
+				paint.pick(p, coat, r.get_u8())
 		Protocol.C_WEAR:
 			if data.size() >= 9:
 				_wear(p, r.get_u64())

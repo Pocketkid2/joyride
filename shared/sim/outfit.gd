@@ -41,6 +41,7 @@ const AT_WORK := {
 	Rooms.HAIR: [APRON, 10, TROUSERS, 2, NO_HAT],
 	Rooms.POLICE: [UNIFORM, 0, TROUSERS, 0, NO_HAT],
 	Rooms.GARAGE: [SHIRT, 1, TROUSERS, 5, CAP],
+	Rooms.MODS: [TEE, 11, TROUSERS, 5, BEANIE],
 }
 
 ## With this bit in what they have chosen, somebody is in uniform: a player who is on duty
@@ -176,7 +177,7 @@ static func like(row: int) -> Outfit:
 
 ## The kind of store a clerk with this number works in.
 static func store_of(look: int) -> int:
-	return Stores.KINDS[(look & 7) % Stores.KINDS.size()]
+	return Stores.KINDS[(look & 15) % Stores.KINDS.size()]
 
 
 ## Which of PEOPLE somebody with this number is.

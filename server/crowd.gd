@@ -259,7 +259,7 @@ func hire(r: int) -> Person:
 	var p := Person.new()
 	p.role = Person.CLERK
 	p.room = r
-	p.look = Stores.KINDS.find(plan.ob_look[plan.room_ob[r]] & 15) | (_rng.randi() & 0xFFF) << 3
+	p.look = Stores.KINDS.find(plan.ob_look[plan.room_ob[r]] & 15) | (_rng.randi() & 0xFFF) << 4
 	p.a = plan.posts[r * 3]
 	p.b = plan.posts[r * 3 + 1]
 	var out := plan.posts[r * 3 + 2]

@@ -8,6 +8,7 @@ render_mode blend_mix, depth_draw_never, cull_disabled, shadows_disabled;
 global uniform float night;
 instance uniform vec4 state : instance_index(3); // burnt, health, headlights, broken windows
 instance uniform vec4 doors : instance_index(6); // as for the car
+instance uniform float tint : instance_index(7); // how dark they are, of a car from a mod shop
 
 varying flat int pane;
 varying flat vec2 half_size;
@@ -46,7 +47,10 @@ void fragment() {
 		}
 		a = 0.55;
 	}
-	ALBEDO = vec3(0.02, 0.028, 0.03);
+	// The one in front stays lighter, or nobody could drive at night.
+	float dark = pane == 20 ? 0.0 : tint * (pane == 0 ? 0.65 : 1.0);
+	a = mix(a, 0.99, dark);
+	ALBEDO = vec3(0.02, 0.028, 0.03) * (1.0 - dark * 0.7);
 	ROUGHNESS = 0.06;
 	SPECULAR = 0.5;
 	EMISSION = sky * (0.1 + flat_on * 0.8) * (1.0 - state.x);

@@ -28,6 +28,7 @@ enum { BUY = 1, AWAY = 2, GIVE_UP = 3, FILL = 4, TAKE = 100, FETCH_IT = 200, PAY
 class Kept:
 	var model := 0
 	var paint := 0
+	var tint := 0
 	var state := IN
 	var eid := 0 ## the car it is, while it is out
 	var fuel := 1.0 ## and what is in its tank while it is not
@@ -241,6 +242,7 @@ func put_away(p: ServerPlayer, car: Car) -> void:
 		it.model = car.st.model
 		p.fleet.append(it)
 	it.paint = car.paint
+	it.tint = car.tint
 	it.state = IN
 	it.eid = 0
 	it.fuel = car.st.fuel
@@ -264,6 +266,7 @@ func bring(p: ServerPlayer, s: Desks.Spot, it: Kept) -> bool:
 	it.state = OUT
 	it.eid = car.eid
 	car.kept = it
+	car.tint = it.tint
 	car.gassed = true
 	car.st.fuel = maxf(it.fuel, Fuel.LEAST) # enough to get to a pump
 	car.touched = true
@@ -281,7 +284,7 @@ func _on_ring(it: Kept, s: Desks.Spot) -> Car:
 # ------------------------------------------------------------ kept between visits
 
 static func to_row(p: ServerPlayer) -> Array:
-	return p.fleet.map(func(k: Kept) -> Array: return [CarDB.NAMES[k.model], k.paint, int(k.state == WRECK), roundi(k.fuel * 100.0)])
+	return p.fleet.map(func(k: Kept) -> Array: return [CarDB.NAMES[k.model], k.paint, int(k.state == WRECK), roundi(k.fuel * 100.0), k.tint])
 
 
 ## What is written down is its name. It used to be its number, until the army came in between.
@@ -296,12 +299,13 @@ static func from_row(p: ServerPlayer, rows: Variant) -> void:
 	if not rows is Array:
 		return
 	for row: Variant in rows:
-		if row is Array and row.size() in [3, 4] and p.fleet.size() < 14:
+		if row is Array and row.size() in [3, 4, 5] and p.fleet.size() < 14:
 			var k := Kept.new()
 			k.model = _model(row[0])
 			if k.model < 0 or k.model >= CarDB.ALL:
 				continue
 			k.paint = int(row[1]) & 0xFFFF
 			k.state = WRECK if int(row[2]) == 1 else IN
-			k.fuel = clampf(int(row[3]) / 100.0, 0.0, 1.0) if row.size() == 4 else 1.0 # before there was any gas
+			k.fuel = clampf(int(row[3]) / 100.0, 0.0, 1.0) if row.size() >= 4 else 1.0 # before there was any gas
+			k.tint = clampi(int(row[4]), 0, Mods.TINTS.size() - 1) if row.size() == 5 else 0
 			p.fleet.append(k)

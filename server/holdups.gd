@@ -10,7 +10,8 @@ const AGAIN := 10 * 60 * 60 ## ticks until there is something in the register ag
 const LETS := 1.2 ## seconds one may look elsewhere
 const REACH := 8.0
 const PAYS := {Rooms.GUNS: Vector2i(400, 600), Rooms.CLOTHES: Vector2i(300, 500), Rooms.PETROL: Vector2i(250, 400),
-		Rooms.DINER: Vector2i(150, 300), Rooms.BURGERS: Vector2i(150, 300), Rooms.HAIR: Vector2i(150, 250)}
+		Rooms.DINER: Vector2i(150, 300), Rooms.BURGERS: Vector2i(150, 300), Rooms.HAIR: Vector2i(150, 250), Rooms.GARAGE: Vector2i(250, 450),
+		Rooms.MODS: Vector2i(300, 500)}
 
 
 class Hold:

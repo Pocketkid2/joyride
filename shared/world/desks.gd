@@ -1,12 +1,14 @@
 class_name Desks
 extends RefCounted
 ## Places where one is not sold something from a list, but the server says what can be done
-## for one: the counter of a police station, a garage, a marina, an airfield. And the box
-## with the switches at the wall of a police station.
+## for one: the counter of a police station, a garage, a marina, an airfield. Also the place in
+## a mod shop where a car stands while they paint it, and the box with the switches at the wall
+## of a police station.
 ##
 ## Where they are follows from the island, so nobody has to be told.
 
-enum { FRONT, OFFICE, RING, DOCK, APRON, POWER }
+enum { FRONT, OFFICE, RING, DOCK, APRON, POWER, PAINTERS, BAY }
+const COUNTERS: Array[int] = [FRONT, OFFICE, PAINTERS] ## there it depends on whoever stands behind it
 enum { NOTHING = -1, CAR, BOAT, AIR } ## what is kept there
 
 const MARINA := 6 ## so many boats side by side make a marina, and fewer do not
@@ -42,6 +44,9 @@ static func all(plan: Island) -> Array[Spot]:
 			var s := _room(plan, r, RING, plan.room_plan(r).ring, CAR)
 			s.reach = 3.2
 			s.out = plan.room_yaw(r)
+		for r in plan.rooms_of(Rooms.MODS):
+			_room(plan, r, PAINTERS, plan.room_plan(r).till, NOTHING)
+			_room(plan, r, BAY, plan.room_plan(r).bay, CAR).reach = 2.3
 		for group in harbors(plan):
 			if group.size() >= MARINA:
 				_marina(plan, group)
@@ -166,7 +171,7 @@ static func kept(model: int) -> int:
 
 
 ## The one that somebody is at who is on foot, or who drives that. The counters are not
-## among them: there it depends on whoever stands behind it.
+## among them.
 static func near(plan: Island, at: Vector3, car: CarState) -> Spot:
 	if car != null and (car.dead or car.vel.length() > SLOW):
 		return null
@@ -174,7 +179,7 @@ static func near(plan: Island, at: Vector3, car: CarState) -> Spot:
 	for s in all(plan):
 		if absf(s.at.x - at.x) > 260.0 or absf(s.at.z - at.z) > 260.0 or absf(s.at.y - at.y) > 5.0:
 			continue
-		if s.kind == FRONT or s.kind == OFFICE:
+		if s.kind in COUNTERS:
 			continue
 		if car == null:
 			if Vector2(s.at.x - at.x, s.at.z - at.z).length() < s.reach + 0.6:
@@ -188,7 +193,7 @@ static func near(plan: Island, at: Vector3, car: CarState) -> Spot:
 ## berth, or where planes stand.
 static func _takes(plan: Island, s: Spot, car: CarState) -> bool:
 	var here := Vector2(car.pos.x, car.pos.z)
-	if s.kind == RING:
+	if s.kind == RING or s.kind == BAY:
 		return here.distance_to(Vector2(s.at.x, s.at.z)) < s.reach + 1.5
 	if AirDB.is_air(car.model) and AirDB.aloft(car):
 		return false

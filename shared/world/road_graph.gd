@@ -839,7 +839,10 @@ func parking_in(c: Vector2i) -> Array:
 					var way := (m[1] as Vector2) * (1.0 if side == 1 else -1.0) # they stand on the right
 					var p: Vector2 = m[0] + Vector2(-way.y, way.x) * off
 					if p.x >= lo.x and p.y >= lo.y and p.x < lo.x + SQUARE and p.y < lo.y + SQUARE and _off_the_lanes(p, m[2], way, CarDB.parked(h >> 8)):
-						out.append([Vector3(p.x, plan.ground(p.x, p.y, m[2] + 1.0).x, p.y), atan2(-way.x, -way.y), h])
+						# And not before the way into a parking lot.
+						var beside := p + Vector2(-way.y, way.x) * 2.2
+						if plan.lot_at(beside.x, beside.y, 2.2) == null:
+							out.append([Vector3(p.x, plan.ground(p.x, p.y, m[2] + 1.0).x, p.y), atan2(-way.x, -way.y), h])
 			s += 7.0
 			k += 1
 	# In front of shops and garages.
