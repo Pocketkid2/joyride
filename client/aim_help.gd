@@ -23,7 +23,7 @@ var _aimed := false
 ## Gives back how far to turn (yaw, pitch) and what to multiply the stick with.
 func step(cam: Transform3D, targets: Dictionary, aims: bool, moves: bool, delta: float) -> Vector3:
 	if aims and not _aimed:
-		_snap = SNAP_FOR
+		_snap = SNAP_FOR + delta # however long this picture took, or a slow machine would not turn at all
 	_aimed = aims
 	_snap = maxf(_snap - delta, 0.0)
 	var who := -1

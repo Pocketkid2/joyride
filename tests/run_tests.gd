@@ -4620,6 +4620,8 @@ func test_parked_cars_stand_beside_the_lanes() -> void:
 ## Along a very sharp turn the one ahead is nearer than the way there is long.
 func test_traffic_keeps_apart_in_sharp_turns() -> void:
 	var v := _visit()
+	for c in v.game.traffic.cars.duplicate(): # nobody else moves here, so they would only stand in the way
+		v.game.remove(c)
 	var g := v.game.graph
 	var tried := 0
 	for n in g._at_node.size():
@@ -4656,6 +4658,8 @@ func test_traffic_keeps_apart_in_sharp_turns() -> void:
 
 func test_trucks_get_round_corners() -> void:
 	var v := _visit()
+	for c in v.game.traffic.cars.duplicate(): # nobody else moves here, so they would only stand in the way
+		v.game.remove(c)
 	var g := v.game.graph
 	var tried := 0
 	for n in 900:
@@ -8181,12 +8185,15 @@ func test_controller_plays() -> void:
 	_press(JOY_BUTTON_RIGHT_SHOULDER, false)
 	_press(JOY_BUTTON_LEFT_SHOULDER)
 	await _ticks(30)
+	client._yaw = client.car.yaw # where it stood before it looked another way, and not every way is free
+	client._pitch = 0.0
+	await _ticks(3)
 	check(client.aims_in_car() and client.state.out == 1.0 and not client.hud.wheel.visible, "LB takes aim at the wheel: %.2f" % client.state.out)
 	_press(JOY_BUTTON_RIGHT_SHOULDER)
 	await _ticks(4)
 	_press(JOY_BUTTON_RIGHT_SHOULDER, false)
 	await _ticks(20)
-	check(body.st.mag[WeaponDB.PISTOL] == 5 and client.state.held & InputCmd.JUMP == 0, "and RB shoots then: %d left" % body.st.mag[WeaponDB.PISTOL])
+	check(body.st.mag[WeaponDB.PISTOL] == 5 and client.state.held & InputCmd.JUMP == 0, "and RB shoots then: %d left%s" % [body.st.mag[WeaponDB.PISTOL], ", something is in the way" if client.blocked else ""])
 	_press(JOY_BUTTON_DPAD_RIGHT)
 	await _ticks(2)
 	_press(JOY_BUTTON_DPAD_RIGHT, false)
@@ -8345,7 +8352,7 @@ func test_controller_plays() -> void:
 	var empty_street := func() -> void:
 		for e: Ent in game.ents.values():
 			var walks: bool = e is Person and (e as Person).role == Person.WALKER
-			if (walks or e is Car and (e as Car).mode == Car.LANE) and e.pos.distance_to(here) < 40.0:
+			if (walks or e is Car and (e as Car).mode == Car.LANE) and e.pos.distance_to(here) < AimHelp.REACH + 15.0: # one of them in the middle of the picture would be turned to instead
 				game.remove(e)
 	empty_street.call()
 	await _ticks(30)
@@ -8359,7 +8366,7 @@ func test_controller_plays() -> void:
 	_lean(JOY_AXIS_TRIGGER_LEFT, 1.0)
 	await _ticks(24)
 	var off: float = AimHelp.angles(client.cam.global_transform, client.remotes[eid].pos + Vector3(0, 1.15, 0) - client.cam.global_position).length()
-	check(off < deg_to_rad(1.5), "raising the gun turned to them: %.1f degrees off" % rad_to_deg(off))
+	check(off < deg_to_rad(1.5), "raising the gun turned to them: %.1f degrees off, %d in sight" % [rad_to_deg(off), client._in_sight().size()])
 	for k in 3:
 		empty_street.call()
 		other.body.st.health = 100 # they are needed again
