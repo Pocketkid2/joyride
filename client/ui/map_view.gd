@@ -449,8 +449,8 @@ func _draw_compass(mid: Vector2, font: Font) -> void:
 
 
 ## The signs of the places that matter, some 13 dots across.
-enum { GUNS, FOOD, GAS, HOSPITAL, POLICE, SHIRT, SCISSORS, BOATS, PLANES, RACE, CHALLENGE, MISSION, HEIST, GARAGE, ARMY, SPRAY, TAXI, HOME }
-const SIGN_COLOURS: Array[Color] = [Color("ff8d7a"), Color("ffcf70"), Color("8fd0c8"), Color("f4f1e8"), Color("8fbfe6"), Color("b9d98a"), Color("e3a6cf"), Color("9fd8f0"), Color("f1f4f5"), Color("ffd23f"), Color("7fd6ff"), Color("ffa04d"), Color("7ddc8c"), Color("d9e4e8"), Color("ff7f6a"), Color("ff86d0"), Color("ffe14a"), Color("8be08b")]
+enum { GUNS, FOOD, GAS, HOSPITAL, POLICE, SHIRT, SCISSORS, BOATS, PLANES, RACE, CHALLENGE, MISSION, HEIST, GARAGE, ARMY, SPRAY, TAXI, HOME, BEACH }
+const SIGN_COLOURS: Array[Color] = [Color("ff8d7a"), Color("ffcf70"), Color("8fd0c8"), Color("f4f1e8"), Color("8fbfe6"), Color("b9d98a"), Color("e3a6cf"), Color("9fd8f0"), Color("f1f4f5"), Color("ffd23f"), Color("7fd6ff"), Color("ffa04d"), Color("7ddc8c"), Color("d9e4e8"), Color("ff7f6a"), Color("ff86d0"), Color("ffe14a"), Color("8be08b"), Color("ffc98a")]
 
 
 ## A gas pump: the sign of gas stations, and that of the gauge.
@@ -530,6 +530,13 @@ static func symbol(on: CanvasItem, what: int, p: Vector2) -> void:
 				on.draw_circle(p + q, 0.85, col)
 		HOME:
 			house(on, p, col, 1.0)
+		BEACH: # an umbrella in the sand
+			var top := PackedVector2Array()
+			for k in 9:
+				top.append(p + (Vector2.from_angle(-PI + PI * k / 8.0) * Vector2(6.4, 5.2)).rotated(0.28) + Vector2(0.4, -0.8))
+			on.draw_colored_polygon(top, col)
+			on.draw_line(p + Vector2(0.4, -0.8), p + Vector2(-1.4, 5.4), col, 1.5)
+			on.draw_line(p + Vector2(-6.0, 5.6), p + Vector2(6.0, 5.6), col, 1.4)
 		TAXI: # a car with a light on its roof and a band of checks
 			on.draw_rect(Rect2(p + Vector2(-1.5, -5.8), Vector2(3.0, 1.7)), col)
 			on.draw_colored_polygon(PackedVector2Array([p + Vector2(-2.9, -3.6), p + Vector2(2.4, -3.6), p + Vector2(4.2, -0.6), p + Vector2(6.4, 0.0), p + Vector2(6.4, 3.4), p + Vector2(-6.4, 3.4), p + Vector2(-6.4, -0.6), p + Vector2(-4.4, -0.6)]), col)
@@ -605,7 +612,7 @@ func _doors(here: Vector2) -> Array[Array]:
 		_near.clear()
 		var reach := size.length() / 0.26 + 100.0
 		var tills := client.plan.tills
-		for list: Array in [[tills[Rooms.PETROL], GAS, 0.19], [tills[Rooms.DINER], FOOD, 0.19], [tills[Rooms.BURGERS], FOOD, 0.19], [tills[Rooms.CLOTHES], SHIRT, 0.19], [tills[Rooms.HAIR], SCISSORS, 0.19], [client.plan.clinics, HOSPITAL, 0.1], [client.plan.stations, POLICE, 0.1], [tills[Rooms.GUNS], GUNS, 0.0], [tills[Rooms.GARAGE], GARAGE, 0.1], [tills[Rooms.MODS], SPRAY, 0.1], [_airfields().values(), PLANES, 0.0], [_floats(), PLANES, 0.35], [_harbors(true), BOATS, 0.1], [_harbors(false), BOATS, 0.35], [[Fort.middle()], ARMY, 0.0]]:
+		for list: Array in [[tills[Rooms.PETROL], GAS, 0.19], [tills[Rooms.DINER], FOOD, 0.19], [tills[Rooms.BURGERS], FOOD, 0.19], [tills[Rooms.CLOTHES], SHIRT, 0.19], [tills[Rooms.HAIR], SCISSORS, 0.19], [client.plan.clinics, HOSPITAL, 0.1], [client.plan.stations, POLICE, 0.1], [tills[Rooms.GUNS], GUNS, 0.0], [tills[Rooms.GARAGE], GARAGE, 0.1], [tills[Rooms.MODS], SPRAY, 0.1], [_airfields().values(), PLANES, 0.0], [_floats(), PLANES, 0.35], [_harbors(true), BOATS, 0.1], [_harbors(false), BOATS, 0.35], [[Fort.middle()], ARMY, 0.0], [client.plan.beaches.map(func(b: Array) -> Vector3: return Vector3(b[1], 0.0, b[2])), BEACH, 0.0]]:
 			for q: Vector3 in list[0]:
 				if not turns or Vector2(q.x, q.z).distance_to(here) < reach:
 					_near.append([q, list[1], list[2]])

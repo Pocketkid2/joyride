@@ -161,6 +161,10 @@ static func _rehearse() -> void:
 	for some: PackedVector3Array in [on.clinics, on.quay_spots, on.cranes, on.lighthouses]:
 		if not some.is_empty():
 			keys[_square(some[0].x, some[0].z, TileBuilder.NEAR)] = true
+	for p in [0, on.river_x.size() / 2]: # and a river
+		if p < on.river_x.size():
+			for level in 3:
+				keys[_square(on.river_x[p], on.river_z[p], level)] = true
 	for r in on.runways: # and an airfield
 		if r[5]:
 			for at: Vector2 in [Vector2(r[1], r[2]), Vector2(r[1] + 200.0, r[2] - 100.0), Vector2(r[1] + 340.0, r[2] - 220.0)]:
@@ -213,7 +217,7 @@ static func _load_picture(plain: bool) -> ImageTexture:
 
 func _ready() -> void:
 	add_to_group("world_view")
-	for shader: String in ["land", "prop", "tree", "brush", "car", "person", "wisps"]:
+	for shader: String in ["land", "prop", "tree", "brush", "car", "person", "wisps", "beach"]:
 		Looks.material(shader).set_shader_parameter("picture", picture())
 	_sun = DirectionalLight3D.new()
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
@@ -252,7 +256,11 @@ func _ready() -> void:
 	plane.subdivide_depth = 35
 	_sea.mesh = plane
 	_sea.material_override = Looks.material("water")
-	Looks.material("water").set_shader_parameter("ripples", _ripples())
+	var ripples := _ripples()
+	Looks.material("water").set_shader_parameter("ripples", ripples)
+	if not isl.coast.is_empty():
+		Looks.material("water").set_shader_parameter("coast", ImageTexture.create_from_image(Image.create_from_data(Island.N, Island.N, false, Image.FORMAT_L8, isl.coast)))
+	Looks.material("river").set_shader_parameter("ripples", ripples)
 	_sea.position.y = Island.WATER_Y
 	_sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_sea.layers = FAR_LAYER
@@ -615,6 +623,8 @@ func _meshes(b: TileBuilder.Built) -> Array:
 		out.append([MeshKit.to_mesh(b.far_ground, Looks.material("land"), true), false])
 	if not b.walls.is_empty():
 		out.append([MeshKit.to_mesh(b.walls, Looks.material("building"), true), true])
+	if not b.water.is_empty():
+		out.append([MeshKit.to_mesh(b.water, Looks.material("river")), false])
 	if not b.cars.is_empty():
 		out.append([MeshKit.to_mesh(b.cars, Looks.material("car_many"), true), false])
 	for q in b.trees.size():

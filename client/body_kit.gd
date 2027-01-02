@@ -36,7 +36,7 @@ const FILE := "res://client/models/people.bin"
 const PICTURES: Array[String] = ["cloth", "faces", "cuts", "wisps", "morph"]
 const EACH := 6 ## so many faces there are of men and of women: one for each skin
 ## What the parts are called in the file, by the numbers of Outfit.
-const ABOVE: Array[String] = ["jacket", "tee", "shirt", "hoodie", "suit", "uniform", "vest", "tee", "army"]
+const ABOVE: Array[String] = ["jacket", "tee", "shirt", "hoodie", "suit", "uniform", "vest", "tee", "army", "swim"]
 const HAIR: Array[String] = ["short", "shaved", "long", "tail", "bun", "curls", "afro", "mohawk", "bob", "bald"]
 const HATS: Array[String] = ["", "cap", "beanie", "peaked", "helmet"]
 const NAVY := Color("1b2742")
@@ -232,11 +232,14 @@ func build(o: Outfit, plain: bool, hidden := false) -> Array:
 				v[i] *= Vector3(0.93, 1.0, 0.93)
 	# Below: a suit and uniforms have pants of their own.
 	var below := "short" if o.below == Outfit.SHORTS else above if above in ["suit", "uniform", "army"] else "long"
+	var barefoot := o.below >= Outfit.BARE
+	if barefoot:
+		below = "swim" if o.below == Outfit.BARE else "board%d" % (o.shoes % Outfit.PRINTS)
 	var from := v.size()
 	_add(all.below[o.sex][below][shape], 0.45 if hidden else -1.0)
-	if below != above:
+	if below != above and o.above != Outfit.SWIM:
 		_tuck(from, top.round)
-	if not hidden:
+	if not hidden and not barefoot:
 		var pairs: Dictionary = all.shoes[o.sex]
 		_paint(_add((pairs[below] if pairs.has(below) else pairs.get("sneakers", pairs.short))[shape]), Outfit.SHOES[o.shoes][1])
 	_widen(o.stout)

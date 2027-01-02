@@ -31,6 +31,7 @@ const KILLS := 9.0 ## and so much more than that kills
 const TUMBLES := 13.0 ## m/s from which on one does not stay on one's feet
 const WATER_HURTS := 22.0 ## the same for deep water: from as high up as a house one dives in,
 const WATER_KILLS := 23.0 ## and from three hundred feet it is as hard as a road
+const WADES := 0.55 ## how much of one's pace the water takes, up to the chest in it
 const FASTEST := 54.0 ## m/s, 120 mph: no fall gets any faster than that
 const RUSHES := 16.0 ## m/s down from which on one lies on the air, and steers
 const DRIFTS := 7.0 ## m/s² one can push oneself sideways with then
@@ -57,6 +58,8 @@ static func step(st: ActorState, cmd: InputCmd, plan: Island, dt: float) -> void
 		speed = AIMING
 	elif cmd.buttons & InputCmd.SPRINT and cmd.move_y > -30:
 		speed = SPRINT
+	if st.grounded: # wading is slow, and the slower the deeper
+		speed *= 1.0 - WADES * smoothstep(0.12, 1.0, plan.deep_at(st.pos.x, st.pos.z, st.pos.y))
 	var goal := wish * speed
 	var flat := Vector3(st.vel.x, 0.0, st.vel.z)
 	var gives := ACCEL if st.grounded else AIR_ACCEL

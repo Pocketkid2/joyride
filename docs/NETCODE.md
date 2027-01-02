@@ -78,6 +78,10 @@ the direction, the strength and the height of the blow, from which each client w
 fall by itself. Nobody waits for a body to come to rest: the server knows where one stands up
 again.
 
+Who lies or sits on the sand sends nothing but one of five values in the byte for how far somebody looks up or
+down, which nobody can reach by looking. Each client works out from that and their number how they lie
+there. They do not change, so a hundred people on a beach are sent once and then cost nothing.
+
 What somebody is and wears is sent once, when a client first hears of them. If a player buys
 other clothes, everybody is told their new number. The number of a clerk also says what kind
 of store they work in, and with that what they wear and sell. Afraid, with their hands up,

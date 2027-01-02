@@ -35,12 +35,15 @@ func _init(p_office: Jobs) -> void:
 	office = p_office
 	game = office.game
 	bridges = find_bridges(game.plan)
+	Ledger.decks.clear()
 	for b: Array in bridges:
 		var box := Rect2(b[0][0].x, b[0][0].z, 0, 0)
 		for line: PackedVector3Array in b:
 			for q in line:
 				box = box.expand(Vector2(q.x, q.z))
 		_boxes.append(box.grow(80.0))
+		var mid: Vector3 = b[0][b[0].size() / 2]
+		Ledger.decks.append(Vector2(mid.x, mid.z))
 
 
 func fill() -> void:

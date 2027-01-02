@@ -23,7 +23,7 @@ over. Snapshots, relevance and vehicles are new. See [NETCODE.md](NETCODE.md).
 highway, the avenues, the hills, the districts and the towns are drawn by hand in
 `tools/world/`. Streets follow a pattern for each district (grids downtown, loops and
 dead ends in the suburbs, lanes along the slopes in the hills), and houses go along
-them. `tools/world.sh` works all that out in three minutes and writes it to `world/`, 6 MB.
+them. `tools/world.sh` works all that out in eight minutes and writes it to `world/`, 6 MB.
 Before 0.3 the city came from a number when the game started. That was half a megabyte
 and different on every server, but too slow and too much alike at this size.
 
@@ -61,6 +61,25 @@ by the same code for the walls one bumps into and for what is drawn (`FrontWalk`
 steps, a flight along the front, or a driveway. Railings, highway walls and hedges run along
 with the road or the ground. Where a road is cut into a hillside, a wall of brick, block or
 stone holds the earth back here and there. Tests walk to the doors and measure the railings.
+
+**Rivers begin as a trickle.** Water finds its own way down the hills, round the towns and
+across as few roads as it can (`tools/world/streams.gd`). Two that meet go on as one, and how wide a river is follows from how much
+land sends its rain there. Its water never runs uphill, its bed is cut into the land (`beds.gd`), and a road
+that crosses it is lifted so far that there is room below: a bridge over a river, a pipe below
+the road for a brook. Houses and fields keep away from it. None is deeper than 0.75 m, so one can wade through all of
+them, and nothing that drives or walks by itself needs to know where they are.
+
+**The edge of the sea is a line, not a row of squares.** On the grid of 16 m a shore looked like
+stairs from the air. Now it is a smooth curve first (`tools/world/shoreline.gd`), the land falls toward it evenly, and
+all squares along it have the grid of 4 m that gardens have. Every place knows how far
+it is from that curve (`Island.coast_at`), and wet sand, foam and shallow water follow from it.
+
+**A public beach is a place, not decoration.** `tools/world/beaches.gd` looks for the widest sand that has a
+street behind it and puts the lot, the restrooms, the towers and the nets there; `tools/world/sands.gd` lays out
+towels, umbrellas and chairs in groups, as people do. All of that is in the island. The people are
+not: the server brings them when a player comes near (`server/bathers.gd`). Most of them never
+move, so they cost nothing once they have been sent. When something frightens them they
+become part of the crowd. What lies on the sand is only drawn (`client/beach_view.gd`), and a car sends it flying.
 
 **Water ends in a beach or at a wall.** The sea and the lakes have beaches. Where water comes
 into the land between houses it has a wall of stone, 3 to 5 m high, with a walk along the
@@ -264,9 +283,12 @@ cutting, filling a bag) is a `Works` with a bar, which ends when one walks off.
 tick on a fast machine. If measurements on slow servers ask for it, `Island.push_out`,
 `Island.look` and `CarMotor.step` move to C++ first: they are small, and have tests.
 
-## What works (0.37.0)
+## What works (0.38.0)
 
-- The island: a city, seven towns, farms, forest and mountains; 500 km of roads
+- The island: a city, seven towns, farms, forest and mountains; 500 km of roads; 38 rivers and brooks,
+  49 km of them, that one can wade and drive through
+- Seven public beaches with parking, restrooms, lifeguards, volleyball, umbrellas and towels, and people who
+  sunbathe, swim and play there by day
 - Playgrounds and trees in the greens of the suburbs, bushes everywhere by what the land is
 - Parking lots in front of 225 strip malls, big stores and motels, with cars in marked bays
 - Day and night, rain, 19 models of car, traffic with headlights, crowds

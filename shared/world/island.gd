@@ -15,7 +15,7 @@ enum { ROAD, PAVING, LOT, GRASS, WATER, SAND, DIRT }
 ## mown short round a runway, RUNWAY to APRON are the pavement there, and AIRSTRIP is bare earth.
 enum { SEA, BEACH, DRY, LAWN, PARK, FOREST, SCRUB, ROCK, FIELD_A, FIELD_B, FIELD_C, CITY, YARD, PLAZA, BARE, SAGE, PINES, COMMON, TURF, RUNWAY, TAXIWAY, APRON, AIRSTRIP }
 enum { HIGHWAY, RAMP, AVENUE, STREET, LANE, RURAL, TRACK, PIER }
-enum { OB_TOWER, OB_BLOCK, OB_HOUSE, OB_GARAGE, OB_SHOP, OB_SHED, OB_BOX, OB_BARN, OB_SILO, OB_TANK, OB_TRAILER, OB_CANOPY, OB_CHURCH, OB_RAIL, OB_WALL, OB_LEG, OB_SIGN, OB_CRANE, OB_ROOM, OB_PANE, OB_HEDGE, OB_PLAY, OB_STEPS, OB_BANK, OB_CUSHION, OB_QUAY, OB_DOCK, OB_FIELD, OB_JUMP }
+enum { OB_TOWER, OB_BLOCK, OB_HOUSE, OB_GARAGE, OB_SHOP, OB_SHED, OB_BOX, OB_BARN, OB_SILO, OB_TANK, OB_TRAILER, OB_CANOPY, OB_CHURCH, OB_RAIL, OB_WALL, OB_LEG, OB_SIGN, OB_CRANE, OB_ROOM, OB_PANE, OB_HEDGE, OB_PLAY, OB_STEPS, OB_BANK, OB_CUSHION, OB_QUAY, OB_DOCK, OB_FIELD, OB_JUMP, OB_BEACH }
 ## Lines on the ground of an airfield, and its lights.
 enum { YELLOW, WHITE, RED, BLACK }
 enum { L_WHITE, L_BLUE, L_GREEN, L_RED, L_AMBER, L_BEACON, L_MARK, L_SLOPE }
@@ -37,6 +37,8 @@ const KERB := 0.14
 const VERGE := 9.0 ## over so many metres the land beside a road comes level with it
 const ROAD_HALF: Array[float] = [5.4, 3.3, 8.5, 5.6, 4.7, 4.3, 3.0, 13.0]
 const ROAD_WALK: Array[float] = [0.0, 0.0, 3.5, 3.0, 1.8, 0.0, 0.0, 0.0]
+const WET := 0.12 ## a river at least that deep is water and no longer wet stones
+const RIVERSIDE := 9.0 ## so far from the water of a river one still asks for it
 const BULB := 9.5 ## where a street ends one can turn round
 const BEHIND := 4.5 ## metres behind the box of such a wall where the ground is still shaped by it
 const ROUND := 1.0 ## the curve there begins and ends so far below and above the top of the wall
@@ -48,12 +50,14 @@ const TREE_HIGH: Array[float] = [11.0, 15.0, 19.0, 12.0, 11.0, 7.0, 1.9, 9.0, 23
 ## How far its leaves reach out from the trunk and how high up they begin, for one metre of
 ## height, see TreeKit.
 const CROWN: Array[float] = [0.46, 0.39, 0.23, 0.12, 0.64, 0.46, 0.8, 0.28, 0.32, 1.02]
-const CROWN_LOW: Array[float] = [0.28, 0.6, 0.05, 0.0, 0.25, 0.25, 0.0, 0.3, 0.25, 0.0]
+const CROWN_LOW: Array[float] = [0.28, 0.55, 0.05, 0.0, 0.25, 0.25, 0.0, 0.3, 0.25, 0.0]
 
 static var _one: Island
 
 var h := PackedFloat32Array()
 var use := PackedByteArray()
+
+var coast := PackedByteArray() ## for every height how far it is from the edge of the sea, see coast_at
 
 # The road network. Edge e has the points from edge_first[e] up to edge_first[e + 1].
 var node_x := PackedFloat32Array()
@@ -71,6 +75,17 @@ var pt_deck := PackedByteArray() ## from this point to the next it is a bridge
 ## How the road is banked in a bend: metres that it falls for every metre to the right.
 ## 0 nearly everywhere. A straight road never leans.
 var pt_bank := PackedFloat32Array()
+
+# The rivers and brooks: lines from the source down to the sea or to the one that they join.
+# Line n has the points from river_first[n] up to river_first[n + 1].
+var river_first := PackedInt32Array()
+var river_x := PackedFloat32Array()
+var river_z := PackedFloat32Array()
+var river_y := PackedFloat32Array() ## how high the water is
+var river_half := PackedFloat32Array() ## and how wide, from the middle
+var pipes := PackedFloat32Array() ## where a brook goes under a road or comes out again, five each: x, z, which way one looks out, how high the water is and how wide
+var _has_river := PackedByteArray() ## squares of 16 m with one in or near them
+var _rivers := {} ## those -> the points that begin a piece of one there
 
 # Everything solid is an upright box, turned about its middle.
 var ob_kind := PackedByteArray()
@@ -90,6 +105,7 @@ var cells: Array[PackedInt32Array] = []
 # Where the ground has been cut or filled for a house its height is kept every 4 m.
 var fine_cell := PackedInt32Array() ## those squares of 16 m
 var fine_h := PackedFloat32Array() ## 25 heights of each, row by row, its roads included
+var fine_top := PackedFloat32Array() ## and the highest of them
 var _fine_of := PackedInt32Array() ## square of 16 m -> its number among them, or -1
 
 # Houses and apartments one can buy, which are hollow as well.
@@ -136,6 +152,8 @@ var paint := PackedFloat32Array() ## lines on airfields, six numbers each: colou
 var lights := PackedFloat32Array() ## and lights there, three each: kind, x, z
 var runways: Array = [] ## [name of the airfield, x, z, half of it east to west, half of it north to south, whether it is paved]
 var sea := PackedInt32Array() ## the water that boats get to, as squares, see SeaWay
+var beaches: Array = [] ## the public ones: [name, x, z, how far it reaches, the box of its parking lot, where the sand begins: x, z, which way the land is (two numbers) and how deep the sand is, every 4 m along the water]
+var sands := PackedFloat32Array() ## and what lies and stands there, see Sands
 var names: Array = [] ## [name, x, z, how far it reaches, whether it is a town]
 
 # Worked out from the above. The pieces of the roads, for looking them up:
@@ -200,6 +218,7 @@ func _init(d: Dictionary, rows: Variant = null) -> void:
 	for n in fine_cell.size():
 		_fine_of[fine_cell[n]] = n
 	_index_roads()
+	index_rivers()
 	cells.resize(CELLS * CELLS)
 	_has_bank.resize(M * M)
 	_has_floor.resize(M * M)
@@ -548,6 +567,8 @@ func _paves(o: int, ex: float, ez: float) -> void:
 
 
 func _index(o: int) -> void:
+	if ob_kind[o] == OB_BEACH and ob_look[o] & 15 == Sands.LOT:
+		return
 	var ex := absf(ob_c[o]) * ob_hx[o] + absf(ob_s[o]) * ob_hz[o]
 	var ez := absf(ob_s[o]) * ob_hx[o] + absf(ob_c[o]) * ob_hz[o]
 	for cz in range(maxi(int((ob_z[o] - ez + HALF) / CELL), 0), mini(int((ob_z[o] + ez + HALF) / CELL), CELLS - 1) + 1):
@@ -701,6 +722,8 @@ func _index_roads() -> void:
 		total += count[c]
 		var k := c / M * N + c % M
 		_top[c] = maxf(maxf(h[k], h[k + 1]), maxf(h[k + N], h[k + N + 1])) + KERB
+	for n in fine_top.size():
+		_top[fine_cell[n]] = maxf(_top[fine_cell[n]], fine_top[n] + KERB)
 	_first[M * M] = total
 	_segs.resize(total)
 	var at := _first.duplicate()
@@ -736,6 +759,92 @@ func _piece(e: int, p: int, q: int, half: float, walk: float, deck: int) -> void
 	_sflat.append(0)
 	_sway.append(Vector2.ZERO)
 	_sway.append(Vector2.ZERO)
+
+
+func index_rivers() -> void:
+	_has_river.resize(M * M)
+	_has_river.fill(0)
+	_rivers.clear()
+	for n in river_first.size() - 1:
+		for p in range(river_first[n], river_first[n + 1] - 1):
+			var far := maxf(river_half[p], river_half[p + 1]) + RIVERSIDE
+			for j in range(maxi(int((minf(river_z[p], river_z[p + 1]) - far + HALF) / STEP), 0), mini(int((maxf(river_z[p], river_z[p + 1]) + far + HALF) / STEP), M - 1) + 1):
+				for i in range(maxi(int((minf(river_x[p], river_x[p + 1]) - far + HALF) / STEP), 0), mini(int((maxf(river_x[p], river_x[p + 1]) + far + HALF) / STEP), M - 1) + 1):
+					var c := j * M + i
+					if _has_river[c] == 0:
+						_has_river[c] = 1
+						_rivers[c] = PackedInt32Array()
+					_rivers[c].append(p)
+
+
+## The river next to a place: how high its water is there, how far it is to its middle, and
+## how wide the water is from there. Where none is near that is 1e9 away.
+func river_at(x: float, z: float) -> Vector3:
+	var out := Vector3(-1e9, 1e9, 0.0)
+	var c := clampi(int((z + HALF) / STEP), 0, M - 1) * M + clampi(int((x + HALF) / STEP), 0, M - 1)
+	if _has_river[c] == 0:
+		return out
+	var best := 1e9
+	for p: int in _rivers[c]:
+		var ax := river_x[p]
+		var az := river_z[p]
+		var dx := river_x[p + 1] - ax
+		var dz := river_z[p + 1] - az
+		var t := clampf(((x - ax) * dx + (z - az) * dz) / maxf(dx * dx + dz * dz, 0.01), 0.0, 1.0)
+		var ox := x - ax - dx * t
+		var oz := z - az - dz * t
+		var half := lerpf(river_half[p], river_half[p + 1], t)
+		var off := sqrt(ox * ox + oz * oz)
+		if off - half < best:
+			best = off - half
+			out = Vector3(lerpf(river_y[p], river_y[p + 1], t), off, half)
+	return out
+
+
+## How far a place is from the edge of the sea, less than 0 in the water, up to 60 m.
+func coast_at(x: float, z: float) -> float:
+	if coast.is_empty():
+		return 60.0
+	var gx := clampf((x + HALF) / STEP, 0.0, M - 0.001)
+	var gz := clampf((z + HALF) / STEP, 0.0, M - 0.001)
+	var k := int(gz) * N + int(gx)
+	var fx := gx - int(gx)
+	return (lerpf(lerpf(coast[k], coast[k + 1], fx), lerpf(coast[k + N], coast[k + N + 1], fx), gz - int(gz)) - 127.0) * 0.5
+
+
+static func _square_of(x: float, z: float) -> int:
+	return clampi(int((z + HALF) / STEP), 0, M - 1) * M + clampi(int((x + HALF) / STEP), 0, M - 1)
+
+
+## How far its bed reaches from the middle, where the water does so far: see tools/world/beds.gd.
+static func bed_half(water: float) -> float:
+	return maxf(water + 2.5, 2.9)
+
+
+## Whether a place is in the bed of a river or no further than that from it.
+func by_river(x: float, z: float, more: float) -> bool:
+	var r := river_at(x, z)
+	return r.y < bed_half(r.z) + more
+
+
+## How deep the water of a river is over ground that is `y` high, or 0.
+func wades(x: float, z: float, y: float) -> float:
+	if _has_river[clampi(int((z + HALF) / STEP), 0, M - 1) * M + clampi(int((x + HALF) / STEP), 0, M - 1)] == 0:
+		return 0.0
+	var r := river_at(x, z)
+	return maxf(r.x - y, 0.0) if r.y < r.z + 0.3 and r.x - y < 2.0 else 0.0
+
+
+## How deep one is in the water there with one's feet `y` high, be it the sea or a river.
+func deep_at(x: float, z: float, y: float) -> float:
+	var deep := maxf(WATER_Y - y, wades(x, z, y))
+	return deep if deep > 0.0 and look(x, z, y + 0.5).y == WATER else 0.0
+
+
+## Where something light comes to lie that falls down there: on the ground, or on the water.
+func rests_at(x: float, z: float, y := 1e9) -> float:
+	var g := ground(x, z, y)
+	return g.x if g.y != WATER else maxf(WATER_Y, g.x + wades(x, z, g.x))
 
 
 ## Railings, walls beside a road and hedges are not level: they run along with what they
@@ -847,7 +956,7 @@ func look(x: float, z: float, y := 1e9, bare := false) -> Vector3:
 	var from := _first[c]
 	var to := _first[c + 1]
 	if from == to:
-		if out < WATER_Y - 0.05:
+		if out < WATER_Y - 0.05 or _has_river[c] == 1 and wades(x, z, out) > WET:
 			return Vector3(out, WATER, 0.0)
 		return Vector3(out, KIND_OF[use[c]] if _has_lot[c] == 0 else _soil(c, x, z), 0.0)
 	var on_road := false
@@ -953,7 +1062,7 @@ func look(x: float, z: float, y := 1e9, bare := false) -> Vector3:
 		return Vector3(out, DIRT if dirt else ROAD, 0.0)
 	if on_walk:
 		return Vector3(out, PAVING, KERB)
-	if out < WATER_Y - 0.05:
+	if out < WATER_Y - 0.05 or _has_river[c] == 1 and wades(x, z, out) > WET:
 		return Vector3(out, WATER, 0.0)
 	return Vector3(out, KIND_OF[use[c]] if _has_lot[c] == 0 else _soil(c, x, z), KERB * most * kerbs)
 
@@ -1056,7 +1165,7 @@ func trees_in(c: int) -> PackedFloat32Array:
 		if chance == 0.0 or q * 0.0714 > chance or road_room(x, z) < 3.0:
 			continue
 		var g := ground(x, z, -1e9)
-		if g.x < WATER_Y + 1.6 or in_something(x, z, 1.2) or lot_at(x, z, 1.0) != null:
+		if g.x < WATER_Y + 1.6 or _has_river[_square_of(x, z)] == 1 and by_river(x, z, 1.5) or in_something(x, z, 1.2) or lot_at(x, z, 1.0) != null:
 			continue
 		var luck := (r >> 20) & 0xFF
 		var kind := T_BUSH
@@ -1111,9 +1220,9 @@ func _in_big_road(x: float, z: float, foot: float, tall: float, kind: int) -> bo
 				var pz := z - _sz[s]
 				var t := clampf((px * _sdx[s] + pz * _sdz[s]) * _sinv[s], 0.0, 1.0)
 				var y := _sy[s] + _sdy[s] * t
-				if foot + tall < y - 1.6 or low > y + 5.0:
+				if foot + tall < y - 1.6 or foot > y + 5.0:
 					continue
-				var room := _sout[s] + 0.3 + r
+				var room := _sout[s] + 0.3 + (r if low < y + 5.0 else 0.35) # or only its trunk
 				if Vector2(px - _sdx[s] * t, pz - _sdz[s] * t).length_squared() < room * room:
 					return true
 	return false

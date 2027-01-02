@@ -5,7 +5,7 @@ extends RefCounted
 ##
 ## Where they are follows from the island, so nobody has to be told.
 
-const WHERE: Array[String] = ["Exchange", "Promenade", "Old Harbour", "Point Loam", "Fairmeadow", "Sandling", "Westering Heights", "Highgarden",
+const WHERE: Array[String] = ["Exchange", "Promenade", "Old Harbor", "Point Loam", "Fairmeadow", "Sandling", "Westering Heights", "Highgarden",
 		"Kelder Point", "Hollin", "Cinder Flats", "Gannet Cove", "Larkhaven", "Fallow", "Saltpan", "Westerly Airport"]
 const BASE := 40.0 ## dollars
 const METRE := 0.04 ## and for each of these, in a straight line

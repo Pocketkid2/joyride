@@ -48,7 +48,7 @@ const DISTRICTS: Array[Array] = [
 	["Linden", Vector2(2000, 2790), SPRAWL, SUBURB, 25, 84, 170],
 	["Eastlea", Vector2(3150, 2620), LOOPS, SUBURB, 8, 165, 86],
 	["Shingle End", Vector2(-3300, 3180), SPRAWL, BEACH, -10, 78, 120],
-	["Old Harbour", Vector2(-2500, 3120), SPRAWL, OLDTOWN, 12, 72, 112],
+	["Old Harbor", Vector2(-2500, 3120), SPRAWL, OLDTOWN, 12, 72, 112],
 	["Drydock", Vector2(-1650, 3150), GRID, INDUSTRY, -14, 150, 210],
 	["Quayside", Vector2(-900, 3150), GRID, MIDTOWN, 12, 92, 130],
 	["Tallmast", Vector2(20, 3180), GRID, DOWNTOWN, 7, 90, 126],

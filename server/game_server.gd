@@ -48,6 +48,7 @@ var crash: Crash
 var harbors: Harbors
 var runs: Runs
 var fares: Fares
+var bathers: Bathers
 var hauls: Hauls
 var works: Works
 var holdups: Holdups
@@ -106,6 +107,7 @@ func _ready() -> void:
 	police = Police.new(self)
 	runs = Runs.new(self)
 	fares = Fares.new(self)
+	bathers = Bathers.new(self)
 	hauls = Hauls.new(self)
 	works = Works.new(self)
 	holdups = Holdups.new(self)
@@ -165,6 +167,7 @@ func _nobody_here() -> void:
 		custody.clear()
 		refuel.clear()
 		garrison.clear()
+		bathers.clear()
 		estate.clear()
 		parcels.falling.clear()
 		loose.clear()
@@ -214,6 +217,7 @@ func step() -> void:
 			t1 = _spent("traffic", t1)
 		2:
 			crowd.step(NetConfig.SLOW_DT)
+			bathers.step(NetConfig.SLOW_DT)
 			crash.step(NetConfig.SLOW_DT)
 			t1 = _spent("crowd", t1)
 			# Each player has a turn four times a second, and at once who has only just come.
@@ -224,6 +228,7 @@ func step() -> void:
 					traffic.populate(p)
 					harbors.populate(p.body.pos)
 					crowd.populate(p)
+					bathers.populate(p)
 				n += 1
 			t1 = _spent("populate", t1)
 			n = 0
@@ -259,6 +264,7 @@ func step() -> void:
 			traffic.tidy()
 		5:
 			crowd.tidy()
+			bathers.tidy()
 		7:
 			police.populate(0.25)
 		10:
@@ -904,7 +910,7 @@ func _mow(car: Car) -> void:
 					continue
 				if speed > CarMotor.KNOCK:
 					_ran_over(who, car, speed)
-				elif who.role == Person.WALKER: # one that creeps up makes them step aside
+				elif who.strolls(): # one that creeps up makes them step aside
 					var side := d.x * fwd.z - d.z * fwd.x
 					who.way = Person.AWAY
 					who.a = Vector3(fwd.z, 0.0, -fwd.x) * (1.0 if side > 0.0 else -1.0)
@@ -1206,7 +1212,7 @@ func _meets(f: Flyer, dir: Vector3, far: float) -> bool:
 				for who: Person in _person_cells.get(c + Vector2i(dx, dz), []):
 					if who.gone or not who.st.alive or who.car != null or who.eid == f.who:
 						continue
-					var d := _ray_person(f.past, dir, Vector4(who.pos.x, who.pos.y, who.pos.z, 0), 0.35)
+					var d := _ray_person(f.past, dir, Vector4(who.pos.x, who.pos.y, who.pos.z, 0), 0.35) if not who.lies_low() else Bathers.ray(f.past, dir, who).x
 					if d < far:
 						f.pos = f.past + dir * d
 						if rocket:
@@ -1260,7 +1266,11 @@ func fire(who: Person, by: ServerPlayer, weapon: int, from: Vector3, dirs: Array
 					s = person.seen_at(at) if at >= 0.0 else Vector4(e.pos.x, e.pos.y, e.pos.z, e.yaw)
 				var d := _ray_person(from, dir, s, 0.75 if blow else 0.32)
 				var on_head := not blow and from.y + dir.y * d > s.y + 1.48
-				if by != null and not blow: # of those who are not players nobody aims that well
+				if person.lies_low() and not blow:
+					var there := Bathers.ray(from, dir, person)
+					d = there.x
+					on_head = there.y > 0.0
+				elif by != null and not blow: # of those who are not players nobody aims that well
 					var at_head := _ray_head(from, dir, s, person.st.vel if person.car == null else Vector3.ZERO, person.tall() if person.car == null else 1.0)
 					on_head = at_head < 1e9
 					d = at_head if on_head else d if from.y + dir.y * d < s.y + SHOULDERS * (person.tall() if person.car == null else 1.0) else 1e9

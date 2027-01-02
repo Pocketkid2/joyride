@@ -308,6 +308,8 @@ static func wild(isl: Island, c: int, heaps: Array) -> void:
 			y = isl.ground(x, z, -1e9).x if by_road else isl.land_y(x, z)
 		if y < Island.WATER_Y + 1.5:
 			continue
+		if isl._has_river[k] == 1 and isl.by_river(x, z, 0.6):
+			continue
 		_grow(out, u, Vector3(x, y - 0.05, z), l, room)
 
 

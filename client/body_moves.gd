@@ -277,6 +277,135 @@ func carry(beat: float, pace: float, run: float, lean: float, trunk: float, over
 	fists.x = 0.95
 
 
+var toes := Vector2.ZERO ## how far those of each foot point up, left and right, while they rest
+var gaze := Vector3.ZERO ## how far the head is turned to the left, and up, and how far it goes to and fro
+
+const LOW := 0.13 ## how high the middle of the hips is above the ground when one lies or sits on it
+const SEAT := 0.34 ## and in a low chair
+
+## Lying on a towel, or sitting on it or in a low chair, after on_foot. Whoever lies still stands upright
+## here: Remote turns the whole of them over, so that the ground is behind their back, or in front of
+## their chest. `who` is any number of theirs, by which they have a way of their own to do it.
+func rest(kind: int, who: int, how: float) -> void:
+	if how <= 0.0:
+		return
+	var w := smoothstep(0.0, 1.0, how)
+	var own := (who >> 2) % 3
+	var l := Vector3(-0.33, 0.88, 0.06) # the hands
+	var r := Vector3(0.33, 0.88, 0.06)
+	var fl := Vector3(-0.11, 0.10, 0.03)
+	var fr := Vector3(0.11, 0.10, 0.03)
+	var at := Vector3.ZERO
+	var leans := Vector4.ZERO
+	toes = Vector2(-0.35, -0.35)
+	gaze = Vector3.ZERO
+	match kind:
+		Protocol.BASKS:
+			if own == 0: # the hands behind the head
+				l = Vector3(-0.09, 1.63, 0.09)
+				r = Vector3(0.09, 1.63, 0.09)
+			elif own == 1:
+				r = Vector3(0.04, 1.12, -0.15)
+			if who & 1: # one knee up
+				fr = Vector3(0.13, 0.40, 0.04)
+				toes.y = -1.5
+			gaze = Vector3(0.25 * (own - 1), 0.12, 0.10)
+		Protocol.PRONE:
+			if own == 0: # up on their elbows
+				leans.x = -0.42
+				l = Vector3(-0.10, 1.57, -0.02)
+				r = Vector3(0.10, 1.57, -0.02)
+				gaze = Vector3(0.0, 0.95, 0.14)
+			else:
+				l = Vector3(-0.17, 1.66, -0.07)
+				r = Vector3(0.17, 1.66, -0.07)
+				gaze = Vector3(1.25 if own == 1 else -1.25, 0.0, 0.0)
+			toes = Vector2(-1.45, -1.45)
+			fl.z = -0.02
+			fr.z = -0.02
+			if own == 0 and who & 1: # and the shins
+				fl = Vector3(-0.07, 0.52, 0.37)
+				fr = Vector3(0.06, 0.45, 0.33)
+		Protocol.SITS:
+			at = Vector3(0, LOW, 0.12)
+			if own == 0: # the arms round the knees
+				leans.x = 0.46
+				fl = Vector3(-0.12, 0.09, -0.40)
+				fr = Vector3(0.11, 0.09, -0.37)
+				l = Vector3(0.04, 0.34, -0.37)
+				r = Vector3(-0.03, 0.29, -0.37)
+				toes = Vector2.ZERO
+			elif own == 1: # leaning back on their hands, with their legs out
+				leans.x = -0.40
+				fl = Vector3(-0.10, 0.08, -0.68)
+				fr = Vector3(0.12, 0.08, -0.69)
+				l = Vector3(-0.27, 0.09, 0.42)
+				r = Vector3(0.27, 0.09, 0.42)
+				toes = Vector2(1.15, 1.25)
+			else:
+				leans.x = -0.10
+				fl = Vector3(-0.12, 0.08, -0.68)
+				fr = Vector3(0.12, 0.09, -0.30)
+				l = Vector3(-0.27, 0.09, 0.32)
+				r = Vector3(0.15, 0.46, -0.20)
+				toes = Vector2(1.2, 0.0)
+			gaze = Vector3(0.0, 0.05, 0.35)
+		Protocol.LOUNGES:
+			at = Vector3(0, SEAT, 0.06)
+			leans.x = -0.42
+			fl = Vector3(-0.13, 0.09, -0.60)
+			fr = Vector3(0.13, 0.09, -0.56 if own > 0 else -0.68)
+			l = Vector3(-0.29, 0.50, -0.14)
+			r = Vector3(0.29, 0.50, -0.14)
+			toes = Vector2(0.25, 0.25 if own > 0 else 0.6)
+			gaze = Vector3(0.0, 0.05, 0.30)
+	hand_l = _over(hand_l, l, w)
+	hand_r = _over(hand_r, r, w)
+	foot_l = _over(foot_l, fl, w)
+	foot_r = _over(foot_r, fr, w)
+	if at != Vector3.ZERO:
+		hips += Vector4(at.x, at.y - HIPS, at.z, 0.0) * w
+	chest += leans * w
+	fists = Vector2(0.15, 0.15)
+
+
+## With a volleyball, after on_foot: on bent knees until it comes, then both arms under it, or over their
+## head. `ball` is how near in time they touch it, from 0 to 1, whether that is above their head, and where
+## they see it: how far to the left, and how far up.
+func play(ball: Vector4) -> void:
+	var near := smoothstep(0.0, 1.0, ball.x)
+	var high := ball.y
+	var hands := Vector3(0.17, 1.06, -0.33).lerp(Vector3(0.035, 0.90, -0.50).lerp(Vector3(0.12, 1.96, -0.19), high), near)
+	hand_l = Vector4(-hands.x, hands.y, hands.z, 1.0)
+	hand_r = Vector4(hands.x, hands.y, hands.z, 1.0)
+	foot_l = Vector4(-0.21, 0.09, -0.10, 1.0)
+	foot_r = Vector4(0.21, 0.09, 0.10, 1.0)
+	hips.y -= 0.11 * (1.0 - near * 0.8)
+	chest += Vector4(0.22 * (1.0 - near * high), ball.z * 0.6 * (1.0 - near), 0.0, -ball.w * 0.8)
+	fists = Vector2(0.1, 0.1).lerp(Vector2(0.5, 0.5), near * (1.0 - high))
+
+
+## Whether whoever rests like that lies there.
+static func lies_down(kind: int) -> bool:
+	return kind == Protocol.BASKS or kind == Protocol.PRONE
+
+
+## Where the whole of somebody is drawn who rests at a place: on their back or on their front, and the
+## way the ground goes there. `how` is how far they are down.
+static func laid(kind: int, at: Vector3, yaw: float, tall: float, slope: Basis, how: float) -> Transform3D:
+	var w := smoothstep(0.0, 1.0, how)
+	var b := Basis(Vector3.UP, yaw)
+	if not lies_down(kind):
+		return Transform3D((Basis.IDENTITY.slerp(slope, w) * b).scaled_local(Vector3.ONE * tall), at)
+	var over := b * Basis(Vector3.RIGHT, PI * 0.5)
+	if kind == Protocol.PRONE:
+		over = over * Basis(Vector3.UP, PI)
+	over = b.slerp(slope * over, w)
+	var middle := Vector3(0, HIPS * tall, 0)
+	var on := at + slope * (b * Vector3(0, LOW * tall, 0.06 * tall))
+	return Transform3D(over.scaled_local(Vector3.ONE * tall), (at + middle).lerp(on, w) - over * middle)
+
+
 ## Both hands up, for as long as somebody is told to or is afraid.
 func surrender(delta: float, on: bool) -> void:
 	_up = move_toward(_up, 1.0 if on else 0.0, delta * 4.0)

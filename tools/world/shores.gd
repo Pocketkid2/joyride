@@ -131,10 +131,31 @@ func _stand() -> void:
 			var p := a.lerp(b, float(q) / parts) - t * (more[0] if q == 0 else 0.0)
 			var r := a.lerp(b, (q + 1.0) / parts) + t * (more[1] if q == parts - 1 else 0.0)
 			var y := lerpf(quays.top[k], quays.top[k + 1], (q + 0.5) / parts)
-			var mid := (p + r) * 0.5 - n * deep
-			# Its front looks to the water, as that of a house to the street.
-			_walls.append(build.add(I.OB_QUAY, mid.x, mid.y, p.distance_to(r) * 0.5, deep, Vector2(-n.y, n.x), BED - 1.5, y, (PORT_WALL if y > 2.6 else WALL) | quays.wet[k] << 4 | hash(many) % 64 << 10))
-			many += 1
+			for part: PackedVector2Array in _but_rivers(p, r, n):
+				var mid := (part[0] + part[1]) * 0.5 - n * deep
+				# Its front looks to the water, as that of a house to the street.
+				_walls.append(build.add(I.OB_QUAY, mid.x, mid.y, part[0].distance_to(part[1]) * 0.5, deep, Vector2(-n.y, n.x), BED - 1.5, y, (PORT_WALL if y > 2.6 else WALL) | quays.wet[k] << 4 | hash(many) % 64 << 10))
+				many += 1
+
+
+## A piece of wall, or what is left and right of a river that comes out through it.
+func _but_rivers(p: Vector2, r: Vector2, n: Vector2) -> Array[PackedVector2Array]:
+	var rivers: RefCounted = build.grade.rivers
+	var t := (r - p).normalized()
+	for q in rivers.x.size() - 1:
+		if absf(rivers.x[q] - p.x) > 90.0 or absf(rivers.z[q] - p.y) > 90.0 or rivers.first.has(q + 1):
+			continue
+		var x: Variant = Geometry2D.segment_intersects_segment(p, r, rivers.at(q), rivers.at(q + 1))
+		if x == null:
+			continue
+		var room: float = rivers.half[q] + 1.3
+		var out: Array[PackedVector2Array] = []
+		if p.distance_to(x) - room > 1.0:
+			out.append(PackedVector2Array([p, x - t * room]))
+		if r.distance_to(x) - room > 1.0:
+			out.append(PackedVector2Array([x + t * room, r]))
+		return out
+	return [PackedVector2Array([p, r])]
 
 
 # ------------------------------------------------------------ docks

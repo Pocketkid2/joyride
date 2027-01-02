@@ -313,7 +313,7 @@ func _walk(p: Person, dt: float) -> void:
 			var d := p.a * speed * dt
 			var out := game.plan.push_out(p.st.pos.x + d.x, p.st.pos.z + d.z, 0.34, p.st.pos.y + 0.5, p.st.pos.y + 1.7)
 			var g := game.plan.ground(out.x, out.y, p.st.pos.y + 0.6)
-			if g.y == Island.WATER:
+			if g.y == Island.WATER and g.x < p.st.pos.y - 0.004: # but out of it they go
 				p.a = -p.a
 				return
 			to = Vector3(out.x, g.x, out.y)
@@ -515,6 +515,7 @@ func scare(at: Vector3, reach: float) -> void:
 			p.scared = _rng.randf_range(6.0, 11.0)
 			p.scare_from = at
 	game.fares.scare(at, reach)
+	game.bathers.scare(at, reach)
 	reach = minf(reach, 20.0)
 	for p: Person in clerks.values():
 		if p.st.alive and p.pos.distance_squared_to(at) < reach * reach:
@@ -531,7 +532,7 @@ func witness(at: Vector3, reach: float) -> bool:
 		for p: Person in some:
 			if p.st.alive and p.pos.distance_squared_to(at) < reach * reach and game.plan.clear(p.pos + Vector3(0, 1.6, 0), at + Vector3(0, 1.3, 0)):
 				return true
-	return false
+	return game.bathers.witness(at, reach)
 
 
 ## How many people there are about, by what the land is used for.

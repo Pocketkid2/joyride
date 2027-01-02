@@ -2,6 +2,19 @@ extends SceneTree
 ## Makes world/island.bin. Run it with tools/world.sh after changing anything here.
 
 
+## The ways of the water, which have to keep clear of all that.
+static func rivers(land: RefCounted, plan: RefCounted) -> RefCounted:
+	var ways := []
+	for e: RefCounted in plan.net.edges:
+		if not e.gone:
+			ways.append([e.cls, e.pts])
+	var knots := PackedVector2Array()
+	for n: int in plan.net.nodes.size():
+		if plan.net.at_node[n].size() > 2:
+			knots.append(plan.net.nodes[n])
+	return load("res://tools/world/streams.gd").new(land, ways, knots, func(p: Vector2) -> bool: return plan.region[plan.cell(p)] >= 0)
+
+
 ## The land and the roads in the form the game wants them.
 static func roads(land: RefCounted, grade: RefCounted) -> Dictionary:
 	var d := {}
@@ -64,8 +77,8 @@ static func land_round(v: float) -> float:
 
 
 const KEEP: Array[String] = ["h", "use", "node_x", "node_y", "node_z", "node_flags", "edge_a", "edge_b", "edge_cls", "edge_first", "pt_x", "pt_y", "pt_z", "pt_deck", "pt_bank",
-	"ob_kind", "ob_x", "ob_z", "ob_hx", "ob_hz", "ob_c", "ob_s", "ob_y0", "ob_y1", "ob_look", "fine_cell", "fine_h", "room_ob", "room_y", "room_low", "room_top", "tree_x", "tree_z", "tree_kind",
-	"clinics", "stations", "spots", "quay_spots", "starts", "cranes", "crane_yaws", "lighthouses", "berths", "berth_long", "stands", "stand_kind", "bays", "paint", "lights", "runways", "sea", "names"]
+	"ob_kind", "ob_x", "ob_z", "ob_hx", "ob_hz", "ob_c", "ob_s", "ob_y0", "ob_y1", "ob_look", "fine_cell", "fine_h", "fine_top", "river_first", "river_x", "river_z", "river_y", "river_half", "pipes", "coast", "room_ob", "room_y", "room_low", "room_top", "tree_x", "tree_z", "tree_kind",
+	"clinics", "stations", "spots", "quay_spots", "starts", "cranes", "crane_yaws", "lighthouses", "berths", "berth_long", "stands", "stand_kind", "bays", "paint", "lights", "runways", "sea", "names", "beaches", "sands"]
 
 
 func _init() -> void:
@@ -76,12 +89,16 @@ func _init() -> void:
 	var land: RefCounted = load("res://tools/world/land.gd").new(sd)
 	print("Roads")
 	var plan: RefCounted = load("res://tools/world/layout.gd").new(land, sd)
+	print("Shores and rivers")
+	var shore: RefCounted = load("res://tools/world/shoreline.gd").new(land)
+	var streams := rivers(land, plan)
 	print("Slopes and bridges")
-	var grade: RefCounted = load("res://tools/world/grade.gd").new(plan)
+	var grade: RefCounted = load("res://tools/world/grade.gd").new(plan, streams)
 	print("Buildings")
 	var isl: RefCounted = load("res://shared/world/island.gd").new(roads(land, grade))
 	isl.node_flags = lights(isl)
-	load("res://tools/world/build.gd").new(isl, grade, sd)
+	load("res://tools/world/build.gd").new(isl, grade, shore, sd).all()
+	isl.coast = shore.waves(plan.quays)
 	isl.sea = load("res://tools/world/waters.gd").squares(isl)
 	print("  %d squares of water" % isl.sea.size())
 	var d := {}

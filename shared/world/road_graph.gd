@@ -615,6 +615,12 @@ func lanes_of(e: int) -> Array[Lane]:
 
 
 ## The lanes and ways that follow after one, made when they are first asked for.
+## Whether a way across turns so far round that a long car hardly gets through: two streets
+## that meet at a point. There is always another way, and that is the one they take.
+static func folds(w: Lane) -> bool:
+	return w.turn > 0 and w.turn < 3 and absf(angle_difference(w.heading(0.0), w.heading(w.length))) > 2.5
+
+
 func next_of(l: Lane) -> Array[Lane]:
 	if not l.joined and l.turn < 0:
 		across(l.to_node)
@@ -872,7 +878,7 @@ func parking_in(c: Vector2i) -> Array:
 				if h % 100 >= chance or p.x < lo.x or p.y < lo.y or p.x >= lo.x + SQUARE or p.y >= lo.y + SQUARE:
 					continue
 				var g := plan.ground(p.x, p.y, -1e9)
-				if g.y == Island.ROAD or g.y == Island.WATER or plan.road_room(p.x, p.y) < 2.4 or plan.in_something(p.x, p.y, 2.2):
+				if g.y == Island.ROAD or g.y == Island.WATER or plan.road_room(p.x, p.y) < 2.4 or plan.in_something(p.x, p.y, 2.2) or plan.by_river(p.x, p.y, 2.5):
 					continue
 				var way := front if h >> 8 & 1 == 0 else -front
 				out.append([Vector3(p.x, g.x, p.y), atan2(-way.x, -way.y), h])

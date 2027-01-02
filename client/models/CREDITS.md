@@ -41,6 +41,7 @@ corners, smaller pictures and no colours of their own.
 | Pants, shorts, sneakers | Business_Male_07, Male_Adult_01, Male_Adult_12, Female_Adult_08, Female_Adult_12 |
 | Faces | Male_Adult_20, Male_Adult_08, Business_Male_06, Business_Male_05, Male_Adult_12, Business_Male_02, Female_Adult_17, Business_Female_04, Female_Adult_11, Female_Party_02, Business_Female_01, Sports_Female_02 |
 | Hair, the shape of a head without it, and beards | Male_Adult_20, Business_Female_01, Business_Male_05, Female_Adult_08, Business_Female_04, Female_Adult_17, Male_Adult_02, Female_Party_01, Male_Adult_04, Female_Party_02, Male_Adult_08, Male_Adult_01, Female_Adult_05, Business_Male_04, Female_Adult_11, Delivery_Male_01 |
+| Swimwear, and the people in it | Sports_Male_01, Sports_Female_01 |
 | Hats | Male_Adult_17, Security_Male_01 (the beanie is the game's own) |
 
 Their license:

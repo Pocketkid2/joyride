@@ -38,6 +38,8 @@ var cam: Camera3D
 var things: Node3D
 var glazing: RoomGlass
 var home_view: HomeView
+var beach_view: BeachView
+var water_sounds: WaterSounds
 var homes := {} ## the number of a home -> what it is to one, see Homes
 var hosts := {} ## and of those one is invited to -> whose it is
 
@@ -1037,6 +1039,8 @@ func _process(delta: float) -> void:
 	price_signs.follow(cam.global_position, now, delta)
 	glazing.follow(cam.global_position, Day.dark_at(now), delta)
 	home_view.follow(cam.global_position, Day.dark_at(now), delta)
+	beach_view.follow(cam.global_position, now, _cars, delta)
+	water_sounds.follow(cam.global_position, delta)
 	_smoke(delta)
 	wakes.follow(_cars, cam.global_position, delta)
 	_sounds(delta)
@@ -1373,6 +1377,12 @@ func _smoke(delta: float) -> void:
 		if CarDB.is_craft(r.model):
 			_smoke_of_craft(r)
 			continue
+		var deep := plan.wades(r.pos.x, r.pos.z, r.pos.y)
+		if deep > 0.06 and r.vel.length() > 2.5:
+			r.smoke_due = 0.06
+			_fords(r, deep)
+			continue
+		r.fords = false
 		if r.last.hp < 25 and r.last.flags & Protocol.V_DEAD == 0:
 			r.smoke_due = 0.07
 			var hood := r.pos + r.cs.forward() * CarDB.HALF_LONG[r.model] * 0.7 + Vector3(0, 0.95, 0)
@@ -1392,6 +1402,22 @@ func _smoke(delta: float) -> void:
 					col = Color(0.76, 0.68, 0.5, 0.4)
 			for s: float in [-1.0, 1.0]:
 				fx.puff(r.pos + r.shown_basis.z * CarDB.BASE[r.model] * 0.5 + r.shown_basis.x * s * 0.7 + Vector3(0, 0.2, 0), 0.16, col, 0.7, 1.1, Vector3(0, 0.5, 0))
+
+
+## The water of a stream that the wheels throw up.
+func _fords(r: Remote, deep: float) -> void:
+	var speed := r.vel.length()
+	if not r.fords:
+		r.fords = true
+		sfx.at("splash_2", r.pos, clampf(remap(speed, 3.0, 25.0, -14.0, 0.0), -14.0, 0.0), 1.15)
+	var how := clampf(speed / 16.0, 0.15, 1.0)
+	for s: float in [-1.0, 1.0]:
+		for end: float in [-1.0, 1.0]: # the front wheels throw up most of it
+			var much := how * (1.0 if end < 0.0 else 0.55)
+			var at := r.pos + r.shown_basis.z * CarDB.BASE[r.model] * 0.5 * end + r.shown_basis.x * s * CarDB.HALF_WIDE[r.model]
+			at.y = r.pos.y + deep + 0.05
+			var out := r.shown_basis.x * s * (1.2 + 3.2 * much) * randf_range(0.7, 1.2)
+			fx.shower(at, 0.13 + 0.16 * much, r.vel * randf_range(0.35, 0.7) + out + Vector3(0, (1.2 + 3.4 * much) * randf_range(0.7, 1.15), 0))
 
 
 ## From its engine, and the spray at the bow of one that is fast.
@@ -1464,16 +1490,17 @@ func _smoke_of_aircraft(r: Remote, off: float) -> void:
 			fx.puff(r.node.transform * Vector3(s * randf_range(1.0, 6.0), 1.0, -0.4), 0.3, Color(0.93, 0.95, 0.94, 0.3), 2.4, 1.3, r.vel * 0.25 + Vector3(0, -2.0, 0))
 	if not wings and r.spins > 0.6 and not dead:
 		var under := plan.look(r.pos.x, r.pos.z, r.pos.y + 1.0)
+		var wet := int(under.y) == Island.WATER or under.x < Island.WATER_Y
 		var floor_y := maxf(under.x, Island.WATER_Y)
 		var up := r.pos.y - floor_y
-		if up < 9.0 and (int(under.y) in [Island.GRASS, Island.DIRT, Island.SAND, Island.WATER] or under.x < Island.WATER_Y):
+		if up < 9.0 and (wet or int(under.y) in [Island.GRASS, Island.DIRT, Island.SAND]):
 			r.smoke_due = 0.045
 			var a := randf() * TAU
 			var out := Vector3(cos(a), 0, sin(a))
 			var how := (1.0 - up / 9.0) * smoothstep(0.6, 1.0, r.spins)
 			var at := r.pos + out * AirDB.ROTOR[i].y * randf_range(0.5, 0.9)
 			at.y = floor_y + 0.2
-			fx.puff(at, 0.35, Color(0.9, 0.94, 0.95, 0.3 * how) if under.x < Island.WATER_Y else Color(0.72, 0.62, 0.45, 0.32 * how), 1.1, 1.2, out * (5.0 + 5.0 * how) + Vector3(0, 0.5, 0))
+			fx.puff(at, 0.35, Color(0.9, 0.94, 0.95, 0.3 * how) if wet else Color(0.72, 0.62, 0.45, 0.32 * how), 1.1, 1.2, out * (5.0 + 5.0 * how) + Vector3(0, 0.5, 0))
 
 
 ## What is left of a plane does not just vanish.
@@ -1549,6 +1576,10 @@ func _sounds(delta: float) -> void:
 			_steps = r.steps
 			if r.moves.on_deck():
 				sfx.step(r.node.global_position, Island.PAVING, false)
+			elif state.grounded and state.car == 0 and speed > 1.0 and plan.deep_at(r.pos.x, r.pos.z, r.pos.y) > 0.05:
+				var top := r.pos + Vector3(0, plan.deep_at(r.pos.x, r.pos.z, r.pos.y), 0)
+				sfx.at("splash_1", top, -27.0 if speed < 5.0 else -23.0, 1.7)
+				fx.splash(top, speed * 0.3, false)
 			elif state.grounded and state.car == 0 and speed > 1.0:
 				sfx.step(r.pos, int(plan.look(r.pos.x, r.pos.z, r.pos.y + 1.0).y) if plan.room_at(r.pos) < 0 else Island.PAVING, speed > 5.0)
 	_sounds_due -= delta
@@ -1868,6 +1899,7 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 
 func _boom(at: Vector3, size: int) -> void:
 	fx.boom(at, size == Flyer.SMALL)
+	beach_view.blast(at, 9.0 if size != Flyer.SMALL else 7.0)
 	if size == Flyer.PLANE:
 		fx.fireball(at, at.distance_to(cam.global_position))
 	for r in _dolls():
@@ -1929,6 +1961,10 @@ func _welcome(r: StreamPeerBuffer) -> void:
 	Homes.shut_all(plan)
 	home_view = HomeView.new(self)
 	add_child(home_view)
+	beach_view = BeachView.new(self)
+	add_child(beach_view)
+	water_sounds = WaterSounds.new(plan)
+	add_child(water_sounds)
 	fx = Fx.new()
 	add_child(fx)
 	wakes = Wakes.new()

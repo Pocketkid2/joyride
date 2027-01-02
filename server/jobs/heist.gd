@@ -33,9 +33,8 @@ func put_down(at: Vector3) -> void:
 	lies = Crate.new()
 	lies.look = look
 	lies.pos = at
-	var g := game.plan.ground(at.x, at.z, at.y + 0.5)
-	if g.y == Island.WATER:
-		lies.pos.y = Island.WATER_Y
+	if game.plan.ground(at.x, at.z, at.y + 0.5).y == Island.WATER:
+		lies.pos.y = game.plan.rests_at(at.x, at.z, at.y + 0.5)
 	lies_until = seconds(LIES_FOR)
 	game.add(lies)
 

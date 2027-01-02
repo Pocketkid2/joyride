@@ -27,6 +27,8 @@ These are from freesound.org, under [CC0 1.0](https://creativecommons.org/public
 | `plane_jet.wav` | A jet | [C-V](https://freesound.org/people/C-V/sounds/704945/) |
 | `heli_small.wav` | A small helicopter | [dwareing](https://freesound.org/people/dwareing/sounds/181071/) |
 | `heli_big.wav` | A large helicopter | [qubodup](https://freesound.org/people/qubodup/sounds/854493/) |
+| `surf.wav` | Waves that run up on a beach in Florida | [DylanTheFish](https://freesound.org/people/DylanTheFish/sounds/463249/) |
+| `river.wav` | A small river | [Tom_Kaszuba](https://freesound.org/people/Tom_Kaszuba/sounds/660265/) |
 | `wind_fall.wav` | The wind around somebody who falls out of a plane | [Mydo1](https://freesound.org/s/169913/) |
 | `canopy.wav` | The cloth of a tent in a strong wind | [bmacphail](https://freesound.org/s/569539/) |
 | `chute_open.wav` | A parachute opens: a coat that is shaken out, and a real jump | [2create](https://freesound.org/s/620310/), [DangerLaef](https://freesound.org/s/811077/) |

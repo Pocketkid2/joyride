@@ -57,7 +57,7 @@ func _ready() -> void:
 		if CraftKit.has_sails(m):
 			meshes.append(CraftKit.near(m, true))
 			meshes.append(CraftKit.far(m, true))
-	for shader: String in ["fx", "water", "ground", "land", "building", "car_many", "signal", "halo", "pool", "wake"]:
+	for shader: String in ["fx", "water", "ground", "land", "building", "car_many", "signal", "halo", "pool", "wake", "river"]:
 		var box := BoxMesh.new()
 		box.material = Looks.material(shader)
 		meshes.append(box)
@@ -67,10 +67,11 @@ func _ready() -> void:
 		n.position = Vector3(k % 8 - 3.5, k / 8 - 2.5, 0) * 1.2
 		n.scale = Vector3.ONE * 0.3
 		_things.add_child(n)
-	for mesh: Mesh in [TreeKit.near(0, 0), TreeKit.mid(0), PlantKit.near(0, 0), TreeKit.far(0), BrushKit.near(BrushKit.BLOOM), Looks.lamp(true), Looks.lamp(false)]:
+	for mesh: Mesh in [TreeKit.near(0, 0), TreeKit.mid(0), PlantKit.near(0, 0), TreeKit.far(0), BrushKit.near(BrushKit.BLOOM), BeachView.mesh_of(Sands.UMBRELLA), Looks.lamp(true), Looks.lamp(false)]:
 		var many := MultiMesh.new()
 		many.transform_format = MultiMesh.TRANSFORM_3D
 		many.use_colors = true
+		many.use_custom_data = true
 		many.mesh = mesh
 		many.instance_count = 1
 		many.set_instance_transform(0, Transform3D.IDENTITY)

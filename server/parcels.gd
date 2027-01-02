@@ -25,8 +25,7 @@ class Falling:
 		vel.z *= slows
 		vel.y = vel.y - G * dt if t < OPENS else lerpf(vel.y, -SINKS, 1.0 - exp(-3.0 * dt))
 		pos += vel * dt
-		var g := plan.ground(pos.x, pos.z, pos.y + 1.0)
-		var low := maxf(g.x if g.y != Island.WATER else Island.WATER_Y, plan.top_under(pos.x, pos.z, 0.5, pos.y + 1.0))
+		var low := maxf(plan.rests_at(pos.x, pos.z, pos.y + 1.0), plan.top_under(pos.x, pos.z, 0.5, pos.y + 1.0))
 		if pos.y > low:
 			return false
 		pos.y = low

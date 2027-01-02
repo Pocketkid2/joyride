@@ -19,6 +19,9 @@ const BANK := 0.55 ## how steep the earth beside a road may be
 const CLEAR := 19.0 ## so far from the middle of the freeway a ramp has left it behind, see Gore.NOSE
 const OVER_WATER := 6.4 ## above a channel with walls: boats go through below, and people along the wall
 const DEEP := -4.0 ## where the sea bed is lower than this a street does not go on solid ground
+const BRIDGED := 1.1 ## half as wide as this a brook has to be for a bridge; a smaller one goes through a pipe
+const OVER_RIVER := 2.3 ## above the water of a river, so that one can wade through below
+const OVER_PIPE := 1.2
 
 var land: Land
 var lay: Layout
@@ -30,10 +33,13 @@ var banks: Array[PackedFloat32Array] = [] ## how much each point falls to the ri
 var _ring_y := PackedFloat32Array()
 var _flat: Array[PackedByteArray] = [] ## the pieces of each road that belong to a crossing
 var _must := {} ## edge -> its pieces that have to be bridges, whatever the land does
+var rivers: RefCounted ## see Streams
+var fords: Array[Array] = [] ## where a road and a river meet: number of the road, where, number of the river's point before it
 
 
-func _init(p_lay: Layout) -> void:
+func _init(p_lay: Layout, p_rivers: RefCounted) -> void:
 	lay = p_lay
+	rivers = p_rivers
 	land = lay.land
 	net = lay.net
 	for e in net.edges:
@@ -45,6 +51,7 @@ func _init(p_lay: Layout) -> void:
 		_ease(e)
 	for e in edges:
 		_flat.append(_level_pieces(e, room[e.a], room[e.b]))
+	_find_fords()
 	_grade_ring()
 	_ring_worst()
 	_solve()
@@ -54,8 +61,45 @@ func _init(p_lay: Layout) -> void:
 	if _ground_ends():
 		land.h = before
 		_dig()
+	_round_bridges()
 	for e in edges:
 		banks.append(_bank(e))
+
+
+## A bridge has no land below it that would even out its bends: where it is steep, a sharp
+## bend would be a step on the inside. There it goes round in three smaller ones.
+func _round_bridges() -> void:
+	var many := 0
+	for q in edges.size():
+		var e := edges[q]
+		var half: float = Net.HALF[e.cls] + Net.WALK[e.cls]
+		for k in range(e.pts.size() - 2, 0, -1):
+			if decks[q][k] == 0 and decks[q][k - 1] == 0:
+				continue
+			var a := e.pts[k] - e.pts[k - 1]
+			var b := e.pts[k + 1] - e.pts[k]
+			var ya := heights[q][k - 1]
+			var y := heights[q][k]
+			var yb := heights[q][k + 1]
+			if absf(tan(a.angle_to(b) * 0.5)) * half * absf((y - ya) / a.length() + (yb - y) / b.length()) < 0.15:
+				continue
+			var mid := e.pts[k]
+			var from := mid - a * 0.33
+			var to := mid + b * 0.33
+			var y0 := lerpf(y, ya, 0.33)
+			var y1 := lerpf(y, yb, 0.33)
+			for t: float in [1.0, 0.67, 0.33, 0.0]:
+				var p := from.lerp(mid, t).lerp(mid.lerp(to, t), t)
+				var h := lerpf(lerpf(y0, y, t), lerpf(y, y1, t), t)
+				if t == 1.0:
+					e.pts[k] = p
+					heights[q][k] = h
+				else:
+					e.pts.insert(k, p)
+					heights[q].insert(k, h)
+					decks[q].insert(k, maxi(decks[q][k - 1], decks[q][k]))
+			many += 1
+	print("  %d steep bends on bridges made rounder" % many)
 
 
 ## Fast roads lean into their bends, all others are level from side to side. It begins
@@ -197,6 +241,9 @@ func _grade_ring() -> void:
 		var up := lay.raised(lay.ring_at[k])
 		want.append(maxf(sum, 2.6) + up * RAISED)
 		low.append(3.2 if least < 0.4 else 2.2)
+		for f in fords:
+			if edges[f[0]].cls == Net.HIGHWAY and lay.ring[k].distance_to(f[1]) < 34.0:
+				low[k] = maxf(low[k], rivers.y[f[2]] + (OVER_RIVER + 0.8 if rivers.half[f[2]] > BRIDGED else OVER_PIPE + 0.4))
 	# The mean of the lowest line above and the highest line below that are nowhere
 	# steeper than allowed is itself nowhere steeper.
 	var above := want.duplicate()
@@ -327,6 +374,7 @@ func _solve() -> void:
 							else:
 								least[u] = maxf(least[u], h + OVER)
 	_over_channels(chains, where, least)
+	_over_rivers(chains, where, least)
 	var links := _links(chains, where)
 	print("  %d points, %d times a road goes over or under the highway, %d close neighbours" % [total, crossings, links.size()])
 	# What the fixed heights leave room for ...
@@ -435,6 +483,76 @@ func _over_channels(chains: Array[PackedInt32Array], where: PackedVector2Array, 
 				over += 1
 		if over > 0:
 			print("  a road of kind %d crosses the channel at %s" % [e.cls, e.place(e.length() * 0.5)])
+
+
+func _find_fords() -> void:
+	var near := {}
+	for n in rivers.first.size() - 1:
+		for p in range(rivers.first[n], rivers.first[n + 1] - 1):
+			for c in Net._around(rivers.at(p), rivers.at(p + 1), 0.0):
+				if not near.has(c):
+					near[c] = PackedInt32Array()
+				near[c].append(p)
+	for q in edges.size():
+		if edges[q].cls == Net.PIER:
+			continue
+		var pts := edges[q].pts
+		var seen := {}
+		for k in pts.size() - 1:
+			for c in Net._around(pts[k], pts[k + 1], 0.0):
+				for p: int in near.get(c, PackedInt32Array()):
+					var x: Variant = Geometry2D.segment_intersects_segment(pts[k], pts[k + 1], rivers.at(p), rivers.at(p + 1))
+					if x != null and not seen.has(p):
+						seen[p] = true
+						fords.append([q, x, p])
+
+
+## A road goes over a river on a bridge as long as that is wide where the two cross, and a
+## brook goes under the road in a pipe. Beside one it lies higher than the water.
+func _over_rivers(chains: Array[PackedInt32Array], where: PackedVector2Array, least: PackedFloat32Array) -> void:
+	var bridges := 0
+	for f in fords:
+		var q: int = f[0]
+		var e := edges[q]
+		var half: float = rivers.half[f[2]]
+		var level: float = rivers.y[f[2]]
+		var n: int = rivers.of(f[2])
+		var from := maxi(f[2] - 14, rivers.first[n])
+		var to := mini(f[2] + 14, rivers.first[n + 1] - 2)
+		var wide := Net.HALF[e.cls] + Net.WALK[e.cls] + half + 1.3
+		if half > BRIDGED:
+			bridges += 1
+			if not _must.has(q):
+				_must[q] = PackedByteArray()
+				_must[q].resize(e.pts.size())
+		for k in e.pts.size() - 1:
+			if e.pts[k].distance_to(f[1]) > 110.0:
+				continue
+			var off := 1e9
+			for t: float in [0.0, 0.25, 0.5, 0.75, 1.0]:
+				var p := e.pts[k].lerp(e.pts[k + 1], t)
+				for m in range(from, to + 1):
+					off = minf(off, p.distance_to(Geometry2D.get_closest_point_to_segment(p, rivers.at(m), rivers.at(m + 1))))
+			if off < wide:
+				if half > BRIDGED:
+					_must[q][k] = 1
+				for m: int in [k, k + 1]:
+					least[chains[q][m]] = maxf(least[chains[q][m]], level + (OVER_RIVER + clampf(half - 2.0, 0.0, 1.5) * 0.5 if half > BRIDGED else OVER_PIPE + half * 0.5))
+	# Beside a river.
+	var near := {}
+	for v in where.size():
+		var c := Vector2i((where[v] / 32.0).floor())
+		if not near.has(c):
+			near[c] = PackedInt32Array()
+		near[c].append(v)
+	for p in rivers.x.size():
+		var c := Vector2i((rivers.at(p) / 32.0).floor())
+		for dx in range(-1, 2):
+			for dz in range(-1, 2):
+				for v: int in near.get(c + Vector2i(dx, dz), PackedInt32Array()):
+					if where[v].distance_to(rivers.at(p)) < 16.0 + rivers.half[p]:
+						least[v] = maxf(least[v], rivers.y[p] + 0.7)
+	print("  %d times a road crosses a river, %d bridges" % [fords.size(), bridges])
 
 
 ## Points of different roads that lie so close together that one is on the other's

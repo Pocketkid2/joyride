@@ -60,6 +60,11 @@ const THROWN := 255 ## in place of how high up: out of their car through the win
 const LIES := -128 ## sent as how far somebody looks up who lies on the ground, but will get up again
 const HANGS := 127 ## and the same for who hangs under a parachute
 const DIVES := 126 ## or falls so far that they lie on the air
+const BASKS := 125 ## and for the people at the beach, see Bathers: on their back,
+const PRONE := 124 ## on their front,
+const SITS := 123 ## on a towel,
+const LOUNGES := 122 ## in a low chair,
+const PLAYS := 121 ## or on their feet with a volleyball
 
 enum { PERSON, CAR, CRATE } ## kinds of entity: the lowest two bits of their flags
 enum { NOTE_PLAIN, NOTE_GOOD, NOTE_BAD }

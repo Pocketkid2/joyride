@@ -75,7 +75,7 @@ static func prepare() -> void:
 	if not _colours.is_empty():
 		return
 	var all := {}
-	for list: Array[String] in [STUCCO, WOOD, LADIES, PASTEL, DARK_ROOF, CLAY, BRICKS, TOWER_COLOURS, GLASSES, TRIM, DOORS, BOXES, SIGNS, SPRAYS, HEDGE, PLAY, BLOCKS, RUBBLE, QUAYS, FieldKit.ARMY]:
+	for list: Array[String] in [STUCCO, WOOD, LADIES, PASTEL, DARK_ROOF, CLAY, BRICKS, TOWER_COLOURS, GLASSES, TRIM, DOORS, BOXES, SIGNS, SPRAYS, HEDGE, PLAY, BLOCKS, RUBBLE, QUAYS, FieldKit.ARMY, BeachKit.COLOURS]:
 		for hex in list:
 			all[hex] = MeshKit.hex(hex)
 	for hex: String in ["7b4d3d", "8b9090", "3d4244", "9a9890", "b9b6ab", "6b5a48", "8d7358", "f4f1e8", "2a2d2f", "c9c4b6", "4a5558", "2f7f9a", "d7d0bf", "c9622f", "2f7f86", "ff5a36", "ffe2a0", "2c3436", "1f6d74", "b33a2c",
@@ -164,7 +164,7 @@ func add(o: int) -> void:
 	if kind == Island.OB_STEPS or y1 < isl.land_y(isl.ob_x[o], isl.ob_z[o]) - 20.0: # drawn with its house; or taken out of the way
 		return
 	if level == 2:
-		if kind == Island.OB_BANK or kind == Island.OB_HEDGE or kind == Island.OB_PLAY or kind == Island.OB_RAIL or kind == Island.OB_WALL or kind == Island.OB_CUSHION or kind == Island.OB_SIGN and look & 15 != 8 or kind == Island.OB_CRANE:
+		if kind == Island.OB_BANK or kind == Island.OB_HEDGE or kind == Island.OB_PLAY or kind == Island.OB_RAIL or kind == Island.OB_WALL or kind == Island.OB_CUSHION or kind == Island.OB_BEACH and look & 15 not in [Sands.CABIN, Sands.RESTROOMS] or kind == Island.OB_SIGN and look & 15 != 8 or kind == Island.OB_CRANE:
 			return
 		y0 -= 4.0
 	_begin(o)
@@ -227,10 +227,14 @@ func add(o: int) -> void:
 		Island.OB_DOCK:
 			_dock(hx, hz, y0, y1, look)
 		Island.OB_JUMP:
-			if look & 2 == 0:
+			if look & Sands.WOODEN != 0:
+				BeachKit.way_up(self, hx, hz, isl.line_of(o))
+			elif look & 2 == 0:
 				_ramp(hx, hz, y0, isl.line_of(o), look & 1 == 1)
 		Island.OB_FIELD:
 			FieldKit.add(self, hx, hz, y0, y1, floors, look)
+		Island.OB_BEACH:
+			BeachKit.add(self, hx, hz, y0, y1, look)
 
 
 ## A box that nothing can be seen through.
@@ -3372,6 +3376,8 @@ func _dock(hx: float, hz: float, y0: float, y1: float, look: int) -> void:
 			if level == 0:
 				for side: float in [-1.0, 1.0]:
 					_box(Vector3(0, (y0 + y1) * 0.5, side * (hz - 0.03)), Vector3(hx + 0.01, (y1 - y0) * 0.5, 0.03), _c("7f8b8f"))
+		Sands.DECK: # where a lifeguard stands
+			BeachKit.deck(self, hx, hz, y0, y1)
 		5: # a pile
 			_mat(PLASTER)
 			k.tag.y = 0.0

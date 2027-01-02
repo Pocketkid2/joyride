@@ -177,10 +177,10 @@ func _choose(l: RoadGraph.Lane) -> RoadGraph.Lane:
 			for w in on:
 				if w.turn == 0 and graph.plan.edge_cls[w.next[0].edge] == Island.HIGHWAY:
 					return w
-		for tries in 3: # nobody turns back or into a track if there is another way
+		for tries in 4: # nobody turns back or into a track if there is another way
 			var w := on[_rng.randi() % on.size()]
 			var cls := graph.plan.edge_cls[w.next[0].edge]
-			if w.turn != 3 and cls != Island.TRACK and (cls != Island.LANE or _rng.randf() < 0.5):
+			if w.turn != 3 and not RoadGraph.folds(w) and cls != Island.TRACK and (cls != Island.LANE or _rng.randf() < 0.5):
 				return w
 	return on[_rng.randi() % on.size()]
 

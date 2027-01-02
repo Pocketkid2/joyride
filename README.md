@@ -20,10 +20,12 @@ clock, lose the police, and be on the shore when the tide leaves something worth
 ![In a mod shop](docs/pictures/mods.jpg)
 ![The armored truck](docs/pictures/truck.jpg)
 ![Mountain rescue](docs/pictures/rescue.jpg)
+![A public beach](docs/pictures/beach.jpg)
+![Wading through a river](docs/pictures/river.jpg)
 ![At the gate of the military base](docs/pictures/base.jpg)
 ![The weapon wheel](docs/pictures/wheel.jpg)
 
-The map is 10 by 10 km, two thirds of it land: a city with towers, a harbour, old
+The map is 10 by 10 km, two thirds of it land: a city with towers, a harbor, old
 quarters and, behind it, suburbs in the hills; seven towns, farms, and in the middle
 mountains of 520 m like those on the coast of California: brown, dry grass, with green
 oaks and brush in the canyons. A freeway goes all the way round, with exits as real ones
@@ -31,10 +33,21 @@ have them, some with loops like the leaves of a clover, and 500 km of roads lead
 everywhere else. Houses are cut into gentle slopes and stand on foundations over steep
 ones, and every one has a path, a driveway or stairs to its street.
 About seventy stores have a door one can walk through and windows that break.
-The rivers in the city run between stone walls with docks, stairs and ladders, and where
-streets meet the sea there are piers and marinas. An airport with a runway of 1.8 km lies on
-the west coast by the freeway, and four dirt strips in the country in the north. In the hills
-between the city and Fallow there is a military base, and nobody there is glad to see you.
+Almost forty streams come down from the mountains. They begin as a trickle between the rocks,
+run into each other and reach the ocean as rivers. You can wade through them, and so can a car,
+more slowly; roads cross them on bridges, or over a pipe where they are small. In the city the
+water runs between stone walls with docks, stairs and ladders, and where streets meet the
+ocean there are piers and marinas.
+
+Most of the coast is left alone, but seven **public beaches** are on the map, marked with an
+umbrella. There is a parking lot behind the sand, a house with restrooms and showers, towers with
+lifeguards, and a volleyball net. By day people lie in the sun or under their umbrellas, swim and
+play. They go home when it gets dark or begins to rain, and they run when somebody
+shoots or drives across the sand.
+
+An airport with a runway of 1.8 km lies on the west coast by the freeway, and four dirt
+strips in the country in the north. In the hills between the city and Fallow there is a
+military base, and nobody there is glad to see you.
 
 ![An exit of the freeway](docs/pictures/freeway.jpg)
 ![The map, with the way to a waypoint](docs/pictures/map.jpg)

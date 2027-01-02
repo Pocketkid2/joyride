@@ -8,6 +8,8 @@ const Layout := preload("res://tools/world/layout.gd")
 const Grade := preload("res://tools/world/grade.gd")
 const Rails := preload("res://tools/world/rails.gd")
 const Shores := preload("res://tools/world/shores.gd")
+const Beds := preload("res://tools/world/beds.gd")
+const Beaches := preload("res://tools/world/beaches.gd")
 const I := preload("res://shared/world/island.gd")
 
 # Styles of a house. What they look like is in client/house_kit.gd.
@@ -28,6 +30,8 @@ const PARKS: Array[Array] = [ ## x, z, radius
 	[330, 1830, 185], [-1020, 1880, 0], [1130, 2700, 95], [-2350, 2130, 105], [2020, 2060, 150], [-150, 3060, 80], [3050, 2080, 130], [-3150, 2130, 120], [1900, 3150, 70], [2600, -350, 80], [560, -3480, 70]]
 
 var isl: I
+var shore: RefCounted ## see Shoreline
+var _shores: Shores
 var lay: Layout
 var grade: Grade
 var count := {}
@@ -40,13 +44,16 @@ var _beds := {} ## house -> how high the ground was made for it, whether it was 
 var _dug := {} ## what _dig has changed last: corner -> how high it was
 var _level := {} ## heights that have been made level for one of them, and must stay as they are
 var _lines: Rails ## where barriers stand
+var _bridge := 1e9 ## how far it is along the road to where the next bridge begins
+var _beaches: RefCounted ## and where a public beach has its parking lot
 var _open: Array[Array] = [] ## lots behind the houses, for sheds, trees and pools
 var _lots: Array[Array] = [] ## homes with their piece of land, see _home
 var _ledge := FastNoiseLite.new() ## where the bare rock shows
 
 
-func _init(p_isl: I, p_grade: Grade, p_seed: int) -> void:
+func _init(p_isl: I, p_grade: Grade, p_shore: RefCounted, p_seed: int) -> void:
 	isl = p_isl
+	shore = p_shore
 	grade = p_grade
 	lay = grade.lay
 	_rng.seed = p_seed * 31 + 7
@@ -57,11 +64,22 @@ func _init(p_isl: I, p_grade: Grade, p_seed: int) -> void:
 	_ledge.frequency = 1.0 / 130.0
 	_ledge.fractal_octaves = 2
 	_lines = Rails.new(isl)
-	var shores := Shores.new(self)
-	shores.walls()
+
+
+## The land itself: its walls, shores and river beds, and what it is used for.
+func land() -> void:
+	_shores = Shores.new(self)
+	_shores.walls()
+	shore.finely(self)
+	Beds.new(self, grade.rivers)
 	_use_land()
+
+
+func all() -> void:
+	land()
 	lay.land.fields.build(self)
 	_rails()
+	_beaches = Beaches.new(self)
 	_great_halls()
 	var order := range(isl.edge_a.size())
 	order.sort_custom(func(a: int, b: int) -> bool: return [isl.edge_cls[a], a] < [isl.edge_cls[b], b])
@@ -76,7 +94,7 @@ func _init(p_isl: I, p_grade: Grade, p_seed: int) -> void:
 				_country(e, side)
 	_rng.seed = 7
 	_harbour()
-	shores.build_docks()
+	_shores.build_docks()
 	_stairs()
 	_greens()
 	_playgrounds()
@@ -90,6 +108,10 @@ func _init(p_isl: I, p_grade: Grade, p_seed: int) -> void:
 	_clear_ways()
 	_open_rooms()
 	_jumps()
+	for n in isl.fine_cell.size():
+		var all := isl.fine_h.slice(n * 25, n * 25 + 25)
+		all.sort()
+		isl.fine_top.append(all[24])
 	print("  ", count)
 
 
@@ -171,6 +193,8 @@ func _use_land() -> void:
 					what = I.PARK
 			if _in_a_loop(Vector2(x, z), 0.0):
 				what = I.DRY
+			if isl.by_river(x, z, 6.0) and what != I.BEACH and what != I.SEA: # green along the water
+				what = I.PARK if what in [I.CITY, I.YARD, I.PLAZA, I.LAWN, I.PARK] else (I.PINES if what == I.PINES else I.FOREST)
 			u[j * I.M + i] = what
 	isl.use = u
 
@@ -240,7 +264,11 @@ func fits(x: float, z: float, hx: float, hz: float, ax: Vector2, room: float, of
 	if hx + hz > 4.0 and lay.land.fields.below_planes(Vector2(x, z), hx + hz):
 		return false
 	for p in _rim(x, z, hx + off_road, hz + off_road, ax):
-		if isl.road_room(p.x, p.y) < 0.05 or isl.land_y(p.x, p.y) < I.WATER_Y + 1.1:
+		if isl.road_room(p.x, p.y) < 0.05 or isl.land_y(p.x, p.y) < I.WATER_Y + 1.1 or isl.by_river(p.x, p.y, 2.5):
+			return false
+		if lay.land.inland(p.x, p.y) < 30.0 and lay.quays.at(p) == Vector3.INF: # where the waves get to in a storm
+			return false
+		if _beaches != null and _beaches.in_kept(p, room):
 			return false
 	var r := Vector2(hx, hz).length() + room
 	for cz in range(maxi(int((z - r + I.HALF) / I.CELL), 0), mini(int((z + r + I.HALF) / I.CELL), I.CELLS - 1) + 1):
@@ -370,6 +398,13 @@ func _place(e: int, s: float) -> Array:
 	return []
 
 
+func _to_bridge(e: int, s: float) -> float:
+	for far in range(2, 27, 2):
+		if _place(e, s + far)[2]:
+			return far
+	return 1e9
+
+
 func _along(e: int, side: float) -> void:
 	var cls := isl.edge_cls[e]
 	var l := _long(e)
@@ -384,6 +419,7 @@ func _along(e: int, side: float) -> void:
 		if at[2]:
 			s += 14.0
 			continue
+		_bridge = _to_bridge(e, s)
 		var inside := edge + n * 14.0
 		if isl.use_at(inside.x, inside.y) == I.PARK or isl.use_at(inside.x, inside.y) == I.SEA:
 			s += 16.0
@@ -485,6 +521,8 @@ func _home(edge: Vector2, n: Vector2, t: Vector2, styles: Array, steepest: float
 	var step := hx * 2.0 + f(4.5, 8.0)
 	if _rng.randf() < 0.05: # an empty lot
 		return step
+	if hx * 2.0 > _bridge: # its way would end at a railing
+		return 7.0
 	var p := edge + t * hx + n * (back + hz)
 	var o := put(I.OB_HOUSE, p, n, hx, hz, floors, floors * 2.9 + 0.4, style, 1.6, steepest)
 	if o < 0:
@@ -803,8 +841,8 @@ func _pave(p: Vector2, ax: Vector2, hx: float, hz: float, y: float, most := 1.6)
 ## run-up behind them, and an even piece of land where one comes down.
 const JUMPS: Array[Vector3] = [
 	Vector3(-4345, 302, 5.57), Vector3(-4001, -3055, 0.15), Vector3(4262, -2722, 5.56), Vector3(-4317, 2448, 3.91), Vector3(927, 4493, 2.33), Vector3(4689, -1610, 5.79),
-	Vector3(2437, -3449, 6.07), Vector3(1255, -3326, 6.09), Vector3(3650, -1488, 4.83), Vector3(-3984, 283, 1.74), Vector3(-3884, 783, 5.52), Vector3(2751, 1136, 2.42),
-	Vector3(-2930, -661, 2.94), Vector3(1767, -100, 6.08), Vector3(503, -1185, 5.56), Vector3(4250, 1252, 1.49)]
+	Vector3(2437, -3449, 6.07), Vector3(1220, -3326, 6.09), Vector3(3650, -1488, 4.83), Vector3(-3984, 283, 1.74), Vector3(-3884, 783, 5.52), Vector3(2751, 1136, 2.42),
+	Vector3(-2914, -661, 2.94), Vector3(1767, -100, 6.08), Vector3(503, -1185, 5.56), Vector3(4250, 1252, 1.49)]
 const JUMP_PARTS: Array[Vector2] = [Vector2(4.5, 0.36), Vector2(4.5, 0.82), Vector2(5.0, 1.3)] ## long, and how much higher at its end
 
 func _jumps() -> void:
@@ -837,7 +875,18 @@ func _jumps() -> void:
 			from += way * part.x
 			y += up
 		made += 1
+		_clear_flight(Vector2(j.x, j.y), way)
 	print("  %d ramps to jump off" % made)
+
+
+## No tree stands where cars come from and where they fly.
+func _clear_flight(lip: Vector2, way: Vector2) -> void:
+	for t in range(isl.tree_x.size() - 1, -1, -1):
+		var d := Vector2(isl.tree_x[t], isl.tree_z[t]) - lip
+		if isl.tree_kind[t] != I.T_BUSH and absf(way.cross(d)) < 4.0 and way.dot(d) > -45.0 and way.dot(d) < 80.0:
+			isl.tree_x.remove_at(t)
+			isl.tree_z.remove_at(t)
+			isl.tree_kind.remove_at(t)
 
 
 ## Where there is to be a police station and where a garage, each somewhere near: they need
@@ -942,6 +991,8 @@ func _trailer(edge: Vector2, n: Vector2) -> float:
 	var t := Vector2(n.y, -n.x)
 	# They stand end on to the road, a little askew.
 	var m := n.rotated(f(-0.25, 0.25))
+	if _bridge < 6.0:
+		return 6.0
 	if _rng.randf() < 0.88 and put(I.OB_TRAILER, edge + n * (hz + f(3.0, 6.0)), m, hx, hz, 1, 2.9, _rng.randi_range(0, 3), 1.8, 3.0) < 0:
 		return 6.0
 	_open.append([edge + n * 24.0 + t * 5.0, n, -2])
@@ -963,10 +1014,12 @@ func _country(e: int, side: float) -> void:
 			if zone_at(edge.x + n.x * 14.0, edge.y + n.y * 14.0) == Layout.TOWN:
 				s += _row(edge + n * 3.0, n, t, I.STREET, false) if _rng.randf() < 0.6 else _shops(edge, n, t)
 			elif zone_at(edge.x + n.x * 14.0, edge.y + n.y * 14.0) in [Layout.BEACH, Layout.SUBURB, Layout.VILLAS]:
+				_bridge = _to_bridge(e, s)
 				s += _home(edge, n, t, [BUNGALOW, RANCH, SPANISH, CRAFTSMAN], 7.0)
 			else:
 				s += 30.0
 			continue
+		_bridge = _to_bridge(e, s)
 		var u := isl.use_at(there.x, there.y)
 		var odds := _rng.randf()
 		if u in [I.FIELD_A, I.FIELD_B, I.FIELD_C, I.FOREST] and odds < 0.75:
@@ -2114,11 +2167,19 @@ func _playground(p: Vector2, ax: Vector2, y: Vector2) -> void:
 
 # ------------------------------------------------------------ trees
 
+## Where skydivers come down, see Skydive.PLACES: no tree grows there.
+const LANDINGS: Array[Vector2] = [Vector2(912, 4448), Vector2(500, -1136), Vector2(359, 1747), Vector2(2326, -1485)]
+
 func _tree(p: Vector2, kind: int, off := 0.4) -> void:
 	if isl.in_something(p.x, p.y, (1.6 if kind == I.T_CYPRESS else 0.9) if kind != I.T_BUSH else 0.3) or isl.land_y(p.x, p.y) < I.WATER_Y + 1.4:
 		return
 	if off > 0.0 and isl.road_room(p.x, p.y) < off:
 		return
+	if kind != I.T_BOULDER and isl.by_river(p.x, p.y, 0.6): # only boulders lie in a river
+		return
+	for at in LANDINGS:
+		if p.distance_to(at) < 20.0:
+			return
 	for h in _halls: # cars come and go before those
 		var o: int = h[0]
 		var d := p - Vector2(isl.ob_x[o], isl.ob_z[o])
@@ -2185,6 +2246,7 @@ func _plant() -> void:
 		var kind: int = [I.T_PALM, I.T_GUM, I.T_OAK][hash(r[0]) % 3]
 		for m in 5:
 			_tree((r[0] as Vector2).lerp(r[1], f(0.0, 0.8)) + Vector2.from_angle(f(0.0, TAU)) * f(3.0, r[2] - 8.0), kind if m < 4 else I.T_BUSH, 4.0)
+	_by_the_water()
 	# Behind the closed rows of houses in the old quarters.
 	for k in I.M * I.M:
 		var h := hash([k, 21])
@@ -2192,6 +2254,26 @@ func _plant() -> void:
 			var p := Vector2((k % I.M + (h >> 8 & 255) / 256.0) * I.STEP - I.HALF, (k / I.M + (h >> 16 & 255) / 256.0) * I.STEP - I.HALF)
 			if zone_at(p.x, p.y) in [Layout.OLDTOWN, Layout.STEEP] and isl.road_room(p.x, p.y) > 5.0:
 				_tree(p, [I.T_BROAD, I.T_BLOSSOM, I.T_OAK, I.T_CYPRESS, I.T_PALM, I.T_GUM][(h >> 5) % 6], 3.0)
+
+
+## Boulders in the brooks and along them, and sycamores, oaks and gum trees that drink from
+## the rivers.
+func _by_the_water() -> void:
+	for n in isl.river_first.size() - 1:
+		for p in range(isl.river_first[n] + 1, isl.river_first[n + 1] - 2):
+			var h := hash([p, 31])
+			var a := Vector2(isl.river_x[p], isl.river_z[p])
+			var b := Vector2(isl.river_x[p + 1], isl.river_z[p + 1])
+			var t := (b - a).normalized()
+			var side := Vector2(-t.y, t.x) * (1.0 if h & 1 else -1.0)
+			var at := a.lerp(b, (h >> 1 & 15) / 16.0)
+			var half := isl.river_half[p]
+			var steep := (isl.river_y[p] - isl.river_y[p + 1]) / 8.0
+			if (h >> 5 & 63) / 64.0 < 0.16 + minf(steep * 3.0, 0.5):
+				_tree(at + side * lerpf(half * 0.7, I.bed_half(half) + 0.5, (h >> 11 & 15) / 16.0), I.T_BOULDER, 1.5)
+			if (h >> 15 & 63) / 64.0 < 0.3 and isl.river_y[p] < 150.0:
+				var kind: int = [I.T_BROAD, I.T_BROAD, I.T_OAK, I.T_GUM, I.T_BROAD, I.T_BUSH][(h >> 21) % 6]
+				_tree(at - side * (I.bed_half(half) + 2.0 + (h >> 24 & 31) * 0.2), kind, 3.0)
 
 
 ## Not in the way of another road that joins this one.

@@ -29,6 +29,7 @@ class Built:
 	var ground: Array
 	var far_ground: Array ## coloured by the picture of the island
 	var walls: Array
+	var water: Array ## of the rivers
 	var trees: Array[PackedFloat32Array] = [] ## by kind, ready for a MultiMesh
 	var brush: Array[PackedFloat32Array] = [] ## bushes by shape, see BrushKit
 	var brush_many: Array[PackedInt32Array] = [] ## how many of each to draw, by setting
@@ -114,6 +115,8 @@ static func build(key: Vector3i) -> Built:
 	b._bridges()
 	if key.z != FAR:
 		b._gores()
+		b._pipes()
+		out.water = b._rivers()
 	if not b.k.is_empty():
 		out.ground = b.k.arrays()
 	var kit := HouseKit.new(b.isl, key.z)
@@ -378,7 +381,7 @@ func _ground() -> void:
 			if isl._first[c] == isl._first[c + 1]:
 				if use == Island.SEA and isl._top[c] < Island.WATER_Y - 6.0:
 					continue
-				var steps := wide if isl._fine_of[c] < 0 else wide / 2
+				var steps := wide if isl._fine_of[c] < 0 else 1
 				if LandColours.is_tarmac(use):
 					_tarmac(a, per, steps)
 					continue
@@ -691,6 +694,12 @@ func _nature(x: float, z: float, up: float, d0: float, road: int, hard: bool) ->
 			col = col.lerp(LandColours.of(Island.BARE), clampf(1.1 - d0 / 2.4, 0.0, 0.8))
 	col.a = 0.5 if hard else 0.0
 	if not hard:
+		var river := isl.river_at(x, z)
+		if river.y < 1e8: # stones along the water, and green where the ground is damp
+			var off := river.y - Island.bed_half(river.z)
+			var stones := (1.0 - smoothstep(0.3, 0.75, isl.land_y(x, z) - river.x)) * (1.0 - smoothstep(7.0, 10.0, off))
+			col = Color(col.lerp(LandColours.damp(), 0.4 * (1.0 - smoothstep(2.0, 11.0, off))).lerp(LandColours.stones(), 0.9 * stones), col.a)
+			_cover *= 1.0 - stones
 		var u := isl.use_at(x, z)
 		if u >= Island.FIELD_A and u <= Island.FIELD_C:
 			col.a = 0.2
@@ -2352,10 +2361,100 @@ func _gores() -> void:
 			last_off = off
 
 
+# ------------------------------------------------------------ rivers
+
+## Their water: strips along the line of each, as high as it stands there. Where the land is
+## higher it covers them, and where its bed comes up between two points they lie on that.
+func _rivers() -> Array:
+	const ACROSS: Array[float] = [-1.0, -0.55, 0.0, 0.55, 1.0]
+	var m := MeshKit.new()
+	var parts := 2 if level == NEAR else 1
+	var i0 := int((x0 + Island.HALF) / Island.STEP)
+	var j0 := int((z0 + Island.HALF) / Island.STEP)
+	var n := int(size / Island.STEP)
+	var seen := {}
+	for j in range(j0, j0 + n):
+		for i in range(i0, i0 + n):
+			for p: int in isl._rivers.get(j * Island.M + i, PackedInt32Array()):
+				if seen.has(p) or isl.river_x[p] < x0 or isl.river_x[p] >= x0 + size or isl.river_z[p] < z0 or isl.river_z[p] >= z0 + size:
+					continue
+				seen[p] = true
+				var line := isl.river_first.bsearch(p, false) - 1
+				var first := isl.river_first[line]
+				var last := isl.river_first[line + 1] - 1
+				var from := m.v.size()
+				for q in parts + 1:
+					var t := q / float(parts)
+					var at := Vector2(lerpf(isl.river_x[p], isl.river_x[p + 1], t), lerpf(isl.river_z[p], isl.river_z[p + 1], t))
+					var y := lerpf(isl.river_y[p], isl.river_y[p + 1], t)
+					var half := lerpf(isl.river_half[p], isl.river_half[p + 1], t)
+					var wide := half + 0.3
+					var way := _flows(p, first, last).lerp(_flows(p + 1, first, last), t).normalized()
+					var side := Vector2(-way.y, way.x)
+					var steep := (isl.river_y[maxi(p - 1, first)] - isl.river_y[mini(p + 2, last)]) / (8.0 * (mini(p + 2, last) - maxi(p - 1, first)))
+					var gone := p - first + t
+					var to_go := last - p - t
+					var shown := minf(gone * 0.5, 1.0) * clampf(to_go / 1.5, 0.0, 1.0)
+					shown *= smoothstep(Island.WATER_Y, Island.WATER_Y + 0.3, y) # there the sea begins, which is as high
+					for c in ACROSS:
+						var on := at + side * wide * c
+						var top := y
+						if absf(c) < 0.9:
+							var bed := isl.look(on.x, on.y, -1e9).x + 0.03
+							if bed > y and bed < y + 0.45:
+								top = bed
+						m.v.append(Vector3(on.x, top, on.y))
+						m.n.append(Vector3.UP)
+						m.c.append(Color(1, 1, 1, shown))
+						m.uv.append(Vector2(c, gone * 8.0))
+						m.uv2.append(Vector2(wide, maxf(steep, 0.0)))
+				for q in parts:
+					for c in ACROSS.size() - 1:
+						var a := from + q * ACROSS.size() + c
+						m.idx.append_array(PackedInt32Array([a, a + 1, a + ACROSS.size(), a + ACROSS.size(), a + 1, a + ACROSS.size() + 1]))
+	return [] if m.is_empty() else m.arrays()
+
+
+## The walls with a dark hole in them where brooks go under roads.
+func _pipes() -> void:
+	for m in range(0, isl.pipes.size(), 5):
+		var at := Vector3(isl.pipes[m], isl.pipes[m + 3], isl.pipes[m + 1])
+		if at.x < x0 or at.x >= x0 + size or at.z < z0 or at.z >= z0 + size:
+			continue
+		var half := isl.pipes[m + 4]
+		var out := Vector3(cos(isl.pipes[m + 2]), 0, sin(isl.pipes[m + 2]))
+		var xf := Transform3D(Basis(Vector3.UP.cross(out), Vector3.UP, out), at)
+		var wide := half + 0.95
+		var tall := 1.1 + half * 0.35
+		var from := k.v.size()
+		k.box(xf * Transform3D(Basis.IDENTITY, Vector3(0, (tall - 0.7) * 0.5, 0)), Vector3(wide, (tall + 0.7) * 0.5, 0.16), Color(MeshKit.hex("918d82"), 0.45))
+		# The hole: round on top.
+		var dark := Color(0.012, 0.014, 0.013, 0.45)
+		var hole := half + 0.3
+		var high := tall - 0.32
+		var ring := PackedVector3Array([Vector3(-hole, -0.4, 0.175), Vector3(hole, -0.4, 0.175)])
+		for q in 7:
+			var a := PI * q / 6.0
+			ring.append(Vector3(cos(a) * hole, maxf(high - hole * 0.6, 0.1) + sin(a) * minf(hole * 0.6, high - 0.1), 0.175))
+		for q in range(2, ring.size()):
+			k.tri(xf * ring[0], xf * ring[q - 1], xf * ring[q], dark)
+		while k.glow.size() < k.v.size():
+			k.glow.append(0.0)
+
+
+## Which way a river goes at one of its points.
+func _flows(p: int, first: int, last: int) -> Vector2:
+	var a := maxi(p - 1, first)
+	var b := mini(p + 1, last)
+	return Vector2(isl.river_x[b] - isl.river_x[a], isl.river_z[b] - isl.river_z[a]).normalized()
+
+
 # ------------------------------------------------------------ what lies far off
 
-## The bare land in steps of 32 m. Its colours come from the picture of the island.
+## The bare land in steps of 32 m, and of 8 m where it meets the sea, whose line one sees from
+## far off. Its colours come from the picture of the island.
 func _far_land() -> Array:
+	const PARTS := 4
 	var m := MeshKit.new()
 	var n := int(size / FAR_STEP)
 	var i0 := int((x0 + Island.HALF) / Island.STEP)
@@ -2375,10 +2474,42 @@ func _far_land() -> Array:
 					isl.h[maxi(gj - 1, 0) * Island.N + gi] - isl.h[mini(gj + 1, Island.M) * Island.N + gi]).normalized())
 	if not any:
 		return []
+	# Where the water ends.
+	var shore := {}
+	for j in range(-1, n + 1):
+		for i in range(-1, n + 1):
+			var lo := 1e9
+			var hi := -1e9
+			for v in per + 1:
+				for u in per + 1:
+					var y := isl.h[clampi(j0 + j * per + v, 0, Island.M) * Island.N + clampi(i0 + i * per + u, 0, Island.M)]
+					lo = minf(lo, y)
+					hi = maxf(hi, y)
+			if lo < Island.WATER_Y + 0.1 and hi > Island.WATER_Y - 0.1:
+				shore[Vector2i(i, j)] = true
 	var w := n + 1
 	for j in n:
 		for i in n:
 			var a := j * w + i
+			if shore.has(Vector2i(i, j)):
+				var from := m.v.size()
+				var corners: Array[float] = [m.v[a].y, m.v[a + 1].y, m.v[a + w].y, m.v[a + w + 1].y]
+				for v in PARTS + 1:
+					for u in PARTS + 1:
+						var x := x0 + (i + u / float(PARTS)) * FAR_STEP
+						var z := z0 + (j + v / float(PARTS)) * FAR_STEP
+						var y := isl.land_y(x, z)
+						# Along a square that has no such points its edge is straight.
+						if u == 0 and not shore.has(Vector2i(i - 1, j)) or u == PARTS and not shore.has(Vector2i(i + 1, j)) \
+								or v == 0 and not shore.has(Vector2i(i, j - 1)) or v == PARTS and not shore.has(Vector2i(i, j + 1)):
+							y = lerpf(lerpf(corners[0], corners[1], u / float(PARTS)), lerpf(corners[2], corners[3], u / float(PARTS)), v / float(PARTS))
+						m.v.append(Vector3(x, y, z))
+						m.n.append(Vector3(isl.land_y(x - 8.0, z) - isl.land_y(x + 8.0, z), 16.0, isl.land_y(x, z - 8.0) - isl.land_y(x, z + 8.0)).normalized())
+				for v in PARTS:
+					for u in PARTS:
+						var q := from + v * (PARTS + 1) + u
+						m.idx.append_array(PackedInt32Array([q, q + 1, q + PARTS + 1, q + PARTS + 1, q + 1, q + PARTS + 2]))
+				continue
 			if absf(m.v[a].y - m.v[a + w + 1].y) < absf(m.v[a + w].y - m.v[a + 1].y):
 				m.idx.append_array(PackedInt32Array([a, a + w + 1, a + w, a, a + 1, a + w + 1]))
 			else:

@@ -16,6 +16,8 @@ instance uniform vec3 legs : source_color, instance_index(2) = vec3(0.15);
 instance uniform vec3 hair : source_color, instance_index(3) = vec3(0.1);
 instance uniform vec4 gait : instance_index(4); // strides so far, metres of one (0 stands), 0 walking .. 1 running, something in hand
 instance uniform vec4 pose : instance_index(5); // fallen (below 0 on the face), swimming, looking up, legs turned away from the chest
+// Or the first is 2 for who sits somewhere, 2.1 to 2.5 for who rests on the ground, 3 for who is limp. Resting, the last
+// is how far the toes of the right foot point up, and the first of `more` the same for the left one.
 // If the first of those is 3, nobody holds this body up, see Ragdoll. Then hips are where
 // the whole mesh is, turn_l and turn_r say how chest and head are turned, and the last
 // number of each hand and foot which way its elbow or knee points.
@@ -164,6 +166,7 @@ void vertex() {
 	float held = gait.w;
 	bool limp = pose.x > 2.5;
 	bool sits = !limp && pose.x > 1.5;
+	bool rests = sits && pose.x > 2.05;
 	float fallen = limp || sits ? 0.0 : abs(pose.x);
 	float swims = sits ? 0.0 : pose.y;
 	float busy = limp ? 1.0 : max(foot_l.w, foot_r.w); // something else than walking
@@ -212,10 +215,14 @@ void vertex() {
 		toes = mix(toes, -0.5, fallen);
 		out_ = mix(out_, -side * 0.5, fallen);
 		vec3 from = at_hips + low * (vec3(side * HIP.x, HIP.y, 0.0) - PELVIS);
-		vec3 pole = about_y(sits ? pose.w : out_ * 0.8) * vec3(side * 0.06, 0.12, -1.0);
-		if (sits) {
+		if (rests) {
+			out_ = -side * 0.3;
+			toes = limb == 4 ? more.x : pose.w;
+		} else if (sits) {
 			out_ = pose.w;
 		}
+		// On the ground the knees of who sits there point up.
+		vec3 pole = about_y(rests || !sits ? out_ * 0.8 : out_) * (rests && hips.y < -0.3 ? vec3(side * 0.10, 1.0, -0.2) : vec3(side * 0.06, 0.12, -1.0));
 		if (limp) {
 			ankle = set.xyz;
 			pole = pole_of(from, set, vec3(0.0, 0.0, -1.0));
@@ -321,7 +328,8 @@ void vertex() {
 			if (limp) {
 				look = turned_by(turn_r);
 			} else if (sits) {
-				look = about_y(pose.y) * about_x(pose.z) * about_z(chest.z * 0.5);
+				float gaze = rests ? (pose.x - 2.1) * 2.0 * sin(TIME * 0.31 + more.w * 90.0) : 0.0; // along the beach and back
+				look = about_y(pose.y + gaze) * about_x(pose.z) * about_z(chest.z * 0.5);
 			}
 			q = mix(q, neck + look * (p - NECK), UV.y);
 			m = mix(m, look * n, UV.y);

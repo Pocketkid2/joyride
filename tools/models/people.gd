@@ -46,6 +46,7 @@ const MEN: Array[Dictionary] = [
 	{from = "Male_Adult_01", below = "short", shoes = true, soft = 0.8, cloth = [Rect2(0.0, 0.0, 1.0, 0.24)]},
 	{from = "Male_Adult_12", sneakers = true},
 	{from = "Military_Male_01", top = "army", below = "army", shoes = true},
+	{from = "Sports_Male_01", top = "swim", below = "swim"},
 ]
 const WOMEN: Array[Dictionary] = [
 	{from = "Female_Adult_17", top = "tee", own = ["b9b39c"]},
@@ -57,7 +58,15 @@ const WOMEN: Array[Dictionary] = [
 	{from = "Pilot_Female_01", top = "uniform", below = "uniform", shoes = true},
 	{from = "Female_Adult_08", below = "long", soft = 0.8},
 	{from = "Military_Female_01", top = "army", below = "army", shoes = true},
+	{from = "Sports_Female_01", top = "swim", below = "swim", without = [Rect2(0.30, 0.785, 0.40, 0.04), Rect2(0.42, 0.845, 0.16, 0.035)]},
 ]
+## On the beach. She has a swimsuit in one piece here, whatever it was before: where there is
+## cloth is worked out from where a place is on the body, see _suit. Over that, and over his
+## trunks, both can wear board shorts, which are pushed out from the legs they are on.
+const SUIT_LIGHT := 1.0
+const SHORTS_FROM := 0.575 ## metres above the ground that they end
+const SHORTS_TO := 1.035
+const PATTERNS := 4 ## so many there are on their picture, two by two
 ## What soldiers wear keeps its colours, and is made a little browner, for so is the land here.
 ## A flag, ranks and names are covered with the cloth beside them: where they are on the
 ## pictures, and from how far off that comes.
@@ -256,8 +265,14 @@ func _body(sex: int, about: Dictionary) -> void:
 	var a := Avatar.new(folder, about.from)
 	var s: Avatar.Layer = a.skins.body
 	var is_ := PackedInt32Array()
+	var barefoot: bool = about.get("top", "") == "swim"
 	for q in s.islands:
 		is_.append(_what(s, q))
+		if barefoot and is_[-1] == FOOT:
+			is_[-1] = BELOW
+		for r: Rect2 in about.get("without", []):
+			if r.encloses(q.on):
+				is_[-1] = GONE
 	var layer: int = out.cloth.size()
 	var army: bool = about.get("top", "") == "army"
 	var img := _as_it_is([[a.pictures.body, Rect2(0, 0, 1, 1), Rect2(0, 0, 1, 1), SEWN_ON]]) if army else _undyed(a, s, is_, about, _seam(s, is_, a, sex) if about.has("top") else [])
@@ -305,6 +320,18 @@ func _body(sex: int, about: Dictionary) -> void:
 		var near := below.simpler(800)
 		var plain := below.simpler(220, 0.05)
 		out.below[sex][about.below] = {near = near.arrays(), plain = plain.arrays()}
+		if barefoot:
+			if out.get("patterns", -1) < 0:
+				out.patterns = out.cloth.size()
+				out.cloth.append(_patterns())
+				if dir != "":
+					out.cloth[-1].save_png("%s/cloth_%02d_patterns.png" % [dir, out.patterns])
+			for k in PATTERNS:
+				var shorts := _board_shorts(near, k)
+				var plainer := _board_shorts(plain, k)
+				shorts.join(near)
+				plainer.join(plain)
+				out.below[sex]["board%d" % k] = {near = shorts.arrays(), plain = plainer.arrays()}
 		said += " below %d of %d, %d" % [near.idx.size() / 3, below.idx.size() / 3, plain.idx.size() / 3]
 	if about.get("shoes", false) or about.get("sneakers", false):
 		var foot: Part = those.call(FOOT, SHOE)
@@ -1517,6 +1544,21 @@ func _undyed(a: Avatar, s: Avatar.Layer, is_: PackedInt32Array, about: Dictionar
 				var r := s.v[s.idx[t + 2]]
 				Paint.fill(s.uv[s.idx[t]] * CLOTH, s.uv[s.idx[t + 1]] * CLOTH, s.uv[s.idx[t + 2]] * CLOTH, CLOTH, func(i: int, w: Vector3) -> void: there[i] = p * w.x + q * w.y + r * w.z)
 	print("- %d places where skin goes on from the neck" % meets.size())
+	var suit := PackedFloat32Array() # how far inside the edge of a swimsuit a place is, in metres
+	var worn := PackedByteArray() # and where there was cloth of another one
+	if about.get("top", "") == "swim":
+		suit.resize(many)
+		suit.fill(-9.0)
+		worn.resize(many)
+		for t in range(0, s.idx.size(), 3):
+			if is_[s.island[s.idx[t]]] != GONE and not s.limb[s.idx[t]] in [Avatar.ARM_L, Avatar.ARM_R]:
+				var p := s.v[s.idx[t]]
+				var q := s.v[s.idx[t + 1]]
+				var r := s.v[s.idx[t + 2]]
+				Paint.fill(s.uv[s.idx[t]] * CLOTH, s.uv[s.idx[t + 1]] * CLOTH, s.uv[s.idx[t + 2]] * CLOTH, CLOTH, func(i: int, w: Vector3) -> void:
+						var at := p * w.x + q * w.y + r * w.z
+						suit[i] = _suit(at, a.woman)
+						worn[i] = int(at.y > 0.77 and at.y < 1.08 or a.woman and at.y > 1.16))
 	var own: Array[Vector3] = []
 	for hex: String in about.get("own", []):
 		var c := Color(hex).srgb_to_linear()
@@ -1574,8 +1616,15 @@ func _undyed(a: Avatar, s: Avatar.Layer, is_: PackedInt32Array, about: Dictionar
 		if hand[i] >= 0:
 			w_skin = 1.0
 			w_own = 0.0
+		if not suit.is_empty():
+			if worn[i] and Paint.apart(lab[i], skin_seen) > 0.12: # printed cloth where there is only skin now, or the other way round
+				c = on_arms.lerp(on_chest, trunk_is[i])
+			w_skin = smoothstep(0.0015, -0.0015, suit[i])
+			w_own = 0.0
 		w_cloth = 1.0 - w_skin - w_own
 		var light := pow(c.dot(Paint.LUMA) / maxf(middle[what].dot(Paint.LUMA), 0.001), soft) * float(about.get("light", 1.0) if what == TOP else 1.0)
+		if not suit.is_empty(): # with a seam along its edge
+			light = lerpf(0.72, 1.0, smoothstep(0.006, 0.011, suit[i]) * 0.6 + 0.4)
 		var bare := on_arms.lerp(on_chest, trunk_is[i])
 		var near := 0.0
 		if w_skin > 0.0 and not meets.is_empty() and there[i].y > 1.1:
@@ -1624,6 +1673,151 @@ static func _keep(bytes: PackedByteArray, i: int, c: Vector3) -> void:
 	for k in 3:
 		bytes[i * 4 + k] = Paint.byte(c[k] / GAIN)
 	bytes[i * 4 + 3] = 0
+
+
+## How far inside the edge of what somebody wears in the water a place on them is, in metres:
+## below 0 there is skin. Trunks for him, and for her a swimsuit in one piece.
+static func _suit(p: Vector3, woman: bool) -> float:
+	var x := absf(p.x)
+	if not woman:
+		return minf(1.030 - p.y, p.y - 0.80)
+	var front := p.z < 0.012
+	# Round the legs.
+	var leg := lerpf(0.845, 0.955, smoothstep(0.03, 0.165, x)) if front else lerpf(0.835, 0.925, smoothstep(0.05, 0.165, x))
+	# Out to the arms, and above the chest only two straps.
+	var side := lerpf(0.30, 0.120, smoothstep(1.285, 1.375, p.y))
+	var neck := 1.335 + 0.30 * smoothstep(0.045, 0.100, x) if front else 1.225 + 0.40 * smoothstep(0.045, 0.110, x)
+	var strap := x - 0.078 if p.y > 1.37 else 9.0
+	return minf(minf(p.y - leg, side - x), minf(neck - p.y, strap))
+
+
+## Board shorts for a pair of legs, as far as they cover them: the same surface again, cut off
+## straight below and above and pushed out, the further down the more.
+func _board_shorts(legs: Part, pattern: int) -> Part:
+	var p := Part.new()
+	var known := {}
+	var corner := func(a: int, b: int, t: float, u: float) -> int: # between two corners of theirs, with how far round the leg that is
+		var key := [mini(a, b), maxi(a, b), snappedf(t if a < b else 1.0 - t, 0.001), floorf(u + 0.25)]
+		if known.has(key):
+			return known[key]
+		known[key] = p.v.size()
+		var at := legs.v[a].lerp(legs.v[b], t)
+		var n := legs.n[a].lerp(legs.n[b], t).normalized()
+		var flat := Vector3(n.x, 0, n.z).normalized()
+		var down := inverse_lerp(SHORTS_TO, SHORTS_FROM, at.y)
+		p.v.append(at + flat * lerpf(0.005, 0.030, smoothstep(0.0, 0.75, down)))
+		p.n.append(Vector3(n.x, n.y * 0.4, n.z).normalized())
+		p.uv.append((Vector2(pattern % 2, pattern / 2) + Vector2(clampf(u, 0.01, 0.99), clampf(down, 0.01, 0.99))) * 0.5)
+		var near_ := a if t < 0.5 else b
+		p.limb.append(legs.limb[near_] if legs.limb[near_] != Avatar.TORSO else legs.limb[b if near_ == a else a])
+		p.goes.append(legs.goes[a].lerp(legs.goes[b], t))
+		p.stuff.append(LEGS)
+		p.layer.append(out.patterns)
+		p.id.append(0)
+		p.moves.append(0.0)
+		return known[key]
+	for t in range(0, legs.idx.size(), 3):
+		# Cut off above and below, as a row of corners: between which two of the old ones each is.
+		var ring: Array = []
+		for k in 3:
+			ring.append([legs.idx[t + k], legs.idx[t + k], 0.0])
+		for side: Array in [[SHORTS_FROM, 1.0], [SHORTS_TO, -1.0]]:
+			var next: Array = []
+			for k in ring.size():
+				var q: Array = ring[k]
+				var r: Array = ring[(k + 1) % ring.size()]
+				var yq: float = (lerpf(legs.v[q[0]].y, legs.v[q[1]].y, q[2]) - side[0]) * side[1]
+				var yr: float = (lerpf(legs.v[r[0]].y, legs.v[r[1]].y, r[2]) - side[0]) * side[1]
+				if yq >= 0.0:
+					next.append(q)
+				if (yq >= 0.0) != (yr >= 0.0):
+					# (an edge that is cut twice begins anew at the first cut; that is near enough)
+					var from: int = q[0] if q[2] < 0.5 else q[1]
+					var to: int = r[1] if r[2] > 0.5 else r[0]
+					if from == to:
+						from = q[0]
+						to = q[1] if q[0] != q[1] else r[1]
+					var ya := legs.v[from].y
+					var yb := legs.v[to].y
+					next.append([from, to, clampf((side[0] - ya) / (yb - ya), 0.0, 1.0) if absf(yb - ya) > 0.0001 else 0.5])
+			ring = next
+		if ring.size() < 3:
+			continue
+		var round_: Array[float] = []
+		for q: Array in ring:
+			var at := legs.v[q[0]].lerp(legs.v[q[1]], q[2])
+			var leg := 0.085 if at.x + legs.v[ring[0][0]].x > 0.0 else -0.085
+			# 0 and 1 are on the inside of the leg, a half outside.
+			round_.append(atan2(at.z - 0.01, (at.x - leg) * -signf(leg)) / TAU + (1.0 if at.z < 0.01 else 0.0))
+		var lowest: float = round_.min()
+		var highest: float = round_.max()
+		if highest - lowest > 0.5:
+			for k in round_.size():
+				if round_[k] < 0.5:
+					round_[k] += 1.0
+			for k in round_.size(): # the seam is there: it is not seen between the legs
+				round_[k] = minf(round_[k], 1.0) if highest > 0.75 else round_[k]
+		var those := PackedInt32Array()
+		for k in ring.size():
+			those.append(corner.call(ring[k][0], ring[k][1], ring[k][2], round_[k]))
+		for k in range(1, those.size() - 1):
+			p.idx.append_array(PackedInt32Array([those[0], those[k], those[k + 1]]))
+	return p
+
+
+## What is printed on board shorts: nothing but a stripe down the side, flowers, wide stripes
+## across, and waves. As in _undyed: what has alpha 0 keeps its colour.
+func _patterns() -> Image:
+	var bytes := PackedByteArray()
+	bytes.resize(CLOTH * CLOTH * 4)
+	var half := CLOTH / 2
+	var fold := FastNoiseLite.new()
+	fold.seed = 5
+	fold.frequency = 0.011
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	var flowers: Array[Vector3] = [] # where, and how they are turned
+	for k in 400:
+		var q := Vector3(rng.randf() * half, rng.randf() * half, rng.randf() * TAU)
+		if flowers.all(func(o: Vector3) -> bool: return Vector2(wrapf(o.x - q.x, -half * 0.5, half * 0.5), o.y - q.y).length() > 74.0):
+			flowers.append(q)
+	for y in CLOTH:
+		for x in CLOTH:
+			var which := x / half + y / half * 2
+			var px := x % half
+			var py := y % half
+			var u := float(px) / half # 0 and 1 inside, 0.25 behind, 0.5 outside, 0.75 in front
+			var v := float(py) / half
+			var light := 1.0 + fold.get_noise_2d(px * 1.6, py * 0.5) * 0.22
+			light *= 1.0 - 0.25 * smoothstep(0.965, 0.975, v) * smoothstep(0.99, 0.98, v) # the hem
+			if v < 0.085: # and the waistband
+				light *= 0.86 + 0.06 * sin(px * 1.3)
+			var white := 0.0
+			match which:
+				0:
+					white = smoothstep(0.030, 0.026, absf(u - 0.5)) - smoothstep(0.012, 0.008, absf(u - 0.5))
+				1:
+					for q in flowers:
+						var d := Vector2(wrapf(px - q.x, -half * 0.5, half * 0.5), py - q.y)
+						var a := d.angle() + q.z
+						var far := d.length()
+						if far < 40.0:
+							var petal := 21.0 + 13.0 * absf(cos(a * 2.5))
+							white = maxf(white, smoothstep(petal + 1.0, petal - 1.0, far) * (0.86 - 0.55 * smoothstep(9.0, 5.0, far) - 0.22 * smoothstep(0.985, 1.0, absf(cos(a * 2.5))) * smoothstep(6.0, 20.0, far)))
+				2:
+					white = smoothstep(0.30, 0.31, v) * smoothstep(0.42, 0.41, v) + smoothstep(0.72, 0.73, v) * smoothstep(0.78, 0.77, v)
+					light *= 1.0 - 0.45 * smoothstep(0.42, 0.43, v) * smoothstep(0.72, 0.71, v)
+				3:
+					var wave := v * 7.0 + 0.45 * absf(sin(u * TAU * 2.0))
+					light *= 1.0 - 0.38 * smoothstep(0.42, 0.50, fposmod(wave, 1.0)) * smoothstep(1.0, 0.94, fposmod(wave, 1.0))
+			if v < 0.085:
+				white = 0.0
+			var i := (y * CLOTH + x) * 4
+			var col := Vector3.ONE * light * (1.0 - white) + Vector3(0.78, 0.76, 0.70) * light * white
+			for k in 3:
+				bytes[i + k] = Paint.byte(col[k] / GAIN)
+			bytes[i + 3] = roundi(0.5 * (1.0 - white) * 255.0)
+	return Image.create_from_data(CLOTH, CLOTH, false, Image.FORMAT_RGBA8, bytes)
 
 
 ## For each place in the picture which kind of piece is there, or -1.

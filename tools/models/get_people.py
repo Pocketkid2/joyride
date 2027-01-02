@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Downloads the people that tools/models/people.gd takes clothes, faces and hair from: 31 of the
-Microsoft Rocketbox avatar library (MIT License), 978 MB.
+"""Downloads the people that tools/models/people.gd takes clothes, faces and hair from: 33 of the
+Microsoft Rocketbox avatar library (MIT License), 1 GB.
 
     python3 -I tools/models/get_people.py FOLDER
 """
@@ -74,8 +74,12 @@ PEOPLE = {
         "546c25b285897fb209dd602acd48f25f630cce4f464b389faa9aaa346b95c3b0", "23ae16d91cd2e44102edbb50d3621262aae7e179e64957a1ae81bf80c90eeba4"),
     "Security_Male_01": ("Professions", "m171", "e9fe24aef03e3e154166ee14b19059c19f911ba13f4b4ddee3978e169bfd8912",
         "aeaef5cf2f9a6ee27d7738cc822b4f366d1764c24640a819288263777af3e72d", "f1e2485d58b14302d3a7bb9fd0587e8d0d2301458a6ca569c99a89c0426802e0"),
+    "Sports_Female_01": ("Professions", "f021", "bffe0031e0f3089e1aebb6a2c07e1fb6a12373c4811a5d0ed41a7f415f858c37",
+        "eeeb2aca844eac397d7b132796fe16608cc21a6df43a81482f1b6300eaf4c140", "cf0b85248e09c2782d1ab52e5b0a38581e3620cda6d7dfdb7a69b3cd69c6656f"),
     "Sports_Female_02": ("Professions", "f013", "b96d9952e6e5d232ddd12e0ec844e371623d9922d03c73814299fd4dbc0a9710",
         "d1d1dc4329a9cde21dc3692cc5865f7875f29acf70bf242dbe8c949e9be512c9", "192d496753a7e6de81aea9fa804b140d64e5d8276e296ea39978632d7aa0dd3e"),
+    "Sports_Male_01": ("Professions", "m021", "dc63f02885e37786e0ed5c4d441f565dcfab4eac71f31a208edca74fe5cea8ed",
+        "339b846c274d2b8cb5d717ddd3cbc18a9623cc3f4fd8aa7430232c57376feb72", "8edb8b17ddcc2da63ae9531da3f6dccbe75dcfe26519b79faa4110c0c84e1664"),
     "Sports_Male_04": ("Professions", "m026", "55489f2b44880684c304be589667d12ebf86d35ee513f2e09ff3fbd9783f9f4c",
         "18450cf17ca22c11dcadac16bb27a546a264b8d17a70721b58e311cd23e7d04c", "2c46317dbf7c1f746b3d13ed51bef2c1e04241896ab6ce44390d17b3c8199d4f"),
 }

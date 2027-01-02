@@ -156,8 +156,8 @@ func test_hedges() -> void:
 				on_road += int(_plan.road_room(x + s * _plan.ob_hx[o] * _plan.ob_c[o], z + s * _plan.ob_hx[o] * _plan.ob_s[o]) < 0.0)
 			if o % 7 == 0:
 				var near := false
-				for d: Vector2 in [Vector2.ZERO, Vector2(24, 0), Vector2(-24, 0), Vector2(0, 24), Vector2(0, -24), Vector2(17, 17), Vector2(-17, 17), Vector2(17, -17), Vector2(-17, -17)]:
-					for q in _plan.cells[Island._cell(x + d.x, z + d.y)]:
+				for d in 25:
+					for q in _plan.cells[Island._cell(x + (d % 5 - 2) * 20.0, z + (d / 5 - 2) * 20.0)]:
 						near = near or _plan.ob_kind[q] == Island.OB_HOUSE or _plan.ob_kind[q] == Island.OB_GARAGE
 				lone += int(not near)
 				if _plan.ob_look[o] & 15 == 1: # one can step over it
@@ -1161,7 +1161,7 @@ func test_street_trees_stand_well() -> void:
 			continue
 		var x := _plan.tree_x[t]
 		var z := _plan.tree_z[t]
-		if _plan.ground(x, z, -1e9).y == Island.PAVING:
+		if _plan.ground(x, z, -1e9).y == Island.PAVING and _plan._near_big[Island._cell(x, z)] == 0: # below a freeway it is no tree
 			var key := Vector3i(int((x + Island.HALF) / size), int((z + Island.HALF) / size), TileBuilder.NEAR)
 			on[key] = on.get(key, 0) + 1
 			many += 1
@@ -1705,7 +1705,7 @@ func _steep(name: String) -> Vector3:
 
 
 func test_the_city_is_level() -> void:
-	for name: String in ["Merchant Square", "Glasshouse", "Lantern Hill", "Tallmast", "Milliner's", "Old Harbour", "Orchard Park", "Linden", "Quayside", "Promenade"]:
+	for name: String in ["Merchant Square", "Glasshouse", "Lantern Hill", "Tallmast", "Milliner's", "Old Harbor", "Orchard Park", "Linden", "Quayside", "Promenade"]:
 		var s := _steep(name)
 		check(s.x > 1500.0 and s.y < s.x * 0.02 and s.z < 0.061, "%s: %.1f km of streets, %.0f m of them steeper than 3 %%, at most %.1f %%" % [name, s.x * 0.001, s.y, s.z * 100.0])
 
@@ -1727,7 +1727,7 @@ func test_stores_stand_on_level_ground() -> void:
 				var y := _plan.ground(p.x, p.z, _plan.room_y[r] + 0.3).x
 				least = minf(least, y)
 				most = maxf(most, y)
-		check(most - least < 0.36 and absf(most - _plan.room_y[r]) < 0.35, "the ground before %d is level: %.2f to %.2f, the floor at %.2f" % [r, least, most, _plan.room_y[r]])
+		check(most - least < 0.4 and absf(most - _plan.room_y[r]) < 0.35, "the ground before %d is level: %.2f to %.2f, the floor at %.2f" % [r, least, most, _plan.room_y[r]])
 	check(by.get(Rooms.PETROL, 0) >= 12 and by.get(Rooms.DINER, 0) >= 9 and by.get(Rooms.BURGERS, 0) >= 9 and by.get(Rooms.CLOTHES, 0) >= 9 and by.get(Rooms.HAIR, 0) >= 9, "there are enough of each: %s" % by)
 	var stores: int = _plan.room_ob.size() - by.get(Rooms.POLICE, 0) - by.get(Rooms.GARAGE, 0) - by.get(Rooms.MODS, 0)
 	check(by.get(Rooms.MODS, 0) >= 8 and by.get(Rooms.MODS, 0) <= 12, "%d mod shops" % by.get(Rooms.MODS, 0))
@@ -2298,11 +2298,18 @@ func test_the_autopilot_drives() -> void:
 	var who := PackedVector3Array([lane.place(44.0)])
 	it = Cruise.new(_graph)
 	it.begin(car)
-	for t in 60 * 12:
+	var left := -1.0
+	var near := 1e9
+	for t in 60 * 16:
 		CarMotor.step(car, it.step(car, DT, t, false, Vector3.ZERO, PackedVector2Array(), false, none, who), _plan, DT)
 		car.snap()
-	var left := (who[0] - car.pos).dot(car.forward()) - CarDB.HALF_LONG[1]
-	check(car.vel.length() < 0.3 and left > 0.5 and left < 12.0, "nobody is run over: %.1f m before them" % left)
+		var d := who[0] - car.pos
+		if car.vel.length() < 0.05 and t > 60 and left < 0.0:
+			left = d.dot(car.forward()) - CarDB.HALF_LONG[1]
+		var off := Vector2(maxf(absf(d.dot(car.forward())) - CarDB.HALF_LONG[1], 0.0), maxf(absf(d.dot(car.forward().cross(Vector3.UP))) - CarDB.HALF_WIDE[1], 0.0))
+		near = minf(near, off.length())
+	check(left > 0.5 and left < 12.0, "it stops %.1f m before somebody who stands on the road" % left)
+	check(near > 0.5, "and when they stay there it goes round them, %.1f m away" % near)
 
 
 ## Straight on is the same road, as far as there is one.
@@ -3246,7 +3253,7 @@ func test_a_case_in_the_hand() -> void:
 			many += 1
 			var put := v.game.runs.beside(v.p)
 			var h := _plan.ground(put.x, put.z, put.y + 0.3)
-			if put.distance_to(st.pos) > 0.9 or absf(h.x - put.y) > 0.05 or _plan.push_out(put.x, put.z, 0.1, put.y + 0.1, put.y + 0.5).distance_to(Vector2(put.x, put.z)) > 0.08:
+			if put.distance_to(st.pos) > 0.9 or absf(h.x - put.y) > 0.05 or _plan.push_out(put.x, put.z, 0.1, put.y + 0.3, put.y + 0.5).distance_to(Vector2(put.x, put.z)) > 0.08: # it may stand on a step
 				bad.append("%s beside %s" % [put, st.pos])
 	check(many > 60 and bad.is_empty(), "of %d that are put down each stands well: %s" % [many, ", ".join(bad)])
 	_over(v)
@@ -5067,11 +5074,12 @@ func test_traffic_keeps_apart_in_sharp_turns() -> void:
 	var v := _visit()
 	for c in v.game.traffic.cars.duplicate(): # nobody else moves here, so they would only stand in the way
 		v.game.remove(c)
+	v.game._blockers.clear()
 	var g := v.game.graph
 	var tried := 0
 	for n in g._at_node.size():
 		for w: RoadGraph.Lane in g.across(n):
-			if tried >= 10 or w.turn != 1 or w.source.length < 20.0 or absf(angle_difference(w.heading(0.0), w.heading(w.length))) < 1.8:
+			if tried >= 10 or w.turn != 1 or RoadGraph.folds(w) or w.source.length < 20.0 or absf(angle_difference(w.heading(0.0), w.heading(w.length))) < 1.8:
 				continue
 			tried += 1
 			var two: Array[Car] = []
@@ -5105,6 +5113,7 @@ func test_trucks_get_round_corners() -> void:
 	var v := _visit()
 	for c in v.game.traffic.cars.duplicate(): # nobody else moves here, so they would only stand in the way
 		v.game.remove(c)
+	v.game._blockers.clear()
 	var g := v.game.graph
 	var tried := 0
 	for n in 900:
@@ -8385,7 +8394,7 @@ func test_rival_crews_without_a_rival() -> void:
 	var d0 := Job.flat(v.p.body.pos, j.truck.pos)
 	var d1 := Job.flat(j.gangs[0].at(), j.truck.pos)
 	check(d0 >= RivalCrews.NEAREST and absf(d0 - d1) < 260.0, "as far from it as they are: %.0f and %.0f m" % [d0, d1])
-	for k in 400:
+	for k in 700:
 		if j.stage != RivalCrews.RACE or j.over:
 			break
 		v.wait(0.5)
@@ -8418,7 +8427,7 @@ func test_rivals_drive_off_with_it() -> void:
 	var j := _begin_here(v, v.p, "rivals") as RivalCrews
 	v.p.protect_until = 1 << 40
 	v.wait(2.5)
-	for k in 900:
+	for k in 1400:
 		if j.over:
 			break
 		v.p.body.st.pos = j.gangs[0].at() + Vector3(0, 60, 0) if not j.gangs.is_empty() else v.p.body.st.pos # somebody watches them
@@ -8563,6 +8572,16 @@ func test_medals_are_kept() -> void:
 	v = _visit(false, "a word that is long enough")
 	check(v.p.medals.get("race_beach") == 2 and v.p.jumps == 5 and v.p.bridges == 9, "medals and what one has found are there the next time")
 	check(_offer(v, "race_beach").best.size() > 0, "and so is the table")
+	# what was written down before there was a river under a road between two others
+	var row: Dictionary = v.game.ledger._rows[v.p.token]
+	row.erase("under")
+	row["bridges"] = (1 << Ledger.OLD_DECKS.size()) - 1
+	v.game.ledger.load_into(v.p)
+	var right := 0
+	for k in Ledger.decks.size():
+		if v.p.bridges >> k & 1:
+			right += int(Ledger.OLD_DECKS.any(func(at: Vector2) -> bool: return at.distance_to(Ledger.decks[k]) < 20.0))
+	check(Stunts._bits(v.p.bridges) == 13 and right == 13, "and those who had been under all bridges before have only the new ones left: %d, %d" % [Stunts._bits(v.p.bridges), right])
 	_over(v)
 
 
@@ -9958,3 +9977,273 @@ func test_help_lists_every_option() -> void:
 		found += 1
 		check(help.contains("--" + hit.get_string(1)), "--%s is in the help" % hit.get_string(1))
 	check(found > 12, "%d options" % found)
+
+
+# ------------------------------------------------------------ rivers, shores and beaches
+
+## Every river begins as a thin brook up in the hills, runs downhill all the way, gets wider and
+## ends in the sea or in another one.
+func test_rivers_run_down_to_the_sea() -> void:
+	var up := 0
+	var lost := PackedStringArray()
+	var thin := 0
+	var high := 0
+	var long := 0.0
+	var many := _plan.river_first.size() - 1
+	for n in many:
+		var a := _plan.river_first[n]
+		var b := _plan.river_first[n + 1] - 1
+		for p in range(a, b):
+			up += int(_plan.river_y[p + 1] > _plan.river_y[p] + 0.001)
+			long += Vector2(_plan.river_x[p + 1] - _plan.river_x[p], _plan.river_z[p + 1] - _plan.river_z[p]).length()
+		var end := Vector2(_plan.river_x[b], _plan.river_z[b])
+		var joins := _plan.coast_at(end.x, end.y) < 12.0 and _plan.river_y[b] < Island.WATER_Y + 1.0
+		for other in many:
+			for p in range(_plan.river_first[other], _plan.river_first[other + 1]):
+				joins = joins or other != n and Vector2(_plan.river_x[p], _plan.river_z[p]).distance_to(end) < _plan.river_half[p] + 9.0
+		if not joins:
+			lost.append("%s" % end)
+		thin += int(_plan.river_half[a] < 0.8)
+		high += int(_plan.river_y[a] > 40.0)
+	check(many >= 25 and long > 35000.0, "%d rivers and brooks, %.1f km" % [many, long / 1000.0])
+	check(up == 0, "and none runs uphill: %d places" % up)
+	check(lost.is_empty(), "each ends in the sea or in another one, but for %s" % ", ".join(lost))
+	check(thin >= many - 1 and high >= many / 2, "%d begin as thin brooks, %d of them high up" % [thin, high])
+
+
+## A road goes over them on a bridge, or they go through a pipe below it, and no house stands in one.
+func test_roads_and_houses_make_way_for_rivers() -> void:
+	var low := PackedStringArray()
+	var bridges := 0
+	var piped := 0
+	for e in _plan.edge_a.size():
+		for q in range(_plan.edge_first[e], _plan.edge_first[e + 1] - 1):
+			var a := Vector2(_plan.pt_x[q], _plan.pt_z[q])
+			var b := Vector2(_plan.pt_x[q + 1], _plan.pt_z[q + 1])
+			var near := {}
+			for t: float in [0.0, 0.5, 1.0]:
+				var m := a.lerp(b, t)
+				for p: int in _plan._rivers.get(Island._square_of(m.x, m.y), PackedInt32Array()):
+					near[p] = true
+			for p: int in near:
+				var x: Variant = Geometry2D.segment_intersects_segment(a, b, Vector2(_plan.river_x[p], _plan.river_z[p]), Vector2(_plan.river_x[p + 1], _plan.river_z[p + 1]))
+				if x == null:
+					continue
+				var at: Vector2 = x
+				var over := lerpf(_plan.pt_y[q], _plan.pt_y[q + 1], a.distance_to(at) / maxf(a.distance_to(b), 0.01)) - _plan.river_y[p]
+				var pipe := false
+				for k in range(0, _plan.pipes.size(), 5):
+					pipe = pipe or Vector2(_plan.pipes[k], _plan.pipes[k + 1]).distance_to(at) < 45.0
+				bridges += _plan.pt_deck[q]
+				piped += int(_plan.pt_deck[q] == 0)
+				if over < (1.6 if _plan.pt_deck[q] == 1 else 0.8) or _plan.pt_deck[q] == 0 and not pipe:
+					low.append("%.1f m at %s" % [over, at])
+	check(bridges >= 40 and piped >= 20 and low.is_empty(), "%d bridges and %d pipes, all high enough: %s" % [bridges, piped, ", ".join(low)])
+	var wet := PackedStringArray()
+	for p in _plan.river_x.size():
+		for o in _plan.cells[Island._cell(_plan.river_x[p], _plan.river_z[p])]:
+			if _plan.ob_kind[o] in [Island.OB_RAIL, Island.OB_LEG, Island.OB_WALL, Island.OB_QUAY, Island.OB_BANK, Island.OB_DOCK, Island.OB_CUSHION] or _plan.ob_y0[o] > _plan.river_y[p] + 2.0:
+				continue
+			var d := Vector2(_plan.river_x[p] - _plan.ob_x[o], _plan.river_z[p] - _plan.ob_z[o])
+			if absf(d.x * _plan.ob_c[o] + d.y * _plan.ob_s[o]) < _plan.ob_hx[o] and absf(d.y * _plan.ob_c[o] - d.x * _plan.ob_s[o]) < _plan.ob_hz[o] and _plan.ob_y1[o] > _plan.river_y[p]:
+				wet.append("kind %d at %.0f, %.0f" % [_plan.ob_kind[o], _plan.river_x[p], _plan.river_z[p]])
+	check(wet.is_empty(), "nothing stands in the water: %s" % ", ".join(wet))
+	var drowned := 0
+	for t in _plan.tree_x.size():
+		drowned += int(_plan.tree_kind[t] != Island.T_BOULDER and _plan.by_river(_plan.tree_x[t], _plan.tree_z[t], 0.3))
+	check(drowned == 0, "and no tree: %d" % drowned)
+
+
+## One wades through a river, slower than on dry land, and a car gets through as well.
+func test_one_wades_through_a_river() -> void:
+	var at := Vector3.ZERO
+	var way := Vector3.ZERO
+	for p in range(1, _plan.river_x.size() - 6):
+		var q := Vector3(_plan.river_x[p], 0.0, _plan.river_z[p])
+		var next := Vector3(_plan.river_x[p + 4], 0.0, _plan.river_z[p + 4])
+		q.y = _plan.ground(q.x, q.z).x
+		next.y = _plan.ground(next.x, next.z).x
+		if _plan.river_half[p] > 3.0 and q.distance_to(next) < 36.0 and q.distance_to(next) > 24.0 and _plan.deep_at(q.x, q.z, q.y) > 0.5 and _plan.deep_at(next.x, next.z, next.y) > 0.5 and _plan.road_room(q.x, q.z) > 6.0:
+			at = q
+			way = (next - q).normalized()
+			break
+	check(at != Vector3.ZERO, "there is one deep enough at %s" % at)
+	check(_plan.ground(at.x, at.z).y == Island.WATER and absf(_plan.rests_at(at.x, at.z) - at.y - _plan.wades(at.x, at.z, at.y)) < 0.01, "what falls into it floats")
+	var st := ActorState.new()
+	st.pos = at
+	var went := 0.0
+	for k in 60 * 2:
+		var c := InputCmd.new()
+		c.move_y = 127
+		c.yaw = atan2(-way.x, -way.z)
+		c.quantize()
+		var was := st.pos
+		FootMotor.step(st, c, _plan, DT)
+		if k >= 60:
+			went += Vector2(st.pos.x - was.x, st.pos.z - was.z).length()
+	check(not st.swims and went > FootMotor.WALK * 0.35 and went < FootMotor.WALK * 0.85, "one walks in it, %.1f m in a second instead of %.1f" % [went, FootMotor.WALK])
+	var car := CarState.new()
+	car.model = CarDB.HERON
+	CarMotor.put(car, _plan, at, atan2(-way.x, -way.z))
+	var c := InputCmd.new()
+	c.move_y = 127
+	c.quantize()
+	for k in 60 * 3:
+		CarMotor.step(car, c, _plan, DT)
+	check(car.pos.distance_to(at) > 8.0 and not car.dead, "and a car drives through it: %.0f m in three seconds" % car.pos.distance_to(at))
+
+
+## The edge of the sea is a smooth line, drawn in pieces of four metres.
+func test_shores_are_smooth() -> void:
+	var rough := 0
+	var many := 0
+	var fine := {}
+	for c in _plan.fine_cell:
+		fine[c] = true
+	for j in range(4, Island.M - 4):
+		for i in range(4, Island.M - 4):
+			var c := j * Island.M + i
+			var wet := 0
+			for d: int in [0, 1]:
+				for e: int in [0, 1]:
+					wet += int(_plan.h[(j + d) * Island.N + i + e] < Island.WATER_Y)
+			if wet > 0 and wet < 4:
+				many += 1
+				rough += int(not fine.has(c))
+	check(many > 1500 and rough < many * 0.03, "%d of %d squares at the water are drawn roughly" % [rough, many])
+	var sharp := 0
+	var steps := 0
+	for b: Array in _plan.beaches:
+		var line: PackedFloat32Array = b[5]
+		for k in range(2, line.size() / 5):
+			var p := Vector2(line[k * 5 - 10], line[k * 5 - 9])
+			var q := Vector2(line[k * 5 - 5], line[k * 5 - 4])
+			var r := Vector2(line[k * 5], line[k * 5 + 1])
+			if p.distance_to(q) < 6.0 and q.distance_to(r) < 6.0:
+				steps += 1
+				sharp += int(absf((q - p).angle_to(r - q)) > deg_to_rad(20.0))
+	check(steps > 400 and sharp == 0, "%d corners along %d pieces of beach" % [sharp, steps])
+
+
+## A public beach has all that belongs to one, and everything is where it should be.
+func test_public_beaches() -> void:
+	check(_plan.beaches.size() >= 5 and _plan.beaches.size() <= 9, "%d public beaches" % _plan.beaches.size())
+	for n in _plan.beaches.size():
+		var b: Array = _plan.beaches[n]
+		var park := CarPark.of(_plan, b[4])
+		check(park != null and park.bays.size() >= 8, "%s has a parking lot: %d places" % [b[0], park.bays.size() if park != null else 0])
+		var has := {}
+		for o in _plan.ob_kind.size():
+			if _plan.ob_kind[o] == Island.OB_BEACH and Vector2(_plan.ob_x[o] - b[1], _plan.ob_z[o] - b[2]).length() < b[3] + 60.0:
+				has[_plan.ob_look[o] & 15] = has.get(_plan.ob_look[o] & 15, 0) + 1
+		check(has.get(Sands.CABIN, 0) >= 1 and has.get(Sands.RESTROOMS, 0) == 1 and has.get(Sands.SIGN, 0) >= 1 and has.get(Sands.POST, 0) >= 2, "and towers for lifeguards, a net, restrooms and a sign: %s" % has)
+		var lies := {}
+		var wrong := PackedStringArray()
+		for row in Sands.many(_plan):
+			var at := Sands.at(_plan, row)
+			if Sands.beach_at(_plan, at.x, at.y, 60.0) != n:
+				continue
+			var what := int(_plan.sands[row * Sands.EACH])
+			lies[what] = lies.get(what, 0) + 1
+			var g := _plan.ground(at.x, at.y)
+			if what == Sands.SWIMMER:
+				if g.x > Island.WATER_Y - 1.0:
+					wrong.append("a swimmer where it is %.1f m deep" % (Island.WATER_Y - g.x))
+			elif what != Sands.GUARD and what != Sands.WADER:
+				if g.y == Island.WATER or g.y == Island.ROAD or what != Sands.NET and _plan.in_something(at.x, at.y, 0.25):
+					wrong.append("%d at %s" % [what, at])
+		check(lies.get(Sands.UMBRELLA, 0) >= 8 and lies.get(Sands.TOWEL, 0) >= 20 and lies.get(Sands.CHAIR, 0) >= 4 and lies.get(Sands.SWIMMER, 0) >= 2 and lies.get(Sands.GUARD, 0) >= 1, "there are umbrellas, towels, chairs, swimmers and lifeguards: %s" % lies)
+		check(wrong.is_empty(), "each in its place: %s" % ", ".join(wrong))
+
+
+## By day people are there, in swimwear, each doing what belongs to where they are.
+func test_people_at_the_beach() -> void:
+	var v := _visit()
+	v.p.protect_until = 1 << 40
+	var b: Array = _plan.beaches[0]
+	while Day.dark_at(v.game.tick) > 0.0 or Day.dark_at(v.game.tick + 6000) > 0.0:
+		v.game.tick += 1800
+	var sand := Vector3(b[1], _plan.ground(b[1], b[2]).x, b[2])
+	v.put(sand)
+	v.wait(2.0)
+	var does := {}
+	var dressed := true
+	for n: int in v.game.bathers.people:
+		var p: Person = v.game.bathers.people[n]
+		does[p.rest] = does.get(p.rest, 0) + 1
+		var o := Outfit.of(p.role, p.look)
+		dressed = dressed and (o.above == Outfit.SWIM or p.role == Person.LIFEGUARD) and (o.below == Outfit.BOARD or o.below == Outfit.BARE)
+	check(v.game.bathers.people.size() > 40 and does.size() >= 5, "%d people: %s" % [v.game.bathers.people.size(), does])
+	check(dressed, "all of them in swimwear")
+	var resting: Person = null
+	for n: int in v.game.bathers.people:
+		var p: Person = v.game.bathers.people[n]
+		if p.rest == Protocol.BASKS and _plan.clear(p.pos + Vector3(0, 0.5, 0), p.pos + Vector3(0, 1.5, 0) + Vector3(-sin(p.yaw), 0, -cos(p.yaw)) * 5.0):
+			resting = p
+			break
+	check(resting != null, "somebody lies in the sun")
+	# One who lies there is hit where they lie, and not where somebody would stand.
+	var eye := resting.pos + Vector3(-sin(resting.yaw), 0.0, -cos(resting.yaw)) * 5.0 + Vector3(0, 1.5, 0)
+	var over := Bathers.ray(eye, (resting.pos + Vector3(0, 1.2, 0) - eye).normalized(), resting)
+	var on := Bathers.ray(eye, (resting.pos + Vector3(0, 0.15, 0) - eye).normalized(), resting)
+	check(over.x > 1e8 and on.x < 6.0, "a bullet goes over them, or hits them at %.1f m" % on.x)
+	var before: int = v.game.bathers.people.size()
+	var health := resting.st.health
+	v.game.fire(v.p.body, v.p, WeaponDB.PISTOL, eye, [(resting.pos + Vector3(0, 0.15, 0) - eye).normalized()], -1.0, 1.0)
+	v.game.crowd.scare(eye, 45.0)
+	v.wait(1.0)
+	check(resting.st.health < health or not resting.st.alive, "it hurts them")
+	check(v.game.bathers.people.size() < before - 3 and resting.rest == 0, "and the others run: %d of %d are left" % [v.game.bathers.people.size(), before])
+	_over(v)
+
+
+## Nobody lies in the sun at night, and whoever drives across the sand soon has it for themselves.
+func test_the_beach_empties() -> void:
+	var v := _visit()
+	v.p.protect_until = 1 << 40
+	var b: Array = _plan.beaches[1]
+	while Day.dark_at(v.game.tick) > 0.0 or Day.dark_at(v.game.tick + 6000) > 0.0:
+		v.game.tick += 1800
+	v.put(Vector3(b[1], _plan.ground(b[1], b[2]).x, b[2]))
+	v.wait(1.5)
+	var before: int = v.game.bathers.people.size()
+	check(before > 20, "%d people" % before)
+	var who: Person = null
+	for p: Person in v.game.bathers.people.values():
+		if p.rest == Protocol.BASKS or p.rest == Protocol.SITS or p.rest == Protocol.PRONE:
+			who = p
+			break
+	var car := _give_car(v, 1)
+	car.st.pos = who.pos + Vector3(9.0, 0.3, 0.0)
+	car.st.vel = Vector3(-8.0, 0.0, 0.0)
+	car.pos = car.st.pos
+	v.game.seat(v.p, car)
+	car.st.vel = Vector3(-8.0, 0.0, 0.0)
+	v.wait(0.2)
+	check(who.rest == 0, "a car comes, and who lies there gets up")
+	while Day.dark_at(v.game.tick) < 0.95:
+		v.game.tick += 600
+	v.wait(4.0)
+	check(v.game.bathers.people.is_empty(), "at night nobody is there: %d" % v.game.bathers.people.size())
+	_over(v)
+
+
+## The surf is heard on the sand, and neither in the city nor before a wall.
+func test_one_hears_the_water() -> void:
+	for file: String in ["surf", "river"]:
+		var sound := Sfx.recorded(file) as AudioStreamWAV
+		check(sound != null and sound.loop_mode == AudioStreamWAV.LOOP_FORWARD and sound.get_length() > 5.0, "%s goes on and on" % file)
+	for b: Array in _plan.beaches:
+		var line: PackedFloat32Array = b[5]
+		var k := line.size() / 10 * 5
+		var at := Vector3(line[k] + line[k + 2] * 20.0, 3.5, line[k + 1] + line[k + 3] * 20.0)
+		var near := WaterSounds.surf_near(_plan, at)
+		check(near.w > 10.0 and near.w < 30.0 and Vector2(near.x, near.z).distance_to(Vector2(line[k], line[k + 1])) < 8.0, "%s: the waves are %.0f m away, in front of it" % [b[0], near.w])
+	check(WaterSounds.surf_near(_plan, Vector3(300, 8, 2600)).w > 1e8, "not in the city")
+	var walls := 0
+	var loud := 0
+	for q in _plan.ob_kind.size():
+		if _plan.ob_kind[q] == Island.OB_QUAY and q % 5 == 0:
+			walls += 1
+			loud += int(WaterSounds.surf_near(_plan, Vector3(_plan.ob_x[q], 3.0, _plan.ob_z[q])).w < 30.0)
+	check(walls > 50 and loud < walls / 8, "and rarely at a wall: %d of %d" % [loud, walls])

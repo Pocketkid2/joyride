@@ -6,8 +6,8 @@ extends RefCounted
 ## all drawn is in BodyKit and Looks.
 
 enum { MAN, WOMAN }
-enum { JACKET, TEE, SHIRT, HOODIE, SUIT, UNIFORM, VEST, APRON, ARMY } ## above; an apron is worn over a T-shirt, at work, and the last are soldiers, in armor
-enum { TROUSERS, SHORTS } ## below
+enum { JACKET, TEE, SHIRT, HOODIE, SUIT, UNIFORM, VEST, APRON, ARMY, SWIM } ## above; an apron is worn over a T-shirt, at work, ARMY are soldiers, in armor, and SWIM is a swimsuit, or nothing for men
+enum { TROUSERS, SHORTS, BARE, BOARD } ## below; the last two are barefoot: the rest of a swimsuit, and board shorts
 enum { SHORT, SHAVED, LONG, TAIL, BUN, CURLS, AFRO, MOHAWK, BOB, BALD } ## hair
 enum { NO_HAT, CAP, BEANIE, PEAKED, HELMET }
 
@@ -74,6 +74,11 @@ const CLOTH: Array[Array] = [["Mustard", Color("c9a227")], ["Blue", Color("34506
 const PASSERS_CLOTH := 10
 const SUIT_CLOTH: Array[Array] = [["Navy", Color("2a2f3a")], ["Gray", Color("3b3d42")], ["Brown", Color("4a4238")], ["Black", Color("23262b")], ["White", Color("dcd9d0")], ["Light gray", Color("85888c")], ["Burgundy", Color("4f1d24")], ["Royal blue", Color("233a78")]]
 const PASSERS_SUITS := 4
+## What people wear in the water. On board shorts there is one of so many prints, said by `shoes`, for they have none.
+const PRINTS := 4
+const SWIM_CLOTH: Array[Array] = [["Red", Color("b5251f")], ["Navy", Color("1f2f52")], ["Teal", Color("1f7f86")], ["Black", Color("17181b")], ["Coral", Color("d8604a")], ["Royal blue", Color("23479c")], ["Yellow", Color("d8a81f")],
+	["Sky blue", Color("5a9cd0")], ["Green", Color("2f7a4a")], ["Purple", Color("57348a")], ["Pink", Color("cf5f8a")], ["Orange", Color("d2691e")]]
+const LIFEGUARD_RED := 0
 const PANTS_CLOTH: Array[Array] = [["Navy", Color("2a3140")], ["Brown", Color("4b4438")], ["Black", Color("23282a")], ["Gray", Color("5d6266")], ["Green", Color("38483f")], ["Denim", Color("3c5578")], ["Light denim", Color("7690ad")], ["Khaki", Color("a08c66")], ["White", Color("d9d6cd")], ["Red", Color("8d2a26")]]
 const PASSERS_PANTS := 5
 const HAT_CLOTH := CLOTH
@@ -147,6 +152,24 @@ static func of(role: int, look: int, chosen := 0) -> Outfit:
 		o.hair_tint = (h >> 4) % 3 # black or brown: below a helmet only the nape is seen, and red or gray looks like something else there
 		o.beard = false
 		o.shoes = 0
+	if role == Person.BATHER or role == Person.LIFEGUARD:
+		o.above = SWIM
+		o.coat = (h >> 8) % SWIM_CLOTH.size()
+		o.below = BOARD if o.sex == MAN or h >> 16 & 3 == 0 else BARE
+		o.legs = (h >> 12) % SWIM_CLOTH.size()
+		o.shoes = (h >> 18) % PRINTS
+		o.hat = CAP if h >> 21 & 7 == 0 else NO_HAT
+	if role == Person.LIFEGUARD:
+		o.stout = 0.0
+		o.below = BOARD
+		o.legs = LIFEGUARD_RED
+		o.shoes = 0
+		o.coat = LIFEGUARD_RED
+		if o.sex == MAN:
+			o.above = TEE
+			o.coat = 10
+		o.hat = CAP
+		o.hat_tint = 12
 	if role != Person.OFFICER and role != Person.SOLDIER:
 		if chosen & BODY:
 			o.be(chosen >> BODY_AT)
@@ -255,7 +278,7 @@ func _choose(n: int) -> void:
 
 ## The colours there are of what they wear above.
 func tops_in() -> Array[Array]:
-	return SUIT_CLOTH if above == SUIT else CLOTH
+	return SUIT_CLOTH if above == SUIT else SWIM_CLOTH if above == SWIM else CLOTH
 
 
 func coat_colour() -> Color:
@@ -263,6 +286,8 @@ func coat_colour() -> Color:
 
 
 func legs_colour() -> Color:
+	if below >= BARE:
+		return SWIM_CLOTH[legs][1] if below == BOARD else coat_colour()
 	return UNIFORM_BLUE.darkened(0.25) if above == UNIFORM else PANTS_CLOTH[legs][1]
 
 

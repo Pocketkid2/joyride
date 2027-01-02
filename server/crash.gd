@@ -154,7 +154,7 @@ func _somebody(car: Car, seat: int, at: Vector3) -> Person:
 		who.st.alive = false
 		who.st.health = 0
 		who.dead_since = game.tick
-	elif who.role == Person.WALKER:
+	elif who.strolls():
 		game.crowd.make_off(who)
 	car.folk &= ~bit
 	car.slain &= ~bit

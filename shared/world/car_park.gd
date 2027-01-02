@@ -25,7 +25,9 @@ const ROWS := {
 	2: [[WALK, 2.3], [ASPHALT, 5.9], [BAYS, LONG], [BAYS, LONG], [ASPHALT, 5.9], [BAYS, LONG]],
 	5: [[WALK, 1.9], [BAYS, LONG], [ASPHALT, 6.6], [BAYS, LONG]],
 	Rooms.MODS: [[ASPHALT, 9.6]],
+	BEACH: [[BAYS, LONG], [ASPHALT, 6.9], [BAYS, LONG]],
 }
+const BEACH := 99 ## behind a beach there is a lot without any building
 
 var ob := 0 ## its building
 var x0 := 0.0
@@ -46,7 +48,10 @@ var _signs: Array[Rect2] = [] ## and the signs at the street
 
 ## The one that building `o` has. Null for what has none.
 static func of(isl: Island, o: int) -> CarPark:
-	if isl.ob_kind[o] != Island.OB_SHOP or not ROWS.has(isl.ob_look[o] & 15) or Rooms.in_town(isl.ob_look[o]) or isl.ob_look[o] & PART != 0:
+	var by_sea := isl.ob_kind[o] == Island.OB_BEACH and isl.ob_look[o] & 15 == Sands.LOT
+	if not by_sea and isl.ob_kind[o] != Island.OB_SHOP:
+		return null
+	if not by_sea and (not ROWS.has(isl.ob_look[o] & 15) or Rooms.in_town(isl.ob_look[o]) or isl.ob_look[o] & PART != 0):
 		return null
 	var p := CarPark.new()
 	p.ob = o
@@ -114,15 +119,16 @@ func _gate_end(p: Vector2) -> float:
 
 func _lay(isl: Island) -> bool:
 	var hx := isl.ob_hx[ob]
-	near = -isl.ob_hz[ob]
-	var style := isl.ob_look[ob] & 15
+	var by_sea := isl.ob_kind[ob] == Island.OB_BEACH
+	near = isl.ob_hz[ob] if by_sea else -isl.ob_hz[ob]
+	var style := isl.ob_look[ob] & 15 if not by_sea else BEACH
 	var rows: Array = ROWS[style]
 	var deep := 0.0
 	for r: Array in rows:
 		deep += r[1]
 	# How much room there is up to the sidewalk, and what is in the way.
-	var lo := -hx - 1.5
-	var hi := hx + 1.5
+	var lo := -hx - (1.5 if not by_sea else 0.0)
+	var hi := hx + (1.5 if not by_sea else 0.0)
 	var n := int((hi - lo) / STEP)
 	var free := PackedByteArray()
 	free.resize(n + 1)

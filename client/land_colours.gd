@@ -20,7 +20,12 @@ const HARD: Array[float] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.
 ## and this is what they are themselves.
 const TARMAC: Array[String] = ["5f6162", "6c6e6f", "9f9f9a"]
 
+const STONES := "a59c8a" ## the bed of a river
+const DAMP := "7d8750" ## and what grows beside it
+
 static var _colours := PackedColorArray()
+static var _stones := Color.WHITE
+static var _damp := Color.WHITE
 static var _earth := Color.WHITE
 static var _tarmac := PackedColorArray()
 
@@ -30,6 +35,8 @@ static func prepare() -> void:
 	if _colours.is_empty():
 		var all := PackedColorArray()
 		_earth = Color(MeshKit.hex(EARTH), 0.15)
+		_stones = MeshKit.hex(STONES)
+		_damp = MeshKit.hex(DAMP)
 		for n in USE.size():
 			all.append(Color(MeshKit.hex(USE[n]), COVER[n]))
 		for hex in TARMAC:
@@ -39,6 +46,14 @@ static func prepare() -> void:
 
 static func of(use: int) -> Color:
 	return _colours[use]
+
+
+static func stones() -> Color:
+	return _stones
+
+
+static func damp() -> Color:
+	return _damp
 
 
 ## The pavement of an airfield; `use` has to be one of RUNWAY, TAXIWAY and APRON.

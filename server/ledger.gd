@@ -5,6 +5,14 @@ extends RefCounted
 
 static var path := "user://ledger.json"
 
+## Where the bridges are that one can fly under, see Stunts. Which one it was is written down as
+## a place, since a new map may have more of them in between.
+static var decks: PackedVector2Array = []
+## And where they were when only their numbers were written down.
+const OLD_DECKS: Array[Vector2] = [Vector2(-3095, -1334), Vector2(-3010, -1612), Vector2(347, -370), Vector2(-1216, 3434), Vector2(-3808, 2710),
+		Vector2(-3796, -1380), Vector2(-2946, -2731), Vector2(-2355, -3328), Vector2(-1145, 2892), Vector2(-1817, -1612), Vector2(441, -781),
+		Vector2(674, -401), Vector2(-934, 2249)]
+
 var _rows := {}
 var _dirty := false
 
@@ -33,10 +41,29 @@ func load_into(p: ServerPlayer) -> bool:
 		for key: Variant in medals:
 			p.medals[str(key)] = clampi(int(medals[key]), 0, 3)
 	p.jumps = int(row.get("jumps", 0))
-	p.bridges = int(row.get("bridges", 0))
+	p.bridges = _bits_of(row)
 	p.places = int(row.get("places", 0)) & 7
 	Fleet.from_row(p, row.get("fleet", []))
 	return true
+
+
+static func _bits_of(row: Dictionary) -> int:
+	var at: PackedVector2Array = []
+	var under: Variant = row.get("under")
+	if under is Array:
+		for q: Variant in under:
+			if q is Array and q.size() == 2:
+				at.append(Vector2(float(q[0]), float(q[1])))
+	else:
+		for k in OLD_DECKS.size():
+			if int(row.get("bridges", 0)) >> k & 1:
+				at.append(OLD_DECKS[k])
+	var bits := 0
+	for q in at:
+		for k in decks.size():
+			if q.distance_to(decks[k]) < 90.0:
+				bits |= 1 << k
+	return bits
 
 
 ## Whether they have earned, spent or bought something since they were last stored.
@@ -60,8 +87,12 @@ func store(p: ServerPlayer) -> void:
 	var ammo: Array = []
 	for k in WeaponDB.COUNT:
 		ammo.append(p.body.st.spare[k] + p.body.st.mag[k])
+	var under: Array = []
+	for k in decks.size():
+		if p.bridges >> k & 1:
+			under.append([roundi(decks[k].x), roundi(decks[k].y)])
 	_rows[p.token] = {"name": p.name, "cash": p.cash, "owned": p.owned(), "ammo": ammo, "wears": p.clothes(),
-			"medals": p.medals.duplicate(), "jumps": p.jumps, "bridges": p.bridges, "places": p.places, "fleet": Fleet.to_row(p), "homes": Estate.to_row(p)}
+			"medals": p.medals.duplicate(), "jumps": p.jumps, "under": under, "places": p.places, "fleet": Fleet.to_row(p), "homes": Estate.to_row(p)}
 	_dirty = true
 
 

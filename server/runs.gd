@@ -344,8 +344,7 @@ func _stand(c: Crate, at: Vector3, yaw: float) -> void:
 	c.by = null
 	c.pos = at
 	c.yaw = yaw
-	var ground := game.plan.ground(at.x, at.z, at.y + 0.5)
-	c.pos.y = ground.x if ground.y != Island.WATER else Island.WATER_Y
+	c.pos.y = game.plan.rests_at(at.x, at.z, at.y + 0.5)
 	c.gone = false
 	game.add(c)
 

@@ -98,6 +98,11 @@ func puff(at: Vector3, size: float, col: Color, span: float, grow: float, vel :=
 	_put(_ball, Transform3D(Basis(Vector3(randf(), randf(), randf()).normalized(), randf() * TAU).scaled(Vector3.ONE * size * 1.25), at), col, span, grow * 1.25, vel)
 
 
+## Water that is thrown up and comes down again.
+func shower(at: Vector3, size: float, vel: Vector3) -> void:
+	_put(_ball, Transform3D(Basis(Vector3(randf(), randf(), randf()).normalized(), randf() * TAU).scaled(Vector3.ONE * size), at), Color(0.9, 0.95, 0.97, 0.62), 0.65, 0.9, vel, 9.8)
+
+
 func tracer(from: Vector3, to: Vector3) -> void:
 	var d := to - from
 	var len := d.length()

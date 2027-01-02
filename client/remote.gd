@@ -28,6 +28,7 @@ class Sample:
 	var down := false ## knocked over
 	var dives := false ## falls so far that they lie on the air
 	var hangs := false ## under a parachute
+	var rests := 0 ## at the beach, and how: Protocol.BASKS and so on
 	var steer := 0.0
 	var rot := Quaternion.IDENTITY
 	var spin := Vector3.ZERO ## how far it turns in a tick, about which way
@@ -66,6 +67,7 @@ class Sample:
 					s.down = up == Protocol.LIES
 					s.dives = up == Protocol.DIVES
 					s.hangs = up == Protocol.HANGS
+					s.rests = up if up >= Protocol.PLAYS and up <= Protocol.BASKS else 0
 					s.pitch = up / 80.0 if absi(up) <= 120 else 0.0
 					var vx := r.get_8() / 10.0
 					s.vel = Vector3(vx, 0, r.get_8() / 10.0)
@@ -175,6 +177,7 @@ var _sits := Vector4.ZERO
 var _settles := 0.3
 var _plain := false
 var _level := 0 ## of a car: how much there is of it to see, see CarKit
+var fords := false ## it drives through a stream
 var smoke_due := 0.0
 var lamps: CarLights.Lamps ## while they burn, see there
 var glass := 0 ## the windows that are broken, as far as one has seen it happen
@@ -193,6 +196,10 @@ var _at_trunk := 0.0 ## seconds until they are done at the trunk of a car
 var _over := 1.0 ## and how high they have to lift something for that
 var _dives := 0.0 ## how far they have turned over onto the air
 var _hangs := 0.0
+var _rest := 0.0 ## how far down they are on their towel
+var _rests := 0 ## and how, see Protocol.BASKS
+var _slope := Basis.IDENTITY ## the way the sand goes there
+var plays := Vector4.ZERO ## what they do with a volleyball, see BodyMoves.play; BeachView knows where it is
 var tips := Vector2.ZERO ## where they push themselves in the air: to the right, and ahead, see ActorState.tips
 var _tips := Vector2.ZERO ## and as it is drawn
 var _leans := 0.0 ## how far they swing out in a bend
@@ -295,7 +302,7 @@ func rests(frame: int) -> bool:
 func sample(at: float) -> void:
 	if last == null or in_car():
 		return
-	if kind == Protocol.CAR and last.vel == Vector3.ZERO and at - last.tick > GUESS:
+	if (kind == Protocol.CAR and last.vel == Vector3.ZERO or last.rests > Protocol.PLAYS and _rest == 1.0) and at - last.tick > GUESS:
 		still += 1
 	else:
 		still = 0
@@ -644,7 +651,13 @@ func _lies(plan: Island, delta: float, off: float) -> bool:
 			doll.spares = from
 			doll.flail(5.0)
 		else:
-			doll = Ragdoll.new(Transform3D(Basis(Vector3.UP, yaw), pos) if _dives < 0.4 else Transform3D(node.basis, node.position + pos - _was), _tall, _went, stride, _phase)
+			var lay := Transform3D(Basis(Vector3.UP, yaw), pos)
+			if _dives >= 0.4:
+				lay = Transform3D(node.basis, node.position + pos - _was)
+			elif _rest >= 0.4: # from the towel
+				lay = BodyMoves.laid(_rests if BodyMoves.lies_down(_rests) else Protocol.BASKS, pos, yaw, 1.0, _slope, 1.0)
+				lay.origin.y += 0.06
+			doll = Ragdoll.new(lay, _tall, _went, stride, _phase)
 			if moves.hand_l.w > 0.6:
 				doll.put(Ragdoll.HAND_L, node.transform * Vector3(moves.hand_l.x, moves.hand_l.y, moves.hand_l.z))
 			if moves.hand_r.w > 0.6:
@@ -656,6 +669,7 @@ func _lies(plan: Island, delta: float, off: float) -> bool:
 		_rises = 0.0
 	if doll == null:
 		return false
+	_rest = 0.0
 	if is_down:
 		_rises = 0.0
 		doll.step(plan, delta, pos if up else Vector3.INF)
@@ -737,6 +751,13 @@ func _draw_person(plan: Island, delta: float, from: Vector3) -> void:
 	_tips = _tips.lerp(tips if in_sky else Vector2.ZERO, 1.0 - exp(-4.0 * delta))
 	_dives = move_toward(_dives, 1.0 if up and last.dives else 0.0, delta * (1.7 if in_sky else 6.0))
 	_hangs = move_toward(_hangs, 1.0 if up and last.hangs else 0.0, delta * (1.9 if in_sky else 6.0))
+	if up and last.rests > Protocol.PLAYS: # they have been there before one came, and lie down no second time
+		if _rests != last.rests or _rest == 0.0:
+			_rests = last.rests
+			_slope = Sands.slope(plan, pos)
+		_rest = 1.0
+	else:
+		_rest = move_toward(_rest, 0.0, delta * 2.4)
 	if _at_trunk <= AT_TRUNK - LETS_GO:
 		_case = carries
 	_shape(pos.distance_to(from), moves.hold.weapon if up and _swims < 0.5 and not moves.hold.hidden() else WeaponDB.FISTS)
@@ -758,7 +779,7 @@ func _draw_person(plan: Island, delta: float, from: Vector3) -> void:
 	var aims := dry and not in_sky and last.flags & Protocol.P_AIMS != 0
 	var holds := has != WeaponDB.FISTS or not moves.hold.idle()
 	moves.hold.single = _case > 0
-	if up and (not moves.idle() or flies or _aloft > 0.0 or aims or holds or _dives + _hangs > 0.0 or _case > 0 or _at_trunk > 0.0):
+	if up and (not moves.idle() or flies or _aloft > 0.0 or aims or holds or _dives + _hangs > 0.0 or _case > 0 or _at_trunk > 0.0 or _rest > 0.0 or last.rests == Protocol.PLAYS):
 		var in_air := (flies or _aloft > 0.0 or in_sky) and dry
 		var stands := 1.0 - smoothstep(0.3, 1.6, _pace)
 		var gives_up := role == Person.CLERK and Outfit.store_of(look) != Rooms.POLICE or role == Person.CROOK and has == WeaponDB.FISTS # the officer at a counter does not
@@ -771,6 +792,9 @@ func _draw_person(plan: Island, delta: float, from: Vector3) -> void:
 			moves.hold.step(moves, delta, has, aims, pitch, loads if dry else -1.0, empty, 0.0 if in_air else stands, smoothstep(0.0, 1.0, _run))
 		moves.dive(delta, _dives, _tips.y)
 		moves.hang(delta, _hangs, _pulls(), _tips.y)
+		moves.rest(_rests, look, _rest)
+		if last.rests == Protocol.PLAYS:
+			moves.play(plays)
 		_at_trunk = maxf(_at_trunk - delta, 0.0)
 		if _case > 0 and _swims == 0.0 or _at_trunk > 0.0:
 			var moving := smoothstep(0.0, 0.45, _told.get(&"gait", Vector4.ZERO).y) * (1.0 - maxf(moves.foot_l.w, moves.foot_r.w))
@@ -786,6 +810,12 @@ func _draw_person(plan: Island, delta: float, from: Vector3) -> void:
 		_comes_down(delta)
 	_yaw_was = yaw
 	_walk(delta, _pace, -1.0 if back else 1.0)
+	if _rest > 0.0:
+		node.transform = BodyMoves.laid(_rests, pos, yaw, _tall, _slope, _rest)
+		if _rest > 0.5:
+			_tell(&"pose", Vector4(2.1 + moves.gaze.z, moves.gaze.x, moves.gaze.y, moves.toes.y))
+			_tell(&"more", Vector4(moves.toes.x, moves.fists.x, moves.fists.y, fmod(look * 0.618, 1.0)))
+			return
 	_tell(&"pose", Vector4(_fallen * (1.0 if (eid + last.spawns) % 3 > 0 else -1.0), _swims, pitch * (1.0 - _dives), _way * (1.0 - maxf(_dives, _hangs))))
 
 

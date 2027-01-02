@@ -360,8 +360,8 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 			var swims := floats and g.x < Island.WATER_Y + foot.y
 			if swims:
 				floor_y = Island.WATER_Y + foot.y + glide + BoatMotor.waves(p.x, p.z, speed, 5.0)
-			elif g.y == Island.WATER:
-				continue # it has no floats
+			elif g.y == Island.WATER and g.x < Island.WATER_Y:
+				continue # it has no floats; but a stream is only so deep
 			var press := soft + floor_y - p.y
 			if press <= 0.0 or press > 4.0:
 				continue

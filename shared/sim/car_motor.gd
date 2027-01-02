@@ -449,6 +449,12 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 		if deep > 0.9:
 			c.dead = true
 			vel.y = maxf(vel.y, -1.4)
+	elif touching > 0: # through a stream one can drive, but not fast
+		var deep := plan.wades(com.x, com.z, bottom)
+		if deep > 0.05:
+			var slow := 1.0 - minf(deep, 0.8) * 1.6 * dt
+			vel.x *= slow
+			vel.z *= slow
 	# What hardly moves stands still, for good: then the server need not look at it.
 	var hardly := 0.0016 if touching > 1 else (0.06 if lies > 2 else 0.0)
 	if gas == 0.0 and vel.length_squared() < hardly and turn.length_squared() < hardly * 1.5 and (cmd.move_x == 0 or touching > 2):

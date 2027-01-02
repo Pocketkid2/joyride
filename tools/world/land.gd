@@ -42,6 +42,7 @@ const CHANNEL: Array[Vector2] = [Vector2(-1500, 4100), Vector2(-1420, 3500), Vec
 
 var h := PackedFloat32Array()
 var coast := PackedFloat32Array() ## metres to the coast, less than 0 in the sea
+var _first_coast := PackedFloat32Array() ## the same before it was rounded to steps of 16 m, see Shoreline
 var fields := Airfields.new() ## where planes come down
 var _rough := FastNoiseLite.new()
 var _ridge := FastNoiseLite.new()
@@ -101,6 +102,7 @@ static func channel_at(z: float) -> float:
 
 func _find_coast() -> void:
 	coast.resize(N * N)
+	_first_coast.resize(N * N)
 	var wet := PackedByteArray()
 	wet.resize(N * N)
 	for j in N:
@@ -115,6 +117,7 @@ func _find_coast() -> void:
 				var q := Geometry2D.get_closest_point_to_segment(Vector2(x, z), CHANNEL[k], CHANNEL[k + 1])
 				d = minf(d, q.distance_to(Vector2(x, z)) - channel_half(q.y))
 			d = maxf(d, Airfields.inside(x, z)) # won from the sea
+			_first_coast[j * N + i] = d
 			wet[j * N + i] = int(d < 0.0)
 	# Ponds are filled in and islets sunk: only what hangs together with the edge is sea.
 	var sea := _spread(wet, 1, 0)

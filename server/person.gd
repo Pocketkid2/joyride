@@ -2,7 +2,7 @@ class_name Person
 extends Ent
 ## Somebody: a player, a passer-by, a police officer or a clerk in a store.
 
-enum { PLAYER, WALKER, OFFICER, CLERK, GUARD, CROOK, SOLDIER } ## GUARD looks after money, CROOK would like to have it, see Gang, and a SOLDIER is at the military base, see Garrison
+enum { PLAYER, WALKER, OFFICER, CLERK, GUARD, CROOK, SOLDIER, BATHER, LIFEGUARD } ## GUARD looks after money, CROOK would like to have it, see Gang, a SOLDIER is at the military base, see Garrison, and the last two are at the beach, see Bathers
 const THROWN := 2.0 ## in place of how high up something hit them: out through a windshield
 
 var role := WALKER
@@ -46,6 +46,9 @@ var room := -1 ## where they work, see Island.posts
 var faces := 0.0 ## towards the customers
 var errand := -1.0 ## of an officer: how far they are on their way out to the power box and back, or -1
 
+# --- at the beach
+var rest := 0 ## how they lie or sit there: Protocol.BASKS and so on, or 0
+
 # --- an officer's
 var beat: Car = null ## the car they came in
 var target: ServerPlayer = null
@@ -60,7 +63,17 @@ func _init() -> void:
 
 ## Neither a player nor the police.
 func bystander() -> bool:
-	return role == WALKER or role == CLERK and not guards()
+	return strolls() or role == CLERK and not guards()
+
+
+## Whether they are out for themselves, and can be made to go anywhere else.
+func strolls() -> bool:
+	return role == WALKER or role == BATHER or role == LIFEGUARD
+
+
+## Whether they lie or sit on the ground, where a bullet that is meant for somebody upright does not hit them.
+func lies_low() -> bool:
+	return rest != 0 and rest != Protocol.PLAYS and st.down <= 0.0 and car == null
 
 
 ## Whether it is the officer at the counter of a police station.
@@ -146,6 +159,8 @@ func pack(w: StreamPeerBuffer) -> void:
 		up = Protocol.HANGS
 	elif FootMotor.rushes(st) and st.alive:
 		up = Protocol.DIVES
+	elif rest != 0 and st.alive:
+		up = rest
 	w.put_8(up)
 	w.put_8(clampi(roundi(st.vel.x * 10.0), -127, 127))
 	w.put_8(clampi(roundi(st.vel.z * 10.0), -127, 127))
