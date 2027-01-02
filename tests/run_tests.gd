@@ -9484,8 +9484,9 @@ func test_garages_at_home_keep_cars() -> void:
 	v.game.menus.pick(v.p, Estate.LET_GO + 1)
 	check(v.p.homes[0].cars.size() == 1, "and one can give a car up")
 	# A home that is not on the island any more is paid back.
+	var token := v.p.token
 	v.game._on_gone(11)
-	v.game.ledger._rows[v.game.ledger._rows.keys()[0]].homes[0].at[0] += 30
+	v.game.ledger._rows[token].homes[0].at[0] += 30
 	v.game.ledger._dirty = true
 	v.game.ledger.save()
 	_over(v)
