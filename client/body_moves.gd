@@ -78,6 +78,7 @@ var car: Remote = null ## the one they sit in, or get in or out of
 var seat := 0
 var place := Transform3D.IDENTITY ## where to draw them, as long as there is a car
 var walks := 0.0 ## how fast, on the way to the door
+var size := 1.0 ## how tall they are drawn: nobody reaches further up under a roof than the seats are made for
 
 var _keys: Array[Pose] = []
 var _times: Array[float] = []
@@ -145,11 +146,14 @@ func on_foot(delta: float, stands: float, guards: bool, flies: bool) -> void:
 	_air = move_toward(_air, 1.0 if flies and _flying > 0.05 else 0.0, delta * 7.0)
 	_landed = maxf(_landed - delta * 1.6, 0.0)
 	if _air > 0.0:
-		foot_l = Vector4(-0.10, 0.36, -0.20, maxf(foot_l.w, _air))
-		foot_r = Vector4(0.11, 0.20, 0.16, maxf(foot_r.w, _air))
+		# Off with both legs, one knee up on the way, and down with both again. Whoever ran goes in one long step.
+		var high := sin(PI * smoothstep(0.0, 0.62, _flying))
+		var leap := 1.0 - stands
+		foot_l = Vector4(-0.10, 0.13 + 0.22 * high, lerpf(-0.05 - 0.17 * high, -0.10 - 0.40 * high, leap), maxf(foot_l.w, _air))
+		foot_r = Vector4(0.11, 0.12 + lerpf(0.09, 0.27, leap) * high, lerpf(0.05 + 0.11 * high, 0.10 + 0.46 * high, leap), maxf(foot_r.w, _air))
 		if hand_l.w == 0.0:
-			hand_l = Vector4(-0.46, 1.20, -0.16, _air * 0.75)
-			hand_r = Vector4(0.46, 1.14, -0.10, _air * 0.75)
+			hand_l = Vector4(-0.44, 1.06 + 0.20 * high, lerpf(-0.10 - 0.10 * high, 0.22 * high, leap), _air * 0.75)
+			hand_r = Vector4(0.44, 1.04 + 0.17 * high, lerpf(-0.06 - 0.08 * high, -0.10 - 0.28 * high, leap), _air * 0.75)
 		chest.x += _air * 0.12
 	if _landed > 0.0:
 		hips.y -= _landed * 0.42
@@ -205,6 +209,37 @@ func _box(delta: float, stands: float, guards: bool) -> void:
 	var w := g * stands
 	foot_l = Vector4(-0.13, 0.09, -0.22, w)
 	foot_r = Vector4(0.15, 0.10 + 0.05 * absf(ahead) * 10.0, 0.20, w)
+
+
+const CROUCH := 0.27 ## how far down the hips are of somebody who sneaks
+const STOOPS := 0.42 ## and how far they lean forward
+
+var stoops := 0.0 ## how far they do just now: what they aim with does not go along with that
+var drops := 0.0
+
+
+## Bent down, after on_foot. `how` goes from 0 to 1, `stands` is 1 for somebody who does not walk, `beat` how far
+## they are with a stride.
+func sneak(how: float, stands: float, beat: float) -> void:
+	var w := smoothstep(0.0, 1.0, how)
+	stoops = STOOPS * w
+	drops = CROUCH * w
+	if w == 0.0:
+		return
+	hips.y -= drops
+	chest.x += stoops
+	chest.w -= stoops * 0.35 # and looks ahead all the same
+	if foot_l.w == 0.0 and stands > 0.0:
+		foot_l = Vector4(-0.14, 0.09, -0.21, w * stands)
+		foot_r = Vector4(0.15, 0.10, 0.19, w * stands)
+	if hand_l.w > 0.0 or hand_r.w > 0.0: # with their fists up
+		hand_l += Vector4(0.0, -drops - 0.08 * w, -0.17 * w, 0.0)
+		hand_r += Vector4(0.0, -drops - 0.08 * w, -0.17 * w, 0.0)
+		return
+	var swing := cos(beat * TAU) * 0.05 * (1.0 - stands)
+	hand_l = Vector4(-0.25, 0.93, -0.36 + swing, w * 0.8)
+	hand_r = Vector4(0.24, 0.97, -0.40 - swing, w * 0.8)
+	fists = Vector2(0.30, 0.30)
 
 
 var _airs := 0.0 ## for how long they have been falling, or gliding
@@ -263,7 +298,7 @@ const AT_SIDE := Vector3(-0.305, 0.845, 0.0) ## the middle of a fist with someth
 ## how far that alone makes them lean forward. `trunk` is how far they have reached into one, 0 to 1, and `over`
 ## how high they lift it for that.
 func carry(beat: float, pace: float, run: float, lean: float, trunk: float, over := 0.98) -> void:
-	var swing := -cos(beat * TAU) * (0.045 + 0.055 * run) * smoothstep(0.2, 1.6, pace)
+	var swing := cos(beat * TAU) * (0.045 + 0.055 * run) * smoothstep(0.2, 1.6, pace)
 	var at := (AT_SIDE + Vector3(0, 0.012 * absf(swing) * 10.0, swing)).lerp(Vector3(-0.17, over, -0.80), trunk)
 	chest.x += 0.34 * trunk
 	hips += Vector4(0, -0.05, 0, 0) * trunk
@@ -764,10 +799,14 @@ static func _to_feet(m: int, seat_: int, high: float) -> float:
 	return far
 
 
-## How much higher than usual the feet are on some seats, or they would stand out below: the
-## belly of a small plane comes up to the sides.
-const FEET_UP := {CarDB.SPRAT: [0.06, 0.02], CarDB.MINNOW: [0.09, 0.09, 0.09, 0.05], CarDB.BARRACUDA: [0.05, 0.05, 0.05, 0.05], CarDB.FINCH: [0.19, 0.19, 0.15, 0.15], CarDB.PTARMIGAN: [0.09, 0.05],
-	CarDB.SHEARWATER: [0.0, 0.0, 0.07, 0.07], CarDB.PEREGRINE: [0.0, 0.0, 0.11, 0.11], CarDB.MAYFLY: [0.23, 0.23], CarDB.CRICKET: [0.17, 0.17, 0.09, 0.09]}
+## How much higher than usual the feet are on some seats of boats, or they would stand out below.
+const FEET_UP := {CarDB.SPRAT: [0.06, 0.02], CarDB.MINNOW: [0.09, 0.09, 0.09, 0.05], CarDB.BARRACUDA: [0.05, 0.05, 0.05, 0.05]}
+## The belly of a small plane is flat and comes up to the sides. For the seats in front and behind: how high the
+## ankle next to the side is, seen from the seat, how high the other one, and how far ahead both are.
+const FEET := {CarDB.FINCH: [Vector3(-0.19, -0.25, -0.62), Vector3(-0.24, -0.30, -0.43)], CarDB.PTARMIGAN: [Vector3(-0.22, -0.22, -0.56), Vector3(-0.25, -0.25, -0.43)],
+	CarDB.SHEARWATER: [Vector3(-0.14, -0.28, -0.62), Vector3(-0.17, -0.31, -0.43)], CarDB.PEREGRINE: [Vector3(-0.27, -0.33, -0.55), Vector3(-0.21, -0.33, -0.43)],
+	CarDB.GYRFALCON: [Vector3(-0.31, -0.31, -0.50), Vector3(-0.33, -0.33, -0.43)], CarDB.MAYFLY: [Vector3(-0.11, -0.26, -0.56), Vector3(-0.32, -0.33, -0.43)],
+	CarDB.CRICKET: [Vector3(-0.12, -0.24, -0.62), Vector3(-0.18, -0.28, -0.43)]}
 
 
 ## On a boat: at the wheel, on a bench or astride of a seat.
@@ -813,9 +852,13 @@ static func _aboard(m: int, seat_: int) -> Pose:
 			p.fist_r = 0.2
 	var up: Array = FEET_UP.get(m, [])
 	if seat_ < up.size():
-		var inner: float = maxf(up[seat_] - 0.08, 0.0) if m >= AirDB.FIRST and spot.x != 0.0 else up[seat_]
-		p.foot_l.y += up[seat_] if spot.x <= 0.0 else inner
-		p.foot_r.y += up[seat_] if spot.x >= 0.0 else inner
+		p.foot_l.y += up[seat_]
+		p.foot_r.y += up[seat_]
+	if FEET.has(m):
+		var row := 1 if seat_ >= 2 or seat_ == 1 and spot.x == 0.0 else 0
+		var feet: Vector3 = FEET[m][row]
+		p.foot_l = from.call(-0.09 if spot.x < 0.0 else -0.14, feet.y if spot.x > 0.0 else feet.x, feet.z)
+		p.foot_r = from.call(0.09 if spot.x > 0.0 else 0.14, feet.y if spot.x < 0.0 else feet.x, feet.z)
 	if seat_ == 0:
 		if m >= AirDB.FIRST: # at its wheel, or one hand on the stick and one on the throttle
 			var hands := AirKit.hands(m)
@@ -998,16 +1041,32 @@ func get_out(of: Remote, seat_: int, side: float, to := Vector3.ZERO, jumps := f
 			_off_by(Boarding.off(of.cs, Island.get_it(), seat_, of.cs.pos + Basis(Vector3.UP, of.cs.yaw) * to))
 			return
 		var up := _copy(_keys[0])
-		up.at.y = up.low + HIPS + 0.05
-		up.left = 0.0
-		up.right = 0.0
-		up.feet = 0.2
-		up.chest = Vector4(0.2, 0, 0, 0)
-		_go(up, 0.25)
-		if m >= AirDB.FIRST:
-			up = _at_hatch(m, side)
+		if m >= AirDB.FIRST: # the way they came: bent through the door, and down
+			var on := _keys[0]
+			var step := _at_hatch(m, side)
+			up = step.to(on, 0.55)
+			up.at.y = on.at.y + 0.08
+			up.low = on.low
+			up.chest = Vector4(0.55, 0, 0, 0.1)
+			up.left = 0.0
+			up.right = 0.0
+			up.feet = 0.3
+			_go(up, 0.3)
+			if on.low - step.low > 1.6:
+				up = _copy(step)
+				up.at.y = on.low + HIPS
+				up.low = on.low
+				_go(up, 0.15)
+			up = step
 			up.feet = 0.2
-			_go(up, 0.4)
+			_go(up, 0.3)
+		else:
+			up.at.y = up.low + HIPS + 0.05
+			up.left = 0.0
+			up.right = 0.0
+			up.feet = 0.2
+			up.chest = Vector4(0.2, 0, 0, 0)
+			_go(up, 0.25)
 		var away_ := _copy(up)
 		away_.feet = 0.0
 		_go(away_, 0.45)
@@ -1217,6 +1276,9 @@ func with_car(delta: float, at: Vector3, yaw: float, tall: float) -> bool:
 	if _slump > 0.0:
 		p = p.to(slumped(car.model, seat), smoothstep(0.0, 1.0, _slump))
 	var root := Vector3(p.at.x, p.low, p.at.z)
+	if tall > 1.0 and _roofed(car.model):
+		tall = lerpf(1.0, tall, smoothstep(0.15, 0.75, p.at.distance_to(sitting(car.model, seat).at)))
+	size = tall
 	place = Transform3D(Basis(Vector3.UP, p.yaw).scaled(Vector3.ONE * tall), root)
 	var back := Basis(Vector3.UP, -p.yaw)
 	var mine := func(q: Vector3, w: float) -> Vector4:
@@ -1232,10 +1294,16 @@ func with_car(delta: float, at: Vector3, yaw: float, tall: float) -> bool:
 	return true
 
 
+## Whether there is something over the heads of those in it.
+static func _roofed(m: int) -> bool:
+	return AirDB.is_air(m) if CarDB.is_craft(m) else not CarShape.is_open(m)
+
+
 ## Shoots out of the car: after with_car, for as long as something is raised. `dir` is where
 ## to, as the car has it. See CarAim for where hand and body are.
 func shoot(delta: float, slot: int, aims: bool, dir: Vector3, loads: float, empty: bool, tall: float) -> void:
 	var m := car.model
+	tall = minf(tall, size)
 	if aims:
 		_aims_at = dir
 		if raised == 0.0:

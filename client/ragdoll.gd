@@ -22,6 +22,7 @@ const STANDS: Array[Vector3] = [Vector3(-0.092, 0.93, 0), Vector3(0.092, 0.93, 0
 		Vector3(-0.215, 1.157, 0.02), Vector3(0.215, 1.157, 0.02), Vector3(-0.235, 0.899, -0.02), Vector3(0.235, 0.899, -0.02),
 		Vector3(-0.098, 0.49, -0.01), Vector3(0.098, 0.49, -0.01), Vector3(-0.105, 0.09, 0), Vector3(0.105, 0.09, 0)]
 const BIG: Array[float] = [0.105, 0.105, 0.11, 0.075, 0.075, 0.10, 0.045, 0.045, 0.04, 0.04, 0.06, 0.06, 0.055, 0.055]
+const STANDS_THERE: PackedVector3Array = []
 ## How easily each is moved by the others.
 const LIGHT: Array[float] = [1.0, 1.0, 1.0, 1.0, 1.0, 1.3, 2.2, 2.2, 3.0, 3.0, 1.5, 1.5, 2.2, 2.2]
 
@@ -73,19 +74,13 @@ var _next_look := 0
 var _counted := false
 
 
-## `at` is where they stand and how they are turned, `stride` how long their steps are and
-## `beat` how far they are with one, `vel` how fast they go.
-func _init(at: Transform3D, tall: float, vel: Vector3, stride := 0.0, beat := 0.0) -> void:
+## `at` is where they stand and how they are turned, `vel` how fast they go, and `goes` where everything
+## is on them as they do, see Recorded.body, or nothing if they stand.
+func _init(at: Transform3D, tall: float, vel: Vector3, goes := STANDS_THERE) -> void:
 	_tall = tall
 	var base := Transform3D(at.basis.orthonormalized() * tall, at.origin)
 	for k in POINTS:
-		var q := STANDS[k]
-		var left := k in [ELBOW_L, HAND_L, KNEE_R, FOOT_R] # these go together
-		if stride > 0.0 and k >= ELBOW_L:
-			var ahead := cos(beat * TAU) * (-1.0 if left else 1.0) * minf(stride, 1.8)
-			q.z += ahead * [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.06, 0.06, 0.18, 0.18, 0.13, 0.13, 0.30, 0.30][k]
-			if k >= KNEE_L:
-				q.y += 0.05 * minf(stride, 1.8)
+		var q := STANDS[k] if goes.is_empty() else goes[k]
 		_p.append(base * q)
 		_floor.append(-1e9)
 	_before = _p.duplicate()
@@ -124,6 +119,14 @@ static func room() -> bool:
 
 func let_go() -> void:
 	_count(false)
+
+
+## They were bent down that far.
+func bend(by: float) -> void:
+	for k in KNEE_L:
+		_p[k].y -= by * _tall
+		_before[k].y -= by * _tall
+		_seen[k].y -= by * _tall
 
 
 ## One of them is somewhere else than it would be when walking.

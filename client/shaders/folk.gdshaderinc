@@ -9,8 +9,8 @@ uniform sampler2DArray cuts : source_color, repeat_disable, filter_linear_mipmap
 // that is on the picture of a whole head. The same is in tools/models/people.gd.
 const vec4 FACE_ON = vec4(0.332, 0.130, 0.336, 0.390);
 const vec4 BEARD_ON = vec4(0.22, 0.28, 0.56, 0.30);
-const float BEARD = 12.0;
-const float EACH = 6.0; // as in BodyKit
+const float BEARD = 20.0;
+const float EACH = 10.0; // as in BodyKit
 
 // `stuff` is what BodyKit calls it: 0 skin, 1 what is worn above, 2 below, 3 hair, 4 anything
 // that has only a colour, 5 shoes, 6 hats, 7 eyes. Faces are counted like BodyKit does: men, the
@@ -42,7 +42,8 @@ vec4 looks_of(int stuff, vec3 sheet, vec3 tint, vec3 bare, float face, vec3 hair
 		return vec4(texture(faces, vec3(sheet.xy, whose)).rgb * 2.0, 0.3);
 	}
 	if (stuff == 6) { // hats, and what is on a belt
-		return vec4(texture(cuts, sheet).rgb * tint * 2.0, 0.8);
+		vec4 hat = texture(cuts, sheet); // the last number says how much of it is dyed
+		return vec4(hat.rgb * mix(vec3(1.0), tint, hat.a) * 2.0, 0.8);
 	}
 	return vec4(tint, 0.45);
 }

@@ -28,6 +28,7 @@ class Sample:
 	var down := false ## knocked over
 	var dives := false ## falls so far that they lie on the air
 	var hangs := false ## under a parachute
+	var sneaks := false
 	var rests := 0 ## at the beach, and how: Protocol.BASKS and so on
 	var steer := 0.0
 	var rot := Quaternion.IDENTITY
@@ -55,6 +56,9 @@ class Sample:
 				var b := r.get_u8()
 				s.slot = b & 15
 				s.spawns = b >> 4
+				s.sneaks = s.flags & Protocol.P_SNEAKS == Protocol.P_SNEAKS
+				if s.sneaks:
+					s.flags &= ~Protocol.P_SNEAKS
 				if s.flags & Protocol.P_IN_CAR:
 					s.car = r.get_u16()
 					s.seat = r.get_u8()
@@ -126,9 +130,12 @@ var moves := BodyMoves.new()
 
 var _past: Array[Sample] = []
 var chosen := 0 ## what they have picked to wear, see Outfit
+var shaped := 0 ## and their build and face, see Outfit.AXIS
 var outfit: Outfit
+var _dressed := false ## whether the mesh shows all of that
 var _tall := 1.0
 var _phase := 0.0 ## strides
+var _low := 0.0 ## how far they are bent down, sneaking
 var _pace := 0.0 ## how fast they walk, as far as one sees it
 var _way := 0.0 ## where the legs go, seen from the chest
 var _rise := 0.0 ## of the ground ahead
@@ -224,6 +231,7 @@ func read_fixed(r: StreamPeerBuffer, p_kind: int) -> void:
 			out_of = r.get_u16()
 			_in_seat = r.get_u8()
 			chosen = r.get_u64()
+			shaped = r.get_u64() if role == Person.PLAYER else 0
 			carries = r.get_u8()
 		Protocol.CAR:
 			model = r.get_u8()
@@ -388,13 +396,23 @@ func locked() -> bool:
 ## Other clothes, another haircut, or somebody else altogether.
 func dress(what: int) -> void:
 	chosen = what
-	outfit = Outfit.of(role, look, chosen)
-	_tall = outfit.tall(look)
+	outfit = Outfit.of(role, look, chosen, shaped)
+	_tall = outfit.tall()
 	if node != null:
 		node.scale = Vector3.ONE * _tall
 		_case_in = _case
-		node.mesh = BodyKit.mesh_of(outfit, _plain, _shown, _in_left, _packed, _case)
-		Looks.dress(node, outfit)
+		_dressed = false
+		_put_on()
+
+
+## Their mesh, as soon as it is there: everybody has their own, which is made on the side. Until
+## then one sees them as they were before, or not yet.
+func _put_on() -> void:
+	if not BodyKit.want(outfit, _plain):
+		return
+	_dressed = true
+	node.mesh = BodyKit.mesh_of(outfit, _plain, _shown, _in_left, _packed, _case)
+	Looks.dress(node, outfit)
 
 
 ## What a car looks like to whoever tries a color on it, until they say so or leave.
@@ -626,6 +644,7 @@ func _no_doll() -> void:
 		doll.let_go()
 		doll = null
 		moves.on_foot(0.0, 1.0, false, false)
+		moves.sneak(0.0, 1.0, 0.0)
 		_tell_moves()
 
 
@@ -652,7 +671,10 @@ func _lies(plan: Island, delta: float, off: float) -> bool:
 			_push = thrown - _went
 			_push_high = 0.3
 			_pushed = true
-		var stride := (1.16 + 0.357 * _pace) / _tall if _pace > 1.0 else 0.0
+		var goes := Ragdoll.STANDS_THERE
+		if _pace > 0.3:
+			var run := smoothstep(0.0, 1.0, _run)
+			goes = Recorded.body(outfit.sex == Outfit.WOMAN, _own(), _phase, stride_at(_pace, run) / _tall, run)
 		var from: Remote = all.get(_came_from)
 		if _thrown and _pushed and from != null and from.node != null:
 			doll = Ragdoll.new(_through_the_glass(from), _tall, _push)
@@ -665,7 +687,9 @@ func _lies(plan: Island, delta: float, off: float) -> bool:
 			elif _rest >= 0.4: # from the towel
 				lay = BodyMoves.laid(_rests if BodyMoves.lies_down(_rests) else Protocol.BASKS, pos, yaw, 1.0, _slope, 1.0)
 				lay.origin.y += 0.06
-			doll = Ragdoll.new(lay, _tall, _went, stride, _phase)
+			doll = Ragdoll.new(lay, _tall, _went, goes)
+			if _low > 0.0:
+				doll.bend(_low * BodyMoves.CROUCH)
 			if moves.hand_l.w > 0.6:
 				doll.put(Ragdoll.HAND_L, node.transform * Vector3(moves.hand_l.x, moves.hand_l.y, moves.hand_l.z))
 			if moves.hand_r.w > 0.6:
@@ -787,11 +811,15 @@ func _draw_person(plan: Island, delta: float, from: Vector3) -> void:
 	var aims := dry and not in_sky and last.flags & Protocol.P_AIMS != 0
 	var holds := has != WeaponDB.FISTS or not moves.hold.idle()
 	moves.hold.single = _case > 0
-	if up and (not moves.idle() or flies or _aloft > 0.0 or aims or holds or _dives + _hangs > 0.0 or _case > 0 or _at_trunk > 0.0 or _rest > 0.0 or last.rests == Protocol.PLAYS):
+	_low = move_toward(_low, float(dry and not in_sky and last.sneaks), delta * 4.5)
+	if up and (_low > 0.0 or not moves.idle() or flies or _aloft > 0.0 or aims or holds or _dives + _hangs > 0.0 or _case > 0 or _at_trunk > 0.0 or _rest > 0.0 or last.rests == Protocol.PLAYS):
 		var in_air := (flies or _aloft > 0.0 or in_sky) and dry
 		var stands := 1.0 - smoothstep(0.3, 1.6, _pace)
 		var gives_up := role == Person.CLERK and Outfit.store_of(look) != Rooms.POLICE or role == Person.CROOK and has == WeaponDB.FISTS # the officer at a counter does not
 		moves.on_foot(delta, stands, aims and not holds and not gives_up, in_air)
+		moves.sneak(_low, stands, _phase)
+		if holds and stands < 1.0: # what they aim with does not nod as they walk
+			moves.stoops += Recorded.leans(outfit.sex == Outfit.WOMAN, _own(), _phase, _told.get(&"gait", Vector4.ZERO).y, smoothstep(0.0, 1.0, _run)) * smoothstep(0.0, 0.45, _told.get(&"gait", Vector4.ZERO).y)
 		if gives_up:
 			moves.surrender(delta, aims)
 		if holds:
@@ -807,10 +835,11 @@ func _draw_person(plan: Island, delta: float, from: Vector3) -> void:
 		if _case > 0 and _swims == 0.0 or _at_trunk > 0.0:
 			var moving := smoothstep(0.0, 0.45, _told.get(&"gait", Vector4.ZERO).y) * (1.0 - maxf(moves.foot_l.w, moves.foot_r.w))
 			var runs := smoothstep(0.0, 1.0, _run)
-			moves.carry(_phase, _pace, runs, moving * lerpf(0.02, 0.20 + 0.035 * _told.get(&"gait", Vector4.ZERO).y, runs), sin(PI * _at_trunk / AT_TRUNK) if _at_trunk > 0.0 else 0.0, _over)
+			moves.carry(_phase, _pace, runs, moving * Recorded.leans(outfit.sex == Outfit.WOMAN, _own(), _phase, _told.get(&"gait", Vector4.ZERO).y, runs), sin(PI * _at_trunk / AT_TRUNK) if _at_trunk > 0.0 else 0.0, _over)
 		_tell_moves()
 	elif moves.hips != Vector4.ZERO or moves.hand_l != Vector4.ZERO or moves.foot_l != Vector4.ZERO or moves.hand_r != Vector4.ZERO:
 		moves.on_foot(0.0, 1.0, false, false)
+		moves.sneak(0.0, 1.0, 0.0)
 		_tell_moves()
 	node.position = pos + Vector3(0, _swims * 0.32, 0)
 	node.rotation = Vector3(0, yaw, 0)
@@ -822,7 +851,7 @@ func _draw_person(plan: Island, delta: float, from: Vector3) -> void:
 		node.transform = BodyMoves.laid(_rests, pos, yaw, _tall, _slope, _rest)
 		if _rest > 0.5:
 			_tell(&"pose", Vector4(2.1 + moves.gaze.z, moves.gaze.x, moves.gaze.y, moves.toes.y))
-			_tell(&"more", Vector4(moves.toes.x, moves.fists.x, moves.fists.y, fmod(look * 0.618, 1.0)))
+			_tell(&"more", Vector4(moves.toes.x, moves.fists.x, moves.fists.y, _own()))
 			return
 	_tell(&"pose", Vector4(_fallen * (1.0 if (eid + last.spawns) % 3 > 0 else -1.0), _swims, pitch * (1.0 - _dives), _way * (1.0 - maxf(_dives, _hangs))))
 
@@ -888,16 +917,22 @@ func _shape(off: float, weapon := WeaponDB.FISTS, left := false) -> void:
 		_plain = plain
 		_shown = weapon
 		_in_left = left
-		node.mesh = BodyKit.mesh_of(outfit, _plain, _shown, left, _packed, _case)
+		_dressed = false
+	if not _dressed:
+		_put_on()
 
 
-## How far a stride goes at a speed: the faster the longer. The foot on the ground stays
-## where it is only if the shader and this agree about it.
+## How far a stride goes at a speed: the faster the longer. `run` is 0 for walking and 1 for running.
+static func stride_at(speed: float, run: float, low := 0.0) -> float:
+	return lerpf(0.79 + 0.41 * speed, 1.16 + 0.357 * speed, run) * (1.0 - 0.18 * low)
+
+
+## The foot on the ground stays where it is only if the shader and this agree about how far a stride goes.
 func _walk(delta: float, speed: float, sign_ := 1.0) -> void:
 	# One either walks or runs; there is nothing in between but the change itself.
 	_strides = speed > (RUNS_AT if not _strides else WALKS_AT)
 	_run = move_toward(_run, 1.0 if _strides else 0.0, delta * 5.0)
-	var stride := lerpf(0.75 + 0.46 * speed, 1.16 + 0.357 * speed, _run) / _tall if speed > 0.12 else 0.0
+	var stride := stride_at(speed, _run, _low) / _tall if speed > 0.12 else 0.0
 	var before := floori(_phase * 2.0)
 	if _swims > 0.0:
 		_phase += delta * (0.45 + 0.25 * speed)
@@ -923,7 +958,12 @@ func _climb(delta: float, speed: float, back: bool) -> void:
 		if absf(_rise) < 0.01:
 			_rise = 0.0
 	_was = pos
-	_tell(&"more", Vector4(snappedf(_rise, 0.01), moves.fists.x, moves.fists.y, fmod(look * 0.618, 1.0)))
+	_tell(&"more", Vector4(snappedf(_rise, 0.01), moves.fists.x, moves.fists.y, _own()))
+
+
+## A number of their own, from 0 to 1: it says for instance which of the ways to walk is theirs.
+func _own() -> float:
+	return fmod(look * 0.618, 1.0)
 
 
 func _tell_moves() -> void:
@@ -936,7 +976,7 @@ func _tell_moves() -> void:
 	_tell(&"turn_l", moves.turn_l)
 	_tell(&"turn_r", moves.turn_r)
 	_tell(&"gun", moves.gun)
-	_tell(&"more", Vector4(snappedf(_rise, 0.01), moves.fists.x, moves.fists.y, fmod(look * 0.618, 1.0)))
+	_tell(&"more", Vector4(snappedf(_rise, 0.01), moves.fists.x, moves.fists.y, _own()))
 
 
 ## They are in another car than a moment ago, or in none any more.

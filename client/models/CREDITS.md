@@ -25,26 +25,34 @@ Nobody else's model, picture or lettering is in them. They are covered by the MI
 the game, as are the boats, planes and helicopters. (Up to version 0.32.0 the cars were made of
 models by [Daniel Zhabotinsky](https://sketchfab.com/DanielZhabotinsky), under Creative Commons Attribution 4.0. Thank you!)
 
-## People: `people.bin`
+## People: `people.bin` and `moves.bin`
 
-Made by [tools/models/people.gd](../../tools/models/people.gd) out of the
+`people.bin` is made by [tools/models/people.gd](../../tools/models/people.gd) out of the
 [Microsoft Rocketbox avatar library](https://github.com/microsoft/Microsoft-Rocketbox). They were
 changed for the game: taken apart into clothes, faces, hair and hats that all fit together, with fewer
 corners, smaller pictures and no colours of their own.
 
 | In the game | Taken from |
 |---|---|
-| T-shirts, sleeveless shirts, shirts | Male_Adult_16, Sports_Male_04, Male_Adult_08, Female_Adult_17, Sports_Female_02, Female_Adult_15 |
-| Hoodies, jackets, suits | Male_Adult_20, Male_Adult_10, Business_Male_02, Female_Adult_12, Female_Adult_04, Business_Female_02 |
+| T-shirts, sleeveless shirts, polo shirts | Male_Adult_16, Sports_Male_04, Male_Adult_01, Female_Adult_17, Sports_Female_02 |
+| Shirts: plain, short-sleeved, plaid, western, for the office | Male_Adult_08, Male_Adult_11, Delivery_Male_01, Wood_Male_01, Business_Male_07, Female_Adult_15, Female_Adult_01, Female_Adult_09 |
+| Hoodies, sweaters, jackets, blazers, suits | Male_Adult_20, Male_Adult_02, Male_Adult_10, Male_Adult_12, Male_Adult_05, Male_Adult_07, Business_Male_02, Female_Adult_12, Female_Adult_14, Female_Adult_04, Female_Adult_07, Female_Adult_13, Female_Adult_05, Business_Female_01 |
+| Overalls and safety vests | Construction_Male_04, Construction_Male_08, Construction_Female_01 |
 | Uniforms and what hangs on their belts | Security_Male_01, Pilot_Female_01 |
 | Soldiers: uniforms, vests, helmets, goggles | Military_Male_01, Military_Female_01 |
-| Pants, shorts, sneakers | Business_Male_07, Male_Adult_01, Male_Adult_12, Female_Adult_08, Female_Adult_12 |
-| Faces | Male_Adult_20, Male_Adult_08, Business_Male_06, Business_Male_05, Male_Adult_12, Business_Male_02, Female_Adult_17, Business_Female_04, Female_Adult_11, Female_Party_02, Business_Female_01, Sports_Female_02 |
-| Hair, the shape of a head without it, and beards | Male_Adult_20, Business_Female_01, Business_Male_05, Female_Adult_08, Business_Female_04, Female_Adult_17, Male_Adult_02, Female_Party_01, Male_Adult_04, Female_Party_02, Male_Adult_08, Male_Adult_01, Female_Adult_05, Business_Male_04, Female_Adult_11, Delivery_Male_01 |
+| Pants, shorts, sneakers, boots | Business_Male_07, Male_Adult_01, Male_Adult_12, Delivery_Male_01, Female_Adult_08, Female_Adult_12, Female_Adult_07 |
+| Faces | Male_Adult_02, Male_Adult_03, Male_Adult_07, Male_Adult_08, Male_Adult_11, Male_Adult_12, Male_Adult_20, Business_Male_02, Business_Male_05, Business_Male_06, Female_Adult_01, Female_Adult_03, Female_Adult_11, Female_Adult_13, Female_Adult_14, Female_Adult_17, Female_Party_02, Business_Female_01, Business_Female_04, Sports_Female_02 |
+| Hair, the shape of a head without it, and beards | Male_Adult_01, Male_Adult_02, Male_Adult_04, Male_Adult_08, Male_Adult_20, Business_Male_04, Business_Male_05, Delivery_Male_01, Female_Adult_05, Female_Adult_08, Female_Adult_11, Female_Adult_13, Female_Adult_17, Female_Party_01, Female_Party_02, Business_Female_04 |
 | Swimwear, and the people in it | Sports_Male_01, Sports_Female_01 |
-| Hats | Male_Adult_17, Security_Male_01 (the beanie is the game's own) |
+| Baseball cap, officer's cap, hard hat | Male_Adult_17, Security_Male_01, Construction_Male_08 (all other hats are the game's own) |
+| How people walk, run and stand there: `moves.bin`, made by [tools/models/moves.gd](../../tools/models/moves.gd) | the library's recordings of movements |
 
-Their license:
+How a body and a face change when somebody gets heavier, stronger, or a longer nose is measured on the
+body of [MakeHuman](https://github.com/makehumancommunity/mpfb2), whose numbers are in the public
+domain ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)). Nothing of that body is in the game
+itself. Nobody asks for it to be named; here it is, with thanks.
+
+The library's license:
 
 > MIT License
 >

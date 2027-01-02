@@ -47,7 +47,7 @@ func start() -> void:
 	truck.armor = ARMOR
 	truck.locked = true
 	truck.temper = 0.92
-	truck.driver_look = 7
+	truck.driver_look = 0 # he and whoever sits beside him look as in CarKit
 	bring(truck)
 	truck.picks = _turn
 	truck.halts = _may_go
@@ -147,7 +147,7 @@ func goes_on(dt: float) -> void:
 func _send(k: int) -> void:
 	if off(truck.pos) > 300.0:
 		return
-	courier = somebody(Person.GUARD, _back() + truck.st.forward() * 1.5 + Vector3(-truck.st.forward().z, 0, truck.st.forward().x) * 2.2, truck.yaw, truck.look_of(1))
+	courier = somebody(Person.GUARD, _back() + truck.st.forward() * 1.5 + Vector3(-truck.st.forward().z, 0, truck.st.forward().x) * 2.2, truck.yaw, 1)
 	courier.p.st.health = 130
 	courier.goal = doors[k]
 	courier.strolls = true
@@ -206,7 +206,7 @@ func _attacked() -> void:
 		guards.append(courier)
 		courier.foes = who
 	for seat in (2 if courier == null else 1):
-		var a := somebody(Person.GUARD, truck.pos, truck.yaw, truck.look_of(seat))
+		var a := somebody(Person.GUARD, truck.pos, truck.yaw, seat)
 		a.p.st.health = 130
 		a.sit(truck, seat)
 		guards.append(a)

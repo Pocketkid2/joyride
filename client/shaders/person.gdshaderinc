@@ -1,11 +1,12 @@
 // A whole person in one mesh and one call. They are not bent by joints that somebody
 // turns, but by where hands and feet are to be: hips, knees, shoulders and elbows follow
-// from that. Walking is worked out here from a few numbers, so a foot on the ground
+// from that. Walking and running are recordings of real people, in which a foot on the ground
 // stays where it is; whatever else people do, BodyMoves says where hands and feet go.
 //
 // UV: which limb, and how much of its lower half a corner is. UV2: what it is made of,
 // and how much of the foot it is, or how far along a finger. COLOR: of limbs, how much goes
-// with the trunk and how much with the hand or foot; of a head, which corner of a face it is
+// with the trunk and how much with the hand or foot, and how far out arms hang past wide hips (of what
+// is in their hands UV has that after the point); of a head, which corner of a face it is
 // and how much it goes with that; of shoes, hats and what is in their hands, its colour. CUSTOM0: where it is on the pictures, and on which of them.
 
 #include "folk.gdshaderinc"
@@ -111,36 +112,23 @@ vec3 pole_of(vec3 a, vec4 b, vec3 begins) {
 	return u * cos(b.w) + cross(d, u) * sin(b.w);
 }
 
-// Where an ankle is, `u` of the way through a stride: how far ahead, how high, and how
-// far the toes point up. The foot comes down on its heel, lies flat and goes back as fast
-// as the body goes ahead, rolls off over its ball and swings forward.
-vec3 tread(float u, float stride, float run) {
-	float down = mix(0.62, 0.36, run);
-	float span = stride * down;
-	float ahead = span * mix(0.47, 0.33, run); // running, the body is ahead of its feet
-	float strike = mix(0.32, 0.08, run) * min(stride, 1.0);
-	float push = mix(0.85, 0.75, run) * min(stride, 1.0);
-	float s0 = sin(strike);
-	float c0 = cos(strike);
-	float s1 = sin(push);
-	float c1 = cos(push);
-	if (u < down) {
-		float t = u / down;
-		float flat_at = ahead - span * t;
-		float up = strike * (1.0 - smoothstep(0.0, 0.22, t));
-		float off = push * smoothstep(0.5, 1.0, t) * smoothstep(0.5, 1.0, t);
-		if (off <= 0.0) {
-			return vec3(flat_at - 0.055 + 0.055 * cos(up) - 0.09 * sin(up), 0.055 * sin(up) + 0.09 * cos(up), up);
-		}
-		return vec3(flat_at + 0.125 - 0.125 * cos(off) + 0.09 * sin(off), 0.125 * sin(off) + 0.09 * cos(off), -off);
-	}
-	float t = (u - down) / (1.0 - down);
-	vec2 from = vec2(ahead - span + 0.125 - 0.125 * c1 + 0.09 * s1, 0.125 * s1 + 0.09 * c1);
-	vec2 to = vec2(ahead - 0.055 + 0.055 * c0 - 0.09 * s0, 0.055 * s0 + 0.09 * c0);
-	float lift = mix(0.055, 0.17 + 0.075 * stride, run) * min(stride * 1.4, 1.0);
-	vec2 at = mix(from, to, vec2(smoothstep(-0.12, 1.04, t), t));
-	at.y += lift * sin(PI * pow(t, 0.75));
-	return vec3(at, mix(-push * mix(1.0, 1.25, run * sin(PI * min(t * 1.4, 1.0))), strike, smoothstep(0.1, mix(0.75, 1.0, run), t)));
+// How people walk, run and stand there, recorded from real ones: see tools/models/moves.gd, which
+// says what is in each line of it. Across it goes a stride.
+uniform sampler2D moves : repeat_enable, filter_linear;
+const float CLIPS = 9.0; // for men, and as many for women
+const float LINES = 9.0; // of each of them
+const float STYLES = 4.0; // so many ways to walk; then there is one for a hurry, and two of running
+
+vec4 recorded(float clip, float line, float u) {
+	return textureLod(moves, vec2(u + 0.5 / 64.0, (clip * LINES + line + 0.5) / (CLIPS * LINES * 2.0)), 0.0);
+}
+
+// Where the ankle of a foot is that is turned about its heel, or about its ball: how far ahead of where
+// it would be flat on the ground, and how high. Here somebody else's feet may be longer than their own.
+vec2 rolled(float up) {
+	float s = sin(up);
+	float c = cos(up);
+	return up > 0.0 ? vec2(-0.055 + 0.055 * c - 0.09 * s, 0.055 * s + 0.09 * c) : vec2(0.125 - 0.125 * c - 0.09 * s, -0.125 * s + 0.09 * c);
 }
 
 void vertex() {
@@ -173,19 +161,41 @@ void vertex() {
 	moving *= 1.0 - busy;
 	float still = 1.0 - max(moving, busy);
 	float breath = limp ? 0.0 : sin(TIME * 1.7 + more.w * 40.0);
-	float sway = sin(TIME * 0.45 + more.w * 90.0) * still;
 
-	// The hips go up and down, from one foot to the other, and turn with the legs.
-	vec3 at_hips = PELVIS + hips.xyz;
-	at_hips.y += moving * mix(-0.034 - 0.018 * cos(2.0 * beat - 0.5), -0.075 - 0.034 * cos(2.0 * beat - 2.26), run) - still * 0.012;
-	at_hips.x += -sin(beat) * 0.02 * moving * (1.0 - 0.5 * run) + sway * 0.018;
-	at_hips.y -= fallen * (1.0 - fallen) * 1.5;
-	float turned = hips.w + pose.w * 0.75 * moving - cos(beat) * mix(0.07, 0.14, run) * moving;
-	float lean = chest.x + moving * mix(0.02, 0.20 + 0.035 * stride, run);
-	mat3 low = about_y(turned) * about_x(-lean * 0.45) * about_z(sin(beat) * 0.045 * moving - sway * 0.03);
+	// How they go: the longer their strides, the more it is a walk in a hurry, and a run as fast as they can.
+	// Two recordings next to each other are mixed. The others are of somebody who stands there.
+	float first = skin.a > EACH * 2.0 - 0.5 ? CLIPS : 0.0;
+	float pace = mix(smoothstep(1.25, 1.60, stride), 2.0 + smoothstep(2.7, 3.5, stride), run);
+	float slower = min(floor(pace), 2.0);
+	pace -= slower;
+	float faster = first + STYLES + slower;
+	slower = slower < 0.5 ? first + min(floor(more.w * STYLES), STYLES - 1.0) : faster - 1.0;
+	float idles = first + STYLES + (more.w * 7.0 - floor(more.w * 7.0) < 0.5 ? 3.0 : 4.0);
+	float idly = TIME / 13.0 + more.w * 5.0;
+	// Short steps are small ones in every way.
+	float large = clamp(stride / mix(1.1, 2.2, run), 0.0, 1.0);
+
+	vec4 sways = vec4(0.0);
+	vec4 bends = vec4(0.0);
+	vec4 looks = vec4(0.0);
+	if (moving > 0.0) {
+		sways = mix(recorded(slower, 0.0, gait.x), recorded(faster, 0.0, gait.x), pace) * large * moving;
+		bends = mix(recorded(slower, 1.0, gait.x), recorded(faster, 1.0, gait.x), pace) * large * moving;
+		looks = mix(recorded(slower, 2.0, gait.x), recorded(faster, 2.0, gait.x), pace) * large * moving;
+		sways.y -= mix(max(stride - 1.15, 0.0) * 0.10, max(stride - 3.0, 0.0) * 0.04, run) * moving; // longer ones take them down further
+		sways.xyz = about_y(pose.w) * sways.xyz;
+	}
+	if (still > 0.0) {
+		sways += (recorded(idles, 0.0, idly) - vec4(0.0, 0.012, 0.0, 0.0)) * still;
+		bends += recorded(idles, 1.0, idly) * still;
+		looks += recorded(idles, 2.0, idly) * still;
+	}
 	// With both hands on something the shoulders hardly swing.
-	float steady = dot(turn_l, turn_l) * hand_l.w;
-	mat3 high = about_y(chest.y + cos(beat) * mix(0.045, 0.20, run) * moving * (1.0 - steady)) * about_x(-lean) * about_z(chest.z + sway * 0.02 * (1.0 - steady));
+	float steady = 1.0 - dot(turn_l, turn_l) * hand_l.w;
+	vec3 at_hips = PELVIS + hips.xyz + sways.xyz;
+	at_hips.y -= fallen * (1.0 - fallen) * 1.5;
+	mat3 low = about_y(hips.w + pose.w * 0.75 * moving + sways.w) * about_x(bends.x - chest.x * 0.45) * about_z(bends.y);
+	mat3 high = about_y(chest.y + looks.x * steady) * about_x(bends.z - chest.x) * about_z(chest.z + bends.w * steady);
 	if (limp) {
 		low = mat3(1.0);
 		high = turned_by(turn_l);
@@ -201,11 +211,17 @@ void vertex() {
 	if (limb == 4 || limb == 5) {
 		float side = limb == 4 ? -1.0 : 1.0;
 		vec4 set = limb == 4 ? foot_l : foot_r;
-		vec3 step_ = tread(fract(gait.x + (limb == 4 ? 0.0 : 0.5)), stride, run);
-		mat3 way = about_y(pose.w);
-		vec3 ankle = mix(vec3(side * 0.105, 0.09, side * 0.025), way * vec3(side * mix(0.062, 0.035, run), step_.y + step_.x * more.x, -step_.x), moving);
+		vec4 step_ = vec4(side * 0.09, 0.0, 0.0, 0.0);
+		if (moving > 0.0) {
+			float line = limb == 4 ? 3.0 : 4.0;
+			step_ = mix(recorded(slower, line, gait.x), recorded(faster, line, gait.x), pace) * vec4(1.0, large, stride, large);
+		}
+		vec2 on = rolled(step_.w) + step_.zy; // the one that is down goes back as fast as the body goes ahead
+		vec3 ankle = mix(vec3(side * 0.105, 0.09, side * 0.025), about_y(pose.w) * vec3(step_.x, on.y + on.x * more.x, -on.x), moving);
 		ankle = mix(ankle, set.xyz, set.w);
-		float toes = step_.z * moving + atan(more.x) * moving;
+		float toes = step_.w * moving + atan(more.x) * moving;
+		// Who pushes themselves off does that with their toes, and those stay on the ground.
+		float bent = max(-step_.w, 0.0) * moving * (1.0 - smoothstep(0.0, 0.10, step_.y)) * (1.0 - swims) * (1.0 - fallen);
 		float out_ = pose.w * moving - side * mix(0.16, 0.05, moving);
 		// Swimming, the legs beat up and down.
 		ankle = mix(ankle, vec3(side * 0.08, 0.14, side * 0.16 * sin(beat * 2.0) + 0.05), swims);
@@ -235,30 +251,48 @@ void vertex() {
 		vec3 rest = vec3(side * HIP.x, 0.0, 0.0);
 		vec3 a = one * (p - rest - vec3(0.0, 0.93, 0.0)) + from;
 		vec3 b = two * (p - rest - vec3(0.0, 0.49, 0.0)) + mid;
-		vec3 c = three * (p - rest - vec3(0.0, 0.09, 0.0)) + ankle;
+		vec3 foot = p - rest - vec3(0.0, 0.09, 0.0);
+		vec3 nc = n;
+		if (bent > 0.0 && UV2.y > 0.5) {
+			mat3 curl = about_x(bent * smoothstep(0.095, 0.155, -foot.z));
+			vec3 ball = vec3(foot.x, -0.075, -0.125);
+			foot = ball + curl * (foot - ball);
+			nc = curl * nc;
+		}
+		vec3 c = three * foot + ankle;
 		// The front of a bent knee stays round.
 		a = mix(mix(a, b, UV.y), c, UV2.y);
-		vec3 na = mix(mix(one * n, two * n, UV.y), three * n, UV2.y);
+		vec3 na = mix(mix(one * n, two * n, UV.y), three * nc, UV2.y);
 		p = mix(a, full, trunk);
 		n = mix(na, full_n, trunk);
 	} else if (limb == 2 || limb == 3 || limb >= 6) {
 		bool left = limb == 2 || limb == 7;
 		float side = left ? -1.0 : 1.0;
 		vec3 from = at_waist + high * (vec3(side * SHOULDER.x, SHOULDER.y, 0.0) - WAIST);
-		// Arms swing against the legs. Walking, they hang and go along a little, more to the
-		// front than to the back; running, they pump with bent elbows.
-		float s = cos(beat) * side;
-		float swing = 0.09 + moving * (0.03 + 0.15 * s * min(stride, 1.5));
+		// Arms swing against the legs, and are never quite still.
+		float line = left ? 5.0 : 6.0;
+		vec3 loose = vec3(side * 0.055, -0.525, -0.06);
+		vec3 pole = vec3(side * 0.45, -0.25, 0.85);
+		if (moving > 0.0) {
+			loose = mix(loose, mix(recorded(slower, line, gait.x), recorded(faster, line, gait.x), pace).xyz, large * moving);
+			pole = mix(pole, mix(recorded(slower, line + 2.0, gait.x), recorded(faster, line + 2.0, gait.x), pace).xyz, large * moving);
+		}
+		if (still > 0.0) {
+			loose = mix(loose, recorded(idles, line, idly).xyz, still);
+			pole = mix(pole, recorded(idles, line + 2.0, idly).xyz, still);
+		}
 		// With something in the fist it is held a little away from the thigh.
-		vec3 loose = vec3(side * (0.045 + 0.01 * breath * still + (held > 0.5 && limb != 2 ? 0.035 : 0.0)), -cos(swing) * (0.522 - 0.014 * (s + 1.0) * moving), -sin(swing) * 0.52);
-		vec3 pumps = mix(vec3(side * 0.055, -0.33, 0.13), vec3(-side * 0.055, -0.10, -0.32), s * 0.5 + 0.5);
-		vec3 wrist = from + high * mix(loose, pumps, run * moving);
-		vec3 pole = high * vec3(side * 0.45, -0.25, 0.85);
+		loose.x += side * (0.01 * breath * still + (held > 0.5 && limb != 2 ? 0.035 * (1.0 - run * moving) : 0.0));
+		float wide = 0.25 * (limb >= 6 ? max(UV.y - floor(UV.y + 0.5), 0.0) / 0.4 : stuff == 4 ? 0.0 : COLOR.b);
+		loose.x += side * wide * (1.0 - 0.5 * run * moving);
+		vec3 wrist = from + high * loose;
+		pole = high * pole;
 		vec4 set = left ? hand_l : hand_r;
 		vec4 turn = left ? turn_l : turn_r;
 		float whole = limp ? 0.0 : step(0.25, dot(turn, turn));
 		wrist = mix(wrist, mix(set.xyz, at_waist + high * (set.xyz - WAIST), whole), set.w);
-		pole = mix(pole, mix(vec3(side * 0.55, -0.75, 0.35), high * vec3(side * 0.62, -0.85, 0.18), whole), set.w);
+		// Who sits keeps the elbows at the body, for there is a door next to them.
+		pole = mix(pole, mix(vec3(side * mix(0.55, 0.22, smoothstep(-0.30, -0.36, hips.y)), -0.75, 0.35), high * vec3(side * 0.62, -0.85, 0.18), whole), set.w);
 		// Crawl: one arm after the other round and round.
 		float round_ = beat * 1.0 + (limb == 2 ? 0.0 : PI);
 		wrist = mix(wrist, from + vec3(side * 0.10, cos(round_) * 0.5, -sin(round_) * 0.42), swims);
@@ -298,22 +332,34 @@ void vertex() {
 			vec3 na = mix(one * (over * (UNBEND_UPPER * nq)), two * (over * (UNBEND_FORE * nq)), UV.y);
 			q = over * (UNBEND_HAND * (q - WRIST_AT));
 			nq = over * (UNBEND_HAND * nq);
-			// Fingers curl towards the palm, first at the knuckles.
-			float fist0 = clamp(max(mix(0.28, 0.42, run * moving), limb == 2 ? more.y : more.z), 0.0, 1.0);
-			float fist = fist0 * min(UV2.y * 3.0, 1.0);
+			// Fingers curl towards the palm, each at its three joints.
+			float fist = clamp(max(mix(0.28, 0.42, run * moving), limb == 2 ? more.y : more.z), 0.0, 1.0);
 			if (UV2.y < 0.0) { // the thumb lies along what is held, on the other side of it
-				mat3 aside = about_z(-side * 0.33 * smoothstep(0.35, 0.9, fist0) * smoothstep(0.0, 0.4, -UV2.y));
-				vec3 joint = vec3(-side * 0.014, -0.026, q.z);
-				q = joint + aside * (q - joint);
-				nq = aside * nq;
+				float bare = smoothstep(0.95, 1.0, fist); // or over the fingers, if there is nothing in that fist
+				float far = -UV2.y;
+				vec3 joint = vec3(-side * 0.018, -0.065, -0.031);
+				float half_ = 0.54 * bare * smoothstep(0.45, 0.8, far);
+				mat3 over_ = turned_by(vec4(vec3(-0.786, side * 0.425, side * 0.449) * sin(half_), cos(half_)));
+				q = joint + over_ * (q - joint);
+				nq = over_ * nq;
+				over_ = about_z(-side * mix(0.33 * smoothstep(0.35, 0.9, fist), 0.22, bare) * smoothstep(0.0, 0.4, far));
+				joint = vec3(-side * 0.014, -0.026, q.z);
+				q = joint + over_ * (q - joint);
+				nq = over_ * nq;
 			} else if (UV2.y > 0.0) {
-				mat3 curl = about_z(-side * fist * 1.45 * smoothstep(0.0, 0.5, UV2.y));
-				mat3 tip = about_z(-side * fist * 1.7 * smoothstep(0.4, 1.0, UV2.y));
-				vec3 joint = vec3(0.0, -0.130, q.z);
-				q = joint + tip * (q - joint);
-				joint.y = -0.095;
+				float little = smoothstep(0.030, 0.042, q.z); // that one is shorter than the others
+				vec3 joint = vec3(-side * 0.004, -0.165 + 0.030 * little, q.z);
+				mat3 curl = about_z(-side * fist * 0.55 * smoothstep(0.78, 0.98, UV2.y));
 				q = joint + curl * (q - joint);
-				nq = curl * (tip * nq);
+				nq = curl * nq;
+				joint = vec3(-side * 0.001, -0.140 + 0.026 * little, q.z);
+				curl = about_z(-side * fist * 1.35 * smoothstep(0.42, 0.70, UV2.y));
+				q = joint + curl * (q - joint);
+				nq = curl * nq;
+				joint = vec3(0.0, -0.096 + 0.013 * little, q.z);
+				curl = about_z(-side * fist * 1.45 * smoothstep(0.0, 0.4, UV2.y));
+				q = joint + curl * (q - joint);
+				nq = curl * nq;
 			}
 			p = mix(mix(mix(a, b, UV.y), palm * q + wrist, COLOR.g), full, trunk);
 			n = mix(mix(na, palm * nq, COLOR.g), full_n, trunk);
@@ -324,7 +370,7 @@ void vertex() {
 		vec3 m = full_n;
 		if (limb == 1) {
 			// The head looks where they look and does not go along with the shoulders.
-			mat3 look = about_y(chest.y * 0.35 + sway * 0.25) * about_x(pose.z * 0.55 * (1.0 - swims) - chest.x * 0.35 - chest.w + swims * 0.5) * about_z(chest.z * 0.4);
+			mat3 look = about_y(chest.y * 0.35 + looks.z) * about_x(pose.z * 0.55 * (1.0 - swims) - chest.x * 0.35 - chest.w + swims * 0.5 + looks.y) * about_z(chest.z * 0.4 + looks.w);
 			if (limp) {
 				look = turned_by(turn_r);
 			} else if (sits) {

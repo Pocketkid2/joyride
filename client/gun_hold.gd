@@ -277,9 +277,12 @@ func _reaches(from: Hold, dir: Vector3) -> Hold:
 
 
 func _tell(m: BodyMoves, h: Hold, left: Transform3D, gun: Vector4, fist: float) -> void:
-	var up := Basis(Vector3.UP, h.chest.y) * Basis(Vector3.RIGHT, -h.chest.x) * Basis(Vector3.BACK, h.chest.z)
+	var up := Basis(Vector3.UP, h.chest.y) * Basis(Vector3.RIGHT, -h.chest.x - m.stoops) * Basis(Vector3.BACK, h.chest.z)
 	var by := up.transposed()
 	var g := Transform3D(Basis(h.way), h.at)
+	if m.stoops > 0.0: # with the shoulders
+		var usual := Basis(Vector3.UP, h.chest.y) * Basis(Vector3.RIGHT, -h.chest.x) * Basis(Vector3.BACK, h.chest.z)
+		g.origin += up * Vector3(0, 0.39, 0) - usual * Vector3(0, 0.39, 0)
 	var r := g * GunKit.hold_right(weapon) if weapon != WeaponDB.FISTS else Transform3D(g.basis * Basis(Vector3.RIGHT, PI * 0.5), g.origin)
 	var p := WAIST + by * (r.origin - WAIST)
 	if h.right > 0.01: # otherwise it hangs from the arm as that swings
@@ -296,6 +299,7 @@ func _tell(m: BodyMoves, h: Hold, left: Transform3D, gun: Vector4, fist: float) 
 	var off := GunKit.hold_right(weapon).basis.transposed() * Vector3(gun.x, gun.y, gun.z) if weapon != WeaponDB.FISTS else Vector3.ZERO
 	m.gun = Vector4(off.x, off.y if gun.y > -5.0 else -9.0, off.z, gun.w)
 	muzzle = g * GunKit.MUZZLE[weapon] if h.right > 0.6 else Vector3(0.24, 0.9, -0.2)
+	muzzle.y -= m.drops
 
 
 static func _four(b: Basis) -> Vector4:

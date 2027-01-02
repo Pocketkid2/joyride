@@ -81,8 +81,14 @@ func _turn(what: String, by: int) -> void:
 ## is one.
 func _all(what: String) -> Array[Array]:
 	match what:
-		"above":
-			return Outfit.TOPS
+		"above": # some of it is only for men, and some has another name for women
+			if trial.sex == Outfit.MAN:
+				return Outfit.TOPS
+			var hers: Array[Array] = []
+			for t in Outfit.TOPS:
+				if t.size() < 4 or t[3] != "":
+					hers.append([t[0], t[3] if t.size() > 3 else t[1]])
+			return hers
 		"below":
 			return Outfit.PANTS
 		"hat":

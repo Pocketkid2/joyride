@@ -153,6 +153,15 @@ func _find_hair(about: Dictionary) -> void:
 				ok *= smoothstep(1.35, 1.55, off_)
 		if not a.woman: # only short sideburns
 			ok *= 1.0 - smoothstep(1.645, 1.625, p.y) * smoothstep(-0.018, -0.030, p.z)
+		var uv := (Vector2(i % SIZE, i / SIZE) + Vector2(0.5, 0.5)) / SIZE
+		for r: Rect2 in about.get("bare", []):
+			if r.has_point(uv):
+				ok = 0.0
+		for r: Rect2 in about.get("full", []):
+			if r.has_point(uv):
+				ok = 1.0
+				raw[i] = 1.0
+				much[i] = 1.0
 		allowed[i] = ok
 		if p.y > minf(1.76, highest - 0.012):
 			seeds.append(i)
@@ -294,6 +303,11 @@ func nearest(uv: Vector2) -> Vector2:
 ## Where on the head that place of the picture is.
 func place_of(uv: Vector2) -> Vector3:
 	return on(uv, places)
+
+
+## Whether there is any of it at that place of the picture.
+func covers(uv: Vector2) -> bool:
+	return _tri[clampi(int(uv.y * SIZE), 0, SIZE - 1) * SIZE + clampi(int(uv.x * SIZE), 0, SIZE - 1)] >= 0
 
 
 ## What there is at that place of the picture, if `of` says it for each corner.

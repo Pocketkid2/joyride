@@ -4,7 +4,7 @@ extends RefCounted
 ## little-endian. docs/NETCODE.md has the reasons.
 
 # --- client to server
-const C_HELLO := 1 ## u16 protocol (stays first for ever), string name, string token of this copy of the game, u16 who one is, see Outfit.body, or 0
+const C_HELLO := 1 ## u16 protocol (stays first for ever), string name, string token of this copy of the game, u16 who one is, see Outfit.body, or 0, u64 their build and face, see Outfit.AXIS, or 0
 const C_INPUT := 2 ## u32 newest snapshot received, u32 newest seq, u8 count, then commands, newest first
 const C_BUY := 3 ## u8 store and thing, see Stores.code
 const C_CHAT := 4 ## string
@@ -12,7 +12,7 @@ const C_LEAVE := 5
 const C_JOB := 7 ## u8 what, u16 which: begin or give up a job, or who is in one's crew, see Jobs
 const C_PICK := 8 ## u16 which row of the DeskMenu that is open
 const C_WEAR := 6 ## u64 what one would like to look like, see Outfit: bought at the store one stands in
-const C_BODY := 9 ## u16 who one is from now on, see Outfit.body: that is free
+const C_BODY := 9 ## u16 who one is from now on, see Outfit.body, u64 their build and face: that is free
 const C_TAXI := 11 ## u8 which of the TaxiStops one wants to be taken to
 const C_MODS := 10 ## u16 the paint and u8 the tint that one's car is to have, see Mods
 
@@ -36,7 +36,7 @@ const S_BUMP := 31 ## u16 car, u8 how hard: eighths of a m/s
 const S_PANES := 32 ## u8 1 if they break now, 2 if they were broken before, 0 if there are new ones, then a u16 for each: windows of buildings
 const S_FLY := 33 ## a grenade or a rocket, at its start or knocked off its way, see Flyer
 const S_SWING := 34 ## u16 who, u8 weapon: begins to strike or to throw
-const S_WEARS := 36 ## u16 who, u64 what they have bought to wear, see Outfit
+const S_WEARS := 36 ## u16 who, u64 what they have bought to wear, see Outfit, u64 their build and face
 const S_FALL := 35 ## u16 who has died or been knocked over, direction and strength of what hit them, u8 how high up of 254, or THROWN
 const S_OFFERS := 37 ## u8 n, n x JobOffer: what there is to do, and the best of it. Each replaces the one with its number
 const S_TASK := 38 ## u8 1 if one is at a job, then its JobTask
@@ -77,6 +77,7 @@ const P_IN_CAR := 16
 const P_SWIMS := 32
 const P_PACKED := 64 ## wears a parachute
 const P_LOADS := 128
+const P_SNEAKS := P_IN_CAR | P_SWIMS ## nobody does both of that, so together they say something else
 # In the air both hands are empty, and two of those say how somebody lies on it
 const P_TIPS_AHEAD := P_AIMS
 const P_TIPS_BACK := P_LOADS

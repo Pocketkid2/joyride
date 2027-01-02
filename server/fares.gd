@@ -101,7 +101,7 @@ func turns_up(at: Vector3) -> bool:
 		return false
 	var p := Person.new()
 	p.role = Person.WALKER
-	p.look = _rng.randi() & 0xFFFF
+	p.look = Outfit.someone(game.plan.folk_at(here[0].x, here[0].z), _rng)
 	p.st.pos = here[0]
 	p.st.yaw = here[1]
 	p.st.grounded = true

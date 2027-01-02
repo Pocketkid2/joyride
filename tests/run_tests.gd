@@ -2826,14 +2826,15 @@ func test_bodies() -> void:
 					box = box.expand(v[k])
 				bad += int(not v[k].is_finite() or absf(n[k].length() - 1.0) > 0.05)
 			check(bad == 0 and box.position.y > -0.03 and box.end.y < 2.05 and box.size.x < 1.6, "body %d is whole: %s, %d bad corners" % [who, box, bad])
-			check(v.size() < (1500 if plain else 5000), "and not too fine: %d corners" % v.size())
+			check(v.size() < (1600 if plain else 5000), "and not too fine: %d corners" % v.size())
 	# And in everything one can buy.
 	var worst := 0
 	var broken := 0
 	for sex: int in [Outfit.MAN, Outfit.WOMAN]:
 		for k in maxi(Outfit.CUTS.size(), Outfit.TOPS.size() * Outfit.PANTS.size()):
 			for hat: Array in Outfit.HATS:
-				var o := Outfit.like(0 if sex == Outfit.MAN else 6)
+				var o := Outfit.like(0)
+				o.sex = sex
 				o.above = Outfit.TOPS[k % Outfit.TOPS.size()][0]
 				o.below = Outfit.PANTS[k / Outfit.TOPS.size() % Outfit.PANTS.size()][0]
 				o.hair = Outfit.CUTS[k % Outfit.CUTS.size()][0]
@@ -2854,17 +2855,23 @@ func test_heads_have_no_holes() -> void:
 	for sex: int in [Outfit.MAN, Outfit.WOMAN]:
 		var holes := ""
 		for cut: Array in Outfit.CUTS:
-			for above: int in [Outfit.TEE, Outfit.VEST, Outfit.SHIRT, Outfit.HOODIE, Outfit.JACKET, Outfit.SUIT, Outfit.UNIFORM]:
+			for above in BodyKit.ABOVE.size():
+				if (int(cut[0]) + above) % 2 == 0 or above == Outfit.ARMY or sex == Outfit.WOMAN and Outfit.HERS.has(above):
+					continue
 				var o := Outfit.of(0, 11)
 				o.sex = sex
 				o.hair = cut[0]
 				o.above = above
-				o.hat = [Outfit.NO_HAT, Outfit.CAP, Outfit.BEANIE, Outfit.PEAKED][(int(cut[0]) + above) % 4]
+				o.hat = (int(cut[0]) * 7 + above) % (Outfit.HARD + 1)
 				var a := BodyKit.new().build(o, false)
 				var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 				var faces := PackedVector3Array()
 				for i: int in a[Mesh.ARRAY_INDEX]: # (100 times as large: it does not hit very small ones)
 					faces.append(v[i] * 100.0)
+				var wisps := BodyKit._wisps(o)
+				if not wisps.is_empty():
+					for i: int in wisps[Mesh.ARRAY_INDEX]:
+						faces.append(wisps[Mesh.ARRAY_VERTEX][i] * 100.0)
 				var mesh := TriangleMesh.new()
 				mesh.create_from_faces(faces)
 				for y: float in [1.49, 1.505, 1.52, 1.535, 1.55, 1.57, 1.60, 1.64, 1.70]:
@@ -2883,11 +2890,237 @@ func test_heads_have_no_holes() -> void:
 		check(holes == "", "nobody of sex %d has a hole in the head:%s" % [sex, holes])
 
 
+## From no side does one see the sky through somebody's head, neck or shoulders: whoever looks
+## into something from behind has to see its other side from the front.
+func test_one_cannot_see_through_anybody() -> void:
+	for sex: int in [Outfit.MAN, Outfit.WOMAN]:
+		var all: Array[Vector2i] = []
+		for cut: Array in Outfit.CUTS:
+			if sex == Outfit.MAN or not int(cut[0]) in [Outfit.AFRO, Outfit.BOB]: # (that hangs free all round)
+				all.append(Vector2i(cut[0], Outfit.TEE))
+		for above in BodyKit.ABOVE.size():
+			if not above in [Outfit.ARMY, Outfit.APRON, Outfit.TEE] and not (sex == Outfit.WOMAN and Outfit.HERS.has(above)):
+				all.append(Vector2i(Outfit.BALD, above))
+		for what in all:
+			var o := Outfit.of(0, 11)
+			o.sex = sex
+			o.hair = what.x
+			o.above = what.y
+			o.hat = 0
+			var n := _seen_through(BodyKit.new().build(o, false))
+			check(n < 16, "one sees through somebody of sex %d with hair %d and top %d in %d places" % [sex, what.x, what.y, n])
+
+
+func _seen_through(a: Array) -> int:
+	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	var faces := PackedVector3Array()
+	for t in range(0, idx.size(), 3):
+		if maxf(v[idx[t]].y, maxf(v[idx[t + 1]].y, v[idx[t + 2]].y)) > 1.30:
+			for k in 3: # (100 times as large: it does not hit very small ones)
+				faces.append(v[idx[t + k]] * 100.0)
+	var mesh := TriangleMesh.new()
+	mesh.create_from_faces(faces)
+	var through := 0
+	for round_ in 8:
+		for tilt: float in [0.0, 0.35, 0.7]:
+			var from := Vector3(cos(TAU * round_ / 8.0 + 0.1) * cos(tilt), sin(tilt), sin(TAU * round_ / 8.0 + 0.1) * cos(tilt))
+			var right := Vector3.UP.cross(from).normalized()
+			var up := from.cross(right)
+			for h in range(-26, 40):
+				for w in range(-32, 33):
+					var at := (Vector3(0.0003, 1.58, 0.005) + right * (w * 0.004) + up * (h * 0.0041)) * 100.0 + from * 60.0
+					var inside := Vector3.ZERO
+					for deep in 12:
+						var hit := mesh.intersect_ray(at, -from)
+						if hit.is_empty():
+							through += int(inside.y > 142.0 and absf(inside.x) < 13.0)
+							break
+						var i: int = hit.face_index * 3
+						if (faces[i + 2] - faces[i]).cross(faces[i + 1] - faces[i]).dot(from) > 0.0:
+							break
+						inside = hit.position
+						at = hit.position - from * 0.002
+	return through
+
+
+## No hair comes out through a hat, whatever is under it and on whatever head.
+func test_hats_go_over_hair() -> void:
+	for hat in range(Outfit.CAP, Outfit.HARD + 1):
+		var out := 0
+		var all := 0
+		var worst := ""
+		for sex: int in [Outfit.MAN, Outfit.WOMAN]:
+			for cut: Array in Outfit.CUTS:
+				var o := Outfit.like(0)
+				o.sex = sex
+				o.hair = cut[0]
+				o.hat = hat
+				o.shape = Outfit.any_shape(int(cut[0]) * 3 + sex)
+				var a := BodyKit.new().build(o, false)
+				var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+				var limb: PackedVector2Array = a[Mesh.ARRAY_TEX_UV]
+				var stuff: PackedVector2Array = a[Mesh.ARRAY_TEX_UV2]
+				var cover := PackedVector3Array()
+				var under := {}
+				for i: int in a[Mesh.ARRAY_INDEX]:
+					if int(limb[i].x + 0.5) != BodyKit.HEAD or v[i].y < 1.62:
+						continue
+					if int(stuff[i].x) in [1, 2, 4, 6]:
+						cover.append(v[i] * 100.0)
+					elif v[i].y > 1.74:
+						under[i] = true
+				cover.resize(cover.size() / 3 * 3)
+				var mesh := TriangleMesh.new()
+				mesh.create_from_faces(cover)
+				var n := 0
+				for i: int in under:
+					var to := (v[i] - Vector3(0, 1.70, 0.005)).normalized()
+					# From outside straight in: is there hair before there is a hat, where there is one?
+					var hit := mesh.intersect_ray((v[i] + to * 0.3) * 100.0, -to)
+					n += int(not hit.is_empty() and (v[i] - hit.position * 0.01).dot(to) > 0.004 and (hit.position * 0.01 - Vector3(0, 1.70, 0.005)).dot(to) > 0.05)
+				all += under.size()
+				out += n
+				if n > 2:
+					worst += " %s %s: %d;" % [Outfit.SEXES[sex], cut[1], n]
+		check(out <= all / 250, "%d of %d corners of hair come out through hat %d:%s" % [out, all, hat, worst])
+
+
+## There are suits in the city and cowboy hats in the country, and hard hats where people work.
+func test_people_are_dressed_for_where_they_live() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	var seen := {}
+	for where: int in [Outfit.CITY, Outfit.TOWN, Outfit.COUNTRY, Outfit.WORK]:
+		var n := {suit = 0, country = 0, hard = 0, faces = {}, shapes = {}, all = {}}
+		for k in 400:
+			var o := Outfit.of(Person.WALKER, Outfit.someone(where, rng))
+			n.suit += int(o.above in [Outfit.SUIT, Outfit.BLAZER, Outfit.OFFICE])
+			n.country += int(o.hat in [Outfit.COWBOY, Outfit.STRAW, Outfit.TRUCKER] or o.above in [Outfit.WESTERN, Outfit.OVERALLS, Outfit.PLAID])
+			n.hard += int(o.hat == Outfit.HARD or o.above == Outfit.HIVIS)
+			n.faces[o.face + o.sex * 100] = true
+			n.shapes[o.shape] = true
+			n.all[o.pack()] = true
+		seen[where] = n
+		check(n.faces.size() == 20 and n.shapes.size() > 380 and n.all.size() > 380, "of 400 people hardly two are alike: %d faces, %d builds, %d ways to dress" % [n.faces.size(), n.shapes.size(), n.all.size()])
+	check(seen[Outfit.CITY].suit > 100 and seen[Outfit.CITY].country < 40, "in the city %d of 400 go to an office and %d come from the country" % [seen[Outfit.CITY].suit, seen[Outfit.CITY].country])
+	check(seen[Outfit.COUNTRY].country > 240 and seen[Outfit.COUNTRY].suit < 30, "out there it is the other way round: %d and %d" % [seen[Outfit.COUNTRY].suit, seen[Outfit.COUNTRY].country])
+	check(seen[Outfit.WORK].hard > 80 and seen[Outfit.TOWN].hard < 40, "%d have a hard hat or a vest at the harbor, and %d in a town" % [seen[Outfit.WORK].hard, seen[Outfit.TOWN].hard])
+	var places := {}
+	for spot in _plan.spots:
+		places[_plan.folk_at(spot.x, spot.z)] = true
+	check(_plan.folk_at(_road().x, _road().z) == Outfit.CITY and places.size() >= 3, "and there are such places: %s" % [places.keys()])
+
+
+## Everybody has a build of their own: heavy people are wider and their hands do not hang in their hips.
+func test_builds() -> void:
+	var wide := {}
+	for sex: int in [Outfit.MAN, Outfit.WOMAN]:
+		for weight: int in [1, 8, 15]:
+			var o := Outfit.like(0)
+			o.sex = sex
+			o.above = Outfit.TEE
+			o.set_much(Outfit.WEIGHT, weight)
+			var a := BodyKit.new().build(o, false)
+			var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+			var limb: PackedVector2Array = a[Mesh.ARRAY_TEX_UV]
+			var far := 0.0
+			var deep := 0.0
+			for i in v.size():
+				if int(limb[i].x + 0.5) in [0, BodyKit.LEG_L, BodyKit.LEG_R] and v[i].y > 0.78 and v[i].y < 1.08:
+					far = maxf(far, absf(v[i].x))
+					deep = maxf(deep, absf(v[i].z))
+			wide[[sex, weight]] = far + deep
+			# Where the hand hangs: as in person.gdshader.
+			var hand := 0.185 + 0.055 + BodyKit._how_wide(a) * BodyKit.WIDE
+			check(hand > far + 0.005, "%s of weight %d: the hips go out to %.2f m and the hand hangs at %.2f" % [Outfit.SEXES[sex], weight, far, hand])
+		check(wide[[sex, 15]] > wide[[sex, 8]] + 0.025 and wide[[sex, 8]] > wide[[sex, 1]] + 0.01, "thin, usual and heavy are %.3f, %.3f and %.3f m to the side and to the back" % [wide[[sex, 1]], wide[[sex, 8]], wide[[sex, 15]]])
+	var o := Outfit.new()
+	for axis in Outfit.AXES:
+		o.set_much(axis, 1 + axis)
+	check(range(Outfit.AXES).all(func(k: int) -> bool: return o.shape >> k * 4 & 15 == 1 + k) and Outfit.shape_of(o.shape) == o.shape and Outfit.shape_of(0) == 0, "each of %d sliders is kept by itself: %x" % [Outfit.AXES, o.shape])
+	var tallest := Outfit.new()
+	tallest.set_much(Outfit.HEIGHT, 15)
+	var least := Outfit.new()
+	least.sex = Outfit.WOMAN
+	least.set_much(Outfit.HEIGHT, 1)
+	check(tallest.tall() < 1.07 and least.tall() > 0.87 and tallest.tall() > least.tall() + 0.1, "from %.2f to %.2f m" % [least.tall() * 1.78, tallest.tall() * 1.78])
+
+
+## The camera stays out of any car that stops behind somebody, and is as far away as usual otherwise.
+func test_camera_stays_out_of_cars() -> void:
+	var client := GameClient.new()
+	var inside := 0
+	var short := 0
+	var near := 0
+	for m in CarDB.COUNT:
+		var r := Remote.new()
+		r.model = m
+		r.cs.model = m
+		r.cs.face(0.7)
+		client._cars.assign([r])
+		for k in 400:
+			r.pos = Vector3(cos(k * 0.37), 0, sin(k * 0.37)) * lerpf(1.5, 9.0, fmod(k * 0.618, 1.0))
+			r.cs.pos = r.pos
+			var from := Vector3(0, [1.5, 1.1, 2.4][k % 3], 0)
+			var way := Vector3(cos(k * 1.7), [0.1, 0.3, -0.1][k / 3 % 3], sin(k * 1.7)).normalized()
+			if GameClient._in_hull(m, r.cs.rot.inverse() * (from - r.pos)):
+				continue
+			var at := client._short_of_cars(from, way, 5.0)
+			inside += int(GameClient._in_hull(m, r.cs.rot.inverse() * (from + way * at - r.pos)) and at > 0.25)
+			near += int(at < 5.0)
+			short += int(at < 5.0 and not GameClient._in_hull(m, r.cs.rot.inverse() * (from + way * 5.0 - r.pos)))
+	check(inside == 0 and short == 0 and near > 80, "it came to stand in front of a car %d times, %d times in one, and %d times for nothing" % [near, inside, short])
+	client._cars.clear()
+	client.free()
+
+
+## Nobody's hat comes out of a roof, nor an elbow out of a door, in any car or aircraft.
+func test_everybody_fits_in() -> void:
+	var bodies: Array[Array] = []
+	for k in 2:
+		var o := Outfit.like(0)
+		o.sex = k
+		o.above = Outfit.JACKET
+		o.hat = Outfit.COWBOY
+		o.hair = Outfit.SHORT
+		o.set_much(Outfit.WEIGHT, 11)
+		bodies.append(BodyKit.new().build(o, true, true))
+	for m in CarDB.ALL:
+		if CarDB.KIND[m] == CarDB.BOAT or m == CarDB.TERN:
+			continue
+		var faces := PackedVector3Array()
+		var mesh := CarKit.near(m) if m < CarDB.COUNT else AirKit.near(m)
+		for s in mesh.get_surface_count():
+			var a := mesh.surface_get_arrays(s)
+			for i: int in a[Mesh.ARRAY_INDEX]:
+				faces.append(a[Mesh.ARRAY_VERTEX][i] * 10.0)
+		var shell := TriangleMesh.new()
+		shell.create_from_faces(faces)
+		var worst := ""
+		for seat in CarDB.SEATS[m]:
+			var sits := BodyMoves.sitting(m, seat)
+			var high := 0.0
+			for body in bodies:
+				var a := body.duplicate(true)
+				BodyKit._bend(a, sits)
+				for p: Vector3 in a[Mesh.ARRAY_VERTEX]:
+					if p.y < sits.at.y + 0.62:
+						continue
+					# Up from there something has to come before the sky does.
+					if shell.intersect_ray(p * 10.0, Vector3.UP).is_empty():
+						var below := shell.intersect_ray(p * 10.0, Vector3.DOWN)
+						high = maxf(high, p.y - below.position.y * 0.1 if not below.is_empty() else 1.0)
+			if high > 0.004:
+				worst += " seat %d %.1f cm;" % [seat, high * 100.0]
+		check(worst == "", "a hat comes out of the roof of the %s:%s" % [CarDB.NAMES[m], worst])
+
+
 ## What people are put together from: there is all of it for men and women, and pants stay under
 ## what is worn over them.
 func test_clothes_fit_each_other() -> void:
 	var all := BodyKit.read()
-	check(BodyKit._open().faces.size() == 2 * BodyKit.EACH + 1, "six faces of men, six of women, and a beard")
+	check(BodyKit._open().faces.size() == 2 * BodyKit.EACH + 1, "ten faces of men, ten of women, and a beard")
 	var o := Outfit.new()
 	var seen := {}
 	for sex: int in [Outfit.MAN, Outfit.WOMAN]:
@@ -2900,11 +3133,11 @@ func test_clothes_fit_each_other() -> void:
 		for hair: String in BodyKit.HAIR:
 			check(all.heads[sex].has(hair), "%s can have their hair %s" % [["men", "women"][sex], hair])
 		for above in BodyKit.ABOVE.size():
-			var top: Dictionary = all.tops[sex][BodyKit.ABOVE[above]]
-			var own := BodyKit.ABOVE[above] in ["suit", "uniform"]
-			var pants: Dictionary = all.below[sex][BodyKit.ABOVE[above] if own else "long"]
-			if own: # those were made for each other
+			var own := BodyKit.ABOVE[above] in BodyKit.WHOLE
+			if own or sex == Outfit.WOMAN and Outfit.HERS.has(above): # those were made for each other, or only for men
 				continue
+			var top: Dictionary = all.tops[sex][BodyKit.ABOVE[above]]
+			var pants: Dictionary = all.below[sex].long
 			var kit := BodyKit.new()
 			kit._add(pants.near)
 			kit._tuck(0, top.round)
@@ -2960,11 +3193,11 @@ func test_outfits() -> void:
 	for look in 400:
 		var o := Outfit.of(Person.PLAYER, look)
 		var n := o.pack()
-		wrong += int(n <= 0 or n >= 1 << 34)
+		wrong += int(n <= 0 or n & ~Outfit.CLOTHES != 0)
 		twice += int(Outfit.of(Person.PLAYER, look, n).pack() != n)
 		var odd := Outfit.of(Person.PLAYER, look, (hash([look, 3]) << 5 | 1 | hash(look) << 32) & Outfit.BADGE - 1)
-		changed += int(odd.sex != o.sex or odd.face != o.face or odd.tone != o.tone or odd.stout != o.stout)
-		wrong += int(odd.coat >= odd.tops_in().size() or odd.above == Outfit.UNIFORM or odd.hat > Outfit.BEANIE or odd.hair > Outfit.BALD or odd.legs >= Outfit.PANTS_CLOTH.size() or odd.shoes >= Outfit.SHOES.size() or odd.hair_tint >= Outfit.HAIR.size())
+		changed += int(odd.sex != o.sex or odd.face != o.face or odd.tone != o.tone or odd.shape != o.shape)
+		wrong += int(odd.coat >= odd.tops_in().size() or odd.above == Outfit.UNIFORM or not Outfit.HATS.any(func(h: Array) -> bool: return h[0] == odd.hat) or odd.hair > Outfit.BALD or odd.legs >= Outfit.PANTS_CLOTH.size() or odd.shoes >= Outfit.SHOES.size() or odd.hair_tint >= Outfit.HAIR.size())
 	check(twice == 0 and wrong == 0, "an outfit comes back as it was: %d do not, %d are nothing one can wear" % [twice, wrong])
 	check(changed == 0, "and nobody becomes somebody else")
 	wrong = 0
@@ -2973,8 +3206,8 @@ func test_outfits() -> void:
 		var chosen := Outfit.with_body(0, n)
 		var o := Outfit.of(Person.PLAYER, look, chosen)
 		wrong += int(o.sex != (n >> 1 & 1) or o.face >= BodyKit.EACH or o.tone > Outfit.TONES.size() or o.above == Outfit.UNIFORM or o.skin().a < 1.0)
-		wrong += int(o.pack() >> Outfit.BODY_AT != chosen >> Outfit.BODY_AT or o.pack() & Outfit.BADGE != 0 or o.pack() >= 1 << 53) # a ledger writes it down as JSON has it
-		wrong += int(Outfit.with_body(o.pack(), 0) != o.pack() & Outfit.BODY - 1)
+		wrong += int(o.pack() & Outfit.WHO != chosen & Outfit.WHO or o.pack() & Outfit.BADGE != 0 or o.pack() >= 1 << 53) # a ledger writes it down as JSON has it
+		wrong += int(Outfit.with_body(o.pack(), 0) != o.pack() & Outfit.CLOTHES)
 		var bald := Outfit.of(Person.PLAYER, look)
 		bald.hair = Outfit.BALD
 		var both := Outfit.of(Person.PLAYER, look, Outfit.with_body(bald.pack(), n))
@@ -3068,9 +3301,11 @@ func test_who_one_is() -> void:
 	o.sex = 1 - was.sex
 	o.face = 4
 	o.tone = 7
+	o.shape = Outfit.any_shape(77)
 	var be := func(n: int) -> void:
 		var w := Protocol.writer(Protocol.C_BODY)
 		w.put_u16(n)
+		w.put_u64(o.shape)
 		v.game._on_packet(11, w.data_array)
 		v.wait(0.5)
 	be.call(o.body())
@@ -3080,6 +3315,10 @@ func test_who_one_is() -> void:
 	var r := Protocol.reader(b.fixed)
 	told.read_fixed(r, Protocol.PERSON)
 	check(told.chosen == b.chosen and friend != null, "and whoever meets them sees it")
+	check(told.shaped == o.shape and b.shaped == o.shape and Outfit.of(Person.PLAYER, b.look, told.chosen, told.shaped).shape == o.shape, "with the build and the face they gave themselves")
+	o.shape = 0x0123456789ABCDEF # anything may come over the wire
+	be.call(o.body())
+	check(Outfit.AXES * 4 == 56 and b.shaped >> 56 == 0 and range(Outfit.AXES).all(func(k: int) -> bool: return b.shaped >> k * 4 & 15 > 0), "of which there is only so much: %x" % b.shaped)
 	be.call(0)
 	check(Outfit.of(Person.PLAYER, b.look, b.chosen).face == 4, "nothing is not somebody")
 	# On duty it is the uniform that one wears, and oneself in it.
@@ -3999,7 +4238,8 @@ func test_every_store_has_a_clerk() -> void:
 		var told := Remote.new()
 		told.read_fixed(Protocol.reader(who.fixed), Protocol.PERSON)
 		var o := Outfit.of(told.role, told.look, told.chosen)
-		check(o.above == Outfit.AT_WORK[kind][0] and o.coat_colour() == Outfit.of(Person.CLERK, who.look).coat_colour(), "and wears what one wears there")
+		var wears: int = Outfit.AT_WORK[kind][0]
+		check(o.above == (wears if o.sex == Outfit.MAN else Outfit.HERS.get(wears, wears)) and o.coat_colour() == Outfit.of(Person.CLERK, who.look).coat_colour(), "and wears what one wears there")
 		v.wait(3.0)
 		var d := v.p.body.pos - who.pos
 		check(absf(wrapf(atan2(-d.x, -d.z) - who.yaw, -PI, PI)) < 0.25, "and looks at the customer")
@@ -4201,7 +4441,7 @@ func test_doors_and_seats_fit() -> void:
 			var door := CarShape.door_of(m, seat)
 			check(at.z > door.x + 0.3 and at.z < door.y + (0.2 if m != CarDB.FELL or seat < 2 else 0.8), "seat %d is behind its door: %.2f, that ends at %.2f" % [seat, at.z, door.y])
 			var room := 9.0
-			for v: Vector3 in BodyKit.seated(Outfit.like(6), m, seat)[Mesh.ARRAY_VERTEX]:
+			for v: Vector3 in BodyKit.seated(Outfit.like(0), m, seat)[Mesh.ARRAY_VERTEX]:
 				if v.y > at.y + 0.5:
 					room = minf(room, CarShape.top_at(m, (v.z / CarDB.HALF_LONG[m] + 1.0) * 0.5) - v.y)
 			check(room > 0.02 or CarShape.is_open(m), "over the head on seat %d there is room: %.2f m" % [seat, room])
@@ -4253,6 +4493,106 @@ func test_walking_is_not_running() -> void:
 		r._walk(DT, FootMotor.WALK)
 	check(r._run == 0.0, "and back")
 	r.node.free()
+
+
+## On the recordings of how people walk and run: a foot on the ground stays where it is, at every speed, and
+## no leg is too short for it.
+func test_recorded_feet_stay_where_they_are() -> void:
+	var img := Recorded.image()
+	check(img.get_size() == Vector2i(Recorded.WIDTH, Recorded.CLIPS * 2 * Recorded.LINES), "nine recordings each of men and women: %s" % img.get_size())
+	var odd := 0
+	for y in img.get_height():
+		for x in img.get_width():
+			var c := img.get_pixel(x, y)
+			c.a = 0.0 if y % Recorded.LINES in [5, 6] else c.a # (there it says how long it is)
+			odd += int(not (is_finite(c.r) and is_finite(c.g) and is_finite(c.b) and is_finite(c.a)) or maxf(maxf(absf(c.r), absf(c.g)), maxf(absf(c.b), absf(c.a))) > 2.5)
+	check(odd == 0, "%d numbers in them are nothing a body does" % odd)
+	var slides := 0.0
+	var short := 0.0
+	var least := 1.0
+	for sex in 2:
+		for own: float in [0.1, 0.3, 0.6, 0.9]:
+			for v: float in [0.6, 1.0, 1.3, 1.6, 2.2, 2.8, 4.0, 5.5, 7.4]:
+				var run := 1.0 if v > 3.4 else 0.0
+				var stride := Remote.stride_at(v, run)
+				var much := Recorded.large(stride, run)
+				for side in 2:
+					var was := Vector4.ZERO
+					var slid := 0.0
+					var on := 0
+					for i in 129:
+						var foot := Recorded.going(sex == 1, own, 3 + side, i / 128.0, stride, run)
+						var hips := Recorded.going(sex == 1, own, 0, i / 128.0, stride, run)
+						if foot.y * much < 0.008:
+							if i > 0 and was.y * much < 0.008:
+								slid += absf((foot.z - was.z) * stride + stride / 128.0)
+								on += 1
+							var ankle := Recorded.rolled(foot.w * much) + Vector2(foot.z * stride, foot.y * much)
+							short = maxf(short, ankle.distance_to(Vector2(-hips.z * much, 0.93 + hips.y * much - Recorded.sinks(stride, run))) - 0.8375)
+						was = foot
+					slides = maxf(slides, slid)
+					least = minf(least, on / 128.0)
+	check(slides < 0.11 and least > 0.12, "in a step a foot slides %.1f cm at most, and is down for %.0f%% of a stride at least" % [slides * 100.0, least * 100.0])
+	check(short < 0.045, "the longest step is %.1f cm longer than the leg" % (short * 100.0))
+	for run: float in [0.0, 1.0]:
+		var at := Recorded.body(false, 0.3, 0.2, 1.4 + run, run)
+		check(at.size() == 14 and at[5].y > 1.45 and at[5].y < 1.75 and absf(at[5].x) < 0.1, "and who falls while they go begins as they were: the head is at %s" % at[5])
+
+
+## Bent down one is slow and hardly noticed, and lower; it ends with a jump, or by running.
+func test_sneaking() -> void:
+	var v := _visit()
+	v.put(_road())
+	for k in 60:
+		v.step(InputCmd.SNEAK, 127)
+	var st := v.p.body.st
+	check(st.sneaks and absf(Vector2(st.vel.x, st.vel.z).length() - FootMotor.SNEAK) < 0.1, "one goes %.1f m/s" % st.vel.length())
+	check(FootMotor.eyes(st) < FootMotor.EYE - 0.3 and v.p.body.brow().y < st.pos.y + 1.0 and v.p.body.stands_out() < 0.6, "lower than usual, and half as easy to see")
+	check(Garrison.heard(v.p.body) < Garrison.HEARS[0] * 0.3, "and makes almost no noise")
+	# It gets to the others.
+	var w := StreamPeerBuffer.new()
+	v.p.body.pack(w)
+	w.seek(0)
+	var told := Remote.Sample.read(w, v.game.tick)
+	check(told.sneaks and told.car == 0 and told.flags & Protocol.P_SWIMS == 0 and told.pos.distance_to(v.p.body.pos) < 0.3, "everybody sees it")
+	for k in 30:
+		v.step(InputCmd.SNEAK | InputCmd.SPRINT, 127)
+	check(not st.sneaks and st.vel.length() > FootMotor.WALK, "who runs does not sneak")
+	v.step(InputCmd.SNEAK | InputCmd.JUMP)
+	v.step(InputCmd.SNEAK)
+	v.step(InputCmd.SNEAK)
+	check(not st.sneaks, "nor who jumps")
+	v.wait(1.0)
+	check(not st.sneaks and v.p.body.stands_out() == 1.0, "and without the key one stands up")
+	# A shot goes over somebody who is down there.
+	var body := BodyMoves.new()
+	body.on_foot(DT, 1.0, false, false)
+	body.sneak(1.0, 1.0, 0.0)
+	check(body.hips.y < -0.2 and body.chest.x > 0.2, "they are drawn bent down: %.2f m lower" % -body.hips.y)
+	_over(v)
+
+
+## Behind the back of a soldier one gets by if one sneaks, and not if one walks.
+func test_soldiers_hardly_hear_who_sneaks() -> void:
+	var v := _visit(true)
+	var g := v.game.garrison
+	v.put(Vector3(Fort.GATE.x + 40.0, _plan.ground(Fort.GATE.x + 40.0, 214.0).x, 214.0))
+	v.wait(0.5)
+	check(g.all.size() > 5, "they are there")
+	var s: Garrison.Soldier = null
+	for one in g.all:
+		if s == null and one.does != Garrison.WATCHES and one.does != Garrison.WALKS:
+			s = one
+	g.all.assign([s]) # nobody else looks on
+	var ahead := Vector3(-sin(s.p.st.yaw), 0, -cos(s.p.st.yaw))
+	var heard := []
+	for how: int in [InputCmd.SNEAK, 0]:
+		for k in 90:
+			v.p.body.st.pos = s.p.pos - ahead * 4.0
+			v.step(how)
+		heard.append(g.alarm())
+	check(heard == [false, true], "4 m behind one of them: %s" % [heard])
+	_over(v)
 
 
 func test_every_door_has_its_seat() -> void:
@@ -8842,6 +9182,16 @@ func test_controller_plays() -> void:
 	_lean(JOY_AXIS_RIGHT_X, 0.0)
 	await _ticks(2)
 	check(angle_difference(before, client.look_yaw()) < -0.2, "the right stick to the right looks right")
+	_press(JOY_BUTTON_RIGHT_STICK)
+	await _ticks(2)
+	_press(JOY_BUTTON_RIGHT_STICK, false)
+	await _ticks(30)
+	check(client.state.sneaks and body.st.sneaks, "pressing it makes one sneak")
+	_press(JOY_BUTTON_A)
+	await _ticks(3)
+	_press(JOY_BUTTON_A, false)
+	await _ticks(70)
+	check(not client.state.sneaks and not body.st.sneaks and body.st.grounded, "until one jumps")
 
 	_press(JOY_BUTTON_Y)
 	await _ticks(2)

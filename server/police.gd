@@ -109,7 +109,7 @@ func _mind(car: Car, dt: float) -> void:
 	if off > LOST:
 		game.remove(car) # a nearer one will come
 		return
-	if off < SIGHT and (game.tick / 3 + car.eid) % 4 == 0 and game.plan.clear(car.pos + Vector3(0, 1.4, 0), goal + Vector3(0, 1.2, 0)):
+	if off < SIGHT * t.body.stands_out() and (game.tick / 3 + car.eid) % 4 == 0 and game.plan.clear(car.pos + Vector3(0, 1.4, 0), t.body.brow()):
 		t.seen_tick = game.tick
 	if car.officer != null:
 		car.cmd = InputCmd.new()
@@ -192,7 +192,7 @@ func _officer(o: Person, dt: float) -> void:
 				var fwd := t.body.car.st.forward()
 				var right := Vector3(-fwd.z, 0.0, fwd.x)
 				goal += right * signf((o.pos - goal).dot(right) + 0.001) * (CarMotor.half_wide(t.body.car.st) + 0.7)
-			var sees := game.plan.clear(o.pos + Vector3(0, 1.6, 0), goal + Vector3(0, 1.2, 0))
+			var sees := game.plan.clear(o.pos + Vector3(0, 1.6, 0), t.body.brow())
 			if sees:
 				t.seen_tick = game.tick
 			_act(o, t, off, sees, cmd, dt)
@@ -302,7 +302,7 @@ func _act(o: Person, t: ServerPlayer, off: float, sees: bool, cmd: InputCmd, dt:
 	if not sees or off > 34.0:
 		return
 	cmd.buttons |= InputCmd.AIM
-	var d := t.body.pos + Vector3(0, 1.1, 0) - o.pos - Vector3(0, FootMotor.EYE, 0)
+	var d := t.body.heart() - o.pos - Vector3(0, FootMotor.EYE, 0)
 	cmd.pitch = atan2(d.y, Vector2(d.x, d.z).length())
 	if shoot(o, t, off, dt):
 		cmd.buttons |= InputCmd.FIRE
@@ -310,7 +310,7 @@ func _act(o: Person, t: ServerPlayer, off: float, sees: bool, cmd: InputCmd, dt:
 
 ## One of them who has somebody in their sights. True when they pull the trigger.
 func shoot(o: Person, t: ServerPlayer, off: float, dt: float) -> bool:
-	var d := t.body.pos + Vector3(0, 1.1, 0) - o.pos - Vector3(0, FootMotor.EYE, 0)
+	var d := t.body.heart() - o.pos - Vector3(0, FootMotor.EYE, 0)
 	o.trigger -= dt
 	if o.trigger <= 0.0:
 		o.trigger = _rng.randf_range(0.45, 0.95)

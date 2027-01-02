@@ -16,7 +16,8 @@ enum { NEAR, MID, FAR }
 
 const FILE := "res://client/models/cars.bin"
 const FROM: Array[float] = [22.0, 60.0] ## metres from which the second and the third will do
-const FOLK_LOOKS: Array[int] = [1, 6, 0, 7] ## who sits where in cars nobody plays in, see Outfit
+## Who sits where in cars nobody plays in: whether that is a woman, what they wear above, and their hair.
+const FOLK_LOOKS: Array[Array] = [[0, Outfit.TEE, Outfit.SHORT], [1, Outfit.TEE, Outfit.LONG], [0, Outfit.SHIRT, Outfit.SHAVED], [1, Outfit.SHIRT, Outfit.TAIL]]
 
 static var _all := {} ## what is in the file: `cars`, each with near, mid, far and toy as arrays
 static var _pictures := {} ## the pictures out of it, until the graphics card has them; not for threads
@@ -127,10 +128,13 @@ static func _picture(wide: int, high: int, bytes: PackedByteArray) -> Image:
 ## which colours they have. In cars that somebody plays in they are drawn as themselves, see BodyMoves.
 static func _seat(car: Array, m: int, seat: int) -> void:
 	var at := CarShape.seat_at(m, seat)
-	var o := Outfit.like(FOLK_LOOKS[seat])
+	var o := Outfit.new()
+	o.sex = FOLK_LOOKS[seat][0]
+	o.above = FOLK_LOOKS[seat][1]
+	o.hair = FOLK_LOOKS[seat][2]
 	var at_work := m == CarDB.POLICE or m == CarDB.ARMORED
 	if m == CarDB.POLICE:
-		o = Outfit.like(12 + seat % 2)
+		o = Outfit.like(Outfit.PEOPLE.size() - Outfit.OFFICERS + seat % 2)
 	elif m == CarDB.ARMORED:
 		o = Outfit.of(Person.GUARD, seat)
 	var a := BodyKit.seated(o, m, seat)

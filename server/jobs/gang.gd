@@ -221,14 +221,14 @@ func _from_windows(dt: float) -> void:
 		var least := SHOOTS
 		for q in foes:
 			var off := q.body.pos.distance_to(car.pos)
-			if off < least and q.body.st.alive and m.game.tick >= q.protect_until and m.game.plan.clear(car.pos + Vector3(0, 1.5, 0), q.body.pos + Vector3(0, 1.2, 0)):
+			if off < least and q.body.st.alive and m.game.tick >= q.protect_until and m.game.plan.clear(car.pos + Vector3(0, 1.5, 0), q.body.brow()):
 				least = off
 				foe = q
 		p.st.held = 0
 		if foe == null:
 			p.st.slot = WeaponDB.FISTS
 			continue
-		var d := foe.body.pos + Vector3(0, 1.1, 0) - car.pos - Vector3(0, FootMotor.EYE, 0)
+		var d := foe.body.heart() - car.pos - Vector3(0, FootMotor.EYE, 0)
 		p.st.slot = WeaponDB.PISTOL
 		p.st.yaw = atan2(-d.x, -d.z)
 		p.st.pitch = atan2(d.y, Vector2(d.x, d.z).length())

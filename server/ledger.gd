@@ -35,7 +35,7 @@ func load_into(p: ServerPlayer) -> bool:
 		for k in mini(ammo.size(), WeaponDB.COUNT):
 			if p.body.st.owned & (1 << k) and WeaponDB.eats(k):
 				p.body.st.spare[k] = clampi(int(ammo[k]), 0, 999)
-	p.body.chosen = clampi(int(row.get("wears", 0)), 0, (1 << 34) - 1)
+	p.body.chosen = int(row.get("wears", 0)) & Outfit.CLOTHES
 	var medals: Variant = row.get("medals", {})
 	if medals is Dictionary:
 		for key: Variant in medals:

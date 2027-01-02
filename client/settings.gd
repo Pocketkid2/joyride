@@ -26,6 +26,7 @@ static var player_name := "Player"
 static var token := "" ## what a server knows this copy of the game by. Keep it secret
 static var last_address := "127.0.0.1"
 static var body := 0 ## who one is, see Outfit.body, or 0 as long as one has not said so
+static var shape := 0 ## and their build and face, see Outfit.AXIS
 # Each of these is a number of its own table above; a preset sets them all.
 static var view := 1
 static var detail := 1
@@ -104,6 +105,7 @@ static func load_settings() -> void:
 		if word.length() >= 32:
 			token = word
 		body = maxi(int(cfg.get_value("player", "body", body)), 0) & 0xFFFF
+		shape = Outfit.shape_of(int(cfg.get_value("player", "shape", shape)))
 		last_address = str(cfg.get_value("net", "last_address", last_address))
 		read_video(cfg)
 		fov = clampf(cfg.get_value("video", "fov", fov), 55.0, 100.0)
@@ -171,6 +173,7 @@ static func save_settings() -> void:
 	cfg.set_value("player", "name", player_name)
 	cfg.set_value("player", "token", token)
 	cfg.set_value("player", "body", body)
+	cfg.set_value("player", "shape", shape)
 	cfg.set_value("net", "last_address", last_address)
 	write_video(cfg)
 	cfg.set_value("video", "fov", fov)

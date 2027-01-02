@@ -53,7 +53,7 @@ static func rods(b: BodyMoves, gun := Vector3.ZERO) -> Array:
 		var turn := b.turn_l if s < 0.0 else b.turn_r
 		var whole := turn.dot(turn) > 0.25 # then it goes by the chest
 		var wrist := (from + high * Vector3(s * 0.045, -0.52, -0.05)).lerp(waist + high * (_three(to) - WAIST) if whole else _three(to), to.w)
-		var pole := (high * Vector3(s * 0.45, -0.25, 0.85)).lerp(high * Vector3(s * 0.62, -0.85, 0.18) if whole else Vector3(s * 0.55, -0.75, 0.35), to.w)
+		var pole := (high * Vector3(s * 0.45, -0.25, 0.85)).lerp(high * Vector3(s * 0.62, -0.85, 0.18) if whole else Vector3(s * 0.22, -0.75, 0.35), to.w)
 		var arm := _reach(from, wrist, pole, 0.285, 0.26)
 		out.append([side + "upper arm", from, arm[0], 0.052])
 		out.append([side + "forearm", arm[0], arm[1], 0.04])

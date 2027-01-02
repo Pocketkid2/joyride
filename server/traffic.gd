@@ -531,7 +531,8 @@ func _spawn(l: RoadGraph.Lane, s: float) -> Car:
 	if graph.plan.edge_cls[l.edge] == Island.LANE and CarDB.HALF_LONG[car.st.model] > 3.0:
 		car.st.model = CarDB.DRAY
 	car.paint = _rng.randi() % CarDB.PAINTS.size()
-	car.driver_look = _rng.randi() & 0xFFFF
+	var at := l.place(s)
+	car.driver_look = Outfit.someone(graph.plan.folk_at(at.x, at.z), _rng, 25)
 	car.temper = _rng.randf_range(0.86, 1.14)
 	join(car, l, s)
 	return car

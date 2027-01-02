@@ -199,7 +199,7 @@ func _cuff(_by: ServerPlayer, a: Actor) -> void:
 func goes_on(dt: float) -> void:
 	for q in wanted(): # they do not get out of sight as long as somebody looks at them
 		for p in who:
-			if p.body.st.alive and Job.at(p).distance_to(Job.at(q)) < SIGHT and game.plan.clear(Job.at(p) + Vector3(0, 1.7, 0), Job.at(q) + Vector3(0, 1.2, 0)):
+			if p.body.st.alive and Job.at(p).distance_to(Job.at(q)) < SIGHT * q.body.stands_out() and game.plan.clear(Job.at(p) + Vector3(0, 1.7, 0), q.body.brow() if q.body.car == null else Job.at(q) + Vector3(0, 1.2, 0)):
 				q.seen_tick = game.tick
 	for a in _taken.duplicate(): # somebody comes for them, once nobody looks
 		if a.p.gone or not a.alive() or not game.in_view(a.p.pos):

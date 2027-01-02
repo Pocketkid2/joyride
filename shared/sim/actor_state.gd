@@ -11,6 +11,7 @@ var yaw := 0.0 ## which way the body faces
 var pitch := 0.0
 var grounded := false
 var swims := false
+var sneaks := false ## bent down, slow, and hardly heard
 var alive := true
 var health := MAX_HEALTH
 var spawns := 0 ## goes up with every spawn, so nobody blends across one
@@ -58,6 +59,7 @@ func copy_from(o: ActorState) -> void:
 	pitch = o.pitch
 	grounded = o.grounded
 	swims = o.swims
+	sneaks = o.sneaks
 	alive = o.alive
 	health = o.health
 	spawns = o.spawns
@@ -99,7 +101,7 @@ func write(w: StreamPeerBuffer) -> void:
 	Protocol.put_v3(w, vel)
 	w.put_float(yaw)
 	w.put_float(pitch)
-	w.put_u8(int(grounded) | int(swims) << 1 | int(alive) << 2 | int(packed) << 3 | int(open > 0.0) << 4 | int(carries) << 5)
+	w.put_u8(int(grounded) | int(swims) << 1 | int(alive) << 2 | int(packed) << 3 | int(open > 0.0) << 4 | int(carries) << 5 | int(sneaks) << 6)
 	w.put_u8(clampi(health, 0, 255))
 	w.put_u8(spawns & 255)
 	w.put_u8(slot)
@@ -133,6 +135,7 @@ static func read(r: StreamPeerBuffer) -> ActorState:
 	s.alive = flags & 4 != 0
 	s.packed = flags & 8 != 0
 	s.carries = flags & 32 != 0
+	s.sneaks = flags & 64 != 0
 	s.health = r.get_u8()
 	s.spawns = r.get_u8()
 	s.slot = r.get_u8()

@@ -52,8 +52,6 @@ class Loose:
 
 
 static var _meshes := {}
-static var _folk: Array[Outfit] = [] ## all the shapes that people at a beach have,
-static var _made := 0 ## and how many of them, times two, have been made
 
 var client: GameClient
 var plan: Island
@@ -76,7 +74,6 @@ func follow(eye: Vector3, now: float, cars: Array[Remote], delta: float) -> void
 		_look_round(eye, Day.dark_at(now))
 	if _beaches.is_empty():
 		return
-	_dress()
 	for r in cars:
 		_drives(r)
 	if client.my_car != null:
@@ -85,22 +82,6 @@ func follow(eye: Vector3, now: float, cars: Array[Remote], delta: float) -> void
 	for b: Beach in _beaches.values():
 		for c in b.courts:
 			_play(c, now, eye)
-
-
-## Makes the people before one gets to where they are, one in each picture: a hundred at once
-## would make it stand still for a moment.
-func _dress() -> void:
-	if _folk.is_empty():
-		var seen := {}
-		for look in 400:
-			for role: int in [Person.BATHER, Person.LIFEGUARD]:
-				var o := Outfit.of(role, look)
-				if not seen.has(BodyKit.key_of(o, false)):
-					seen[BodyKit.key_of(o, false)] = true
-					_folk.append(o)
-	if _made < _folk.size() * 2:
-		BodyKit.mesh_of(_folk[_made >> 1], _made & 1 == 1)
-		_made += 1
 
 
 func _look_round(eye: Vector3, dark: float) -> void:

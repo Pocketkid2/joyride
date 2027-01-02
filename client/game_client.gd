@@ -152,7 +152,7 @@ var _rode := false
 var _steps := 0
 var _shake := 0.0
 var wears := 0 ## what one has bought to wear, see Outfit
-var _body_told := 0 ## who the server thinks one is, and when one last said so
+var _body_told := [0, 0] ## who the server thinks one is, and when one last said so
 var _body_at := 0.0
 var _fit_t := 0.0 ## from looking over one's own shoulder to looking at oneself, while one tries something on
 var _fit_yaw := 0.0 ## where one looks from then, and how far one has turned around
@@ -164,6 +164,8 @@ var _gas := 0.0 ## for the sound of the engine
 var _stick := Vector2.ZERO ## of a plane, as far as the arrow keys have got it: right, forward
 var _b_takes := false ## that button was pressed for what is offered, and not for the jets
 var _runs := false ## the controller's stick was pressed: until one stands
+var _sneaks := false ## until the same key is pressed again, or one runs or jumps
+var _low_t := 0.0
 var _full_tilt := 0.0 ## for how long the right stick has been all the way out
 var _help := AimHelp.new()
 var _pick := -1 ## the weapon asked for since the last tick
@@ -205,8 +207,9 @@ func _say_hello() -> void:
 	w.put_utf8_string(BuildInfo.id())
 	w.put_utf8_string(CmdArgs.get_string("name", Settings.player_name))
 	w.put_utf8_string(Settings.token if not CmdArgs.has("anonymous") else "")
-	_body_told = Settings.body
-	w.put_u16(_body_told)
+	_body_told = [Settings.body, Settings.shape]
+	w.put_u16(Settings.body)
+	w.put_u64(Settings.shape)
 	transport.send(NetTransport.SERVER_PEER, w.data_array, true)
 
 
@@ -576,6 +579,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_presses |= InputCmd.LEAP
 		KEY_C:
 			_zoom = (_zoom + 1) % 3
+		KEY_CTRL:
+			_sneak()
 		KEY_L:
 			_switch_lights()
 		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8:
@@ -606,6 +611,8 @@ func _pad_button(button: JoyButton) -> void:
 				_presses |= InputCmd.FIRE
 		JOY_BUTTON_LEFT_STICK:
 			_runs = not _runs
+		JOY_BUTTON_RIGHT_STICK:
+			_sneak()
 		JOY_BUTTON_DPAD_DOWN:
 			_zoom = (_zoom + 1) % 3
 		JOY_BUTTON_DPAD_LEFT:
@@ -620,6 +627,12 @@ func _pad_button(button: JoyButton) -> void:
 				_next_weapon(1)
 			else:
 				_switch_lights()
+
+
+func _sneak() -> void:
+	_sneaks = not _sneaks and state.car == 0
+	if _sneaks:
+		_runs = false
 
 
 func _switch_lights() -> void:
@@ -839,6 +852,11 @@ func _read_keys() -> InputCmd:
 	if not Pad.menu:
 		move += _read_pad(cmd, drives) if not pilots else _pad_flies(cmd)
 	cmd.buttons |= pressed
+	if _sneaks:
+		if state.car != 0 or state.swims or not state.alive or state.down > 0.0 or cmd.buttons & InputCmd.JUMP or cmd.buttons & InputCmd.SPRINT and move.length() > 0.1:
+			_sneaks = false
+		else:
+			cmd.buttons |= InputCmd.SNEAK
 	if state.car != 0:
 		_aim_from_car(cmd)
 	elif cmd.buttons & (InputCmd.AIM | InputCmd.FIRE) or state.wind > 0.0:
@@ -1209,6 +1227,7 @@ func _draw_me(delta: float, f: float) -> void:
 	me.last.car = state.car
 	me.last.seat = state.seat
 	me.last.down = state.alive and state.down > FootMotor.GETS_UP
+	me.last.sneaks = state.sneaks
 	me.last.dives = state.alive and FootMotor.rushes(state)
 	me.last.hangs = state.alive and state.open > 0.0
 	me.opens = state.open
@@ -1285,7 +1304,8 @@ func _place_camera(delta: float, _f: float) -> void:
 			dist = lerpf(dist, _off_car().x, t)
 			side = lerpf(side, _off_car().y, t)
 	else:
-		pivot = me.pos + Vector3(0, 1.62, 0)
+		_low_t = move_toward(_low_t, float(state.sneaks), delta * 4.5)
+		pivot = me.pos + Vector3(0, 1.62 - 0.36 * smoothstep(0.0, 1.0, _low_t), 0)
 		if me.doll != null: # along with the body
 			_lies_t = move_toward(_lies_t, 0.0 if state.alive and state.down <= FootMotor.GETS_UP else 1.0, delta * 2.6)
 			pivot = pivot.lerp(me.doll.middle + Vector3(0, 0.7, 0), smoothstep(0.0, 1.0, _lies_t))
@@ -1324,7 +1344,7 @@ func _place_camera(delta: float, _f: float) -> void:
 	_scope_t = move_toward(_scope_t, 1.0 if aims and state.slot == WeaponDB.HUNTING and state.reload_left <= 0.0 and me.moves.hold.weapon == WeaponDB.HUNTING and (state.car == 0 or state.out >= 1.0) else 0.0, delta * 5.0)
 	scoped = _scope_t >= 1.0 and not hud.wheel.visible
 	if scoped:
-		pivot = me.pos + Vector3(0, FootMotor.EYE, 0) if state.car == 0 else me.node.transform * Vector3(0.1, 1.62, 0.05)
+		pivot = me.pos + Vector3(0, FootMotor.EYE - FootMotor.LOWER * smoothstep(0.0, 1.0, _low_t), 0) if state.car == 0 else me.node.transform * Vector3(0.1, 1.62, 0.05)
 		side = 0.0
 	var b := Basis.from_euler(Vector3(_pitch, _yaw, 0))
 	if at_wheel() and my_car != null and not shoots and not typing and (Pad.down(JOY_BUTTON_RIGHT_STICK) or Input.is_physical_key_pressed(KEY_V)):
@@ -1343,6 +1363,8 @@ func _place_camera(delta: float, _f: float) -> void:
 	if state.car == 0:
 		room = _short_of_hulls(pivot, b.z, room)
 	_cam_dist = minf(room, lerpf(_cam_dist, dist, 1.0 - exp(-8.0 * delta)))
+	if state.car == 0 or my_car != null and not CarDB.is_craft(my_car.model):
+		_cam_dist = _short_of_cars(pivot, b.z, _cam_dist)
 	if scoped:
 		_cam_dist = 0.0
 	var at := pivot + b.z * _cam_dist
@@ -1364,6 +1386,37 @@ func _place_camera(delta: float, _f: float) -> void:
 	if scoped:
 		cam.fov = 13.0
 	me.node.visible = me.node.visible and _cam_dist > 0.7
+
+
+## The camera does not end up inside a van that has stopped behind one: it stays on this side of it.
+func _short_of_cars(from: Vector3, way: Vector3, reach: float) -> float:
+	for r in _cars:
+		if r == my_car or CarDB.is_craft(r.model) or r.pos.distance_squared_to(from) > 400.0:
+			continue
+		var back := r.cs.rot.inverse()
+		var start := back * (from - r.cs.pos)
+		var goes := back * way
+		if not _in_hull(r.model, start + goes * reach):
+			continue
+		var into := 0.0
+		for k in 24:
+			if _in_hull(r.model, start + goes * reach * (k + 1) / 24.0):
+				into = reach * k / 24.0
+				break
+		var inside := into + reach / 24.0
+		for k in 5:
+			var half := (into + inside) * 0.5
+			if _in_hull(r.model, start + goes * half):
+				inside = half
+			else:
+				into = half
+		reach = maxf(into, 0.25)
+	return reach
+
+
+## Whether that is in a car of that kind or right beside it, as the car has it.
+static func _in_hull(model: int, at: Vector3) -> bool:
+	return absf(at.x) < CarDB.HALF_WIDE[model] + 0.2 and absf(at.z) < CarDB.HALF_LONG[model] + 0.2 and at.y > -0.2 and at.y < CarShape.top_at(model, at.z / CarDB.HALF_LONG[model] * 0.5 + 0.5) + 0.2
 
 
 ## So that the camera of somebody on a dock does not end up inside a yacht.
@@ -1610,7 +1663,7 @@ func _sounds(delta: float) -> void:
 				var top := r.pos + Vector3(0, plan.deep_at(r.pos.x, r.pos.z, r.pos.y), 0)
 				sfx.at("splash_1", top, -27.0 if speed < 5.0 else -23.0, 1.7)
 				fx.splash(top, speed * 0.3, false)
-			elif state.grounded and state.car == 0 and speed > 1.0:
+			elif state.grounded and state.car == 0 and speed > 1.0 and not state.sneaks:
 				sfx.step(r.pos, int(plan.look(r.pos.x, r.pos.z, r.pos.y + 1.0).y) if plan.room_at(r.pos) < 0 else Island.PAVING, speed > 5.0)
 	_sounds_due -= delta
 	if _sounds_due > 0.0:
@@ -1765,13 +1818,16 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 		Protocol.S_WEARS:
 			var who := r.get_u16()
 			var what := r.get_u64()
+			var shaped := r.get_u64()
 			if who == my_eid:
 				wears = what
+				me.shaped = shaped
 				if hud.fits.visible:
 					hud.fits.bought()
 				else:
 					me.dress(what)
 			elif remotes.has(who):
+				remotes[who].shaped = shaped
 				remotes[who].dress(what)
 		Protocol.S_HOLDS:
 			var who := r.get_u16()
@@ -2035,6 +2091,7 @@ func _welcome(r: StreamPeerBuffer) -> void:
 	me.role = Person.PLAYER
 	me.look = own_look()
 	me.chosen = Outfit.with_body(0, Settings.body)
+	me.shaped = Settings.shape
 	me.last = Remote.Sample.new()
 	me.make_node(self)
 	state.pos = plan.clinics[0]
@@ -2238,11 +2295,12 @@ static func own_look() -> int:
 ## Tells the server who one is now, but not each of the faces one tries on the way there.
 func _keep_body(delta: float) -> void:
 	_body_at += delta
-	if Settings.body != _body_told and _body_at > 0.5:
+	if _body_told != [Settings.body, Settings.shape] and _body_at > 0.5:
 		_body_at = 0.0
-		_body_told = Settings.body
+		_body_told = [Settings.body, Settings.shape]
 		var w := Protocol.writer(Protocol.C_BODY)
-		w.put_u16(_body_told)
+		w.put_u16(Settings.body)
+		w.put_u64(Settings.shape)
 		transport.send(NetTransport.SERVER_PEER, w.data_array, true)
 
 

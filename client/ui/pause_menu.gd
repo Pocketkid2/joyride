@@ -135,7 +135,7 @@ func show_page(which: int, enter := false) -> void:
 
 static func _focus_first(panel: Control) -> void:
 	for c: Control in panel.find_children("*", "Control", true, false):
-		if c.focus_mode == Control.FOCUS_ALL and c.is_visible_in_tree():
+		if c.focus_mode == Control.FOCUS_ALL and c.is_visible_in_tree() and not c.has_meta("not_first"):
 			c.grab_focus()
 			return
 

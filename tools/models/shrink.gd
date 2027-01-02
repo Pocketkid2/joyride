@@ -19,6 +19,7 @@ var _sum: PackedFloat64Array ## ten numbers for each place, and how large the su
 var _tris: Array[PackedInt32Array] = [] ## the triangles round each place
 var _dead: PackedByteArray
 var _held: PackedByteArray ## those that are to stay
+var _edge := {} ## places on the rim of a surface that go nowhere but along it
 var _dirty: PackedByteArray
 var _best: PackedInt32Array
 var _cost: PackedFloat32Array
@@ -67,6 +68,23 @@ func hold(stays: Callable) -> void:
 	_held.resize(_place.size())
 	for p in _place.size():
 		_held[p] = int(stays.call(_place[p]))
+
+
+## Where the surface ends and `along` says so for both ends of an edge, its corners go nowhere but
+## along that.
+func keep_edge(along: Callable) -> void:
+	var often := {}
+	for t in idx.size() / 3:
+		if not _dead[t]:
+			for k in 3:
+				var a := _at[idx[t * 3 + k]]
+				var b := _at[idx[t * 3 + (k + 1) % 3]]
+				var key := Vector2i(mini(a, b), maxi(a, b))
+				often[key] = often.get(key, 0) + 1
+	for key: Vector2i in often:
+		if often[key] == 1 and along.call(_place[key.x]) and along.call(_place[key.y]):
+			_edge[key.x] = true
+			_edge[key.y] = true
 
 
 func _measure() -> void:
@@ -198,6 +216,8 @@ func _look(p: int) -> void:
 			if q != p:
 				near[q] = true
 	for q: int in near:
+		if _edge.has(p) and not _edge.has(q):
+			continue
 		var e := _off(p, q, _place[q])
 		if e >= _cost[p]:
 			continue

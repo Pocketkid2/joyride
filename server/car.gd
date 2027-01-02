@@ -206,7 +206,14 @@ func lit() -> bool:
 
 ## What whoever sits there wears, see Person.look.
 func look_of(seat: int) -> int:
-	return driver_look if seat == 0 else hash(driver_look + seat) & 0xFFFF
+	if seat == 0:
+		return driver_look
+	var like: int = Outfit.PEOPLE[Outfit.who(Person.WALKER, driver_look)].where
+	for k in 30: # people from the same kind of place ride together
+		var look := hash(Vector3i(driver_look, seat, k)) & 0xFFFF
+		if Outfit.PEOPLE[Outfit.who(Person.WALKER, look)].where & like != 0:
+			return look
+	return hash(driver_look + seat) & 0xFFFF
 
 
 ## The seat somebody gets who stands there, or -1. Only players keep theirs: whoever else

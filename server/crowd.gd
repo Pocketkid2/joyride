@@ -183,7 +183,7 @@ func _catches(p: Person) -> void:
 			continue
 		var at := plan.to_room(p.room, pl.body.pos)
 		var at_lock := game.works.busy(pl) and Vector2(at.x, at.z).distance_to(plan.room_plan(p.room).lock) < 1.7
-		if (at_lock or plan.behind_lock(p.room, pl.body.pos)) and plan.clear(p.pos + Vector3(0, 1.6, 0), pl.body.pos + Vector3(0, 1.4, 0)):
+		if (at_lock or plan.behind_lock(p.room, pl.body.pos)) and plan.clear(p.pos + Vector3(0, 1.6, 0), pl.body.brow() + Vector3(0, 0.2, 0)):
 			p.target = pl
 			game.police.charge(pl, 36.0, 2)
 
@@ -198,7 +198,7 @@ func _defends(p: Person, dt: float) -> bool:
 	var least := 24.0
 	for pl: ServerPlayer in game.players.values():
 		var off := pl.body.pos.distance_to(p.pos)
-		if off < least and pl.body.st.alive and pl.body.car == null and pl.job is not Jail and (pl == p.target or pl.level() >= 3) and game.plan.clear(p.pos + Vector3(0, 1.6, 0), pl.body.pos + Vector3(0, 1.2, 0)):
+		if off < least and pl.body.st.alive and pl.body.car == null and pl.job is not Jail and (pl == p.target or pl.level() >= 3) and game.plan.clear(p.pos + Vector3(0, 1.6, 0), pl.body.brow()):
 			least = off
 			foe = pl
 	if foe == null:
@@ -206,7 +206,7 @@ func _defends(p: Person, dt: float) -> bool:
 		p.st.pitch = 0.0
 		p.trigger = 0.8
 		return false
-	var d := foe.body.pos + Vector3(0, 1.1, 0) - p.pos - Vector3(0, FootMotor.EYE, 0)
+	var d := foe.body.heart() - p.pos - Vector3(0, FootMotor.EYE, 0)
 	p.st.slot = WeaponDB.PISTOL
 	p.st.vel = Vector3.ZERO
 	p.st.pitch = atan2(d.y, Vector2(d.x, d.z).length())
@@ -590,7 +590,7 @@ func _spawn_near(roads: Array, least: float) -> bool:
 	var far := game.nearest_player(p)
 	if far < least or far > 148.0 or WayRound.boxes_near(game, p).any(func(b: Array) -> bool: return WayRound.through(b, Vector2(p.x, p.z), Vector2(p.x, p.z), 0.5)):
 		return false
-	var who := spawn(p, _rng.randi())
+	var who := spawn(p, Outfit.someone(game.plan.folk_at(p.x, p.z), _rng))
 	_go(who, from, from ^ 2)
 	who.s = s
 	return true

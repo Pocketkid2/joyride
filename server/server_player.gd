@@ -106,7 +106,7 @@ func _takes_hold(of_it: bool) -> void:
 ## What they have chosen to wear when they are not on duty.
 func clothes() -> int:
 	var now := own_clothes if own_clothes >= 0 else body.chosen
-	return now & Outfit.BADGE - 1 if now & 1 else 0
+	return now & Outfit.CLOTHES if now & 1 else 0
 
 
 static func stars(how_hot: float) -> int:

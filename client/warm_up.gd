@@ -16,18 +16,11 @@ var _things := Node3D.new()
 var _bulb := OmniLight3D.new()
 var _torch := SpotLight3D.new()
 var _frame := 0
-var _made := 0
 var _waited := 0.0
-var _folk: Array[Outfit] = [] ## all the shapes that passers-by have
 
 
 func _ready() -> void:
 	layer = 90
-	for who in Outfit.PEOPLE.size():
-		for tint in (Outfit.PASSERS_HATS if Outfit.PEOPLE[who][6] in [Outfit.CAP, Outfit.BEANIE] else 1):
-			var o := Outfit.like(who)
-			o.hat_tint = tint
-			_folk.append(o)
 	add_child(Curtain.new())
 	cam.add_child(_things)
 	_things.position = Vector3(0, 0, -9)
@@ -95,16 +88,11 @@ func _lights() -> void:
 func _process(delta: float) -> void:
 	_frame += 1
 	_waited += delta
-	# Everybody one may meet, a few in each picture.
-	for k in 2:
-		if _made < _folk.size() * 2:
-			BodyKit.mesh_of(_folk[_made >> 1], _made & 1 == 1)
-			_made += 1
 	if _frame < FRAMES:
 		_lights()
 	elif _frame == FRAMES:
 		for n: Node in [_things, _bulb, _torch]:
 			n.queue_free()
-	elif _made >= _folk.size() * 2 and until.call() or _waited > PATIENCE:
+	elif until.call() or _waited > PATIENCE:
 		gone.emit()
 		queue_free()

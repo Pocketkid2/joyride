@@ -26,6 +26,7 @@ const TABLE: Array[Array] = [
 	["Headlights", "L", "D-pad right"],
 	["Autopilot: to the waypoint, or straight on", "P", "X"],
 	["Run", "Shift", "Left stick (press)"],
+	["Sneak, and stand up again", "Ctrl", "Right stick (press)"],
 	["Jump, climb, up a ladder", "Space", "A"],
 	["Aim, shoot", "Right, left button", "LT, RT"],
 	["The same at the wheel", "Right (hold), left button", "LB (hold), RB"],

@@ -113,6 +113,7 @@ processor, graphics, memory and network along the top.
 | Headlights | L | D-pad right |
 | Autopilot of a car, boat, plane or helicopter | P | X |
 | Run | Shift | Press the left stick |
+| Sneak, and stand up again | Ctrl | Press the right stick |
 | Jump, climb, up a ladder | Space | A |
 | Aim, shoot | Right, left button | LT, RT |
 | The same at the wheel | Hold right, left button | Hold LB, RB |
@@ -210,8 +211,19 @@ helicopter stops in the air above it. Steer or brake, and you have the wheel aga
 not take off or land.
 
 **Who you are.** *Your character* in the main menu, or the Character page of the menu in the
-game, lets you be a man or a woman, with one of six faces and eight colors of skin. It costs
-nothing, and you look the same on every server. Clothes and haircuts come from the stores.
+game, lets you be a man or a woman, with one of ten faces and eight colors of skin. Fourteen
+sliders do the rest: how tall, heavy and strong you are, and the shape of your head, jaw, chin,
+cheekbones, nose, mouth, lips and ears. It costs nothing, and you look the same on every server.
+Clothes and haircuts come from the stores.
+
+**Who lives here.** Everybody has a face and a build of their own, and is dressed for where they
+live: suits, ties and blazers in the middle of the city, T-shirts and shorts in the suburbs, cowboy
+hats, overalls and trucker caps out in the country, hard hats and work vests where people work with
+their hands.
+
+**Sneaking.** Press Ctrl, or the right stick of the controller. You go slowly and bent down, are
+lower behind a wall, and make almost no noise. Soldiers and police see you from only half as far as
+usual. Press it again, run or jump, and you stand up.
 
 **The police.** Up to four stars say how badly they want you. They come slowly: a stolen
 car or a broken window never makes more than one, and the fourth takes a small war. While
@@ -248,7 +260,8 @@ guns and ammunition, and there are eight on the whole island, so plan the trip. 
 and **burger bars**, most of them in the city, sell food, which heals; the better the meal,
 the more. At the counter of a **gas station** there are bandages and snacks for a little of it. Without any of that,
 wounds heal by themselves only half way. In a **clothing store** you see yourself in what you
-try on, from the shirt to the color of the shoes, and pay for what you keep. A **hair salon**
+try on, from the shirt to the color of the shoes, and pay for what you keep: seventeen kinds of
+tops, and eleven hats, from a baseball cap to a cowboy hat, a fedora or a straw hat. A **hair salon**
 has ten haircuts in thirteen colors, and takes beards off or puts them on. The others see you
 as you look, and you still look like that the next day.
 

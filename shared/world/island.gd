@@ -1085,6 +1085,23 @@ func use_at(x: float, z: float) -> int:
 	return use[clampi(int((z + HALF) / STEP), 0, M - 1) * M + clampi(int((x + HALF) / STEP), 0, M - 1)]
 
 
+## What kinds of people one meets there, see Outfit: suits between the towers, hard hats at the
+## docks, cowboy hats in the country, and half and half in the small towns by the sea.
+func folk_at(x: float, z: float) -> int:
+	match use_at(x, z):
+		CITY, PLAZA:
+			return Outfit.CITY
+		YARD, APRON, TAXIWAY:
+			return Outfit.WORK
+	for q: Array in names:
+		if q[4] and Vector2(x - q[1], z - q[2]).length_squared() < q[3] * q[3]:
+			for k in 12:
+				if use_at(q[1] + cos(TAU * k / 12.0) * 620.0, q[2] + sin(TAU * k / 12.0) * 620.0) == SEA:
+					return Outfit.COUNTRY | Outfit.TOWN
+			return Outfit.COUNTRY
+	return Outfit.TOWN if z > 700.0 else Outfit.COUNTRY
+
+
 ## How far it is from here to the edge of the nearest road and its pavement, less than
 ## 0 on it. No more than about VERGE is ever told.
 func road_room(x: float, z: float) -> float:

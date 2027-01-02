@@ -1268,6 +1268,12 @@ func fire(who: Person, by: ServerPlayer, weapon: int, from: Vector3, dirs: Array
 					low = waist.y
 				else:
 					s = person.seen_at(at) if at >= 0.0 else Vector4(e.pos.x, e.pos.y, e.pos.z, e.yaw)
+					if person.st.sneaks: # all of them is lower, and the head further ahead
+						s.y -= FootMotor.LOWER
+						low = s.y + FootMotor.LOWER
+						if not blow:
+							s.x -= sin(s.w) * 0.2
+							s.z -= cos(s.w) * 0.2
 				var d := _ray_person(from, dir, s, 0.75 if blow else 0.32)
 				var on_head := not blow and from.y + dir.y * d > s.y + 1.48
 				if person.lies_low() and not blow:
@@ -2022,8 +2028,8 @@ func _on_packet(peer: int, data: PackedByteArray) -> void:
 			if data.size() >= 9:
 				_wear(p, r.get_u64())
 		Protocol.C_BODY:
-			if data.size() >= 3:
-				_be(p, r.get_u16())
+			if data.size() >= 11:
+				_be(p, r.get_u16(), r.get_u64())
 		Protocol.C_CHAT:
 			if data.size() < 600 and tick - p.said_at > RATE / 2:
 				p.said_at = tick
@@ -2084,6 +2090,7 @@ func _hello(peer: int, r: StreamPeerBuffer) -> void:
 	p.body.look = hash(p.name + word) & 0xFFFF
 	p.met = tick
 	var body := r.get_u16() if r.get_available_bytes() >= 2 else 0
+	p.body.shaped = Outfit.shape_of(r.get_u64() if r.get_available_bytes() >= 8 else 0)
 	var st := p.body.st
 	if not (ledger != null and p.token != "" and ledger.load_into(p)):
 		p.cash = START_CASH
@@ -2108,7 +2115,7 @@ func _hello(peer: int, r: StreamPeerBuffer) -> void:
 	w.put_u32(plan.fingerprint())
 	w.put_u32(tick)
 	transport.send(peer, w.data_array, true)
-	if p.body.chosen != 0: # everybody else hears of it when they see them
+	if p.body.chosen != 0 or p.body.shaped != 0: # everybody else hears of it when they see them
 		transport.send(peer, _wears(p), true)
 	_tell_all(_roster(), true)
 	transport.send(peer, _drops_packet(), true)
@@ -2154,17 +2161,20 @@ func _wears(p: ServerPlayer) -> PackedByteArray:
 	var w := Protocol.writer(Protocol.S_WEARS)
 	w.put_u16(p.body.eid)
 	w.put_u64(p.body.chosen)
+	w.put_u64(p.body.shaped)
 	return w.data_array
 
 
 ## Somebody has said who they are. Whatever they wear stays on, a uniform as well.
-func _be(p: ServerPlayer, who: int) -> void:
-	if who == 0 or tick - p.was_at < RATE / 4:
+func _be(p: ServerPlayer, who: int, shaped: int) -> void:
+	if who == 0 and shaped == 0 or tick - p.was_at < RATE / 4:
 		return
 	p.was_at = tick
-	p.body.chosen = Outfit.with_body(p.body.chosen, who)
-	if p.own_clothes >= 0:
-		p.own_clothes = Outfit.with_body(p.own_clothes, who)
+	p.body.shaped = Outfit.shape_of(shaped)
+	if who != 0:
+		p.body.chosen = Outfit.with_body(p.body.chosen, who)
+		if p.own_clothes >= 0:
+			p.own_clothes = Outfit.with_body(p.own_clothes, who)
 	p.body.describe()
 	_tell_all(_wears(p), true)
 
@@ -2178,7 +2188,7 @@ func _wear(p: ServerPlayer, what: int) -> void:
 		note(p, Protocol.NOTE_BAD, "Not in uniform. Give back your badge first.")
 		return
 	var now := Outfit.of(Person.PLAYER, p.body.look, p.body.chosen)
-	var then := Outfit.of(Person.PLAYER, p.body.look, (what | 1) & Outfit.BADGE - 1 | p.body.chosen & ~(Outfit.BODY - 1))
+	var then := Outfit.of(Person.PLAYER, p.body.look, (what | 1) & Outfit.CLOTHES | p.body.chosen & Outfit.WHO)
 	var costs := then.price(now, kind)
 	if costs < 0 or then.pack() == now.pack():
 		return

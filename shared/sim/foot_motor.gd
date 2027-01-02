@@ -12,7 +12,9 @@ const EYE := 1.6
 const WALK := 2.8 ## a brisk one: more than that is no walking any more
 const SPRINT := 7.4
 const AIMING := 2.2
+const SNEAK := 1.5
 const SWIM := 2.6
+const LOWER := 0.42 ## so much lower are the eyes of somebody who sneaks
 const ACCEL := 38.0
 const AIR_ACCEL := 9.0
 const GRAVITY := 19.0
@@ -51,12 +53,16 @@ static func step(st: ActorState, cmd: InputCmd, plan: Island, dt: float) -> void
 		wish = wish.normalized()
 	wish = wish.rotated(Vector3.UP, cmd.yaw)
 	var aims := cmd.buttons & (InputCmd.AIM | InputCmd.FIRE) != 0 or st.wind > 0.0
+	var runs := cmd.buttons & InputCmd.SPRINT != 0 and cmd.move_y > -30 and not aims
+	st.sneaks = cmd.buttons & InputCmd.SNEAK != 0 and not runs and st.grounded and not st.swims and st.down <= 0.0 and st.alive
 	var speed := WALK
 	if st.swims:
 		speed = SWIM
+	elif st.sneaks:
+		speed = SNEAK
 	elif aims:
 		speed = AIMING
-	elif cmd.buttons & InputCmd.SPRINT and cmd.move_y > -30:
+	elif runs:
 		speed = SPRINT
 	if st.grounded: # wading is slow, and the slower the deeper
 		speed *= 1.0 - WADES * smoothstep(0.12, 1.0, plan.deep_at(st.pos.x, st.pos.z, st.pos.y))
@@ -189,6 +195,11 @@ static func step(st: ActorState, cmd: InputCmd, plan: Island, dt: float) -> void
 		st.down = DOWN
 		st.reload_left = 0.0
 		st.wind = 0.0
+
+
+## How high their eyes are above their feet.
+static func eyes(st: ActorState) -> float:
+	return EYE - (LOWER if st.sneaks else 0.0)
 
 
 ## Out of 100, for somebody who comes down at so many m/s. A low wall does nothing, one story

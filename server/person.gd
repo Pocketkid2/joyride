@@ -9,6 +9,7 @@ var role := WALKER
 var st := ActorState.new()
 var look := 0 ## what they wear: a number everybody makes the same clothes of, see Outfit
 var chosen := 0 ## and what they have bought instead
+var shaped := 0 ## the build and the face a player has given themselves, see Outfit.AXIS
 var holds := 0 ## the briefcase in their hand: 1 more than what it looks like, see Crate, or 0
 var fired_until := 0
 var car: Car = null
@@ -83,14 +84,14 @@ func guards() -> bool:
 
 ## Times somebody of 1.78 m.
 func tall() -> float:
-	var key := Vector3i(role, look, chosen)
+	var key := [role, look, chosen, shaped]
 	if key != _tall_of:
 		_tall_of = key
-		_tall = Outfit.of(role, look, chosen).tall(look)
+		_tall = Outfit.of(role, look, chosen, shaped).tall()
 	return _tall
 
 var _tall := 1.0
-var _tall_of := Vector3i(-1, 0, 0)
+var _tall_of := []
 
 
 ## Several pellets in one tick add up.
@@ -107,8 +108,25 @@ func describe() -> void:
 	w.put_u16(out_of)
 	w.put_u8(out_seat)
 	w.put_u64(chosen)
+	if role == PLAYER:
+		w.put_u64(shaped)
 	w.put_u8(holds)
 	fixed = w.data_array
+
+
+## Where one aims who means to hit them.
+func heart() -> Vector3:
+	return pos + Vector3(0, 1.1 if not st.sneaks else 0.78, 0)
+
+
+## What one has to see of them to know that they are there.
+func brow() -> Vector3:
+	return pos + Vector3(0, 1.2 if not st.sneaks else 0.88, 0)
+
+
+## How much of the usual distance they are noticed from. Who sneaks is easily missed.
+func stands_out() -> float:
+	return 0.5 if st.sneaks else 1.0
 
 
 ## Whether they are still busy getting out of a car at that tick.
@@ -136,6 +154,8 @@ func pack(w: StreamPeerBuffer) -> void:
 		flags |= Protocol.P_SWIMS
 	if car != null:
 		flags |= Protocol.P_IN_CAR
+	elif st.sneaks:
+		flags |= Protocol.P_SNEAKS
 	if st.reload_left > 0.0 and not in_sky or in_sky and st.tips.y < -0.3:
 		flags |= Protocol.P_LOADS
 	if st.packed or st.open > 0.0:

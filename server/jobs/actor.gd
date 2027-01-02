@@ -163,13 +163,13 @@ func _fights(dt: float) -> bool:
 	var least := SIGHT
 	for q in foes:
 		var off := q.body.pos.distance_to(p.pos)
-		if off < least and q.body.st.alive and game.tick >= q.protect_until and game.plan.clear(p.pos + Vector3(0, 1.6, 0), q.body.pos + Vector3(0, 1.2, 0)):
+		if off < least and (off < SIGHT * q.body.stands_out() or p.st.slot != WeaponDB.FISTS) and q.body.st.alive and game.tick >= q.protect_until and game.plan.clear(p.pos + Vector3(0, 1.6, 0), q.body.brow()):
 			least = off
 			foe = q
 	if foe == null:
 		p.st.slot = WeaponDB.FISTS
 		return false
-	var d := foe.body.pos + Vector3(0, 1.1, 0) - p.pos - Vector3(0, FootMotor.EYE, 0)
+	var d := foe.body.heart() - p.pos - Vector3(0, FootMotor.EYE, 0)
 	var cmd := InputCmd.new()
 	p.st.slot = WeaponDB.PISTOL
 	cmd.yaw = atan2(-d.x, -d.z)

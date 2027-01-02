@@ -83,7 +83,7 @@ const HERON := {
 	],
 	lid = {kind = "deck", at = [[0.50, 0.815], [0.60, 0.9], [0.63, 1.06]], from = 1.66, floor = 0.42},
 	room = {front = -1.15, back = 2.0, floor = 0.20, shelf = [1.38, 0.93], nose = [-1.0, 0.80]},
-	seats = [[0.40, 0.44, -0.12, 0.28], [0.38, 0.415, 0.77, 0.17]], steering = Vector3(-0.40, 0.90, -0.570),
+	seats = [[0.40, 0.434, -0.12, 0.28], [0.38, 0.411, 0.77, 0.17]], steering = Vector3(-0.40, 0.90, -0.570),
 	dash = {top = 0.93, face = -0.76, console = Vector3(0.10, 0.50, 0.22)},
 	mirror = {at = [0.99, 1.05, -0.60]},
 	extras = [
@@ -145,7 +145,7 @@ const PLOVER := {
 	],
 	lid = {kind = "gate", at = [[0.50, 0.555], [0.585, 0.66], [0.60, 0.80], [0.66, 1.04]], from = 1.50, floor = 0.53},
 	room = {front = -1.10, back = 1.95, floor = 0.19, shelf = [1.38, 0.90], nose = [-0.96, 0.82]},
-	seats = [[0.38, 0.457, -0.06, 0.24], [0.37, 0.48, 0.80, 0.18]], steering = Vector3(-0.38, 0.917, -0.530),
+	seats = [[0.38, 0.451, -0.06, 0.24], [0.37, 0.48, 0.80, 0.18]], steering = Vector3(-0.38, 0.917, -0.530),
 	dash = {top = 0.96, face = -0.72, console = Vector3(0.09, 0.50, 0.22)},
 	mirror = {at = [0.965, 1.07, -0.57]},
 	extras = [
@@ -388,7 +388,7 @@ const KESTREL := {
 	],
 	lid = {kind = "deck", at = [[0.72, 0.885], [0.75, 1.0]], from = 1.84, floor = 0.42, round = 0.03},
 	room = {front = -0.92, back = 1.9, floor = 0.19, shelf = [1.30, 0.86], nose = [-0.76, 0.76]},
-	seats = [[0.39, 0.40, 0.30, 0.30]], bench = {}, steering = Vector3(-0.39, 0.84, -0.140),
+	seats = [[0.39, 0.395, 0.30, 0.30]], bench = {}, steering = Vector3(-0.39, 0.84, -0.140),
 	dash = {top = 0.885, face = -0.38, console = Vector3(0.10, 0.46, 0.62), screen = false},
 	mirror = {at = [0.985, 0.985, -0.34], size = [0.10, 0.062, 0.07], kind = "chrome"},
 	extras = [
@@ -516,7 +516,7 @@ const REGENT := {
 	],
 	lid = {kind = "deck", at = [[0.54, 0.60], [0.60, 0.68], [0.62, 0.90], [0.68, 1.06]], from = 1.86, floor = 0.42},
 	room = {front = -1.25, back = 2.1, floor = 0.20, shelf = [1.52, 0.94], nose = [-1.08, 0.82]},
-	seat_fine = 0.0075, seats = [[0.41, 0.45, -0.18, 0.28], [0.40, 0.46, 0.90, 0.22]], steering = Vector3(-0.41, 0.91, -0.630),
+	seat_fine = 0.0075, seats = [[0.41, 0.45, -0.18, 0.28], [0.40, 0.445, 0.90, 0.22]], steering = Vector3(-0.41, 0.91, -0.630),
 	dash = {top = 0.945, face = -0.82, console = Vector3(0.11, 0.52, 0.24)},
 	mirror = {at = [1.02, 1.065, -0.68]},
 	extras = [

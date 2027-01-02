@@ -22,7 +22,7 @@ const HANDS: Array[Array] = [
 	[Vector3(-0.15, 0.4, -0.42), Vector3(0.15, 0.4, -0.42)], [Vector3(-0.27, 0.32, -0.34), Vector3(0.02, 0.26, -0.36)], [Vector3(-0.27, 0.28, -0.34), Vector3(0.02, 0.26, -0.36)],
 	[Vector3(-0.16, 0.36, -0.42), Vector3(0.16, 0.36, -0.42)], [Vector3(-0.16, 0.36, -0.42), Vector3(0.16, 0.36, -0.42)], [Vector3(-0.17, 0.38, -0.42), Vector3(0.17, 0.38, -0.42)],
 	[Vector3(-0.17, 0.36, -0.42), Vector3(0.17, 0.36, -0.42)],
-	[Vector3(-0.27, 0.3, -0.36), Vector3(0.02, 0.28, -0.38)], [Vector3(-0.27, 0.05, -0.24), Vector3(0.02, 0.27, -0.38)], [Vector3(-0.27, 0.05, -0.24), Vector3(0.02, 0.27, -0.38)], [Vector3(-0.29, 0.05, -0.24), Vector3(0.02, 0.27, -0.38)], [Vector3(-0.29, 0.05, -0.24), Vector3(0.02, 0.27, -0.38)],
+	[Vector3(-0.27, 0.3, -0.36), Vector3(0.02, 0.28, -0.38)], [Vector3(-0.27, 0.05, -0.24), Vector3(0.02, 0.27, -0.38)], [Vector3(-0.235, 0.09, -0.24), Vector3(0.02, 0.27, -0.38)], [Vector3(-0.29, 0.05, -0.24), Vector3(0.02, 0.27, -0.38)], [Vector3(-0.29, 0.05, -0.24), Vector3(0.02, 0.27, -0.38)],
 ]
 
 static var _near := {}
@@ -469,7 +469,7 @@ func _cockpit(panel: Vector3, half: Vector2, col := Color("23262a")) -> void:
 			k.at_box((l + r) * 0.5 - Vector3(0, 0.03, 0.01), Vector3((r.x - l.x) * 0.5, 0.02, 0.016), _black)
 			_pipe((l + r) * 0.5 - Vector3(0, 0.03, 0), Vector3((l.x + r.x) * 0.5, l.y - 0.06, panel.z), 0.018, _grey)
 		else:
-			_pipe(Vector3(r.x, from.y - 0.4, r.z - 0.02), r + Vector3(0, 0.05, 0), 0.016, _black)
+			_pipe(Vector3(r.x, from.y - (0.31 if _m == CarDB.CRICKET else 0.4), r.z - 0.02), r + Vector3(0, 0.05, 0), 0.016, _black)
 			_pipe(l + Vector3(0, -0.12, 0.2), l + Vector3(0, 0.02, -0.03), 0.018, _black)
 
 

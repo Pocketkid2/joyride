@@ -234,14 +234,31 @@ the arms hang, who runs leans forward and works with bent ones, and nobody stays
 `BodyMoves` names the places. A crowd costs little more than people who only slide along.
 
 **People are put together from parts of real models.** The Microsoft Rocketbox library has a
-hundred people with the same bones. `tools/models/people.gd` takes 31 of them apart: seven kinds
-of tops, four of pants, shoes, twelve faces, a beard, ten haircuts and two hats. All are brought to one height
+hundred people with the same bones. `tools/models/people.gd` takes 50 of them apart: twenty kinds
+of tops, five of pants, shoes, twenty faces, a beard, ten haircuts and some of the hats; the other hats are made
+in `tools/models/hats.gd`. All are brought to one height
 and one pose, with joints where `person.gdshader` has them, so every movement the game had before
 goes on working. The colours are taken out of the pictures and put on again by the shader, so
 anything can be worn in any colour, and one mesh does for everybody of the same cut. `BodyKit` puts
 somebody together when first seen: pants are cut off along the hem of what is worn over them, and hair
 is pressed flat under a hat. Close by that is about 5,200 triangles, further off 1,400. Those who sit in the
 cars of the traffic are the same people, bent once and for all.
+
+**Everybody has a build of their own, from MakeHuman's numbers.** Our people stay as they are, and
+move by as much as MakeHuman's body does when it gets heavier, stronger or a longer nose
+(`tools/models/shapes.gd`). Each corner of ours is laid on that body once, as it is measured out, and
+keeps sixteen small steps: thin, heavy, slack, strong, hips, shoulders and ten for the face. What
+somebody has of each is one number of fourteen times four bits (`Outfit.AXIS`), which passers-by get from
+their own number and players from their sliders. `BodyKit` adds it up when it puts somebody together, so it
+costs nothing when drawn. Clothes, hair and hats go along, and the hands hang further out the wider the hips are.
+
+**A head and a neck end in the same row of corners.** All heads and all necks are cut along one slanted line
+below the jaw and below the hair, and both are sewn to the same 24 corners there, with the same skin and the same
+light (`tools/models/neck.gd`). So no seam is seen, whatever somebody wears.
+
+**Dressed for where they live.** `Outfit.PEOPLE` says of each kind of people where one meets them: in the city,
+in the suburbs, in the country, or where people work with their hands. `Island.folk_at` says what a place is, and
+crowd, traffic and fares ask for somebody from there.
 
 **A face stays the same whatever hair is on it.** All men of that library have the same mesh for a
 face and the same place on the picture for each corner of it, and so have all women. So everybody
@@ -252,13 +269,20 @@ how much of each place is hair. Where a cut comes from a man and a woman wears i
 is pushed out as far as that hair is, so there is never one surface over another. Strands and curls that
 stand off are a second mesh, half transparent (`wisps.gdshader`), and only there from close by.
 
+**They walk as real people do.** The library comes with recordings of movements. `tools/models/moves.gd`
+makes nine of them for men and nine for women into one picture of 75 kB: along it goes a stride, and each line says
+where a foot, a wrist or the hips are in it. The shader looks there, so knees and elbows follow as before and a crowd
+still costs nearly nothing. Everybody has one of four ways to walk, longer strides come with more speed, and a
+foot stays where it is on the ground. What the game must know outside of the shader is worked out in
+`client/recorded.gd`, such as how somebody falls who was running.
+
 **Whoever falls, falls by themselves.** The server only says who was hit, from where and how
 hard. Each client drops the body with a small ragdoll of its own (`client/ragdoll.gd`:
 points held together by rods, no engine physics), so what one sees may differ a little from
 what the others see, and costs nobody any data.
 
 **What somebody wears is one number.** Passers-by get their looks from the number they have
-anyway. Who buys clothes or a haircut gets a second one that packs all of it into 34 bits
+anyway. Who buys clothes or a haircut gets a second one that packs all of it into 51 bits, and a build is a third of 56 bits
 (`shared/sim/outfit.gd`), and any number is something one can wear.
 
 **A bright look, with pictures only where they pay.** Houses, roads and the ground are worked out
@@ -283,7 +307,7 @@ cutting, filling a bag) is a `Works` with a bar, which ends when one walks off.
 tick on a fast machine. If measurements on slow servers ask for it, `Island.push_out`,
 `Island.look` and `CarMotor.step` move to C++ first: they are small, and have tests.
 
-## What works (0.39.1)
+## What works (0.40.0)
 
 - The island: a city, seven towns, farms, forest and mountains; 500 km of roads; 38 rivers and brooks,
   49 km of them, that one can wade and drive through
@@ -297,7 +321,7 @@ tick on a fast machine. If measurements on slow servers ask for it, `Island.push
   clerk behind every counter whom one has to walk up to. Two of a kind keep their distance
   (`APART` in `tools/world/build.gd`), so the map stays readable
 - Glass in their windows and in those of the cars: any bullet, a fist or a crash breaks it
-- On foot: walk, run, jump, climb, swim, twelve weapons of eight kinds on a wheel, loaded by hand.
+- On foot: walk, run, sneak, jump, climb, swim, twelve weapons of eight kinds on a wheel, loaded by hand.
   In cars: drive, ride along in any seat, get in and out by the door one stands at, and pull
   out whoever sits there
 - Shooting out of cars, through the window that is in the way: with one hand at the wheel, with

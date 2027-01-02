@@ -17,6 +17,7 @@ const PICK_ANY := PICK * 15
 const LIGHTS := 4096 ## headlights on or off
 const NOBODY := 8192 ## never sent: there is nobody at the controls, so the engine stops
 const LEAP := 16384 ## in a car with jets: up, and once there over
+const SNEAK := 32768 ## stays down for as long as they sneak
 
 const WIRE_SIZE := 19
 

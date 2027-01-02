@@ -14,6 +14,7 @@ const SPOTS := 95.0 ## metres from which they notice somebody, from a tower 1.4 
 ## Metres from which they hear somebody behind them: who walks, who runs, a car and a plane or
 ## helicopter with its engine on.
 const HEARS: Array[float] = [7.0, 20.0, 50.0, 130.0]
+const HARDLY := 1.6 ## and somebody who sneaks
 const KNOWS := 18 * 60 ## ticks they go on looking for somebody they do not see any more
 const BEYOND := 110.0 ## metres outside the fence to which they go after somebody
 const AT_ONCE := 5 ## so many shoot at the same player at a time, for the others have to get closer
@@ -126,14 +127,14 @@ class Soldier:
 				continue
 			var at := q.body.pos
 			var off := at.distance_to(p.pos)
-			var far := SPOTS * (1.4 if does == WATCHES else 1.0)
+			var far := SPOTS * (1.4 if does == WATCHES else 1.0) * q.body.stands_out()
 			if known == null:
 				var ahead := Vector3(-sin(p.st.yaw), 0, -cos(p.st.yaw))
 				if off > far or off > Garrison.heard(q.body) and ahead.dot((at - p.pos) / off) < -0.1 and does != WATCHES:
 					continue
 			elif off > maxf(far, RANGE[weapon]):
 				continue
-			if not game.plan.clear(eye, at + Vector3(0, 1.2, 0)):
+			if not game.plan.clear(eye, q.body.brow()):
 				continue
 			g.sees(q)
 			if off < least and off < RANGE[weapon]:
@@ -213,7 +214,7 @@ class Soldier:
 		if does != WATCHES and _shots == 0 and _next > 0.3 and off > _keeps and b.pos.y < p.pos.y + 12.0:
 			return false # on they run while they cannot shoot
 		var eye := p.pos + Vector3(0, FootMotor.EYE, 0)
-		var at := b.pos + Vector3(0, 1.1, 0)
+		var at := b.heart()
 		if uses == TUBE: # it takes its time to get there, and what misses a foot still hits the ground
 			at += b.st.vel * off / 50.0 * 0.9 - Vector3(0, 0.0 if b.car != null else 0.9, 0)
 		var d := at - eye
@@ -370,6 +371,8 @@ func minds(p: ServerPlayer) -> bool:
 static func heard(b: Person) -> float:
 	if b.car != null:
 		return HEARS[3] if AirDB.is_air(b.car.st.model) else HEARS[2]
+	if b.st.sneaks:
+		return HARDLY
 	return HEARS[1] if b.st.vel.length() > FootMotor.WALK + 0.5 else HEARS[0]
 
 

@@ -50,7 +50,7 @@ func late() -> void:
 func somebody(role: int, at: Vector3, yaw := 0.0, look := -1) -> Actor:
 	var p := Person.new()
 	p.role = role
-	p.look = look if look >= 0 else office.rng.randi() & 0xFFFF
+	p.look = look if look >= 0 else Outfit.someone(game.plan.folk_at(at.x, at.z), office.rng) if role == Person.WALKER else office.rng.randi() & 0xFFFF
 	p.st.pos = at
 	p.st.yaw = yaw
 	p.st.grounded = true

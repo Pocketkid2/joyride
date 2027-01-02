@@ -73,6 +73,7 @@ static func ride(st: ActorState, car: CarState) -> void:
 	st.vel = car.vel
 	st.grounded = true
 	st.swims = false
+	st.sneaks = false
 	if st.seat == 0:
 		st.yaw = car.yaw
 
@@ -80,7 +81,7 @@ static func ride(st: ActorState, car: CarState) -> void:
 ## Where the eyes are, which is also where shots start.
 static func eye(st: ActorState, car: CarState) -> Vector3:
 	if st.car == 0 or car == null:
-		return st.pos + Vector3(0, FootMotor.EYE, 0)
+		return st.pos + Vector3(0, FootMotor.eyes(st), 0)
 	if CarDB.is_craft(car.model):
 		return CarMotor.chest(car, st.seat) + Vector3(0, 0.3, 0)
 	return CarMotor.foot(car) + seat_offset(car, st.seat) + Vector3(0, CarDB.HIGH[car.model] * 0.75, 0)
