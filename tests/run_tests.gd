@@ -7562,6 +7562,10 @@ func test_client_sees_what_the_server_has() -> void:
 	check(client.in_game, "the client got in")
 	if not game.players.is_empty():
 		var p: ServerPlayer = game.players.values()[0]
+		for k in 60 * 20: # a street can be empty for a moment, and then there is nothing to compare
+			if p.near.filter(func(e: Ent) -> bool: return e.pos.distance_to(p.body.pos) < 50.0 and e != p.body and e != p.body.car and client.remotes.has(e.eid)).size() > 3:
+				break
+			await physics_frame
 		var missing := 0
 		var off := 0.0
 		var seen := 0
