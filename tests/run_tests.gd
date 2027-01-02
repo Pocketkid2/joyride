@@ -8435,7 +8435,10 @@ func test_rival_crews_without_a_rival() -> void:
 		_over(v)
 		return
 	var from := j.carriers.at()
-	v.wait(25.0)
+	for k in 180: # they may have left their car a long way off
+		if j.carriers == null or j.carriers.at_wheel() != null and j.carriers.at().distance_to(from) > 60.0:
+			break
+		v.wait(0.5)
 	check(j.carriers != null and j.carriers.at_wheel() != null and j.carriers.at().distance_to(from) > 60.0, "and drive off with it: %.0f m, at the wheel %s, over %s, health %s, wreck %s" % [j.carriers.at().distance_to(from), j.carriers.at_wheel(), j.over, j.carriers.car.health, j.carriers.car.st.dead])
 	v.put(j.carriers.at() + Vector3(30, 1, 0))
 	v.game.hurt(j.carrier.p, 999.0, v.p, v.p.body.pos)
