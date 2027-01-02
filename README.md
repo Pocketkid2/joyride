@@ -197,7 +197,7 @@ Click another player on the map, and the waypoint goes wherever they go.
 
 **Taxis.** Click one of the yellow taxis on the map, or press A on it with a controller, and a
 taxi takes you there right away, from wherever you are. There is one for every town, for eight
-quarters of the city, and for the airport. It costs $40 to about $400, by how far it is. A
+quarters of the city, and for the airport. It costs $80 to about $800, by how far it is. A
 taxi takes only you, and it does not come while the police are after you, in the middle of a
 fight or a job, or as long as you have something to deliver.
 

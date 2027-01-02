@@ -7,8 +7,8 @@ extends RefCounted
 
 const WHERE: Array[String] = ["Exchange", "Promenade", "Old Harbor", "Point Loam", "Fairmeadow", "Sandling", "Westering Heights", "Highgarden",
 		"Kelder Point", "Hollin", "Cinder Flats", "Gannet Cove", "Larkhaven", "Fallow", "Saltpan", "Westerly Airport"]
-const BASE := 40.0 ## dollars
-const METRE := 0.04 ## and for each of these, in a straight line
+const BASE := 80.0 ## dollars
+const METRE := 0.08 ## and for each of these, in a straight line
 const HERE := 120.0 ## metres from one that count as being there
 const CALM := 8.0 ## seconds without being hurt
 

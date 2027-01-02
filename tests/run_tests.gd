@@ -3452,7 +3452,7 @@ func test_taxis_take_one_there() -> void:
 	v.p.body.st.grounded = true
 	v.p.cash = 5000
 	var cost := TaxiStops.price(v.p.body.pos, stops[9])
-	check(cost > 40 and cost < 500, "a ride to %s is %d" % [stops[9].name, cost])
+	check(cost > 80 and cost < 1000, "a ride to %s is %d" % [stops[9].name, cost])
 	for k: int in all: # to each of them in turn, and there one stands and does not fall
 		var had := v.p.cash
 		var due := TaxiStops.price(v.p.body.pos, stops[k])
