@@ -15,6 +15,7 @@ clock, lose the police, and be on the shore when the tide leaves something worth
 ![Trying on clothes](docs/pictures/clothes.jpg)
 ![In a cell of the police station](docs/pictures/cell.jpg)
 ![A garage, for a car you keep](docs/pictures/garage.jpg)
+![In a mod shop](docs/pictures/mods.jpg)
 ![The armored truck](docs/pictures/truck.jpg)
 ![Mountain rescue](docs/pictures/rescue.jpg)
 ![At the gate of the military base](docs/pictures/base.jpg)
