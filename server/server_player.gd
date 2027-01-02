@@ -69,6 +69,7 @@ var knows_asking := false ## they have been told once that one can ask others al
 var medals := {} ## the key of a challenge -> 1 to 3
 var jumps := 0 ## a bit for each ramp they have jumped off
 var bridges := 0 ## and for each bridge they have flown under
+var secret := false ## they have once done every race and every challenge, see Secret
 
 # --- whom they are told about
 var knows := {} ## entity number -> version they are known to have

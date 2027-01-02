@@ -36,6 +36,9 @@ These are from freesound.org, under [CC0 1.0](https://creativecommons.org/public
 | `horn_ship.wav` | Horn of a freighter | [tierrafilm](https://freesound.org/s/420716/) |
 | `fuel_in.wav`, `fuel_runs.wav`, `fuel_out.wav` | A car being filled up at a gas station until the nozzle clicks off | [WryFighter](https://freesound.org/people/WryFighter/sounds/451551/) |
 | `spray.wav` | A can of spray paint being shaken and used | [Eoghan_HS](https://freesound.org/people/Eoghan_HS/sounds/875275/) |
+| `jets.wav` | Air rushing out of a compressor | [the_yura](https://freesound.org/people/the_yura/sounds/240594/) |
+| `jets_puff.wav` | A burst of air | [1histori](https://freesound.org/people/1histori/sounds/401609/) |
+| `motor_electric.wav` | An electric car pulling away, and a soft whine that we have added | [justVova](https://freesound.org/people/justVova/sounds/761685/) |
 | `splash_1.wav` | Somebody jumps into a pool | [NIkhill Kumar](https://freesound.org/s/320330/) |
 | `splash_2.wav` | Something big falls into the water | [qubodup](https://freesound.org/people/qubodup/sounds/442773/) |
 | `glass_1.wav` to `glass_3.wav` | Glass breaking | [TRP](https://freesound.org/people/TRP/sounds/575211/) |

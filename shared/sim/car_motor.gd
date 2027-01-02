@@ -128,6 +128,20 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 		else:
 			AirMotor.step(c, cmd, plan, dt)
 		return
+	if m == CarDB.FIRETAIL:
+		JetDrive.step(c, cmd, plan, dt)
+		if c.vel.length_squared() > JetDrive.QUICK * JetDrive.QUICK:
+			_drive(c, cmd, plan, dt * 0.5)
+			var hit := c.bump
+			_drive(c, cmd, plan, dt * 0.5)
+			c.bump = maxf(c.bump, hit)
+			return
+	_drive(c, cmd, plan, dt)
+
+
+static func _drive(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
+	var m := c.model
+	var jets := m == CarDB.FIRETAIL
 	var b := Basis(c.rot)
 	var up := b.y
 	var right := b.x
@@ -262,7 +276,7 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 			var v := vel + turn.cross(r)
 			var load := spring * 0.25 * press - damp * (v.dot(n) + GRAVITY * dt)
 			if press > sag + TRAVEL:
-				if v.dot(n) < -7.0: # down hard after a jump
+				if v.dot(n) < (-7.0 if not jets else -JetDrive.CATCHES): # down hard after a jump
 					c.bump = maxf(c.bump, v.dot(n) * -0.5)
 				load += spring * (press - sag - TRAVEL)
 			if load <= 0.0:
@@ -327,7 +341,7 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 			twist += fwd * how * GRAVITY * 1.75 * maxf(maxf(high, CarDB.HALF_WIDE[m]), (CarDB.HIGH[m] - high) * 0.68)
 	# In the air the stick tilts it: ahead and back over its nose, to the sides about
 	# its length. A hop over a kerb is too low for that, so nothing happens there.
-	elif touching == 0 and not c.grounded and not c.dead and (cmd.move_x != 0 or cmd.lean != 0):
+	elif touching == 0 and not c.grounded and not c.dead and c.trick <= JetDrive.LEAPS and (cmd.move_x != 0 or cmd.lean != 0):
 		var free := clampf(com.y - high - plan.ground(com.x, com.z, com.y).x - 0.3, 0.0, 1.0) * minf(2.35 / CarDB.HALF_LONG[m], 1.0)
 		if cmd.lean != 0:
 			turn += right * _tilt(turn.dot(right), cmd.lean / -127.0 * TIP, TIP_GAIN * free * dt)
@@ -335,7 +349,7 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 			turn += fwd * _tilt(turn.dot(fwd), cmd.move_x / 127.0 * SPIN, SPIN_GAIN * free * dt)
 
 	vel += push * dt
-	vel -= vel * minf(vel.length() * DRAG, 0.5) * dt
+	vel -= vel * minf(vel.length() * (DRAG if not jets else DRAG * 0.5), 0.5) * dt
 	turn += (right * twist.dot(right) * ease.x + up * twist.dot(up) * ease.y + fwd * twist.dot(fwd) * ease.z) * dt
 	turn = turn.limit_length(9.0)
 	if touching > 2 and not hand:

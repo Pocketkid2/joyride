@@ -28,6 +28,8 @@ const KEYS := {
 	"yes": ["Y", "D-pad ↑"],
 	"no": ["N", "D-pad ↓"],
 	"glide": ["W A S D", "LS"],
+	"jets": ["Shift", "B"],
+	"leap": ["Q", "A"],
 }
 
 static var device := 0

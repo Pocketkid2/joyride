@@ -19,7 +19,9 @@ void vertex() {
 	pane = int(UV2.x + 0.5);
 	float whole = floor(UV2.y); // half its width in centimetres, and behind the point an eighth of its height in metres
 	half_size = vec2(whole * 0.01, (UV2.y - whole) * 4.0);
-	if (CUSTOM0.x > 5.5) {
+	if (CUSTOM0.x > 10.5) {
+		wing(int(CUSTOM0.x + 0.5), CUSTOM0.yz, doors, VERTEX, NORMAL);
+	} else if (CUSTOM0.x > 5.5) {
 		lift(int(CUSTOM0.x + 0.5), CUSTOM0.yz, lid, VERTEX, NORMAL);
 	} else if (CUSTOM0.x > 0.5) { // in a door: which one, and its hinge
 		float a = doors[int(CUSTOM0.x + 0.5) - 1] * 1.15 * sign(CUSTOM0.y);

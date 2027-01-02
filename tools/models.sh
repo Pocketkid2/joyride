@@ -14,9 +14,9 @@ case "${1:-}" in
 		mkdir -p "$2" && FOLDER=$(cd "$2" && pwd) && export FOLDER GODOT || exit 1
 		rm -f "$FOLDER"/car_[0-9]*.bin
 		i=0
-		while [ $i -lt 19 ]; do echo $i; i=$((i + 1)); done |
+		while [ $i -lt 20 ]; do echo $i; i=$((i + 1)); done |
 			xargs -P "${JOBS:-4}" -I{} sh -c 'ONLY={} DIR="$FOLDER" "$GODOT" --headless --path . -s tools/models/cars.gd 2>&1 | grep triangles'
-		[ "$(ls "$FOLDER"/car_[0-9]*.bin | wc -l)" -eq 19 ] || { echo "Not every car was made: try again" >&2; exit 1; }
+		[ "$(ls "$FOLDER"/car_[0-9]*.bin | wc -l)" -eq 20 ] || { echo "Not every car was made: try again" >&2; exit 1; }
 		FROM="$FOLDER" "$GODOT" --path . -s tools/models/cars.gd 2>&1 | grep "MB in the file" || exit 1
 		python3 -I tools/models/sizes.py
 		;;

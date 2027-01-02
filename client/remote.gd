@@ -38,6 +38,7 @@ class Sample:
 	var hp := 100
 	var slides := false
 	var glass := 0
+	var jets := 0 ## of a Firetail: 1 if those at the back are on, and 2 if those under it are
 	var folk := -1 ## who is in a car, see Car.folks; below 0 it goes as in all traffic
 	var car := 0
 	var seat := 0
@@ -241,6 +242,9 @@ func read_fixed(r: StreamPeerBuffer, p_kind: int) -> void:
 func push(s: Sample) -> void:
 	if last != null and s.tick <= last.tick:
 		return
+	if model == CarDB.FIRETAIL and kind == Protocol.CAR: # it has few windows, and the rest of that says something else
+		s.jets = s.glass >> 6
+		s.glass &= 63
 	still = 0
 	# What flies gets further between two snapshots than anything on the ground is ever put.
 	if last != null and (s.spawns != last.spawns or s.car != last.car or s.pos.distance_to(last.pos) > 20.0 + (s.vel + last.vel).length() * 0.75 * (s.tick - last.tick) * NetConfig.TICK_DT):
@@ -489,6 +493,10 @@ func open_trunk(what: int, goes_in: bool) -> void:
 	_loads = what + 1 if goes_in else 0
 	_sinks = 0.0
 	still = 0
+
+
+func lid() -> float:
+	return _lid
 
 
 ## What everybody knows to be in there. One sees it only if that is open at the back.

@@ -52,7 +52,8 @@ than far above it, in four steps, up to 15 km (`Protocol.put_pos`). That is
 only for what one sees of others: the answer about oneself has its numbers in full.
 
 Which windows of a car are broken is one byte of it, so whoever comes later sees them
-broken too. A boat or a plane has the power of its engine in that byte. How much gas is in the
+broken too. A boat or a plane has the power of its engine in that byte, and the car with jets, which has
+few windows, has in its upper two bits which of them are on. How much gas is in the
 tank only those are told who sit in it: they get all of the car in full, with the answer about
 themselves. The windows of buildings are part of the island. The server says once when some
 break, tells newcomers which are broken, and mends them minutes later when nobody is near.
@@ -112,6 +113,10 @@ it, and with the rest of what one is told when they first come into view. While 
 it is nowhere by itself: in the list of cargo its number is then that of the car, and a flag says whether
 anybody drives it. That somebody puts it in or takes it out is told to those close by, and each
 client opens the lid, moves the arm and shuts it again by itself.
+
+What the jets of that car do is worked out by `CarMotor` on both sides like all else a car does, so what
+it takes for that, how far a flip has got and whether the button was down before, belongs to the state that the
+one who drives is sent in full.
 
 Which homes are for sale, which are one's own and where one is invited is a list of their numbers, sent
 when one joins and whenever anything about it changes. That a door of a home opens or shuts is

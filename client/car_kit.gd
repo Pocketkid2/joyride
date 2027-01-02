@@ -1,6 +1,6 @@
 class_name CarKit
 extends RefCounted
-## The nineteen cars as one sees them. tools/models draws them after the measures in car_list.gd there,
+## The twenty cars as one sees them. tools/models draws them after the measures in car_list.gd there,
 ## and puts all of them into one file here.
 ##
 ## Each is there four times: for close by, with everything one could look into; the same with a third of

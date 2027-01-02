@@ -99,7 +99,7 @@ var r_back := 0.2
 var r_low := 0.05
 var lines: Array = [] ## creases along the flank: where, how far out, how wide above and below
 var wells: Array = [] ## of each axle: how far back, how high, radius, how much the fender stands out, how wide that is
-var hood: Array = [] ## swellings of the hood: [Bend across, from z, to z]
+var hood: Array = [] ## swellings of the hood: [Bend across, from z, to z, how much narrower it gets, and over how many metres it begins and ends]
 
 var has_cabin := false
 var c_glass: Bend
@@ -135,7 +135,7 @@ func _init(of: Dictionary) -> void:
 		lines.append([Bend.new(l.at, 0.06), Bend.new(l.out, 0.06), l.get("up", 0.1), l.get("down", 0.1), l.get("soft", 0.012)])
 	wells = of.get("wells", [])
 	for h: Dictionary in of.get("hood", []):
-		hood.append([Bend.new(h.out, 0.015), h.from, h.to, h.get("narrow", 0.0), h.get("soft", 0.12)])
+		hood.append([Bend.new(h.out, 0.015), h.from, h.to, h.get("narrow", 0.0), h.get("soft", 0.12), h.get("ends", 0.12)])
 	if of.has("cabin"):
 		var on: Dictionary = of.cabin
 		has_cabin = true
@@ -217,7 +217,7 @@ func lower(p: Vector3) -> float:
 	s *= s
 	var up := top.at(z) - crown.at(z) * s
 	for h: Array in hood:
-		var in_ := smoothstep(h[1], h[1] + h[4], z) * smoothstep(h[2], h[2] - 0.12, z)
+		var in_ := smoothstep(h[1], h[1] + h[4], z) * smoothstep(h[2], h[2] - h[5], z)
 		if in_ > 0.0:
 			up += in_ * (h[0] as Bend).at(x / (1.0 + h[3] * (h[2] - z)))
 	var a := (y - up) * top.cos_at(z)

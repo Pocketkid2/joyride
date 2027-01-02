@@ -7,23 +7,23 @@ extends RefCounted
 ## Bell 206, an Air Tractor. But with these one would drive right round the island fifty times
 ## before the needle moves, so a tank here is empty FASTER times as soon.
 
-enum { REGULAR, DIESEL, AVGAS, JET } ## what goes into it
-const NAMES: Array[String] = ["regular", "diesel", "aviation gas", "jet fuel"]
+enum { REGULAR, DIESEL, AVGAS, JET, CHARGE } ## what goes into it
+const NAMES: Array[String] = ["regular", "diesel", "aviation gas", "jet fuel", "electricity"]
 
 const FASTER := 8.0
 const LEAST := 0.25 ## share of its tank that is in it at the least, whatever one gets into
 const LOW := 0.125 ## from here on the gauge blinks
 const FILLS := 10.0 ## seconds until an empty tank is full
 
-## Gallons.
-const TANK: Array[float] = [13.2, 15.8, 25.0, 16.9, 23.0, 18.5, 18.0, 14.5, 16.0, 7.7, 19.0, 30.0, 24.5, 13.7, 21.5, 20.1, 40.0, 16.5, 56.0,
+## Gallons, or for what has a battery kWh.
+const TANK: Array[float] = [13.2, 15.8, 25.0, 16.9, 23.0, 18.5, 18.0, 14.5, 16.0, 7.7, 19.0, 30.0, 24.5, 13.7, 21.5, 20.1, 40.0, 16.5, 56.0, 200.0,
 		18.5, 12.0, 40.0, 180.0, 240.0, 200.0, 30.0, 1200.0, 3000.0,
 		53.0, 36.0, 170.0, 384.0, 703.0, 95.0, 6875.0, 677.0, 46.5, 91.0, 220.0, 360.0]
-## Miles a gallon, at the speed it usually goes.
-const MPG: Array[float] = [32.0, 32.0, 17.0, 21.0, 20.0, 19.0, 24.0, 28.0, 18.0, 36.0, 19.0, 13.0, 14.0, 27.0, 19.0, 23.0, 9.0, 14.0, 7.0,
+## Miles a gallon, or a kWh, at the speed it usually goes.
+const MPG: Array[float] = [32.0, 32.0, 17.0, 21.0, 20.0, 19.0, 24.0, 28.0, 18.0, 36.0, 19.0, 13.0, 14.0, 27.0, 19.0, 23.0, 9.0, 14.0, 7.0, 3.1,
 		5.5, 8.0, 3.5, 2.2, 1.2, 1.1, 9.5, 1.2, 0.2,
 		15.0, 12.5, 3.5, 3.5, 2.9, 5.0, 0.55, 1.3, 8.7, 5.0, 1.45, 1.0]
-const TAKES: Array[int] = [REGULAR, REGULAR, REGULAR, REGULAR, REGULAR, REGULAR, REGULAR, REGULAR, REGULAR, REGULAR, REGULAR, DIESEL, DIESEL, REGULAR, REGULAR, REGULAR, DIESEL, REGULAR, DIESEL,
+const TAKES: Array[int] = [REGULAR, REGULAR, REGULAR, REGULAR, REGULAR, REGULAR, REGULAR, REGULAR, REGULAR, REGULAR, REGULAR, DIESEL, DIESEL, REGULAR, REGULAR, REGULAR, DIESEL, REGULAR, DIESEL, CHARGE,
 		REGULAR, REGULAR, REGULAR, REGULAR, REGULAR, REGULAR, DIESEL, DIESEL, DIESEL,
 		AVGAS, AVGAS, JET, JET, JET, AVGAS, JET, JET, AVGAS, JET, JET, JET]
 
@@ -71,7 +71,7 @@ static func found(model: int, luck: float) -> float:
 # ------------------------------------------------------------ what it costs
 
 enum { STATION, MARINA, AIRFIELD }
-const _USUAL: Array[int] = [374, 419, 629, 548] ## cents a gallon
+const _USUAL: Array[int] = [374, 419, 629, 548, 47] ## cents a gallon, or a kWh
 const _TREND: Array[int] = [0, 4, 9, 15, 18, 16, 21, 17, 9, 3, -4, -11, -14, -9, -12, -5] ## of the whole island, day after day
 
 
@@ -80,6 +80,8 @@ const _TREND: Array[int] = [0, 4, 9, 15, 18, 16, 21, 17, 9, 3, -4, -11, -14, -9,
 ## the same one.
 static func price(at: Vector3, place: int, day: int, what: int) -> int:
 	var own := absi(int(at.x) * 7919 + int(at.z) * 104729)
+	if what == CHARGE: # by the kWh, and that does not go up and down with the oil
+		return (_USUAL[what] + own % 13 - 6) * 10 + 9
 	var cents := _USUAL[what] + own % 37 - 14 + _TREND[posmod(day, _TREND.size())] + (own / 37 + day * 5) % 7 - 3
 	if place == MARINA: # out on the dock they know that one cannot go anywhere else
 		cents += 72
@@ -96,6 +98,13 @@ static func room(c: CarState) -> float:
 	return TANK[c.model] * (1.0 - c.fuel)
 
 
+## What it is sold by.
+static func unit(model: int) -> String:
+	return "kWh" if TAKES[model] == CHARGE else "gallon"
+
+
 ## Gallons, as precisely as anybody wants to know.
-static func gallons_text(g: float) -> String:
+static func much_text(model: int, g: float) -> String:
+	if TAKES[model] == CHARGE:
+		return "%d kWh" % roundi(g)
 	return Money.text(roundi(g)).trim_prefix("$") + " gallons" if g >= 99.5 else "%.1f gallons" % g

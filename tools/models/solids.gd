@@ -24,6 +24,7 @@ class Room:
 	var deep := 0.4 ## so far from the middle the wheels begin
 	var front := -1.0
 	var back := 1.5
+	var wide := 9.0
 	var floor_ := 0.2
 	var shelf := Vector2(9, 0) ## from where on the trunk is below it, and how high it is
 	var nose := Vector2(-9, 0) ## and the same for what is ahead of the dashboard
@@ -34,6 +35,7 @@ class Room:
 			d = Body.most(d, -maxf(Vector2(p.z - w[0], p.y - w[1]).length() - w[2] - 0.03, deep - 0.03 - absf(p.x)), 0.03)
 		d = Body.most(d, front - p.z, 0.06)
 		d = Body.most(d, p.z - back, 0.06)
+		d = Body.most(d, absf(p.x) - wide, 0.03)
 		d = Body.most(d, floor_ - p.y, 0.04)
 		d = Body.most(d, Body.least(p.z - shelf.x, shelf.y - p.y, 0.03), 0.03)
 		return Body.most(d, Body.least(nose.x - p.z, nose.y - p.y, 0.03), 0.03)

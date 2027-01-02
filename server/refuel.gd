@@ -34,7 +34,7 @@ func press(p: ServerPlayer) -> bool:
 	if CarDB.is_craft(car.st.model) or Pumps.near(game.plan, car.st) == null or car.st.vel.length() > Pumps.SLOW: # for the others there is a list, see Fleet
 		return false
 	if car.st.fuel > 0.995:
-		game.note(p, Protocol.NOTE_PLAIN, "The tank is full.")
+		game.note(p, Protocol.NOTE_PLAIN, "The tank is full." if Fuel.TAKES[car.st.model] != Fuel.CHARGE else "The battery is full.")
 		return true
 	begin(p)
 	return true
@@ -50,7 +50,7 @@ func begin(p: ServerPlayer) -> void:
 	if h.price <= 0:
 		return
 	if p.cash < 1:
-		game.note(p, Protocol.NOTE_BAD, "You have no money for gas.")
+		game.note(p, Protocol.NOTE_BAD, "You have no money for that.")
 		return
 	at_it[car] = h
 	car.st.fills = true
@@ -85,7 +85,7 @@ func _stop(car: Car) -> void:
 	car.st.fills = false
 	if h.paid <= 0 or not game.players.values().has(h.p):
 		return
-	var says := "%s, %s" % [Fuel.gallons_text(h.gallons), Money.text(h.paid)]
+	var says := "%s, %s" % [Fuel.much_text(car.st.model, h.gallons), Money.text(h.paid)]
 	if car.st.fuel >= 1.0:
 		game.note(h.p, Protocol.NOTE_GOOD, "Full: %s." % says)
 	elif h.broke:

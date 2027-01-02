@@ -168,7 +168,7 @@ trees cost. Beyond 130 m a tree is two crossed cards with a picture of itself, a
 eight triangles. In all that costs what the simple trees cost that were there before. Those stay for
 old graphics cards (`TreeKit`), and Low uses them.
 
-**Cars are drawn from numbers.** `tools/models/car_list.gd` has one entry for each of the nineteen:
+**Cars are drawn from numbers.** `tools/models/car_list.gd` has one entry for each of the twenty:
 how the nose, the roof, the sides and the glass run, where wheels, doors, lamps and seats are, all
 in meters. `car_body.gd` makes one solid out of that, which for every place in space says how far
 it is from the skin. `sculpt.gd` lays one net of triangles over it, so the skin has no gaps and its
@@ -283,7 +283,7 @@ cutting, filling a bag) is a `Works` with a bar, which ends when one walks off.
 tick on a fast machine. If measurements on slow servers ask for it, `Island.push_out`,
 `Island.look` and `CarMotor.step` move to C++ first: they are small, and have tests.
 
-## What works (0.38.0)
+## What works (0.39.0)
 
 - The island: a city, seven towns, farms, forest and mountains; 500 km of roads; 38 rivers and brooks,
   49 km of them, that one can wade and drive through
@@ -291,7 +291,7 @@ tick on a fast machine. If measurements on slow servers ask for it, `Island.push
   sunbathe, swim and play there by day
 - Playgrounds and trees in the greens of the suburbs, bushes everywhere by what the land is
 - Parking lots in front of 225 strip malls, big stores and motels, with cars in marked bays
-- Day and night, rain, 19 models of car, traffic with headlights, crowds
+- Day and night, rain, 20 models of car, traffic with headlights, crowds
 - Gun stores, diners, burger bars, gas stations, clothing stores and hair salons one can go
   into, about seventy of them, most of the places to eat on the sidewalks of the city, with a
   clerk behind every counter whom one has to walk up to. Two of a kind keep their distance
@@ -342,6 +342,9 @@ tick on a fast machine. If measurements on slow servers ask for it, `Island.push
   helicopter, alone or against each other; skydives through rings onto a target; sixteen
   stunt jumps, flying under bridges, landing short, surviving four stars. Medals are kept,
   and the best on the server are shown. Crews of up to four
+- A secret: whoever has done all races and challenges finds the door of a garage without a name open
+  for them (`shared/world/hideout.gd`, `server/secret.gd`), and in it an electric sports car with
+  jets of cold gas: for speed, for a jump, and for flips in the air (`shared/sim/jet_drive.gd`)
 - Police stations with a front desk, cells, a yard for cars and cargo they took, and a power
   box (`server/custody.gd`). How fast the police come depends on how far the nearest station with
   power is

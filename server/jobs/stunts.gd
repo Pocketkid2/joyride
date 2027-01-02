@@ -87,6 +87,11 @@ func count(p: ServerPlayer, o: Offer) -> void:
 		o.place = _nearest(p, left, o.place)
 
 
+## Whether that one is through with it.
+func all_found(p: ServerPlayer, o: Offer) -> bool:
+	return _bits(p.jumps if o == _jump else p.bridges) >= o.of
+
+
 static func _nearest(p: ServerPlayer, places: Array, otherwise: Vector3) -> Vector3:
 	var best := otherwise
 	var least := INF

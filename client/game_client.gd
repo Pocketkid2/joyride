@@ -39,9 +39,12 @@ var things: Node3D
 var glazing: RoomGlass
 var home_view: HomeView
 var beach_view: BeachView
+var hideout: HideoutView
+var jets: JetView
 var water_sounds: WaterSounds
 var homes := {} ## the number of a home -> what it is to one, see Homes
 var hosts := {} ## and of those one is invited to -> whose it is
+var secret := false ## the door of the Hideout opens for me
 
 # --- me
 var my_eid := 0
@@ -159,6 +162,7 @@ var _mod_t := 0.0 ## and from driving a car to looking at it in a mod shop
 var _presses := 0 ## buttons that went down since the last tick
 var _gas := 0.0 ## for the sound of the engine
 var _stick := Vector2.ZERO ## of a plane, as far as the arrow keys have got it: right, forward
+var _b_takes := false ## that button was pressed for what is offered, and not for the jets
 var _runs := false ## the controller's stick was pressed: until one stands
 var _full_tilt := 0.0 ## for how long the right stick has been all the way out
 var _help := AimHelp.new()
@@ -567,6 +571,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			switch_cruise()
 		KEY_E:
 			_take_or_shop()
+		KEY_Q:
+			if has_jets():
+				_presses |= InputCmd.LEAP
 		KEY_C:
 			_zoom = (_zoom + 1) % 3
 		KEY_L:
@@ -585,8 +592,13 @@ func _pad_button(button: JoyButton) -> void:
 				switch_cruise()
 			else:
 				_presses |= InputCmd.RELOAD
+		JOY_BUTTON_A:
+			if has_jets():
+				_presses |= InputCmd.LEAP
 		JOY_BUTTON_B:
-			_take_or_shop()
+			_b_takes = not has_jets() or hud.offers_something()
+			if _b_takes:
+				_take_or_shop()
 		JOY_BUTTON_RIGHT_SHOULDER: # the left one is for the weapon wheel too, see there
 			if not at_wheel():
 				_next_weapon(1)
@@ -632,6 +644,11 @@ func at_hand() -> int:
 
 func at_wheel() -> bool:
 	return state.car != 0 and state.seat == 0
+
+
+## At the wheel of the Firetail, see JetDrive.
+func has_jets() -> bool:
+	return at_wheel() and car != null and car.model == CarDB.FIRETAIL and not car.dead
 
 
 ## At the wheel of a patrol car, and somebody needs the police.
@@ -809,6 +826,10 @@ func _read_keys() -> InputCmd:
 		cmd.buttons |= InputCmd.HORN
 	if drives:
 		cmd.lean = roundi((float(k.call(KEY_SHIFT)) - float(k.call(KEY_CTRL))) * 127.0)
+	if has_jets(): # there that key is for those
+		cmd.lean = roundi((float(k.call(KEY_UP)) - float(k.call(KEY_DOWN) or k.call(KEY_CTRL))) * 127.0)
+		if k.call(KEY_Q):
+			cmd.buttons |= InputCmd.LEAP
 	if pilots:
 		cmd.buttons &= ~(InputCmd.FIRE | InputCmd.AIM)
 		pressed &= ~InputCmd.FIRE
@@ -888,7 +909,9 @@ func _read_pad(cmd: InputCmd, drives: bool) -> Vector2:
 	if Pad.down(JOY_BUTTON_RIGHT_SHOULDER) and drives:
 		cmd.buttons |= InputCmd.FIRE if shoots else InputCmd.JUMP
 	if Pad.down(JOY_BUTTON_A):
-		cmd.buttons |= InputCmd.JUMP
+		cmd.buttons |= InputCmd.JUMP if not has_jets() else InputCmd.LEAP
+	if has_jets() and Pad.down(JOY_BUTTON_B) and not _b_takes:
+		cmd.buttons |= InputCmd.SPRINT
 	if drives:
 		_runs = false
 		if Pad.down(JOY_BUTTON_LEFT_STICK):
@@ -1016,6 +1039,7 @@ func _process(delta: float) -> void:
 		if my_car.last != null:
 			my_car.last.flags = my_car.last.flags & ~Protocol.V_BRAKES | (Protocol.V_BRAKES if car.brakes else 0)
 			my_car.last.slides = car.slides
+			my_car.last.jets = int(car.boosts) | int(car.trick != JetDrive.NONE) << 1
 		my_car.draw(plan, delta, cam.global_position)
 	for r in riders:
 		r.sample(then)
@@ -1040,6 +1064,8 @@ func _process(delta: float) -> void:
 	glazing.follow(cam.global_position, Day.dark_at(now), delta)
 	home_view.follow(cam.global_position, Day.dark_at(now), delta)
 	beach_view.follow(cam.global_position, now, _cars, delta)
+	hideout.follow(cam.global_position, delta)
+	jets.follow(_cars, cam.global_position, delta)
 	water_sounds.follow(cam.global_position, delta)
 	_smoke(delta)
 	wakes.follow(_cars, cam.global_position, delta)
@@ -1244,6 +1270,8 @@ func _place_camera(delta: float, _f: float) -> void:
 			var to := my_car.yaw + (PI if my_car.vel.dot(my_car.cs.forward()) < -2.0 else 0.0)
 			if not my_car.cs.grounded and Vector2(my_car.vel.x, my_car.vel.z).length() > 2.0:
 				to = atan2(-my_car.vel.x, -my_car.vel.z) # however it tumbles, look where it flies
+			elif not my_car.cs.grounded and my_car.model == CarDB.FIRETAIL: # or if it only goes up, where one looks anyway
+				to = _yaw
 			_yaw = lerp_angle(_yaw, to, 1.0 - exp(-3.2 * delta))
 			_pitch = lerpf(_pitch, -0.16, 1.0 - exp(-2.0 * delta))
 		_mod_t = move_toward(_mod_t, 1.0 if hud.mods.visible else 0.0, delta * 2.5)
@@ -1322,6 +1350,8 @@ func _place_camera(delta: float, _f: float) -> void:
 	var home := plan.home_at(at)
 	if home != null and home.in_garage(at): # below its door, which hangs under the ceiling
 		at.y = minf(at.y, home.y + home.garage[4] + home.roll.z - 0.05)
+	elif Hideout.holds(at, 0.3):
+		at.y = minf(at.y, Hideout.PLACE.y + Hideout.DOOR.y - 0.1)
 	_shake = maxf(_shake - delta * 1.6, 0.0)
 	at += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * _shake * _shake * 0.35
 	cam.global_transform = Transform3D(b, at)
@@ -1604,6 +1634,7 @@ func _sounds(delta: float) -> void:
 		n.still = r == my_car and fuel <= 0.0
 		n.siren = r.last.flags & Protocol.V_SIREN != 0
 		n.horn = r.last.flags & Protocol.V_HORN != 0
+		n.jets = r.last.jets & 1 != 0
 		if air:
 			n.gas = r.spins
 			n.horn = false
@@ -1856,6 +1887,10 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 		Protocol.S_HOME_DOOR:
 			var key := r.get_u16()
 			home_view.swing(key >> 1, key & 1, r.get_u8() == 1)
+		Protocol.S_SECRET:
+			var how := r.get_u8()
+			secret = how & 1 != 0
+			hideout.swing(how & 2 != 0)
 		Protocol.S_MODS:
 			if r.get_available_bytes() < 5:
 				hud.open_mods()
@@ -1963,6 +1998,10 @@ func _welcome(r: StreamPeerBuffer) -> void:
 	add_child(home_view)
 	beach_view = BeachView.new(self)
 	add_child(beach_view)
+	hideout = HideoutView.new(self)
+	add_child(hideout)
+	jets = JetView.new(self)
+	add_child(jets)
 	water_sounds = WaterSounds.new(plan)
 	add_child(water_sounds)
 	fx = Fx.new()

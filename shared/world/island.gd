@@ -113,6 +113,7 @@ var homes: Array[Homes.Home] = []
 var shells := {} ## square of 32 m -> the boxes in it that are only for drawing
 var _hollow := {} ## those boxes -> the home
 var _home_cells := {} ## square of 32 m -> the homes that reach into it
+var hideout_door := -1 ## the box of the door of the Hideout
 
 var room_ob := PackedInt32Array()
 var room_y := PackedFloat32Array() ## its floor
@@ -319,6 +320,7 @@ func _furnish() -> void:
 	room_panes.append(pane_ob.size())
 	for h in homes:
 		_settle(h)
+	Hideout.build(self)
 	_print = hash([ob_x, ob_z, ob_y1, h, fine_h, pt_x, pt_y, clinics, spots, tree_x, tree_z, tree_kind]) & 0xFFFFFFFF
 
 
@@ -361,13 +363,18 @@ func _settle(h: Homes.Home) -> void:
 
 
 func _box_of(h: Homes.Home, at: Vector2, hx: float, hz: float, y0: float, y1: float) -> void:
+	put_box(Vector2(h.x + at.x * h.c - at.y * h.s, h.z + at.x * h.s + at.y * h.c), Vector2(h.c, h.s), hx, hz, y0, y1)
+
+
+## Something solid that is drawn elsewhere. `way` is the cosine and the sine of how it is turned.
+func put_box(at: Vector2, way: Vector2, hx: float, hz: float, y0: float, y1: float) -> void:
 	ob_kind.append(OB_ROOM)
-	ob_x.append(h.x + at.x * h.c - at.y * h.s)
-	ob_z.append(h.z + at.x * h.s + at.y * h.c)
+	ob_x.append(at.x)
+	ob_z.append(at.y)
 	ob_hx.append(hx)
 	ob_hz.append(hz)
-	ob_c.append(h.c)
-	ob_s.append(h.s)
+	ob_c.append(way.x)
+	ob_s.append(way.y)
 	ob_y0.append(y0)
 	ob_y1.append(y1)
 	ob_look.append(0)
@@ -1165,7 +1172,7 @@ func trees_in(c: int) -> PackedFloat32Array:
 		if chance == 0.0 or q * 0.0714 > chance or road_room(x, z) < 3.0:
 			continue
 		var g := ground(x, z, -1e9)
-		if g.x < WATER_Y + 1.6 or _has_river[_square_of(x, z)] == 1 and by_river(x, z, 1.5) or in_something(x, z, 1.2) or lot_at(x, z, 1.0) != null:
+		if g.x < WATER_Y + 1.6 or _has_river[_square_of(x, z)] == 1 and by_river(x, z, 1.5) or in_something(x, z, 1.2) or lot_at(x, z, 1.0) != null or Hideout.keeps_clear(x, z, 1.5):
 			continue
 		var luck := (r >> 20) & 0xFF
 		var kind := T_BUSH

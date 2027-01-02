@@ -18,7 +18,7 @@ const ABOUT: Array[String] = [
 ]
 ## What a car, a boat or a plane is worth, by its model. A new one is never sold here: this is
 ## for what a wreck costs.
-const WORTH: Array[int] = [9000, 14000, 16000, 65000, 22000, 32000, 30000, 17000, 38000, 7000, 13000, 34000, 45000, 42000, 29000, 85000, 120000, 24000, 60000,
+const WORTH: Array[int] = [9000, 14000, 16000, 65000, 22000, 32000, 30000, 17000, 38000, 7000, 13000, 34000, 45000, 42000, 29000, 85000, 120000, 24000, 60000, 240000,
 		8000, 9000, 26000, 70000, 160000, 190000, 85000, 420000, 1900000,
 		90000, 110000, 240000, 1400000, 4200000, 300000, 30000000, 18000000, 260000, 480000, 2600000, 11000000]
 
@@ -144,13 +144,15 @@ func _gas(p: ServerPlayer, m: DeskMenu) -> void:
 	var price := Pumps.price_at(game.plan, car.st, game.tick)
 	if price > 0:
 		var room := Fuel.room(car.st)
-		m.row(FILL, "Fill it up: %s at %s" % [Fuel.gallons_text(room), Fuel.price_text(price)], Money.text(ceili(room * price / 1000.0)), p.cash > 0)
+		m.row(FILL, "Fill it up: %s at %s" % [Fuel.much_text(car.st.model, room), Fuel.price_text(price)], Money.text(ceili(room * price / 1000.0)), p.cash > 0)
 
 
 ## Why this cannot be put away, or nothing.
 func _bars(p: ServerPlayer, s: Desks.Spot, car: Car) -> String:
 	if car.st.model == CarDB.CONDOR:
 		return "too large for a hangar"
+	if Secret.bars(p, car.st.model) != "":
+		return Secret.bars(p, car.st.model)
 	if car.wanted:
 		return "somebody waits for it"
 	if p.level() > 0:
@@ -303,7 +305,7 @@ static func _model(what: Variant) -> int:
 	if what is String:
 		return CarDB.NAMES.find(what)
 	var n := int(what)
-	return n if n < 17 else n + 2 if n < 33 else n + 3
+	return n if n < 17 else n + 3 if n < 33 else n + 4
 
 
 static func from_row(p: ServerPlayer, rows: Variant) -> void:

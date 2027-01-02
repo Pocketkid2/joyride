@@ -236,7 +236,7 @@ func pack(w: StreamPeerBuffer) -> void:
 	w.put_u16(eid)
 	w.put_u8(flags)
 	w.put_u8(clampi(ceili(health), 0, 100) | (128 if st.slides else 0))
-	w.put_u8(glass if not CarDB.is_craft(st.model) else clampi(roundi(st.power * 100.0) + 128, 0, 255)) # a boat or a plane has other things to tell
+	w.put_u8(glass & 63 | int(st.boosts) << 6 | int(st.trick != JetDrive.NONE) << 7 if st.model == CarDB.FIRETAIL else glass if not CarDB.is_craft(st.model) else clampi(roundi(st.power * 100.0) + 128, 0, 255)) # a boat or a plane has other things to tell
 	Protocol.put_pos(w, _shown_pos())
 	# One in traffic stands as the road does, which a client can see for itself.
 	var steer := roundi(clampf(st.steer, -1.0, 1.0) * 63.0) + 64

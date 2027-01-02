@@ -61,6 +61,7 @@ var paint: PaintJobs
 var parcels: Parcels
 var jobs: Jobs
 var estate: Estate
+var secret: Secret
 var ledger: Ledger
 var tick := 0
 var ents := {} ## number -> Ent
@@ -122,6 +123,7 @@ func _ready() -> void:
 	if keeps_ledger:
 		ledger = Ledger.new()
 	estate = Estate.new(self)
+	secret = Secret.new(self)
 	transport = NetTransport.new()
 	add_child(transport)
 	transport.sim_lag_ms = net_lag_ms
@@ -169,6 +171,7 @@ func _nobody_here() -> void:
 		garrison.clear()
 		bathers.clear()
 		estate.clear()
+		secret.clear()
 		parcels.falling.clear()
 		loose.clear()
 		_moving.clear()
@@ -244,6 +247,7 @@ func step() -> void:
 			holdups.step(NetConfig.SLOW_DT)
 			custody.step()
 			estate.step()
+			secret.step()
 			parcels.step(NetConfig.SLOW_DT)
 			runs.watch()
 			jobs.step(NetConfig.SLOW_DT)
@@ -1974,6 +1978,7 @@ func _on_gone(peer: int) -> void:
 		ledger.store(p)
 		ledger.save()
 	estate.left(p)
+	secret.left(p)
 	players.erase(peer)
 	_leave_car(p.body)
 	remove(p.body)
@@ -2110,6 +2115,7 @@ func _hello(peer: int, r: StreamPeerBuffer) -> void:
 	jobs.show(p, jobs.offers)
 	jobs.tell_crew(p)
 	estate.came(p)
+	secret.tell(p)
 	if not custody.dark.is_empty():
 		transport.send(peer, custody.dark_packet(), true)
 	if not panes.is_empty():

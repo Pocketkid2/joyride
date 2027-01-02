@@ -8,13 +8,20 @@ var vel := Vector3.ZERO ## of its middle of weight
 var rot := Quaternion.IDENTITY
 var turn := Vector3.ZERO ## how fast that turns, about which way
 var steer := 0.0 ## where the front wheels point: -1 all the way left .. 1 right
-var power := 0.0 ## what a boat's engines or those of a plane give, of all they can: -1 astern .. 1 ahead. Of a helicopter, how fast its rotor turns
+var power := 0.0 ## what a boat's engines or those of a plane give, of all they can: -1 astern .. 1 ahead. Of a helicopter, how fast its rotor turns. Of a car with jets, how much of the gas for them is gone
 var grounded := true
 var slides := false ## some tyre has let go, or a plane is about to stall
 var brakes := false
 var dead := false ## burnt out or drowned: it rolls, but nothing drives it
 var fuel := 1.0 ## share of its tank that is full, see Fuel
 var fills := false ## it is being filled up. Only the server changes that
+
+# --- of a car with jets, see JetDrive
+var boosts := false ## they push it along
+var trick := 0 ## what those under it do
+var spin := 0.0 ## and how much of that is done
+var held := false ## the button for that was down before
+var spent := false ## the gas has run out, and the button for the jets has not been let go since
 
 ## Where it heads, seen from above. Follows from `rot`; change both with `face`.
 var yaw := 0.0
@@ -43,14 +50,20 @@ func copy_from(o: CarState) -> void:
 	dead = o.dead
 	fuel = o.fuel
 	fills = o.fills
+	boosts = o.boosts
+	trick = o.trick
+	spin = o.spin
+	held = o.held
+	spent = o.spent
 
 
 ## Places and turns are kept in 32 bits as it is, which is what goes over the wire.
 func snap() -> void:
-	var f := PackedFloat32Array([steer, power, fuel])
+	var f := PackedFloat32Array([steer, power, fuel, spin])
 	steer = f[0]
 	power = f[1]
 	fuel = f[2]
+	spin = f[3]
 
 
 ## Level, and heading that way.
@@ -93,6 +106,9 @@ func write(w: StreamPeerBuffer) -> void:
 	w.put_float(steer)
 	w.put_float(power)
 	w.put_float(fuel)
+	if model == CarDB.FIRETAIL:
+		w.put_u8(trick | int(boosts) << 3 | int(held) << 4 | int(spent) << 5)
+		w.put_float(spin)
 
 
 static func read(r: StreamPeerBuffer) -> CarState:
@@ -114,9 +130,17 @@ static func read(r: StreamPeerBuffer) -> CarState:
 	s.steer = r.get_float()
 	s.power = r.get_float()
 	s.fuel = r.get_float()
+	if s.model == CarDB.FIRETAIL:
+		b = r.get_u8()
+		s.trick = mini(b & 7, JetDrive.RIGHT)
+		s.boosts = b & 8 != 0
+		s.held = b & 16 != 0
+		s.spent = b & 32 != 0
+		s.spin = r.get_float()
 	return s
 
 
 func differs(o: CarState) -> bool:
 	return pos.distance_squared_to(o.pos) > 0.0004 or absf(rot.dot(o.rot)) < 0.999998 \
-			or vel.distance_squared_to(o.vel) > 0.01 or turn.distance_squared_to(o.turn) > 0.004 or dead != o.dead
+			or vel.distance_squared_to(o.vel) > 0.01 or turn.distance_squared_to(o.turn) > 0.004 or dead != o.dead \
+			or trick != o.trick or boosts != o.boosts or model == CarDB.FIRETAIL and absf(power - o.power) > 0.02

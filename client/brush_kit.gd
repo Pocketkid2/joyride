@@ -289,7 +289,7 @@ static func wild(isl: Island, c: int, heaps: Array) -> void:
 		var clump := _patch.get_noise_2d(x, z) # they stand together, with open ground between
 		if clump < CLUMPS[u]:
 			continue
-		if isl.lot_at(x, z, 1.0) != null:
+		if isl.lot_at(x, z, 1.0) != null or Hideout.keeps_clear(x, z, 0.3):
 			continue
 		var room := isl.road_room(x, z) if by_road else 99.0
 		if room < 1.3:

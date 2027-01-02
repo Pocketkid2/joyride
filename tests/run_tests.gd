@@ -2117,8 +2117,8 @@ func test_a_car_on_its_roof_can_be_rolled_back() -> void:
 			c.lie(Quaternion(Vector3.FORWARD, deg_to_rad(lies)))
 			c.pos.y += 2.6
 			_drive(c, 5.0)
-			# (A low one that is a little past its side falls back onto its wheels.)
-			check((c.tipped() or lies < 120.0) and c.vel == Vector3.ZERO and c.turn == Vector3.ZERO, "%s lies still on its side or roof" % CarDB.NAMES[m])
+			# (A low one that is a little past its side falls back onto its wheels, and a Firetail turns in the air.)
+			check((c.tipped() or lies < 120.0 or m == CarDB.FIRETAIL) and c.vel == Vector3.ZERO and c.turn == Vector3.ZERO, "%s lies still on its side or roof" % CarDB.NAMES[m])
 			check(absf(CarMotor.foot(c).y - 5.0) < 0.35, "on the ground, not in it: %.2f" % (CarMotor.foot(c).y - 5.0))
 			var k := 0
 			while c.tipped() and k < 600:
@@ -3116,8 +3116,8 @@ func test_getting_in_and_out() -> void:
 		var doors := {}
 		var near := CarKit.near(m).surface_get_arrays(0)
 		for uv: Vector2 in near[Mesh.ARRAY_TEX_UV]:
-			if uv.y < 5.5: # the rest is what opens at the back
-				doors[int(uv.y)] = true
+			if uv.y < 5.5 or uv.y > 10.5: # the rest is what opens at the back. Those above 10 go up
+				doors[int(uv.y) % 10] = true
 		check(doors.size() == (CarShape.seams_of(m).size() - 1) * 2 + 1, "%s has all its doors: %s" % [CarDB.NAMES[m], doors.keys()])
 		for side: float in [-1.0, 1.0]:
 			var moves := BodyMoves.new()
@@ -3420,7 +3420,7 @@ func test_every_car_has_a_trunk() -> void:
 		var n := 0
 		var hinged := true
 		for i in uv.size():
-			if uv[i].y > 5.5:
+			if uv[i].y > 5.5 and uv[i].y < 10.5:
 				n += 1
 				hinged = hinged and uv[i].y < 9.5 and uv2[i].length() < back + 2.0
 		check((n > 50) == CarDB.has_lid(m) and hinged, "%s: %d corners move with the lid" % [CarDB.NAMES[m], n])
@@ -8738,6 +8738,13 @@ func _press(button: JoyButton, down := true) -> void:
 	Input.parse_input_event(event)
 
 
+func _hold_key(key: Key, down := true) -> void:
+	var event := InputEventKey.new()
+	event.physical_keycode = key
+	event.pressed = down
+	Input.parse_input_event(event)
+
+
 func _lean(axis: JoyAxis, how: float) -> void:
 	var event := InputEventJoypadMotion.new()
 	event.axis = axis
@@ -9532,6 +9539,368 @@ func test_homes_for_sale_change() -> void:
 	check(shares.min() > 0.15 and shares.max() < 0.4, "a part of them is another: %s" % [shares])
 	check(est.shifts_at > v.game.tick + 29 * 60 * GameServer.RATE, "and then that lasts again")
 	_over(v)
+
+
+# ------------------------------------------------------------ the Hideout and what stands in it
+
+## Does `stick` of a jump and a second press in the air, and says how high it was, how it lay at the worst, and how it came down.
+func _leaps(speed: float, x: int, lean: int, gas: int, again := 0.6) -> Dictionary:
+	var c := _on_plain(CarDB.FIRETAIL, speed)
+	var cmd := InputCmd.new()
+	var out := {"high": 0.0, "least": 1.0, "after": 0.0, "car": c, "tricks": {}}
+	for k in 240:
+		var t := k * DT
+		cmd.buttons = InputCmd.LEAP if t < 0.05 or again > 0.0 and t > again and t < again + 0.05 else 0
+		var tells := again > 0.0 and t > again - 0.05 and t < again + 0.1
+		cmd.move_x = x if tells else 0
+		cmd.lean = lean if tells else 0
+		cmd.move_y = gas
+		CarMotor.step(c, cmd, _plain, DT)
+		c.snap()
+		out.high = maxf(out.high, c.pos.y - 5.0)
+		out.tricks[c.trick] = true
+		if not c.grounded:
+			out.least = minf(out.least, (c.rot * Vector3.UP).y)
+			out.after = t
+	return out
+
+
+func test_rocket_jets() -> void:
+	var sixty := func(model: int, buttons: int) -> float:
+		var c := _on_plain(model)
+		var cmd := InputCmd.new()
+		cmd.move_y = 127
+		cmd.buttons = buttons
+		for k in 1200:
+			CarMotor.step(c, cmd, _plain, DT)
+			c.snap()
+			if c.vel.length() * 2.23694 >= 60.0:
+				return k * DT
+		return 20.0
+	var top := func(model: int) -> float:
+		var c := _on_plain(model, 30.0)
+		_drive(c, 40.0, 0.0, 1.0)
+		return c.vel.length() * 2.23694
+	var bend := func(model: int) -> float: # how hard it turns at 45 mph, in g
+		var c := _on_plain(model, 20.0)
+		_drive(c, 0.6, 1.0, 0.25)
+		var was := c.vel
+		_drive(c, 0.5, 1.0, 0.25)
+		return absf(was.signed_angle_to(c.vel, Vector3.UP)) / 0.5 * (was.length() + c.vel.length()) * 0.5 / CarMotor.GRAVITY
+	var best := [99.0, 0.0, 0.0]
+	for m in CarDB.COUNT:
+		if m != CarDB.FIRETAIL:
+			best = [minf(best[0], sixty.call(m, 0)), maxf(best[1], top.call(m)), maxf(best[2], bend.call(m))]
+	var mine := [sixty.call(CarDB.FIRETAIL, 0), top.call(CarDB.FIRETAIL), bend.call(CarDB.FIRETAIL), sixty.call(CarDB.FIRETAIL, InputCmd.SPRINT)]
+	check(mine[0] < best[0] * 0.85 and mine[0] < 2.1, "60 mph in %.2f s, the best of all others in %.2f" % [mine[0], best[0]])
+	check(mine[3] < 1.1, "and in %.2f with the jets" % mine[3])
+	check(mine[1] > best[1] * 1.3, "%.0f mph at the most, the others %.0f" % [mine[1], best[1]])
+	check(mine[2] > best[2] * 1.1, "it turns with %.2f g, the best of the others with %.2f" % [mine[2], best[2]])
+	# The gas.
+	var c := _on_plain(CarDB.FIRETAIL)
+	var cmd := InputCmd.new()
+	cmd.buttons = InputCmd.SPRINT
+	var lasted := 0.0
+	for k in 600:
+		CarMotor.step(c, cmd, _plain, DT)
+		lasted += DT * float(c.boosts)
+	check(absf(lasted - JetDrive.LASTS) < 0.1 and c.spent and not c.boosts, "a tank lasts for %.1f s, and then one has to let go" % lasted)
+	cmd.buttons = 0
+	for k in roundi(JetDrive.FILLS * 60.0) + 10:
+		CarMotor.step(c, cmd, _plain, DT)
+	check(c.power == 0.0 and not c.spent, "after %.0f s it is full again" % JetDrive.FILLS)
+	# A jump, and a flip each way.
+	var one := _leaps(0.0, 0, 0, 0, 0.0)
+	check((one.car as CarState).pos.y < 5.1 and one.high > 3.0 and one.high < 6.0 and one.least > 0.95 and one.after > 1.4, "it jumps %.1f m high, stays level and is in the air for %.1f s" % [one.high, one.after])
+	for way: Array in [[0, 127, 0, JetDrive.AHEAD], [0, -127, 0, JetDrive.BACK], [-127, 0, 0, JetDrive.LEFT], [127, 0, 0, JetDrive.RIGHT], [0, 0, 127, JetDrive.AHEAD], [0, 0, 0, JetDrive.BACK]]:
+		for speed: float in [0.0, 30.0]:
+			var f := _leaps(speed, way[0], way[1], way[2])
+			var car: CarState = f.car
+			check(f.tricks.has(way[3]) and f.least < -0.9 and car.grounded and (car.rot * Vector3.UP).y > 0.99 and car.bump < 3.0, "a flip, way %d at %.0f m/s: all the way over (%.2f), and on its wheels again (%.2f)" % [way[3], speed, f.least, (car.rot * Vector3.UP).y])
+	# From its roof it gets up by itself.
+	c = _on_plain(CarDB.FIRETAIL)
+	c.pos.y += 1.0
+	c.lie(Quaternion(Vector3(0, 0, 1), PI))
+	_drive(c, 2.0)
+	check((c.rot * Vector3.UP).y < -0.9, "on its roof")
+	cmd.buttons = InputCmd.LEAP
+	CarMotor.step(c, cmd, _plain, DT)
+	_drive(c, 3.0)
+	check(c.grounded and (c.rot * Vector3.UP).y > 0.95, "one jump, and it is on its wheels: %.2f" % (c.rot * Vector3.UP).y)
+	# What goes over the wire is all there is to it: whoever goes on from there gets the same.
+	c = _on_plain(CarDB.FIRETAIL, 20.0)
+	var odd := 0
+	for k in 200:
+		cmd.buttons = (InputCmd.LEAP if k % 45 < 3 else 0) | (InputCmd.SPRINT if k % 80 > 50 else 0)
+		cmd.move_x = 127 if k > 90 else 0
+		if k % 7 == 0:
+			var w := StreamPeerBuffer.new()
+			c.write(w)
+			w.seek(0)
+			var d := CarState.read(w)
+			odd += int(w.get_available_bytes() > 0)
+			var e := CarState.new()
+			e.copy_from(c)
+			for m in 9:
+				CarMotor.step(d, cmd, _plain, DT)
+				d.snap()
+				CarMotor.step(e, cmd, _plain, DT)
+				e.snap()
+			odd += int(d.differs(e) or d.spin != e.spin or d.held != e.held or d.spent != e.spent)
+		CarMotor.step(c, cmd, _plain, DT)
+		c.snap()
+	check(odd == 0, "%d times it went on in another way" % odd)
+	# No other car has any of that.
+	c = _on_plain(CarDB.SKIFF)
+	cmd = InputCmd.new()
+	cmd.buttons = InputCmd.LEAP | InputCmd.SPRINT
+	for k in 60:
+		CarMotor.step(c, cmd, _plain, DT)
+	check(c.vel.length() < 0.2 and c.pos.y < 5.5 and c.power == 0.0, "a Skiff does nothing of the kind")
+
+
+func test_the_hideout_stands_free() -> void:
+	Hideout.open(_plan, false)
+	var odd := PackedStringArray()
+	for x in range(-7, 8):
+		for z in range(-18, 9):
+			var p := Hideout.at(Vector3(x, 0, z))
+			var g := _plan.ground(p.x, p.z, Hideout.PLACE.y + 0.3)
+			if absf(g.x - Hideout.PLACE.y) > 0.16:
+				odd.append("at %d, %d it is %.2f m high" % [x, z, g.x - Hideout.PLACE.y])
+	for k in _plan.tree_x.size():
+		if Hideout.keeps_clear(_plan.tree_x[k], _plan.tree_z[k], 0.5):
+			odd.append("a tree at %s" % Hideout.to(Vector3(_plan.tree_x[k], 0, _plan.tree_z[k])).snappedf(0.1))
+	check(odd.is_empty(), "; ".join(odd.slice(0, 8)))
+	# From the road up to the door, in, and out again.
+	var walk := func(from: Vector3, to: Vector3) -> Vector3:
+		var st := ActorState.new()
+		st.pos = Hideout.at(from)
+		st.pos.y = _plan.ground(st.pos.x, st.pos.z, Hideout.PLACE.y + 1.0).x + 0.05
+		st.grounded = true
+		var cmd := InputCmd.new()
+		cmd.move_y = 127
+		var goal := Hideout.at(to)
+		for k in 600:
+			cmd.yaw = atan2(st.pos.x - goal.x, st.pos.z - goal.z)
+			cmd.quantize()
+			FootMotor.step(st, cmd, _plan, DT)
+			if Vector2(st.pos.x - goal.x, st.pos.z - goal.z).length() < 0.3:
+				break
+		return Hideout.to(st.pos)
+	var at: Vector3 = walk.call(Vector3(0.5, 0, -18.5), Vector3(0.5, 0, -4))
+	check(at.z < -Hideout.HALF.y and at.z > -Hideout.HALF.y - 0.6, "a shut door stops one: %s" % at.snappedf(0.1))
+	Hideout.open(_plan, true)
+	at = walk.call(Vector3(1.8, 0, -18.5), Vector3(1.8, 0, 0.0))
+	check(at.z > -0.5 and absf(at.y) < 0.1, "an open one does not: %s" % at.snappedf(0.1))
+	for way: Vector2 in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0.8, 1), Vector2(-0.8, 1)]:
+		at = walk.call(Vector3(way.x * 2.5, 0, 3.5 if way.y > 0.0 else 0.7), Vector3(way.x * 14.0, 0, way.y * 14.0 + (0.0 if way.y > 0.0 else 0.7)))
+		if absf(at.x) > Hideout.HALF.x - Hideout.WALL or at.z > Hideout.HALF.y - Hideout.WALL:
+			odd.append("out through the wall: %s" % at.snappedf(0.1))
+	check(odd.is_empty(), "; ".join(odd))
+	# The car fits through its door, and out onto the road.
+	var c := CarState.new()
+	c.model = CarDB.FIRETAIL
+	CarMotor.put(c, _plan, Hideout.at(Hideout.CAR), Hideout.yaw())
+	check(Hideout.to(c.pos + c.forward()).z < Hideout.CAR.z - 0.9, "its nose looks at the door")
+	var cmd := InputCmd.new()
+	var bump := 0.0
+	for k in 240:
+		cmd.move_y = 60 if c.vel.length() < 6.0 else 0
+		CarMotor.step(c, cmd, _plan, DT)
+		c.snap()
+		bump = maxf(bump, c.bump)
+		if Hideout.to(c.pos).z < -Hideout.HALF.y - Hideout.DRIVE:
+			break
+	check(bump == 0.0 and _plan.ground(c.pos.x, c.pos.z, c.pos.y + 0.5).y == Island.ROAD, "it drives out to the road: %s, bump %.1f" % [Hideout.to(c.pos).snappedf(0.1), bump])
+	Hideout.open(_plan, false)
+
+
+func test_the_secret_garage() -> void:
+	var word := "somebody who has done it all"
+	var v := _visit(false, word)
+	var s := v.game.secret
+	var before := Hideout.at(Vector3(0.5, 0.05, -Hideout.HALF.y - 1.4))
+	v.put(before)
+	v.wait(1.5)
+	var n := s.lamps(v.p)
+	check(n.x == 0 and n.y >= 18 and not v.p.secret and not Hideout.is_open(_plan), "%d of %d lamps are lit, and it is shut" % [n.x, n.y])
+	var car_in := func() -> Car:
+		for c in v.game.cars_around(Hideout.PLACE):
+			if Hideout.holds(c.pos, 0.5):
+				return c
+		return null
+	check(car_in.call() == null, "nobody has a reason to look for a car yet")
+	# All but one, whichever that is.
+	var all := v.game.jobs.offers.filter(func(o: Offer) -> bool: return o.group == JobOffer.RACE or o.group == JobOffer.CHALLENGE)
+	for o: Offer in all:
+		if o.of == 0:
+			v.p.medals[o.key] = 1
+	v.p.jumps = (1 << 50) - 1
+	v.p.bridges = (1 << 50) - 1
+	v.wait(1.0)
+	check(v.p.secret, "with all of them one has it")
+	var o := all.filter(func(q: Offer) -> bool: return q.of == 0)[0] as Offer
+	v.p.secret = false
+	v.p.medals.erase(o.key)
+	v.wait(1.0)
+	check(not v.p.secret and s.lamps(v.p) == Vector2i(n.y - 1, n.y), "without %s not" % o.title)
+	v.p.medals[o.key] = 1
+	v.p.bridges = 0
+	v.wait(1.0)
+	check(not v.p.secret and s.lamps(v.p) == Vector2i(n.y - 1, n.y), "nor without the bridges")
+	v.p.bridges = (1 << 50) - 1
+	v.put(_road())
+	v.game.transport.sim_lag_ms = 1e7
+	v.wait(1.0)
+	check(v.p.secret and _heard(v, 11, Protocol.S_SECRET), "the last one does it, and one is told")
+	v.game.transport.sim_lag_ms = 0.0
+	v.wait(Secret.LATER + 1.0)
+	check(s._tell_at.is_empty(), "in so many words, too")
+	# The door and the car.
+	v.put(Hideout.at(Vector3(6.0, 0.05, -14.0)))
+	v.wait(1.2)
+	var car: Car = car_in.call()
+	check(car != null and car.st.model == CarDB.FIRETAIL and car.st.fuel == 1.0 and not Hideout.is_open(_plan), "there is one behind the door")
+	var friend := _another(v, 12, before)
+	v.wait(0.6)
+	check(not Hideout.is_open(_plan), "it does not open for anybody else")
+	friend.body.st.pos = Hideout.at(Vector3(9.0, 0.05, -14.0))
+	v.put(before)
+	v.wait(0.2)
+	check(Hideout.is_open(_plan), "but for whoever has done it all")
+	v.p.heat = ServerPlayer.STARS[0] + 5.0
+	for k in 120:
+		v.p.heat = ServerPlayer.STARS[0] + 5.0
+		v.step()
+	check(not Hideout.is_open(_plan), "not with the police behind them")
+	v.p.heat = 0.0
+	v.put(Hideout.at(Vector3(1.9, 0.05, -2.0)))
+	v.wait(0.5)
+	v.game.seat(v.p, car)
+	v.wait(0.5)
+	for k in 420:
+		v.step(0, 50 if car.st.vel.length() < 5.0 else 0)
+		if Hideout.to(car.pos).z < -Hideout.HALF.y - 8.0:
+			break
+	check(Hideout.to(car.pos).z < -Hideout.HALF.y - 7.5 and car.health > 99.0, "one drives it out: %s, %.0f" % [Hideout.to(car.pos).snappedf(0.1), car.health])
+	for k in 240:
+		v.step(InputCmd.JUMP if car.st.vel.length() < 1.0 else 0, 60 if car.pos.distance_to(Hideout.PLACE) < 60.0 else 0, 60)
+	v.wait(2.5)
+	var next: Car = car_in.call()
+	check(not Hideout.is_open(_plan) and next != null and next != car, "behind it the door shuts, and another one stands there")
+	# It may be kept, but only by those who have it from there.
+	check(Secret.bars(v.p, CarDB.FIRETAIL) == "" and Secret.bars(friend, CarDB.FIRETAIL) != "" and Secret.bars(friend, CarDB.SKIFF) == "", "nobody else can keep one")
+	# From one visit to the next.
+	v.game._on_gone(11)
+	v.game.ledger.save()
+	_over(v)
+	v = _visit(false, word)
+	check(v.p.secret, "and another day one still has it")
+	_over(v)
+
+
+## What one sees of it, and that the buttons do what the hints say.
+func test_rocket_jets_on_the_screen() -> void:
+	var game := GameServer.new()
+	_port += 1
+	game.port = _port
+	game.with_police = false
+	game.keeps_ledger = false
+	var at := Hideout.at(Vector3(0, 0, -Hideout.HALF.y - 1.5))
+	game.start_at = Vector2(at.x, at.z)
+	root.add_child(game)
+	var pad := Pad.new()
+	root.add_child(pad)
+	var client := GameClient.new()
+	client.address = "127.0.0.1"
+	client.port = game.port
+	root.add_child(client)
+	for k in 600:
+		await physics_frame
+		if client.in_game and client.offers.size() >= game.jobs.offers.size() and k > 90:
+			break
+	var p: ServerPlayer = game.players.values()[0]
+	p.body.st.pos = Vector3(at.x, Hideout.PLACE.y + 0.05, at.z)
+	p.medals[game.jobs.offers.filter(func(o: Offer) -> bool: return o.group == JobOffer.RACE)[0].key] = 2
+	game.jobs.show(p, game.jobs.offers)
+	await _ticks(60)
+	var view := client.hideout
+	check(view._shell != null and view._inside != null and view._panels.size() == HideoutView.PANELS and view._burn.size() == game.secret.lamps(p).y, "the garage is there, with %d lamps" % view._burn.size())
+	check(client.hud._hint()[0] == "" and client.hud._hint()[1].contains("lamps"), "at its door one reads: %s" % [client.hud._hint()])
+	check(view._burn.count(true) == 1, "and %d of them burns" % view._burn.count(true))
+	game.secret.unlock(p)
+	await _ticks(90)
+	check(client.secret and Hideout.is_open(_plan) and view._all and view._burn.count(false) == 0 and view._ajar > 0.3, "then it opens, and all of them are lit")
+	# Out with it, and onto a level place.
+	var r: Array = _plan.runways[0]
+	for q: Array in _plan.runways:
+		if maxf(q[3], q[4]) > maxf(r[3], r[4]):
+			r = q
+	var long: bool = r[3] > r[4]
+	var from := Vector3(r[1] - (r[3] * 0.7 if long else 0.0), 0, r[2] - (0.0 if long else r[4] * 0.7))
+	from.y = _plan.ground(from.x, from.z).x
+	var car := game.put_car(CarDB.FIRETAIL, 0, from, -PI * 0.5 if long else PI)
+	car.touched = true
+	p.body.st.pos = from + Vector3(2.5, 0.1, 0)
+	await _ticks(60)
+	game.seat(p, car)
+	await _ticks(60)
+	client.stat_correction_max = 0.0
+	check(client.has_jets() and client.jets._rigs.size() >= 1, "at the wheel of a Firetail")
+	_lean(JOY_AXIS_RIGHT_X, 0.5) # so that it speaks of buttons
+	await _ticks(2)
+	_lean(JOY_AXIS_RIGHT_X, 0.0)
+	await _ticks(2)
+	check(client.hud._hint() == ["jets", "hold for the rocket jets"] and Pad.key("jets") == "B", "one is told how: %s" % [client.hud._hint()])
+	_press(JOY_BUTTON_B)
+	await _ticks(50)
+	check(client.car.boosts and car.st.boosts and client.car.vel.length() > 8.0 and client.my_car.last.jets & 1 == 1, "B held is the jets: %.1f m/s" % client.car.vel.length())
+	check(client.jets._rigs.values().any(func(g: JetView.Rig) -> bool: return g.gas[0].visible), "one sees them, too")
+	await _ticks(50)
+	_press(JOY_BUTTON_B, false)
+	await _ticks(10)
+	check(not client.car.boosts and not client.hud.shop_open(), "and let go they are off")
+	_lean(JOY_AXIS_TRIGGER_RIGHT, 1.0)
+	_press(JOY_BUTTON_A)
+	await _ticks(4)
+	_press(JOY_BUTTON_A, false)
+	await _ticks(20)
+	check(not client.car.grounded and client.car.pos.y > from.y + 0.8, "A jumps: %.1f m" % (client.car.pos.y - from.y))
+	_lean(JOY_AXIS_LEFT_X, 1.0)
+	await _ticks(2)
+	_press(JOY_BUTTON_A)
+	await _ticks(4)
+	_press(JOY_BUTTON_A, false)
+	var trick := client.car.trick
+	_lean(JOY_AXIS_LEFT_X, 0.0)
+	var least := 1.0
+	for k in 70:
+		await physics_frame
+		least = minf(least, (client.car.rot * Vector3.UP).y)
+	check(trick == JetDrive.RIGHT and least < -0.8, "and A again turns it over, the way the stick says: %d, %.2f" % [trick, least])
+	await _ticks(60)
+	check(client.car.grounded and (client.car.rot * Vector3.UP).y > 0.95 and client.stat_correction_max < 6.0, "down on its wheels: %.2f, and here as there (%.2f m)" % [(client.car.rot * Vector3.UP).y, client.stat_correction_max])
+	_lean(JOY_AXIS_TRIGGER_RIGHT, 0.0)
+	# The same on the keyboard.
+	await _ticks(240)
+	_hold_key(KEY_SHIFT)
+	await _ticks(10)
+	check(client.car.boosts, "Shift is the jets")
+	_hold_key(KEY_SHIFT, false)
+	await _ticks(5)
+	_hold_key(KEY_Q)
+	await _ticks(20)
+	_hold_key(KEY_Q, false)
+	check(not client.car.grounded, "and Q jumps")
+	await _ticks(120)
+	check(["jets", "jets_puff", "motor_electric"].all(func(s: String) -> bool: return Sfx.recorded(s) != null), "all that can be heard")
+	client.leave()
+	client.queue_free()
+	game.queue_free()
+	pad.queue_free()
+	Hideout.open(_plan, false)
+	await process_frame
 
 
 # ------------------------------------------------------------ versions, and the downloads

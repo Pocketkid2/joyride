@@ -318,7 +318,7 @@ func make() -> Array[Piece]:
 func _wells(s: Sculpt) -> void:
 	var skirt: float = of.get("skirt", 0.03)
 	s.part(func(p: Vector3) -> float: return p.y - body.low.at(p.z) - skirt, any, into("under"), body)
-	var deep: float = of.track - 0.3
+	var deep: float = of.get("well_to", of.track - 0.3) # how near the middle that goes
 	for f: Array in body.wells:
 		s.part(func(p: Vector3) -> float: return maxf(Vector2(p.z - f[0], p.y - f[1]).length() - f[2], deep - p.x), any, into("gone"), body)
 		var line := s.rim(is_("gone"))
@@ -432,7 +432,7 @@ func _shell(s: Sculpt) -> void:
 	# Now that all is cut, what is open is opened, and what is lower is lowered.
 	if body.has_cabin: # the lining of the pillars and the roof: the skin once more, from inside
 		var r: Dictionary = of.room
-		var plate := s.copy(func(x: int) -> bool: return not names[x >> 3].begins_with("pane"), THIN, true, AABB(Vector3(-2, body.c_belt.at(0.0) - 0.09, r.front), Vector3(4, 3, _back() - r.front)))
+		var plate := s.copy(func(x: int) -> bool: return not names[x >> 3].begins_with("pane") and names[x >> 3] != "well", THIN, true, AABB(Vector3(-2, body.c_belt.at(0.0) - 0.09, r.front), Vector3(4, 3, _back() - r.front)))
 		for t in plate.label.size():
 			plate.label[t] = l("liner", plate.label[t] & 7 if plate.label[t] & 7 != GAP else 0)
 		plate.simpler(0.0015 if near else 0.008)
@@ -762,6 +762,7 @@ func _lining() -> void:
 	room.deep = of.track - 0.3
 	room.front = r.front
 	room.back = _back()
+	room.wide = r.get("wide", 9.0)
 	room.floor_ = r.get("floor", 0.2)
 	room.shelf = Vector2(r.shelf[0], r.shelf[1]) if r.has("shelf") else room.shelf
 	if lid.get("kind", "") == "gate" and r.has("shelf"): # one sees how far down it goes there
@@ -987,6 +988,10 @@ func _extra(e: Dictionary) -> void:
 						s.label[t] = l(own)
 		s.simpler(e.get("fine", 0.0015) if near else 0.008)
 		(half if e.get("twice", true) else whole).add(s)
+	elif e.has("bell"): # the nozzle of a jet: one looks into it
+		var mid := Vector3(e.bell[0], e.bell[1], e.bell[2])
+		for row: Array in [[0.0, 1.14, -1.6, 1.14, e.kind], [0.0, 1.0, 0.0, 1.14, e.kind], [-1.5, 0.66, 0.0, 1.0, e.kind], [-1.5, 0.0, -1.5, 0.66, "dark"]]:
+			_cone(mid, float(row[0]) * e.r, float(row[1]) * e.r, float(row[2]) * e.r, float(row[3]) * e.r, row[4])
 	elif e.has("pipe"):
 		_round(half if e.get("twice", true) else whole, Vector3(e.pipe[0], e.pipe[1], e.pipe[2]), Vector3(0, 0, 1), e.r, e.get("deep", 0.1), e.get("kind", "chrome"), "dark", 12)
 	elif e.has("strip"):
@@ -1002,6 +1007,23 @@ func _extra(e: Dictionary) -> void:
 	elif e.has("block"):
 		var q: Array = e.block.map(func(p: Array) -> Vector3: return Vector3(p[0], p[1], p[2]))
 		_block(q, Vector3(e.thick[0], e.thick[1], e.thick[2]), e.kind, half if e.get("twice", true) else whole, door)
+
+
+## A piece of a cone about a line along the car, seen from behind: from so far back and so wide to so far back and so wide.
+func _cone(mid: Vector3, z0: float, r0: float, z1: float, r1: float, what: String, many := 16) -> void:
+	var from := half.v.size()
+	var out := Vector2(-(z1 - z0), r1 - r0).normalized()
+	out = out if out.y > 0.0 or is_zero_approx(out.y) and out.x > 0.0 else -out
+	for i in many:
+		var d := Vector3(cos(i * TAU / many), sin(i * TAU / many), 0)
+		for q: Vector2 in [Vector2(z0, r0), Vector2(z1, r1)]:
+			half.v.append(mid + d * q.y + Vector3(0, 0, q.x))
+			half.n.append(d * out.x + Vector3(0, 0, out.y))
+	for i in many:
+		var a := from + i * 2
+		var b := from + (i + 1) % many * 2
+		half._facing(a, b, a + 1, l(what))
+		half._facing(b, b + 1, a + 1, l(what))
 
 
 ## What nearly all of them have, in short: the handles of the doors, the flap over the tank, lights to the side.
@@ -1295,6 +1317,8 @@ func _wheel(w: Dictionary, mid: Vector3) -> void:
 	# behind them the brake, and nothing beyond it
 	_ring(mid, [[-h * 0.1, 0.03], [-h * 0.1, b * 0.80]], 20, "disc")
 	_ring(mid, [[-h * 0.45, 0.0], [-h * 0.45, b - 0.01]], 20, "rim_dark")
+	if w.has("behind"): # a plate that closes what is between the spokes
+		_ring(mid, [0.0, 0.3, 0.45, 0.65, 0.85, 0.96].map(func(q: float) -> Array: return [lerpf(hub, face, q) - 0.024, q * b]), 24, w.behind)
 	# and what one sees of it from under the car
 	_ring(mid, [[-h, lerpf(b, r, 0.5)], [-h * 0.84, b], [-h * 0.55, b - 0.012], [-h * 0.50, 0.0]], 20, "tread")
 	var kind: String = w.get("kind", "rim")
@@ -1441,6 +1465,8 @@ func _piece(name: String, door: int, those: PackedInt32Array) -> Piece:
 		var seams: Array = of.seams
 		var z: float = seams[(door - 1) >> 1]
 		p.hinge = Vector2((body.wide_at(0.6, z) - 0.04) * (1.0 if door % 2 == 0 else -1.0), z)
+		if of.get("wings", false): # it goes up and out, see lid.gdshaderinc
+			p.door = door + 10
 	var to := {}
 	for i in those:
 		if not to.has(i):

@@ -52,6 +52,7 @@ var _engines := Voices.new()
 var _sirens := Voices.new()
 var _skids := Voices.new()
 var _horns := Voices.new()
+var _jets := Voices.new()
 var _quick := {} ## the cars whose siren is the quick one just now
 var _siren_of := {} ## car: 0 or 1, which of the two it has
 var _last_one := ""
@@ -87,7 +88,7 @@ func _ready() -> void:
 	_make("bad", 0.6, func(t: float) -> float: return (sin(TAU * 220.0 * t) * exp(-t * 6.0) + (sin(TAU * 174.6 * (t - 0.14)) * exp(-(t - 0.14) * 5.0) if t > 0.14 else 0.0)) * 0.32)
 	for n: int in [1, 2, 3]:
 		_sounds["glass_%d" % n] = recorded("glass_%d" % n)
-	for file: String in ["splash_1", "splash_2", "chute_open", "fuel_in", "fuel_out", "spray"]:
+	for file: String in ["splash_1", "splash_2", "chute_open", "fuel_in", "fuel_out", "spray", "jets_puff"]:
 		_sounds[file] = recorded(file)
 	for list: Array in SHOTS + DOORS + TRUCK_DOORS + [CRASHES, BLASTS, FAR_BLASTS, BOUNCES, THUDS, HOODS, HANDS]:
 		for file: String in list:
@@ -118,6 +119,7 @@ func _ready() -> void:
 		_sirens.add(_far_one(18.0, 420.0))
 		_skids.add(_far_one(8.0, 130.0))
 		_horns.add(_far_one(10.0, 160.0))
+		_jets.add(_far_one(11.0, 260.0))
 	_rain = AudioStreamPlayer.new()
 	_rain.stream = _sounds["rain"]
 	_rain.volume_db = -60.0
@@ -417,6 +419,7 @@ class Heard:
 	var off := 0.0 ## metres to the ear
 	var nears := 0.0 ## m/s at which it comes nearer
 	var still := false ## its tank is empty
+	var jets := false ## those at its back are on
 
 
 ## A few players for one kind of loop. Each stays with its car for as long as that
@@ -477,6 +480,7 @@ func hear(cars: Array[Heard]) -> void:
 	var slide: Array[int] = []
 	var wail: Array[int] = []
 	var honk: Array[int] = []
+	var rush_: Array[int] = []
 	for c in cars:
 		if run.size() < _engines.players.size() and not c.still:
 			run.append(c.eid)
@@ -484,7 +488,8 @@ func hear(cars: Array[Heard]) -> void:
 				_hear_aircraft(c)
 				continue
 			var boat: Array = BOATS[c.model - CraftDB.FIRST] if CarDB.is_craft(c.model) else []
-			var p := _engines.of(c.eid, _sounds["engine"] if boat.is_empty() else recorded(boat[0]), randf() * 0.4)
+			var electric := c.model == CarDB.FIRETAIL
+			var p := _engines.of(c.eid, recorded("motor_electric") if electric else _sounds["engine"] if boat.is_empty() else recorded(boat[0]), randf() * 0.4)
 			if p != null:
 				p.unit_size = 5.0 if boat.is_empty() else 9.0
 				p.max_distance = 80.0 if boat.is_empty() else 220.0
@@ -494,6 +499,10 @@ func hear(cars: Array[Heard]) -> void:
 				p.position = c.at
 				p.pitch_scale = lerpf(p.pitch_scale, boat[1] * (0.42 + 0.62 * works if boat[0] == "boat_fast" else 0.62 + 0.5 * works), 0.25)
 				p.volume_db = lerpf(p.volume_db, boat[2] + lerpf(-13.0 if boat[0] != "boat_water" else -30.0, -2.0, works), 0.4)
+			elif p != null and electric: # it has no gears: the faster, the higher
+				p.position = c.at
+				p.pitch_scale = lerpf(p.pitch_scale, 0.34 + minf(c.speed, 90.0) * 0.021, 0.3)
+				p.volume_db = lerpf(p.volume_db, -24.0 + minf(c.speed, 25.0) * 0.45 + c.gas * 5.0, 0.4)
 			elif p != null:
 				var gear := fmod(c.speed, 13.0) / 13.0
 				p.position = c.at
@@ -522,6 +531,13 @@ func hear(cars: Array[Heard]) -> void:
 						_quick.erase(c.eid)
 				p.position = c.at
 				p.volume_db = lerpf(p.volume_db, -3.0, 0.5)
+		if c.jets and rush_.size() < _jets.players.size():
+			rush_.append(c.eid)
+			var p := _jets.of(c.eid, recorded("jets"), randf() * 2.0)
+			if p != null:
+				p.position = c.at
+				p.pitch_scale = 0.92
+				p.volume_db = lerpf(p.volume_db, -2.0, 0.5)
 		if c.horn and honk.size() < _horns.players.size():
 			honk.append(c.eid)
 			var p := _horns.of(c.eid, recorded(horn_file(c.model)))
@@ -539,3 +555,4 @@ func hear(cars: Array[Heard]) -> void:
 	_skids.rest(slide)
 	_sirens.rest(wail)
 	_horns.rest(honk)
+	_jets.rest(rush_)

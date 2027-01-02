@@ -57,7 +57,7 @@ func _ready() -> void:
 		if CraftKit.has_sails(m):
 			meshes.append(CraftKit.near(m, true))
 			meshes.append(CraftKit.far(m, true))
-	for shader: String in ["fx", "water", "ground", "land", "building", "car_many", "signal", "halo", "pool", "wake", "river"]:
+	for shader: String in ["fx", "water", "ground", "land", "building", "car_many", "signal", "halo", "pool", "wake", "river", "jet"]:
 		var box := BoxMesh.new()
 		box.material = Looks.material(shader)
 		meshes.append(box)

@@ -413,6 +413,9 @@ func _cellars() -> void:
 				if not h.garage.is_empty():
 					var g := h.garage
 					k.cut_out(to, Vector3(g[0] - 0.08, g[4] - 0.5, g[2] - 0.08), Vector3(g[1] + 0.08, g[4] + 1.0, g[3] + 0.08))
+	var half := Hideout.HALF - Vector2(0.05, 0.05)
+	if Rect2(x0, z0, size, size).grow(12.0).has_point(Vector2(Hideout.PLACE.x, Hideout.PLACE.z)):
+		k.cut_out(Hideout.frame().affine_inverse(), Vector3(-half.x, -1.0, -half.y), Vector3(half.x, 1.0, half.y))
 
 
 ## A square of open ground. Its corners are shared with its neighbours.

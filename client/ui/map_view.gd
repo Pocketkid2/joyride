@@ -223,6 +223,8 @@ func _draw() -> void:
 				symbol(self, sign_of(o), p)
 	if not charts and client.task == null:
 		_draw_homes(spot, inside, font)
+	if client.secret and not charts and client.task == null:
+		_draw_secret(spot.call(Hideout.doorstep()), inside, font)
 	if not turns:
 		for n: Array in client.plan.names:
 			var p: Vector2 = spot.call(Vector3(n[1], 0, n[2]))
@@ -323,6 +325,25 @@ func _draw_homes(spot: Callable, inside: Callable, font: Font) -> void:
 		var says := Money.text(h.price) if what == Homes.FOR_SALE else "Your home" if what == Homes.MINE else "%s's home" % client.hosts.get(n, "?")
 		draw_string_outline(font, p + Vector2(11, 4), says, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 4, Color(0.03, 0.06, 0.07, 0.8))
 		draw_string(font, p + Vector2(11, 4), says, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col.lightened(0.4))
+
+
+## The garage that is only for whoever has done it all.
+func _draw_secret(p: Vector2, inside: Callable, font: Font) -> void:
+	if not inside.call(p):
+		return
+	draw_circle(p, 10.5, Color(0.06, 0.1, 0.11, 0.9))
+	draw_arc(p, 10.0, 0.0, TAU, 24, Color("ffd23f"), 1.4, true)
+	draw_colored_polygon(star(p + Vector2(0, 0.4), 7.6), Color("ffd23f"))
+	if not turns:
+		draw_string_outline(font, p + Vector2(14, 4), "Secret garage", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0.03, 0.06, 0.07, 0.8))
+		draw_string(font, p + Vector2(14, 4), "Secret garage", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("ffe79a"))
+
+
+static func star(p: Vector2, r: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for k in 10:
+		out.append(p + Vector2.from_angle(-PI / 2 + k * PI / 5) * (r if k % 2 == 0 else r * 0.41))
+	return out
 
 
 static func house(on: CanvasItem, p: Vector2, col: Color, big: float) -> void:
@@ -484,10 +505,7 @@ static func symbol(on: CanvasItem, what: int, p: Vector2) -> void:
 			on.draw_rect(Rect2(p + Vector2(-1.7, -5.0), Vector2(3.4, 10.0)), Color("e8604f"))
 		POLICE: # a badge
 			on.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -5.8), p + Vector2(5.0, -4.0), p + Vector2(4.6, 1.2), p + Vector2(0, 5.8), p + Vector2(-4.6, 1.2), p + Vector2(-5.0, -4.0)]), col)
-			var star := PackedVector2Array()
-			for k in 10:
-				star.append(p + Vector2(0, -0.6) + Vector2(0, -3.2 if k % 2 == 0 else -1.3).rotated(k * TAU / 10.0))
-			on.draw_colored_polygon(star, Color(0.06, 0.1, 0.11))
+			on.draw_colored_polygon(star(p + Vector2(0, -0.6), 3.2), Color(0.06, 0.1, 0.11))
 		SHIRT:
 			on.draw_colored_polygon(PackedVector2Array([p + Vector2(-1.7, -4.8), p + Vector2(0, -3.4), p + Vector2(1.7, -4.8), p + Vector2(3.4, -4.4), p + Vector2(6.2, -1.6), p + Vector2(4.2, 0.6), p + Vector2(3.2, -0.3), p + Vector2(3.2, 5.0), p + Vector2(-3.2, 5.0), p + Vector2(-3.2, -0.3), p + Vector2(-4.2, 0.6), p + Vector2(-6.2, -1.6), p + Vector2(-3.4, -4.4)]), col)
 		SCISSORS:
@@ -557,10 +575,7 @@ static func symbol(on: CanvasItem, what: int, p: Vector2) -> void:
 			on.draw_polyline(PackedVector2Array([p + Vector2(1.9, 0.1), p + Vector2(0.9, -0.7), p + Vector2(-0.9, -0.7), p + Vector2(-1.8, 0.2), p + Vector2(-0.9, 1.1), p + Vector2(0.9, 1.7), p + Vector2(1.8, 2.6), p + Vector2(0.9, 3.5), p + Vector2(-0.9, 3.5), p + Vector2(-1.9, 2.7)]), ink, 1.1)
 			on.draw_line(p + Vector2(0, -1.7), p + Vector2(0, 4.5), ink, 0.9)
 		ARMY: # a star
-			var star := PackedVector2Array()
-			for k in 10:
-				star.append(p + Vector2(0, 0.4) + Vector2.from_angle(-PI / 2 + k * PI / 5) * (6.8 if k % 2 == 0 else 2.8))
-			on.draw_colored_polygon(star, col)
+			on.draw_colored_polygon(star(p + Vector2(0, 0.4), 6.8), col)
 		PLANES: # one from above
 			on.draw_line(p + Vector2(0, -5.6), p + Vector2(0, 5.0), col, 2.2)
 			on.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -2.6), p + Vector2(6.0, 1.4), p + Vector2(6.0, 2.8), p + Vector2(0, 1.0), p + Vector2(-6.0, 2.8), p + Vector2(-6.0, 1.4)]), col)

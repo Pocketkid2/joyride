@@ -19,6 +19,7 @@ const TABLE: Array[Array] = [
 	["Jump out of a plane; parachute", "F; Space", "Y; A"],
 	["Parachute: steer; faster, slower", "A, D; W, S", "Left stick"],
 	["Tilt the car in the air", "A, D, Shift, Ctrl", "Left stick"],
+	["One car only: rocket jets; jump, flip", "Shift; Q, Q in the air", "B; A, A in the air"],
 	["Get in and out", "F", "Y"],
 	["From another seat to the driver's", "Space", "A"],
 	["Horn or siren; look behind", "H; V", "Left stick; right stick (press)"],

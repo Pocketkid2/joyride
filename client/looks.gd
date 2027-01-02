@@ -37,6 +37,7 @@ static func sky(top: Color, low: Color) -> void:
 ## So that the last picture is gone before the engine is.
 static func forget() -> void:
 	CarKit.forget()
+	JetView.forget()
 	CraftKit.forget()
 	AirKit.forget()
 	BodyKit.forget()

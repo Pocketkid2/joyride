@@ -106,6 +106,7 @@ processor, graphics, memory and network along the top.
 | Jump out of a plane; open the parachute | F; Space | Y; A |
 | Parachute: steer; faster, slower | A, D; W, S | Left stick |
 | Tilt the car in the air | A, D, Shift, Ctrl | Left stick |
+| One car only: rocket jets; jump, and flip | Shift; Q, and Q again in the air | B; A, and A again in the air |
 | Get in and out | F | Y |
 | From another seat to the driver's | Space | A |
 | Horn, or siren in a patrol car; look behind | H; V | Press the left stick; the right one |
@@ -425,6 +426,9 @@ are, so all of them can be played alone.
 - **Short landing.** Touch down on High Mesa and stop in as few feet as you can.
 - **Four stars.** All of the police at once, and they stay for as long as you do. Every full
   minute pays, each one more than the last.
+
+People on the northeast coast talk about a garage out there that has no windows and no sign, but a small
+lamp above its door for each of these races and challenges.
 
 On the same page you ask others on the server into your **crew**, up to four of you. Whenever one
 of you starts a mission or a heist, or takes cargo or a passenger, whoever stands close by is in

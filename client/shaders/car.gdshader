@@ -69,7 +69,9 @@ void vertex() {
 			VERTEX = vec3(0.0, 0.3, 0.0);
 		}
 	}
-	if (part != 8 && part != 5 && UV.y > 5.5) { // the lid of the trunk, or whatever it has there
+	if (part != 8 && part != 5 && UV.y > 10.5) {
+		wing(int(UV.y + 0.5), UV2, doors, VERTEX, NORMAL);
+	} else if (part != 8 && part != 5 && UV.y > 5.5) { // the lid of the trunk, or whatever it has there
 		lift(int(UV.y + 0.5), UV2, lid, VERTEX, NORMAL);
 	} else if (part != 8 && part != 5 && UV.y > 0.5) { // on a door, which turns about its hinge
 		float a = doors[int(UV.y + 0.5) - 1] * 1.15 * sign(UV2.x);

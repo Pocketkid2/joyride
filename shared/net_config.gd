@@ -3,7 +3,7 @@ extends RefCounted
 ## Constants shared by client and server. Changing any of them changes the wire
 ## protocol or the simulation, so bump PROTOCOL_VERSION when you do.
 
-const PROTOCOL_VERSION := 34
+const PROTOCOL_VERSION := 35
 
 ## People and the cars they drive are simulated this often.
 const TICK_RATE := 60

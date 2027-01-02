@@ -5,7 +5,7 @@ extends RefCounted
 ## before using a freshly made one. Police and test players make them too.
 
 const JUMP := 1 ## the handbrake in a car
-const SPRINT := 2
+const SPRINT := 2 ## and the jets of a car that has any, see JetDrive
 const FIRE := 4
 const AIM := 8
 const RELOAD := 16
@@ -16,6 +16,7 @@ const PICK := 256 ## this bit and the three above it, as a number: which weapon 
 const PICK_ANY := PICK * 15
 const LIGHTS := 4096 ## headlights on or off
 const NOBODY := 8192 ## never sent: there is nobody at the controls, so the engine stops
+const LEAP := 16384 ## in a car with jets: up, and once there over
 
 const WIRE_SIZE := 19
 

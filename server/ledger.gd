@@ -43,6 +43,7 @@ func load_into(p: ServerPlayer) -> bool:
 	p.jumps = int(row.get("jumps", 0))
 	p.bridges = _bits_of(row)
 	p.places = int(row.get("places", 0)) & 7
+	p.secret = bool(row.get("secret", false))
 	Fleet.from_row(p, row.get("fleet", []))
 	return true
 
@@ -69,7 +70,7 @@ static func _bits_of(row: Dictionary) -> int:
 ## Whether they have earned, spent or bought something since they were last stored.
 func is_news(p: ServerPlayer) -> bool:
 	var row: Variant = _rows.get(p.token)
-	return p.token != "" and (row == null or int(row.get("cash", 0)) != p.cash or int(row.get("owned", 0)) != p.owned() or int(row.get("wears", 0)) != p.clothes() or int(row.get("places", 0)) != p.places or row.get("fleet", []) != Fleet.to_row(p) or row.get("homes", []) != Estate.to_row(p))
+	return p.token != "" and (row == null or int(row.get("cash", 0)) != p.cash or int(row.get("owned", 0)) != p.owned() or int(row.get("wears", 0)) != p.clothes() or int(row.get("places", 0)) != p.places or bool(row.get("secret", false)) != p.secret or row.get("fleet", []) != Fleet.to_row(p) or row.get("homes", []) != Estate.to_row(p))
 
 
 ## Calls that with the token, the name and the row of each home that anybody has.
@@ -92,7 +93,7 @@ func store(p: ServerPlayer) -> void:
 		if p.bridges >> k & 1:
 			under.append([roundi(decks[k].x), roundi(decks[k].y)])
 	_rows[p.token] = {"name": p.name, "cash": p.cash, "owned": p.owned(), "ammo": ammo, "wears": p.clothes(),
-			"medals": p.medals.duplicate(), "jumps": p.jumps, "under": under, "places": p.places, "fleet": Fleet.to_row(p), "homes": Estate.to_row(p)}
+			"medals": p.medals.duplicate(), "jumps": p.jumps, "under": under, "places": p.places, "secret": p.secret, "fleet": Fleet.to_row(p), "homes": Estate.to_row(p)}
 	_dirty = true
 
 

@@ -19,3 +19,17 @@ void lift(int which, vec2 hinge, float much, inout vec3 at, inout vec3 out_) {
 		out_.yz = vec2(out_.y * c + out_.z * s, out_.z * c - out_.y * s);
 	}
 }
+
+// A door that goes up and out, as sports cars have them: 11 is the left one, 12 the right one. It turns about a line that
+// leans inward from the foot of the windshield to the roof.
+void wing(int which, vec2 hinge, vec4 doors_, inout vec3 at, inout vec3 out_) {
+	float side = sign(hinge.x);
+	float a = doors_[which - 11] * 1.12 * side;
+	vec3 axis = normalize(vec3(-0.50 * side, 0.62, 0.60));
+	vec3 foot = vec3(hinge.x, 0.60, hinge.y);
+	float c = cos(a);
+	float s = sin(a);
+	vec3 off = at - foot;
+	at = foot + off * c + cross(axis, off) * s + axis * dot(axis, off) * (1.0 - c);
+	out_ = out_ * c + cross(axis, out_) * s + axis * dot(axis, out_) * (1.0 - c);
+}

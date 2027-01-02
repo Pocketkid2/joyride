@@ -322,6 +322,11 @@ func _look_in(d: Deed) -> void:
 		if car.wanted or car.yard >= 0 or game.runs.holds(car):
 			continue
 		var k: Fleet.Kept = car.kept
+		if Secret.bars(d.owner, car.st.model) != "":
+			if d.too_many != car:
+				d.too_many = car
+				game.note(d.owner, Protocol.NOTE_BAD, "The %s will not stay: %s." % [CarDB.NAMES[car.st.model], Secret.bars(d.owner, car.st.model)])
+			continue
 		if k == null and d.cars.size() >= ROOM:
 			if d.too_many != car:
 				d.too_many = car

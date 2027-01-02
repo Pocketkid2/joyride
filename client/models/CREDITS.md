@@ -20,7 +20,7 @@ Palms and cypresses are drawn by the same script and belong to the game.
 ## Cars and trucks: `cars.bin`
 
 Drawn by the game itself: [tools/models/car_list.gd](../../tools/models/car_list.gd) says in numbers what
-each of the nineteen looks like, and [tools/models/cars.gd](../../tools/models/cars.gd) makes them out of that.
+each of the twenty looks like, and [tools/models/cars.gd](../../tools/models/cars.gd) makes them out of that.
 Nobody else's model, picture or lettering is in them. They are covered by the MIT license of
 the game, as are the boats, planes and helicopters. (Up to version 0.32.0 the cars were made of
 models by [Daniel Zhabotinsky](https://sketchfab.com/DanielZhabotinsky), under Creative Commons Attribution 4.0. Thank you!)

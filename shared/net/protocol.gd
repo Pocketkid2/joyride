@@ -50,6 +50,7 @@ const S_HOLDS := 46 ## u16 who, u8 the briefcase they carry from now on: 1 more 
 const S_TRUNK := 47 ## u16 a car whose trunk somebody opens, to put something in or to take it out, u16 who, u8 twice what the Crate looks like, and 1 more if it goes in
 const S_HOMES := 48 ## u16 n, n x u16: the homes that are for sale, u8 m, m x u16: one's own, u8 k, k x (u16, string whose it is): those one is invited to
 const S_HOME_DOOR := 49 ## u16 twice the number of a home, and 1 more if it is its garage, u8 1 if that is open from now on
+const S_SECRET := 50 ## u8 1 if the door of the Hideout opens for them, and 2 if it is open right now
 const S_THUMP := 44 ## u16 whom a car has hit, u16 the car, u8 how hard
 enum { NOTHING, CARGO, TIDE, RIDER, COMING, DROPPED, STOWED } ## what there is to deliver. RIDER is a person, COMING one who still walks to the car, DROPPED is cargo that one of you has to pick up again, and STOWED is in the trunk of a car
 const IN_TRUNK := 16
