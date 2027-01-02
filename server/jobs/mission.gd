@@ -8,11 +8,22 @@ var cast: Array[Actor] = []
 var rides: Array[Car] = []
 var stage := 0
 var until := 0 ## tick at which it is too late, 0 for never
-var paid := 0 ## what each of them has got so far
+var paid := 0 ## what there was for each of them so far
+var _got := {} ## player -> what they have of it, for who came later has less
 
 
 func leaves_time() -> bool:
 	return true
+
+
+## Nobody who is asked along has to come to where it began, or to have been there when it did:
+## whatever has to be done next is on their map as well.
+func shared() -> bool:
+	return offer.most > 1
+
+
+func bars(_p: ServerPlayer, _by: ServerPlayer) -> String:
+	return "There is no room for anybody else there." if who.size() >= offer.most else ""
 
 
 func step(dt: float) -> void:
@@ -156,14 +167,16 @@ func give_up(car: Car) -> void:
 func pays(sum: int, why: String) -> void:
 	paid += sum
 	for p in who:
+		_got[p] = _got.get(p, 0) + sum
 		office.pay(p, sum)
 		if why != "":
 			game.note(p, Protocol.NOTE_GOOD, "%s: %s." % [why, Money.text(sum)])
 
 
 func wins(title: String, text := "") -> void:
+	var same := who.all(func(p: ServerPlayer) -> bool: return _got.get(p, 0) == paid)
 	for p in who:
-		office.result(p, Protocol.NOTE_GOOD, title, text if text != "" else "+%s%s" % [Money.text(paid), " for each of you" if who.size() > 1 else ""])
+		office.result(p, Protocol.NOTE_GOOD, title, text if text != "" else "+%s%s" % [Money.text(_got.get(p, 0)), " for each of you" if who.size() > 1 and same else ""])
 	over = true
 
 

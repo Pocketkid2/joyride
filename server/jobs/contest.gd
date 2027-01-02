@@ -65,6 +65,21 @@ func enters(some: Array[ServerPlayer]) -> void:
 			game.note(p, Protocol.NOTE_PLAIN, "%s comes along." % some[0].name)
 
 
+func mates(p: ServerPlayer) -> Array[ServerPlayer]:
+	var out: Array[ServerPlayer] = []
+	out.assign(sides[side(p)].filter(func(q: ServerPlayer) -> bool: return q != p))
+	return out
+
+
+func bars(_p: ServerPlayer, by: ServerPlayer) -> String:
+	return "There is no room for anybody else there." if sides[side(by)].size() >= offer.most else ""
+
+
+func joins(p: ServerPlayer, by: ServerPlayer) -> void:
+	sides[side(by)].append(p)
+	super(p, by)
+
+
 ## All who could come in as the other crew.
 func others() -> Array[ServerPlayer]:
 	var out: Array[ServerPlayer] = []

@@ -103,6 +103,7 @@ processor, graphics, memory and network along the top.
 | Next weapon; the last one; one kind | Wheel; Tab; 1 to 8 | LB, RB |
 | Cargo, passengers; counters, garages, marinas; begin a job; pick a lock, cut the power | E | B |
 | Map; who is here | M; Z | View; D-pad up |
+| Somebody invites you: yes; no | Y; N | D-pad up; D-pad down |
 | In the map: move | Drag, or W A S D | Left stick |
 | closer, further | Wheel, or E, Q | RT, LT or RB, LB |
 | set or clear a waypoint | Click, right click | A, X |
@@ -270,7 +271,13 @@ pay nothing. Of cargo and passengers there are never more than five on the islan
 ![Working as police](docs/pictures/duty.jpg)
 
 **Missions** take one to four players. In all of them, and in heists too, you can stop at a
-store or a garage on the way, and everybody in the crew is paid in full.
+store or a garage on the way, and each of you is paid in full.
+
+**Invite anybody.** Once a mission or a heist has begun, the *Jobs* page has a button for every
+player on the server, and it does not matter where they are or how far you have got. They see
+who asks and for what, and say yes or no. Whoever says yes is in it with you: the same
+instructions, the same places on the map and the same clock, and your names beside each other. If one
+of you does what comes next, it is done for all. Whoever dies is out, but can be invited again.
 
 - **Getaway Driver.** Two people rob a store, and you wait outside with room for both. They come
   running, and so do the police. Lose them and bring your passengers home: $500 for each.
@@ -337,8 +344,9 @@ are, so all of them can be played alone.
 - **Four stars.** All of the police at once, and they stay for as long as you do. Every full
   minute pays, each one more than the last.
 
-On the same page you ask others on the server into your **crew**, up to four of you. Whoever is asked says
-yes on their own page.
+On the same page you ask others on the server into your **crew**, up to four of you. Whenever one
+of you starts a mission or a heist, whoever stands close by is in it, and the others are invited
+wherever they are.
 
 ## Host a server
 

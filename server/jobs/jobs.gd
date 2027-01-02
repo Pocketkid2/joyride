@@ -7,6 +7,7 @@ enum { START, QUIT, ASK, JOIN, REFUSE, PART } ## what a client may ask for, see 
 const CREW := 4
 const CLOSE := 60.0 ## metres from which on one's crew comes along
 const TELL := 6 ## ticks
+const ASK_AGAIN := 20.0 ## seconds after somebody has said no
 
 var game: GameServer
 var offers: Array[Offer] = []
@@ -85,8 +86,17 @@ func clear() -> void:
 
 
 func release(p: ServerPlayer) -> void:
+	_drop_asking(p)
 	p.job = null
 	_tell(p)
+
+
+## Whoever they have asked along cannot come any more.
+func _drop_asking(p: ServerPlayer) -> void:
+	for q: ServerPlayer in game.players.values():
+		if q.asked.get(p.body.eid) is Job:
+			q.asked.erase(p.body.eid)
+			tell_crew(q)
 
 
 ## What they have to do, if that is no longer what they were told.
@@ -96,6 +106,8 @@ func _tell(p: ServerPlayer) -> void:
 	if p.job != null:
 		var t := p.job.task(p)
 		t.free = p.job.leaves_time()
+		for q in p.job.mates(p):
+			t.with.append(q.body.eid)
 		t.write(w)
 	var data := w.data_array
 	if data != p.told:
@@ -139,12 +151,26 @@ func start(p: ServerPlayer, o: Offer, here := false) -> bool:
 	for job in running: # another crew has begun it already
 		if job is Contest and job.offer == o and not job.over and (job as Contest).takes(who):
 			(job as Contest).enters(who)
+			_ask_along(p)
 			return true
 	if who.size() < o.least:
 		game.note(p, Protocol.NOTE_BAD, "That takes %d players. Ask somebody on the Jobs page to join your crew, and be here together." % o.least)
 		return false
 	begin(o.make.call(self, o, who))
+	_ask_along(p)
 	return true
+
+
+## The crew is asked along wherever they are, and nobody else is without a word.
+func _ask_along(p: ServerPlayer) -> void:
+	if p.job == null or not p.job.shared():
+		return
+	for q in p.crew:
+		if not p.job.who.has(q):
+			_ask(p, q)
+	if not p.knows_asking and game.players.size() > p.job.who.size():
+		p.knows_asking = true
+		game.note(p, Protocol.NOTE_PLAIN, "Others can come along at any time. Invite them on the Jobs page of the menu.")
 
 
 func begin(job: Job) -> void:
@@ -249,35 +275,100 @@ func asks(p: ServerPlayer, what: int, which: int) -> void:
 				p.job.quit(p)
 		ASK:
 			var q := _player(which)
-			if q == null or q == p or p.crew.has(q):
+			if q == null or q == p:
 				return
-			if p.crew.size() + q.crew.size() > CREW:
-				game.note(p, Protocol.NOTE_BAD, "A crew is four at most.")
-			elif not q.asked.has(p.body.eid):
-				q.asked.append(p.body.eid)
-				game.note(q, Protocol.NOTE_GOOD, "%s would like you in their crew. Say yes on the Jobs page of the menu." % p.name)
-				game.note(p, Protocol.NOTE_PLAIN, "You asked %s." % q.name)
-				tell_crew(q)
+			_ask(p, q)
 		JOIN:
 			var q := _player(which)
 			if q == null or not p.asked.has(which):
+				return
+			if p.asked[which] is Job:
+				_come_along(p, q)
 				return
 			p.asked.erase(which)
 			if p.crew.size() + q.crew.size() > CREW:
 				game.note(p, Protocol.NOTE_BAD, "That crew is full.")
 			else:
-				for r in p.crew.duplicate():
-					q.crew.append(r)
-					r.crew = q.crew
+				_one_crew(p, q)
 				for r in q.crew:
 					game.note(r, Protocol.NOTE_GOOD, "%s: that is your crew now." % ", ".join(q.crew.map(func(s: ServerPlayer) -> String: return s.name)))
-					tell_crew(r)
 			tell_crew(p)
 		REFUSE:
-			p.asked.erase(which)
-			tell_crew(p)
+			if p.asked.has(which):
+				p.asked.erase(which)
+				p.no_to[which] = game.tick + int(ASK_AGAIN * GameServer.RATE)
+				tell_crew(p)
+				var q := _player(which)
+				if q != null:
+					game.note(q, Protocol.NOTE_PLAIN, "%s says no." % p.name)
 		PART:
 			part(p)
+
+
+## Somebody is asked to come along to what one is at, or into one's crew if that is nothing that
+## others could come along to.
+func _ask(p: ServerPlayer, q: ServerPlayer) -> void:
+	var to: Job = p.job if p.job != null and p.job.shared() else null
+	if to.who.has(q) if to != null else p.crew.has(q):
+		return
+	if q.asked.has(p.body.eid) and q.asked[p.body.eid] == to:
+		return
+	var why := ""
+	if q.no_to.get(p.body.eid, 0) > game.tick:
+		why = "%s has just said no." % q.name
+	elif to != null:
+		why = to.bars(q, p) if to is not Duty else ""
+	elif p.crew.size() + q.crew.size() > CREW:
+		why = "A crew is four at most."
+	if why != "":
+		game.note(p, Protocol.NOTE_BAD, why)
+		return
+	q.asked[p.body.eid] = to
+	game.note(p, Protocol.NOTE_PLAIN, "You have invited %s." % q.name)
+	tell_crew(q)
+
+
+## They have said yes to a job that is under way.
+func _come_along(p: ServerPlayer, by: ServerPlayer) -> void:
+	var job: Job = p.asked[by.body.eid]
+	var why := ""
+	if not p.body.st.alive:
+		why = "Not now."
+	elif p.job is Jail:
+		why = "You have to get out of here first."
+	elif p.job != null:
+		why = "You are at something already. Finish it or give it up, then say yes."
+	elif p.cargo != null:
+		why = "Get rid of your cargo first, then say yes."
+	elif p.fare != null:
+		why = "Take your passenger there first, then say yes."
+	else:
+		why = job.bars(p, by)
+	if why != "": # the invitation stays
+		game.note(p, Protocol.NOTE_BAD, why)
+		return
+	for eid: int in p.asked.keys(): # two of them may have asked
+		if p.asked[eid] == job:
+			p.asked.erase(eid)
+	job.joins(p, by)
+	for q in job.mates(p):
+		game.note(q, Protocol.NOTE_GOOD, "%s comes along." % p.name)
+	if p.crew.size() == 1 and by.crew.size() < CREW: # and to the next one as well
+		_one_crew(p, by)
+	tell_crew(p)
+	result(p, Protocol.NOTE_GOOD, job.offer.title, "With %s" % ", ".join(job.mates(p).map(func(q: ServerPlayer) -> String: return q.name)))
+	for q in job.who:
+		_tell(q)
+
+
+func _one_crew(p: ServerPlayer, q: ServerPlayer) -> void:
+	if p.crew == q.crew:
+		return
+	for r in p.crew.duplicate():
+		q.crew.append(r)
+		r.crew = q.crew
+	for r in q.crew:
+		tell_crew(r)
 
 
 func _player(eid: int) -> ServerPlayer:
@@ -305,8 +396,10 @@ func tell_crew(p: ServerPlayer) -> void:
 	for q in p.crew:
 		w.put_u16(q.body.eid)
 	w.put_u8(p.asked.size())
-	for eid in p.asked:
+	for eid: int in p.asked:
+		var job: Job = p.asked[eid]
 		w.put_u16(eid)
+		w.put_u8(job.offer.id if job != null else 0)
 	game.transport.send(p.peer, w.data_array, true)
 
 

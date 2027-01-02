@@ -34,6 +34,7 @@ const TABLE: Array[Array] = [
 	["Next weapon; the last one; one kind", "Wheel; Tab; 1 to 8", "LB, RB"],
 	["Cargo, passengers; counters, garages; begin a job", "E", "B"],
 	["Map and waypoint; who is here", "M; Z", "View; D-pad up"],
+	["Somebody invites you: yes; no", "Y; N", "D-pad up; D-pad down"],
 	["Camera; chat", "C; T", "D-pad down; D-pad left"],
 	["Stats bar", "F3", "in the menu"],
 	["Menu", "Esc", "Menu"],

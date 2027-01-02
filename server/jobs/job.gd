@@ -42,6 +42,27 @@ func task(_p: ServerPlayer) -> JobTask:
 	return JobTask.new()
 
 
+## Who does it together with them, and sees the same.
+func mates(p: ServerPlayer) -> Array[ServerPlayer]:
+	return who.filter(func(q: ServerPlayer) -> bool: return q != p)
+
+
+## Whether others can come along while it is under way.
+func shared() -> bool:
+	return false
+
+
+## Why somebody cannot come along just now whom `by` has asked, or nothing.
+func bars(_p: ServerPlayer, _by: ServerPlayer) -> String:
+	return "Nobody else can come along there."
+
+
+## And there they are. From now on they see what everybody at it sees.
+func joins(p: ServerPlayer, _by: ServerPlayer) -> void:
+	who.append(p)
+	p.job = self
+
+
 func died(p: ServerPlayer) -> void:
 	leave(p)
 

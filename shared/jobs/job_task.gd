@@ -33,6 +33,7 @@ var pay := 0
 var place := 0 ## in a race, and out of how many
 var among := 0
 var marks: Array[Mark] = []
+var with := PackedInt32Array() ## the numbers of those who are at it together with whom this is for
 
 
 func mark(kind: int, at: Vector3, reach := 4.0, says := "") -> Mark:
@@ -65,6 +66,9 @@ func write(w: StreamPeerBuffer) -> void:
 	w.put_u32(pay)
 	w.put_u8(place)
 	w.put_u8(among)
+	w.put_u8(with.size())
+	for eid in with:
+		w.put_u16(eid)
 	w.put_u8(marks.size())
 	for m in marks:
 		w.put_u8(m.kind | (128 if m.faint else 0))
@@ -89,6 +93,8 @@ static func read(r: StreamPeerBuffer) -> JobTask:
 	t.pay = r.get_u32()
 	t.place = r.get_u8()
 	t.among = r.get_u8()
+	for k in r.get_u8():
+		t.with.append(r.get_u16())
 	for k in r.get_u8():
 		var m := Mark.new()
 		var what := r.get_u8()

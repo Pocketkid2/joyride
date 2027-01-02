@@ -89,6 +89,7 @@ func _ready() -> void:
 
 func _process(_delta: float) -> void:
 	if visible:
+		_tabs[JOBS].text = NAMES[JOBS] + (" (%d)" % client.asked.size() if not client.asked.is_empty() else "")
 		_who.text = "%s   %s " % [client.names.get(client.my_eid, Settings.player_name), Money.text(client.cash)]
 
 

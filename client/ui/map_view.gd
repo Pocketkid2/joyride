@@ -12,6 +12,7 @@ const MARK := Color("b06cff")
 const JOB := Color("ff8a52")
 const PERSON := Color("ff9ecb") ## somebody who wants to be taken somewhere
 const PLAYER := Color("c7e86b")
+const MATE := Color("8fe3ff") ## one who is in the crew, or at the same job
 const NEW := 20.0 ## seconds in which one is shown that cargo has just turned up
 
 var client: GameClient
@@ -262,11 +263,11 @@ func _draw() -> void:
 			if not turns:
 				draw_string(font, p + Vector2(12, 4), "%s, most wanted" % client.names.get(eid, "?"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("ffb0a6"))
 		elif inside.call(p):
-			figure(self, p, Color("ffd36b") if row.cargo else Color("8fbfe6") if row.badge else PLAYER)
+			figure(self, p, Color("ffd36b") if row.cargo else Color("8fbfe6") if row.badge else MATE if client.is_mate(eid) else PLAYER)
 			if not turns:
 				var called: String = client.names.get(eid, "?")
-				draw_string_outline(font, p + Vector2(10, 4), called, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0.03, 0.06, 0.07, 0.9))
-				draw_string(font, p + Vector2(10, 4), called, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, PLAYER.lightened(0.4))
+				draw_string_outline(font, p + Vector2(12, 4), called, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0.03, 0.06, 0.07, 0.9))
+				draw_string(font, p + Vector2(12, 4), called, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, (MATE if client.is_mate(eid) else PLAYER).lightened(0.4))
 	if client.task != null:
 		_draw_task(spot, font)
 	elif client.has_job:

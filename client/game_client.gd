@@ -65,7 +65,8 @@ var job_until := 0.0 ## server tick
 var offers := {} ## number -> JobOffer, all there is to do
 var task: JobTask = null ## what I am at
 var crew := PackedInt32Array() ## numbers of who works with me, and I am one of them
-var asked := PackedInt32Array() ## and of who would like me to
+var asked := {} ## the number of somebody who asks me along -> that of the JobOffer, or 0 if it is into their crew
+var asked_at := 0 ## when the last of them did, in ms
 var bound := false ## I am on my way to somewhere, be it with cargo or for a task
 var bound_for := Vector3.ZERO
 var works := 0.0 ## how much is done of something that takes a moment, 0 to 1, how long all of it takes, and what it is
@@ -594,6 +595,28 @@ func on_boat() -> bool:
 ## Whether that is a plane or a helicopter.
 func flies() -> bool:
 	return state.car != 0 and car != null and AirDB.is_air(car.model)
+
+
+## Who is at the same job, or in one's crew: one sees their names from far away.
+func is_mate(eid: int) -> bool:
+	return crew.has(eid) or task != null and task.with.has(eid)
+
+
+## The last one who asks me along, or 0 if nobody does, or has for so long that one will not
+## answer any more without opening the menu.
+func asks_me() -> int:
+	return asked.keys()[-1] if not asked.is_empty() and Time.get_ticks_msec() - asked_at < 40000 else 0
+
+
+## What it is they ask, in words.
+func asks_what(eid: int) -> String:
+	var who: String = names.get(eid, "Somebody")
+	return "%s invites you: %s" % [who, offers[asked[eid]].title] if offers.has(asked[eid]) else "%s wants you in their crew" % who
+
+
+## Whether others can come along to what one is at.
+func can_invite() -> bool:
+	return task != null and offers.has(task.offer) and offers[task.offer].group in [JobOffer.MISSION, JobOffer.HEIST, JobOffer.RIVALS] and offers[task.offer].most > 1
 
 
 ## Whether one is about to shoot out of a car.
@@ -1614,11 +1637,16 @@ func _on_packet(_peer: int, data: PackedByteArray) -> void:
 				hud.jobs_changed()
 		Protocol.S_CREW:
 			crew.clear()
-			asked.clear()
+			var before := asked
+			asked = {}
 			for k in r.get_u8():
 				crew.append(r.get_u16())
 			for k in r.get_u8():
-				asked.append(r.get_u16())
+				var by := r.get_u16()
+				asked[by] = r.get_u8()
+				if before.get(by, -1) != asked[by]:
+					asked_at = Time.get_ticks_msec()
+					sfx.flat("gate", -5.0)
 			hud.jobs_changed()
 		Protocol.S_WORK:
 			works_for = r.get_u16() / 1000.0

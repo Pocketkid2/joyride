@@ -148,6 +148,15 @@ func _show() -> void:
 		_told.add_child(UiKit.label("You are at: %s" % t.title, 20, UiKit.AMBER))
 		if t.text != "":
 			_told.add_child(_words(t.text, 15, UiKit.PAPER))
+		if not t.with.is_empty():
+			_told.add_child(_words("With %s." % ", ".join(Array(t.with).map(_name_of)), 15, Color("8fe3ff")))
+		if client.can_invite():
+			var flow := _flow(_told)
+			for eid in _others():
+				if not t.with.has(eid) and flow.get_child_count() < 15:
+					_small(flow, "Invite %s" % _name_of(eid), func() -> void: client.ask_job(Jobs.ASK, eid))
+			if flow.get_child_count() == 0:
+				flow.queue_free()
 		_act("Give up", func() -> void:
 			client.ask_job(Jobs.QUIT))
 		_told.add_child(HSeparator.new())
@@ -175,6 +184,8 @@ func _show() -> void:
 		_told.add_child(_scores(o))
 	if client.task != null:
 		return
+	if o.group in [JobOffer.MISSION, JobOffer.HEIST, JobOffer.RIVALS] and o.most > 1 and not _others().is_empty():
+		_told.add_child(_words("Once you have started, you can invite any player on this page, at any time. Your crew is invited by itself.", 14, UiKit.MUTED))
 	if o.anywhere or not o.always and _is_at(o):
 		_act("Start", func() -> void:
 			client.ask_job(Jobs.START, o.id)
@@ -238,34 +249,49 @@ func _show_crew() -> void:
 	for c in _crew.get_children():
 		_crew.remove_child(c)
 		c.queue_free()
-	var others := client.names.keys().filter(func(eid: int) -> bool: return eid != client.my_eid)
+	var others := _others()
 	var mates := others.filter(func(eid: int) -> bool: return client.crew.has(eid))
-	var name_of := func(eid: int) -> String: return client.names.get(eid, "?")
 	_crew.add_child(UiKit.label("Your crew", 17, Color("8fe3ff")))
 	if others.is_empty():
 		_crew.add_child(_words("Whoever joins this server can be in your crew, up to four of you. %s" % _why_a_crew(), 14, UiKit.MUTED))
 		return
-	_crew.add_child(_words("You and %s." % ", ".join(mates.map(name_of)) if not mates.is_empty() else "Nobody but you. %s" % _why_a_crew(), 14, UiKit.PAPER if not mates.is_empty() else UiKit.MUTED))
+	_crew.add_child(_words("You and %s." % ", ".join(mates.map(_name_of)) if not mates.is_empty() else "Nobody but you. %s" % _why_a_crew(), 14, UiKit.PAPER if not mates.is_empty() else UiKit.MUTED))
+	for eid: int in client.asked:
+		_crew.add_child(_words(client.asks_what(eid) + ".", 15, Color("8fe3ff")))
+		var answers := _flow(_crew)
+		_small(answers, "Join %s" % _name_of(eid), func() -> void: client.ask_job(Jobs.JOIN, eid))
+		_small(answers, "No", func() -> void: client.ask_job(Jobs.REFUSE, eid))
+	var flow := _flow(_crew)
+	if client.crew.size() < Jobs.CREW and not client.can_invite(): # then they are asked along to that, see above
+		for eid: int in others:
+			if not mates.has(eid) and not client.asked.has(eid) and flow.get_child_count() < 16:
+				_small(flow, "Ask %s" % _name_of(eid), func() -> void: client.ask_job(Jobs.ASK, eid))
+	if not mates.is_empty():
+		_small(flow, "Leave the crew", func() -> void: client.ask_job(Jobs.PART))
+
+
+func _others() -> Array:
+	return client.names.keys().filter(func(eid: int) -> bool: return eid != client.my_eid)
+
+
+func _name_of(eid: int) -> String:
+	return client.names.get(eid, "?")
+
+
+## A row of small buttons that goes on in the next line.
+static func _flow(into: Container) -> HFlowContainer:
 	var flow := HFlowContainer.new()
 	flow.add_theme_constant_override("h_separation", 8)
 	flow.add_theme_constant_override("v_separation", 6)
-	_crew.add_child(flow)
-	for eid in client.asked:
-		_small(flow, "Join %s" % name_of.call(eid), func() -> void: client.ask_job(Jobs.JOIN, eid))
-		_small(flow, "Not %s" % name_of.call(eid), func() -> void: client.ask_job(Jobs.REFUSE, eid))
-	if client.crew.size() < Jobs.CREW:
-		for eid: int in others:
-			if not mates.has(eid) and not client.asked.has(eid) and flow.get_child_count() < 16:
-				_small(flow, "Ask %s" % name_of.call(eid), func() -> void: client.ask_job(Jobs.ASK, eid))
-	if not mates.is_empty():
-		_small(flow, "Leave the crew", func() -> void: client.ask_job(Jobs.PART))
+	into.add_child(flow)
+	return flow
 
 
 ## What a crew is good for on this server.
 func _why_a_crew() -> String:
 	for o: JobOffer in client.offers.values():
 		if o.group in [JobOffer.MISSION, JobOffer.HEIST]:
-			return "A crew does missions and heists together, and each of you is paid in full."
+			return "A crew is invited to every mission and heist that one of you starts, and each of you is paid in full."
 	return "You see each other's names from far away, and nobody has to look for the others."
 
 

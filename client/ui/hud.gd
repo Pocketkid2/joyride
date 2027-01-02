@@ -34,6 +34,7 @@ var _curtain: Curtain ## until the server has answered
 var _result: Array = [] ## how something went: [title, text, colour, seconds it has been there]
 var _black := 0.0 ## from 1 to 0 after one was put somewhere else
 var _counted := -1 ## the last second of a countdown that was heard
+var _up_taken := false ## the cross is still held up after it has said yes
 
 
 func _ready() -> void:
@@ -286,6 +287,10 @@ func _pad(event: InputEventJoypadButton) -> void:
 	match event.button_index:
 		JOY_BUTTON_START:
 			set_paused(true)
+		JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN:
+			if Pad.menu or not _answer(event.button_index == JOY_BUTTON_DPAD_UP):
+				return
+			_up_taken = true
 		JOY_BUTTON_BACK:
 			if Pad.menu:
 				return
@@ -342,10 +347,23 @@ func _input(event: InputEvent) -> void:
 			if not client.paused:
 				_start_typing()
 				get_viewport().set_input_as_handled()
+		KEY_Y, KEY_N:
+			if _answer(key.physical_keycode == KEY_Y):
+				get_viewport().set_input_as_handled()
 		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9:
 			var k := key.physical_keycode - KEY_1
 			if _shop.visible and shop_near() >= 0 and k < Stores.GOODS[shop_near()].size():
 				client.buy(Stores.code(shop_near(), k))
+
+
+## Yes or no to whoever asks one along. False if nobody does.
+func _answer(yes: bool) -> bool:
+	var by := client.asks_me()
+	if by == 0 or client.paused or shop_open():
+		return false
+	client.ask_job(Jobs.JOIN if yes else Jobs.REFUSE, by)
+	client.sfx.flat("click", -6.0)
+	return true
 
 
 # ------------------------------------------------------------ what the client reports
@@ -513,6 +531,7 @@ func _draw_face() -> void:
 	if not fitting():
 		_draw_marks()
 	_draw_words(size, mid)
+	_draw_asking(top)
 	var hint := _hint()
 	if not hint.is_empty():
 		if hint[0] == "":
@@ -526,7 +545,8 @@ func _draw_face() -> void:
 	_draw_result(size)
 	if _black > 0.0:
 		_face.draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, smoothstep(0.0, 0.7, _black)))
-	if (Input.is_physical_key_pressed(KEY_Z) or Pad.down(JOY_BUTTON_DPAD_UP)) and not client.typing and not client.paused:
+	_up_taken = _up_taken and Pad.down(JOY_BUTTON_DPAD_UP)
+	if (Input.is_physical_key_pressed(KEY_Z) or Pad.down(JOY_BUTTON_DPAD_UP) and not _up_taken) and not client.typing and not client.paused:
 		_draw_board(mid)
 
 
@@ -570,7 +590,8 @@ func _draw_task(top: float) -> void:
 	if t.text != "":
 		tall = _font.get_multiline_string_size(t.text, HORIZONTAL_ALIGNMENT_LEFT, inner, 15).y
 	var last := t.of > 0 or t.place > 0 or t.pay > 0
-	_panel(Rect2(20, top, WIDE, 36.0 + (tall + 6.0 if tall > 0.0 else 0.0) + (24.0 if last else 0.0)))
+	var mates := Array(t.with).map(func(eid: int) -> String: return client.names.get(eid, "?"))
+	_panel(Rect2(20, top, WIDE, 36.0 + (tall + 6.0 if tall > 0.0 else 0.0) + (24.0 if last else 0.0) + (22.0 if not mates.is_empty() else 0.0)))
 	var clock := ""
 	var col := UiKit.PAPER
 	if t.clock == JobTask.DOWN:
@@ -597,6 +618,23 @@ func _draw_task(top: float) -> void:
 		_text(Vector2(34, y + 14.0), "   ".join(says), 15, UiKit.MUTED)
 		if t.pay > 0:
 			_text(Vector2(34, y + 14.0), Money.text(t.pay), 15, Color("a9dba0"), HORIZONTAL_ALIGNMENT_RIGHT, inner)
+		y += 22.0
+	if not mates.is_empty():
+		_text(Vector2(34, y + 14.0), "With %s" % ", ".join(mates), 14, Color("8fe3ff"), HORIZONTAL_ALIGNMENT_LEFT, inner)
+
+
+## Somebody asks one along: who, to what, and the two keys that answer.
+func _draw_asking(top: float) -> void:
+	var by := client.asks_me()
+	if by == 0 or client.paused or shop_open() or not _result.is_empty():
+		return
+	var says := client.asks_what(by)
+	var wide := maxf(_font.get_string_size(says, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x + 44.0, 330.0)
+	var x := maxf((_face.size.x - wide) * 0.5, 334.0) # beside what there is to do
+	_panel(Rect2(x, top + 14.0, wide, 74.0), Color(0.04, 0.08, 0.09, 0.88))
+	_text(Vector2(x, top + 40.0), says, 19, Color("8fe3ff"), HORIZONTAL_ALIGNMENT_CENTER, wide)
+	_draw_hint(Vector2(x + wide * 0.5 - 76.0, top + 72.0), Pad.key("yes"), "Join")
+	_draw_hint(Vector2(x + wide * 0.5 + 76.0, top + 72.0), Pad.key("no"), "No")
 
 
 ## Three, two, one: heard, and seen in the middle.
@@ -961,7 +999,7 @@ func _draw_marks() -> void:
 		var at := r.pos
 		if r.in_car() and client.remotes.has(r.last.car):
 			at = client.remotes[r.last.car].pos
-		var mate := client.crew.has(eid)
+		var mate := client.is_mate(eid)
 		var row: Dictionary = client.board.get(eid, {})
 		var hunted: bool = row.get("hunted", false)
 		if at.distance_to(cam.global_position) < (1500.0 if mate else 400.0 if hunted else 90.0) and not cam.is_position_behind(at):
@@ -1025,7 +1063,7 @@ func _draw_task_marks(cam: Camera3D) -> void:
 
 
 func _draw_words(size: Vector2, _mid: Vector2) -> void:
-	var y := 96.0 + StatsBar.room()
+	var y := 96.0 + StatsBar.room() + (22.0 if client.asks_me() != 0 else 0.0)
 	for n: Array in _notes:
 		var col: Color = n[1]
 		col.a = clampf(n[2], 0.0, 1.0)
@@ -1046,16 +1084,17 @@ const _FACE := {"A": Color("5fa83c"), "B": Color("cc4035"), "X": Color("3474c8")
 func _draw_hint(at: Vector2, key: String, text: String) -> void:
 	var wide := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
 	# The cap of a key is as wide as what is written on it.
-	var half := maxf(12.5, _font.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x * 0.5 + 6.0) if not _FACE.has(key) else 12.5
+	var round_one := Pad.active and _FACE.has(key) # there is a Y on a keyboard too
+	var half := maxf(12.5, _font.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x * 0.5 + 6.0) if not round_one else 12.5
 	var x := at.x - (wide + half * 2.0 + 13.0) * 0.5
 	var mid := Vector2(x + half + 0.5, at.y - 6.0)
-	if _FACE.has(key):
+	if round_one:
 		_face.draw_circle(mid, 15.0, Color(0.02, 0.04, 0.05, 0.75))
 		_face.draw_circle(mid, 13.0, _FACE[key])
 	else:
 		_face.draw_rect(Rect2(mid - Vector2(half + 2.5, 15), Vector2(half * 2.0 + 5.0, 30)), Color(0.02, 0.04, 0.05, 0.75))
 		_face.draw_rect(Rect2(mid - Vector2(half, 12.5), Vector2(half * 2.0, 25)), Color("d8d2c2"))
-	_face.draw_string(_font, mid + Vector2(-half - 2.5, 6), key, HORIZONTAL_ALIGNMENT_CENTER, half * 2.0 + 5.0, 17, Color.WHITE if _FACE.has(key) else UiKit.INK)
+	_face.draw_string(_font, mid + Vector2(-half - 2.5, 6), key, HORIZONTAL_ALIGNMENT_CENTER, half * 2.0 + 5.0, 17, Color.WHITE if round_one else UiKit.INK)
 	_text(Vector2(x + half * 2.0 + 13.0, at.y), text, 18, UiKit.PAPER)
 
 

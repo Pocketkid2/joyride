@@ -6871,6 +6871,103 @@ func test_a_crew_shares_a_heist() -> void:
 	_over(v)
 
 
+## Whoever is at a mission can ask anybody along, wherever they are and however far it has got,
+## and from then on both of them are at one and the same.
+func test_anybody_can_be_invited() -> void:
+	for row: Array in [["getaway", CarDB.HERON], ["order", -1], ["night_drop", -1], ["rescue", -1], ["truck", -1], ["night_flight", -1], ["bank", -1], ["evidence", -1], ["duty", -1], ["rivals", -2], ["convoy", -2]]:
+		var key: String = row[0]
+		var v := _visit(true)
+		var q := _another(v, 12, _plan.clinics[2])
+		var jobs := v.game.jobs
+		if row[1] == -2:
+			v.put(_road())
+		var j: Job = _begin(v, key, row[1]) if row[1] > -2 else _begin_here(v, v.p, key)
+		if j == null or not j.shared():
+			check(false, "%s can be shared: %s" % [key, j])
+			_over(v)
+			continue
+		v.wait(2.0)
+		check(q.job == null and q.asked.is_empty(), "%s: nobody is asked by itself" % key)
+		jobs.asks(v.p, Jobs.ASK, q.body.eid)
+		check(q.asked.get(v.p.body.eid) == j and q.job == null, "%s: they are asked, and nothing else" % key)
+		jobs.asks(q, Jobs.JOIN, v.p.body.eid)
+		check(q.job == j and j.who.size() == 2 and q.asked.is_empty() and q.crew == v.p.crew and v.p.crew.size() == 2, "%s: they come along, and are in the crew" % key)
+		v.wait(0.5)
+		if q.job != null and v.p.job != null:
+			var mine := JobTask.read(_after(v.p.told, 2))
+			var theirs := JobTask.read(_after(q.told, 2))
+			check(mine.title == theirs.title and mine.clock == theirs.clock and mine.tick == theirs.tick and mine.of == theirs.of and mine.with == PackedInt32Array([q.body.eid]) and theirs.with == PackedInt32Array([v.p.body.eid]), "%s: one and the same, and each knows of the other" % key)
+			check(mine.goal() != null and theirs.goal() != null and mine.goal().at.distance_to(theirs.goal().at) < 30.0 or key in ["duty", "rivals", "rescue"], "%s: with one place to go to" % key)
+		jobs.asks(q, Jobs.QUIT, 0)
+		check(q.job == null and v.p.job == j and not j.over, "%s: one of them can leave it" % key)
+		jobs.asks(v.p, Jobs.QUIT, 0)
+		v.wait(0.2)
+		check(v.p.job == null and v.game.jobs.running.is_empty(), "%s: and the last one ends it" % key)
+		_over(v)
+
+
+static func _after(data: PackedByteArray, from: int) -> StreamPeerBuffer:
+	var r := StreamPeerBuffer.new()
+	r.data_array = data
+	r.seek(from)
+	return r
+
+
+## Saying no, being busy, no room, and a crew that is somewhere else.
+func test_invitations() -> void:
+	var v := _visit()
+	var q := _another(v, 12, _plan.clinics[2])
+	var r := _another(v, 13, _plan.clinics[3])
+	var jobs := v.game.jobs
+	var j := _begin(v, "order") as SpecialOrder
+	jobs.asks(v.p, Jobs.ASK, q.body.eid)
+	jobs.asks(q, Jobs.REFUSE, v.p.body.eid)
+	check(q.job == null and q.asked.is_empty(), "no is no")
+	jobs.asks(v.p, Jobs.ASK, q.body.eid)
+	check(q.asked.is_empty(), "and nobody is asked again right away")
+	v.wait(Jobs.ASK_AGAIN + 0.5)
+	jobs.asks(v.p, Jobs.ASK, q.body.eid)
+	check(q.asked.size() == 1, "later they can be")
+	var kept := Crate.new()
+	q.cargo = kept
+	jobs.asks(q, Jobs.JOIN, v.p.body.eid)
+	check(q.job == null and q.asked.size() == 1, "with cargo in the trunk they cannot come yet, but the invitation stays")
+	q.cargo = null
+	jobs.asks(q, Jobs.JOIN, v.p.body.eid)
+	check(q.job == j, "and once that is gone they can")
+	# Anybody at it can ask, and who comes late is paid for what comes then.
+	j.pays(100, "")
+	jobs.asks(q, Jobs.ASK, r.body.eid)
+	check(r.asked.get(q.body.eid) == j, "whoever came along can ask others")
+	var had := r.cash
+	jobs.asks(r, Jobs.JOIN, q.body.eid)
+	j.pays(50, "")
+	check(r.cash == had + 50 and j._got[v.p] == 150, "they are paid from now on")
+	# It is over: nobody can come along any more.
+	var s := _another(v, 14, _plan.clinics[1])
+	jobs.asks(v.p, Jobs.ASK, s.body.eid)
+	check(s.asked.size() == 1, "a fourth is asked")
+	j.fails("Over", "")
+	v.wait(0.2)
+	check(s.asked.is_empty() and v.p.job == null, "but it is over before they have answered")
+	jobs.asks(s, Jobs.JOIN, v.p.body.eid)
+	check(s.job == null and s.crew.size() == 1, "and so there is nothing to join")
+	# The crew is asked wherever they are, and whoever is near is in it at once.
+	check(v.p.crew.size() == 3, "they are still one crew")
+	q.body.st.pos = _offer(v, "bank").place + Vector3(4, 0, 0)
+	q.body.pos = q.body.st.pos
+	var b := _begin(v, "bank")
+	check(b != null and q.job == b and r.job == null and r.asked.get(v.p.body.eid) == b, "the next one: one is there, and the other is asked")
+	jobs.asks(r, Jobs.JOIN, v.p.body.eid)
+	jobs.asks(v.p, Jobs.ASK, s.body.eid)
+	jobs.asks(s, Jobs.JOIN, v.p.body.eid)
+	check(b.who.size() == 4, "four of them")
+	var t := _another(v, 15, _plan.clinics[1])
+	jobs.asks(v.p, Jobs.ASK, t.body.eid)
+	check(t.asked.is_empty(), "and no fifth")
+	_over(v)
+
+
 ## Starts something that begins wherever one is.
 func _begin_here(v: Visit, p: ServerPlayer, key: String) -> Job:
 	v.game.jobs.asks(p, Jobs.START, _offer(v, key).id)
@@ -7593,9 +7690,12 @@ func _lean(axis: JoyAxis, how: float) -> void:
 	Input.parse_input_event(event)
 
 
+## So many ticks, and then to the end of the picture: what is pressed after that is heard before
+## the next one begins, also on a machine that has several ticks to make up for at once.
 func _ticks(n: int) -> void:
 	for k in n:
 		await physics_frame
+	await process_frame
 
 
 ## A whole short visit to the island with nothing but a controller.
@@ -7893,6 +7993,7 @@ func test_controller_plays() -> void:
 	check(off < deg_to_rad(1.5), "raising the gun turned to them: %.1f degrees off" % rad_to_deg(off))
 	for k in 3:
 		empty_street.call()
+		other.body.st.health = 100 # they are needed again
 		_lean(JOY_AXIS_TRIGGER_RIGHT, 1.0)
 		await _ticks(8)
 		_lean(JOY_AXIS_TRIGGER_RIGHT, 0.0)
@@ -7900,6 +8001,28 @@ func test_controller_plays() -> void:
 	_lean(JOY_AXIS_TRIGGER_LEFT, 0.0)
 	await _ticks(20)
 	check(client.stat_hits - hits >= 1, "and %d of 3 shots hit" % (client.stat_hits - hits))
+
+	# The other one starts something, and asks one along.
+	var mine_: ServerPlayer = game.players.values()[0]
+	other.body.st.health = 100
+	game.jobs.asks(other, Jobs.START, game.jobs.by_key("rivals").id)
+	game.jobs.asks(other, Jobs.ASK, mine_.body.eid)
+	await _ticks(20)
+	check(client.asks_me() == eid and client.asks_what(eid) == "Other invites you: Rival Crews", "one is asked: %s" % client.asks_what(client.asks_me()))
+	var zoomed := client._zoom
+	_press(JOY_BUTTON_DPAD_UP)
+	await _ticks(3)
+	_press(JOY_BUTTON_DPAD_UP, false)
+	await _ticks(20)
+	check(client.task != null and mine_.job == other.job and client.task.with.has(eid) and client.is_mate(eid) and client.asked.is_empty(), "the cross up says yes, and one is in it")
+	game.jobs.asks(mine_, Jobs.QUIT, 0)
+	game.jobs.asks(other, Jobs.ASK, mine_.body.eid)
+	await _ticks(20)
+	_press(JOY_BUTTON_DPAD_DOWN)
+	await _ticks(3)
+	_press(JOY_BUTTON_DPAD_DOWN, false)
+	await _ticks(20)
+	check(client.task == null and client.asked.is_empty() and mine_.asked.is_empty() and client._zoom == zoomed, "the cross down says no, and does nothing else")
 
 	client.leave()
 	client.queue_free()

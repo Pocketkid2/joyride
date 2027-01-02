@@ -25,6 +25,8 @@ const KEYS := {
 	"pull": ["↓", "LS ↓"],
 	"chute": ["Space", "A"],
 	"cruise": ["P", "X"],
+	"yes": ["Y", "D-pad ↑"],
+	"no": ["N", "D-pad ↓"],
 	"glide": ["W A S D", "LS"],
 }
 

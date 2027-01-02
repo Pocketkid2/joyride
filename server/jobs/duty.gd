@@ -59,16 +59,29 @@ static func watches(on: GameServer, at: Vector3, reach: float) -> bool:
 
 func start() -> void:
 	for p in who:
-		p.heat = 0.0
-		p.own_clothes = p.body.chosen
-		_dress(p, Outfit.of(Person.PLAYER, p.body.look, p.body.chosen).pack() | Outfit.BADGE)
-		harm[p] = 0.0
+		_swear_in(p)
 	var spot := curb(Job.at(who[0]), 3.0, 200.0)
 	vehicle(CarDB.POLICE, 2, spot[0], spot[1])
 	next_call = seconds(PAUSE)
 	for q: ServerPlayer in game.players.values():
 		if not who.has(q):
 			game.note(q, Protocol.NOTE_PLAIN, "%s works as police now." % who[0].name)
+
+
+func _swear_in(p: ServerPlayer) -> void:
+	p.heat = 0.0
+	p.own_clothes = p.body.chosen
+	_dress(p, Outfit.of(Person.PLAYER, p.body.look, p.body.chosen).pack() | Outfit.BADGE)
+	harm[p] = 0.0
+
+
+func bars(p: ServerPlayer, by: ServerPlayer) -> String:
+	return "Not while they are looking for you." if p.level() > 0 else super(p, by)
+
+
+func joins(p: ServerPlayer, by: ServerPlayer) -> void:
+	super(p, by)
+	_swear_in(p)
 
 
 func _dress(p: ServerPlayer, chosen: int) -> void:
