@@ -107,6 +107,7 @@ func vehicle(model: int, paint: int, at: Vector3, yaw: float) -> Car:
 
 func bring(car: Car) -> Car:
 	car.wanted = true
+	car.st.fuel = maxf(car.st.fuel, 0.75)
 	car.touched = true
 	rides.append(car)
 	return car

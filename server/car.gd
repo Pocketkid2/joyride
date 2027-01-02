@@ -32,6 +32,7 @@ var astray := 0 ## since when a plane or helicopter flies with nobody at the con
 var veers := 1.0 ## and to which side
 var kept: RefCounted = null ## what it is in somebody's garage, see Fleet.Kept
 var locked := false ## nobody gets in
+var gassed := false ## how much is in its tank has been settled
 var armor := 1.0 ## how much of what hits it does it any harm
 var wanted := false ## it belongs to a mission, and cannot be put away anywhere
 var yard := -1 ## the police station in whose yard it stands, in which of the two places, until when, who drove it, and whether they have paid
@@ -75,6 +76,13 @@ func _init() -> void:
 	super()
 	kind = Protocol.CAR
 	_past_vel.resize(PAST)
+
+
+## Gas for one that nobody has driven so far. Missions do not hand out a tank that is all but empty.
+func gas_up(luck: float) -> void:
+	if not gassed:
+		gassed = true
+		st.fuel = Fuel.found(st.model, luck if not wanted else 1.0 - luck * 0.2)
 
 
 func describe() -> void:

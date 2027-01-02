@@ -39,6 +39,7 @@ func _ready() -> void:
 			GunKit.icon(weapon)
 	meshes.append(Canopy.in_colour(0))
 	meshes.append(LootKit.chute())
+	meshes.append(PriceSigns.mesh([3999, 4599]))
 	for weapon: int in [WeaponDB.GRENADE, WeaponDB.ROCKET]:
 		meshes.append(Flights.mesh(weapon))
 	for m in CarDB.COUNT:

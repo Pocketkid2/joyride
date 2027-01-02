@@ -35,7 +35,7 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 	var side_flat := Vector3(-ahead_flat.z, 0.0, ahead_flat.x)
 	var gas := cmd.move_y / 127.0
 	var hand := cmd.buttons & InputCmd.JUMP != 0
-	if c.dead or hand:
+	if c.dead or hand or c.fuel <= 0.0 and (m != CarDB.HALYARD or gas < 0.0): # with a dry tank one can still sail
 		gas = 0.0
 	var vel := c.vel
 	var turn := c.turn

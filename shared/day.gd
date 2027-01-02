@@ -9,6 +9,11 @@ static func hour_at(tick: float) -> float:
 	return fmod(9.5 + tick / 3600.0, 24.0)
 
 
+## Which day it is since the server began, for what changes overnight.
+static func day_at(tick: float) -> int:
+	return int((9.5 + tick / 3600.0) / 24.0)
+
+
 ## 0 dry .. 1 pouring.
 static func rain_at(tick: float) -> float:
 	var t := tick / 3600.0

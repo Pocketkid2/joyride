@@ -22,7 +22,7 @@ const WORTH: Array[int] = [9000, 14000, 16000, 65000, 22000, 32000, 30000, 17000
 		8000, 9000, 26000, 70000, 160000, 190000, 85000, 420000, 1900000,
 		90000, 110000, 240000, 1400000, 4200000, 300000, 30000000, 260000, 480000, 2600000]
 
-enum { BUY = 1, AWAY = 2, GIVE_UP = 3, TAKE = 100, FETCH_IT = 200, PAY_FOR = 300, LET_GO = 400 } ## what is picked
+enum { BUY = 1, AWAY = 2, GIVE_UP = 3, FILL = 4, TAKE = 100, FETCH_IT = 200, PAY_FOR = 300, LET_GO = 400 } ## what is picked
 
 
 class Kept:
@@ -30,6 +30,7 @@ class Kept:
 	var paint := 0
 	var state := IN
 	var eid := 0 ## the car it is, while it is out
+	var fuel := 1.0 ## and what is in its tank while it is not
 
 
 var game: GameServer
@@ -73,6 +74,7 @@ func lost(car: Car) -> void:
 		var k: Kept = car.kept
 		k.state = WRECK if car.st.dead else IN
 		k.eid = 0
+		k.fuel = car.st.fuel
 		car.kept = null
 
 
@@ -93,6 +95,7 @@ func menu(p: ServerPlayer, s: Desks.Spot) -> DeskMenu:
 		m.title = s.name if kind == Desks.AIR else "%s, %s" % [m.title, s.name]
 	if not owns(p, kind):
 		m.note = ABOUT[kind]
+		_gas(p, m)
 		m.row(BUY, "Buy a %s" % PLACE[kind], Money.text(COSTS[kind]), p.cash >= COSTS[kind])
 		return m
 	var mine := of(p, kind)
@@ -106,6 +109,7 @@ func menu(p: ServerPlayer, s: Desks.Spot) -> DeskMenu:
 	if car != null:
 		var why := _bars(p, s, car)
 		m.row(AWAY, "Put the %s away" % CarDB.NAMES[car.st.model], why, why == "")
+		_gas(p, m)
 	for k in mine.size():
 		var it: Kept = mine[k]
 		var called: String = CarDB.NAMES[it.model]
@@ -128,6 +132,17 @@ func menu(p: ServerPlayer, s: Desks.Spot) -> DeskMenu:
 		m.note = "Room for %d, %d taken." % [ROOM[kind], mine.size()]
 		m.row(GIVE_UP, "Give one up")
 	return m
+
+
+## Gas for the boat or plane they have come in, and what it costs to have it filled up.
+func _gas(p: ServerPlayer, m: DeskMenu) -> void:
+	var car := p.body.car if p.body.st.seat == 0 else null
+	if car == null or not CarDB.is_craft(car.st.model) or car.st.fuel > 0.995:
+		return
+	var price := Pumps.price_at(game.plan, car.st, game.tick)
+	if price > 0:
+		var room := Fuel.room(car.st)
+		m.row(FILL, "Fill it up: %s at %s" % [Fuel.gallons_text(room), Fuel.price_text(price)], Money.text(ceili(room * price / 1000.0)), p.cash > 0)
 
 
 ## Why this cannot be put away, or nothing.
@@ -153,6 +168,9 @@ func _bars(p: ServerPlayer, s: Desks.Spot, car: Car) -> String:
 ## True if the list is to be shown again.
 func pick(p: ServerPlayer, s: Desks.Spot, code: int) -> bool:
 	var kind := s.keeps
+	if code == FILL:
+		game.refuel.begin(p)
+		return false
 	if not owns(p, kind):
 		if code != BUY:
 			return true
@@ -225,6 +243,7 @@ func put_away(p: ServerPlayer, car: Car) -> void:
 	it.paint = car.paint
 	it.state = IN
 	it.eid = 0
+	it.fuel = car.st.fuel
 	car.kept = null
 	for who in car.riders.duplicate():
 		if who != null:
@@ -245,6 +264,8 @@ func bring(p: ServerPlayer, s: Desks.Spot, it: Kept) -> bool:
 	it.state = OUT
 	it.eid = car.eid
 	car.kept = it
+	car.gassed = true
+	car.st.fuel = maxf(it.fuel, Fuel.LEAST) # enough to get to a pump
 	car.touched = true
 	car.left_at = game.tick
 	game.seat(p, car)
@@ -260,16 +281,17 @@ func _on_ring(it: Kept, s: Desks.Spot) -> Car:
 # ------------------------------------------------------------ kept between visits
 
 static func to_row(p: ServerPlayer) -> Array:
-	return p.fleet.map(func(k: Kept) -> Array: return [k.model, k.paint, int(k.state == WRECK)])
+	return p.fleet.map(func(k: Kept) -> Array: return [k.model, k.paint, int(k.state == WRECK), roundi(k.fuel * 100.0)])
 
 
 static func from_row(p: ServerPlayer, rows: Variant) -> void:
 	if not rows is Array:
 		return
 	for row: Variant in rows:
-		if row is Array and row.size() == 3 and p.fleet.size() < 14:
+		if row is Array and row.size() in [3, 4] and p.fleet.size() < 14:
 			var k := Kept.new()
 			k.model = clampi(int(row[0]), 0, CarDB.ALL - 1)
 			k.paint = int(row[1]) & 0xFFFF
 			k.state = WRECK if int(row[2]) == 1 else IN
+			k.fuel = clampf(int(row[3]) / 100.0, 0.0, 1.0) if row.size() == 4 else 1.0 # before there was any gas
 			p.fleet.append(k)

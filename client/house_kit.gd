@@ -18,6 +18,11 @@ const TURNED := 1 << 25
 const FLIP := 1 << 26
 const DECK := 1.9 ## how deep the one of a house on stilts is
 
+## The sign of a gas station, from its top down: a board with its emblem, and under that one for
+## the prices. Half of how wide that is, how far down it begins, and how far off the middle it is.
+const PRICES_WIDE := 1.75
+const PRICES_AT := 1.5
+const PRICES_OUT := 0.2
 const CELL_WIDE: Array[float] = [3.0, 3.1, 3.6, 2.7, 1.6, 6.0, 5.4, 3.2, 6.0, 4.2, 4.0, 2.0, 4.0, 2.4]
 
 const STUCCO: Array[String] = ["e6dcc6", "efe7d6", "d9c3a0", "e3c9a4", "cdbb9b", "d8b48e", "f0ece2", "c9b79f", "d7cdbb", "bfae92", "e8d3b8", "c8a78a"]
@@ -71,7 +76,7 @@ static func prepare() -> void:
 		for hex in list:
 			all[hex] = MeshKit.hex(hex)
 	for hex: String in ["7b4d3d", "8b9090", "3d4244", "9a9890", "b9b6ab", "6b5a48", "8d7358", "f4f1e8", "2a2d2f", "c9c4b6", "4a5558", "2f7f9a", "d7d0bf", "c9622f", "2f7f86", "ff5a36", "ffe2a0", "2c3436", "1f6d74", "b33a2c",
-			"40666a", "9da3a4", "7a5b41", "a9a79d", "5f6a6c", "8a3a2c", "e8e4d8", "9b9a94", "b0b4b4", "f4f4ee", "86c04a", "b9cdd2", "2f5fb0", "0f6b3f", "e9b51c", "54616a", "c43a2e", "7f8b8f", "6d5a45", "cfc9b8", "4b4038", "1c2022", "ffffff", "d9c08a", "b5533c", "a57d63", "5b4632", "2b2f33", "3f4a38", "9c8567", "a68f70", "8e9497", "c9772c", "e8e2d2"]:
+			"40666a", "9da3a4", "7a5b41", "a9a79d", "5f6a6c", "8a3a2c", "e8e4d8", "9b9a94", "b0b4b4", "f4f4ee", "86c04a", "b9cdd2", "2f5fb0", "0f6b3f", "e9b51c", "54616a", "c43a2e", "7f8b8f", "6d5a45", "cfc9b8", "4b4038", "1c2022", "ffffff", "d9c08a", "b5533c", "a57d63", "5b4632", "2b2f33", "3f4a38", "9c8567", "a68f70", "8e9497", "c9772c", "e8e2d2", "15181a", "d9d6cb"]:
 		all[hex] = MeshKit.hex(hex)
 	_colours = all
 
@@ -2524,6 +2529,9 @@ func _sign(y0: float, y1: float) -> void:
 	if _style == 15: # at an exit from the freeway, for those who come along it
 		_exit_sign(y0, y1)
 		return
+	if _style == Rooms.PETROL:
+		_price_sign(y0, y1, col)
+		return
 	# A board on a pole.
 	var wide := 1.7 if _style != 2 else 2.4
 	_post(Vector3(0, y0, 0), 0.16, y1 - y0 - 1.0, _c("5f6a6c"), 6 if level == 0 else 4)
@@ -2552,6 +2560,31 @@ func _sign(y0: float, y1: float) -> void:
 		elif level < 2:
 			_box(Vector3(s * 0.27, y1 - 0.7, 0), Vector3(0.02, 0.2, wide * 0.62), _c("ffffff"))
 			_box(Vector3(s * 0.27, y1 - 1.18, 0), Vector3(0.02, 0.09, wide * 0.42), _c("ffe2a0"))
+
+
+## At a gas station, for both ways along the road. The numbers are in PriceSigns.
+func _price_sign(y0: float, y1: float, col: Color) -> void:
+	_post(Vector3(0, y0, 0), 0.2, y1 - y0 - 0.3, _c("5f6a6c"), 8 if level == 0 else 4)
+	_mat(PLASTER)
+	k.tag.y = 0.0
+	_slab(Vector3(0, y1 - 0.7, 0), Vector3(PRICES_OUT + 0.06, 0.7, PRICES_WIDE + 0.1), _c("e8e4d8"))
+	_slab(Vector3(0, y1 - PRICES_AT - 1.02, 0), Vector3(PRICES_OUT - 0.02, 1.12, PRICES_WIDE + 0.06), _c("d9d6cb"))
+	for s: float in [-1.0, 1.0]:
+		_mat(GLOW)
+		_box(Vector3(s * (PRICES_OUT + 0.06), y1 - 0.7, 0), Vector3(0.03, 0.6, PRICES_WIDE), col)
+		if level < 2:
+			var out := s * (PRICES_OUT + 0.1)
+			var on := func(z: float, y: float) -> Vector3: return Vector3(out, y1 - 0.7 + y, -s * z)
+			var n := 12 if level == 0 else 6 # a drop, and a line to both sides of it
+			for m in n:
+				var a := PI * 0.14 - TAU * 0.64 * m / n
+				var b := PI * 0.14 - TAU * 0.64 * (m + 1) / n
+				k.tri(_t * (on.call(0.0, 0.42) as Vector3), _t * (on.call(cos(b) * 0.26, sin(b) * 0.26 - 0.14) as Vector3), _t * (on.call(cos(a) * 0.26, sin(a) * 0.26 - 0.14) as Vector3), _c("ffffff"))
+			for z: float in [-1.0, 1.0]:
+				_box(Vector3(out, y1 - 0.72, z * 1.02), Vector3(0.01, 0.09, 0.52), _c("ffffff"))
+		_mat(PLASTER)
+		k.tag.y = 0.0
+		_box(Vector3(s * (PRICES_OUT - 0.01), y1 - PRICES_AT - 1.02, 0), Vector3(0.01, 1.03, PRICES_WIDE - 0.02), _c("15181a"))
 
 
 ## White on green: the word, and an arrow that points up along the ramp.

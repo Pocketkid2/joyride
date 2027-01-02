@@ -13,6 +13,8 @@ var grounded := true
 var slides := false ## some tyre has let go, or a plane is about to stall
 var brakes := false
 var dead := false ## burnt out or drowned: it rolls, but nothing drives it
+var fuel := 1.0 ## share of its tank that is full, see Fuel
+var fills := false ## it is being filled up. Only the server changes that
 
 ## Where it heads, seen from above. Follows from `rot`; change both with `face`.
 var yaw := 0.0
@@ -39,13 +41,16 @@ func copy_from(o: CarState) -> void:
 	slides = o.slides
 	brakes = o.brakes
 	dead = o.dead
+	fuel = o.fuel
+	fills = o.fills
 
 
 ## Places and turns are kept in 32 bits as it is, which is what goes over the wire.
 func snap() -> void:
-	var f := PackedFloat32Array([steer, power])
+	var f := PackedFloat32Array([steer, power, fuel])
 	steer = f[0]
 	power = f[1]
+	fuel = f[2]
 
 
 ## Level, and heading that way.
@@ -77,7 +82,7 @@ func right_up() -> float:
 
 func write(w: StreamPeerBuffer) -> void:
 	w.put_u8(model)
-	w.put_u8(int(grounded) | int(slides) << 1 | int(brakes) << 2 | int(dead) << 3)
+	w.put_u8(int(grounded) | int(slides) << 1 | int(brakes) << 2 | int(dead) << 3 | int(fills) << 4)
 	Protocol.put_v3(w, pos)
 	Protocol.put_v3(w, vel)
 	w.put_float(rot.x)
@@ -87,6 +92,7 @@ func write(w: StreamPeerBuffer) -> void:
 	Protocol.put_v3(w, turn)
 	w.put_float(steer)
 	w.put_float(power)
+	w.put_float(fuel)
 
 
 static func read(r: StreamPeerBuffer) -> CarState:
@@ -97,6 +103,7 @@ static func read(r: StreamPeerBuffer) -> CarState:
 	s.slides = b & 2 != 0
 	s.brakes = b & 4 != 0
 	s.dead = b & 8 != 0
+	s.fills = b & 16 != 0
 	s.pos = Protocol.get_v3(r)
 	s.vel = Protocol.get_v3(r)
 	var x := r.get_float()
@@ -106,6 +113,7 @@ static func read(r: StreamPeerBuffer) -> CarState:
 	s.turn = Protocol.get_v3(r)
 	s.steer = r.get_float()
 	s.power = r.get_float()
+	s.fuel = r.get_float()
 	return s
 
 

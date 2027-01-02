@@ -28,6 +28,7 @@ const STOPS := 4.6 ## m/s² of the brakes
 const BACK_UP := 3.5 ## m/s backwards on the ground
 const EDGE := 6200.0 ## metres from the middle of the island, from where on it is turned round
 const BOUNCE := 0.15
+const SINKS := 8.5 ## m/s that a helicopter comes down without its engine
 const TORN := 0.006 ## what slows a wreck in the air: nothing carries that any more
 const SKID := 0.45
 
@@ -143,6 +144,7 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 	var fwd := -b.z
 	var off := c.dead or cmd.buttons & InputCmd.NOBODY != 0
 	var gas := 0.0 if off else cmd.move_y / 127.0
+	var dry := c.fuel <= 0.0 ## a plane glides then, and the air keeps a rotor turning that sinks
 	var hand := cmd.buttons & InputCmd.JUMP != 0
 	var pull := cmd.lean / -127.0
 	var bank := cmd.roll / 127.0
@@ -180,7 +182,7 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 			push -= vel * minf(speed * TORN, 1.0 / dt)
 	elif plane:
 		var opens := AirDB.OPENS[i] * dt
-		if off:
+		if off or dry:
 			c.power = move_toward(c.power, 0.0, 0.5 * dt)
 		else:
 			c.power = clampf(c.power + gas * opens * (1.0 if gas > 0.0 else 1.7), 0.0, 1.0)
@@ -284,7 +286,9 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 	else:
 		if off:
 			c.power = move_toward(c.power, 0.0, (0.1 if not was_down else 0.16) * dt)
-		else:
+		elif dry and was_down:
+			c.power = move_toward(c.power, 0.0, 0.16 * dt)
+		elif not dry:
 			c.power = move_toward(c.power, 1.0, 0.2 * dt)
 		var turns := smoothstep(0.55, 0.98, c.power)
 		var flat := Vector3(vel.x, 0.0, vel.z)
@@ -294,8 +298,10 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 		var lift := 0.0
 		if off: # it still turns for a while, and is a parachute of sorts
 			lift = clampf(-vel.y * 0.55, 0.0, G * 0.95) * clampf(c.power * 1.6, 0.0, 1.0)
-		elif not was_down or gas > 0.05:
+		elif not was_down or gas > 0.05 and not dry:
 			var to := gas * AirDB.CLIMBS[i] * (1.0 if gas > 0.0 else 0.95)
+			if dry:
+				to = minf(to * 0.3, 0.0) - SINKS
 			to = minf(to, AirDB.CLIMBS[i] * (1.0 - com.y / AirDB.CEILING[i]) * 1.25)
 			to = maxf(to, -1.2 - maxf(com.y - high - under, 0.0) * 0.55) # and it sets itself down softly
 			lift = (G + clampf((to - vel.y) * 1.7, -5.0, 5.0)) / maxf(up.y, 0.5) * turns

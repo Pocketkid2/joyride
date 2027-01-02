@@ -233,6 +233,9 @@ static func step(c: CarState, cmd: InputCmd, plan: Island, dt: float) -> void:
 			stop += COAST
 			if speed < 1.0: # it is left in gear
 				stop += 6.0
+		if drive != 0.0 and c.fuel <= 0.0: # nothing left in the tank
+			drive = 0.0
+			stop += COAST
 		for i in 4:
 			var p := fl if i == 0 else (fr if i == 1 else (bl if i == 2 else br))
 			var g := g0 if i == 0 else (g1 if i == 1 else (g2 if i == 2 else g3))

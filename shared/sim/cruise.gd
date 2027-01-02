@@ -39,6 +39,8 @@ func _init(p_graph: RoadGraph) -> void:
 static func bars(c: CarState) -> String:
 	if c.dead:
 		return "There is nothing left to steer here."
+	if c.fuel <= 0.0:
+		return "The tank is empty."
 	if AirDB.is_air(c.model) and c.grounded:
 		return "Take off first. The autopilot only flies."
 	return ""

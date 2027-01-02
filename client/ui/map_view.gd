@@ -410,6 +410,17 @@ func _draw_compass(mid: Vector2, font: Font) -> void:
 enum { GUNS, FOOD, GAS, HOSPITAL, POLICE, SHIRT, SCISSORS, BOATS, PLANES, RACE, CHALLENGE, MISSION, HEIST, GARAGE }
 const SIGN_COLOURS: Array[Color] = [Color("ff8d7a"), Color("ffcf70"), Color("8fd0c8"), Color("f4f1e8"), Color("8fbfe6"), Color("b9d98a"), Color("e3a6cf"), Color("9fd8f0"), Color("f1f4f5"), Color("ffd23f"), Color("7fd6ff"), Color("ffa04d"), Color("7ddc8c"), Color("d9e4e8")]
 
+
+## A gas pump: the sign of gas stations, and that of the gauge.
+static func pump(on: CanvasItem, p: Vector2, big: float, col: Color) -> void:
+	on.draw_rect(Rect2(p + Vector2(-4.6, -5.0) * big, Vector2(6.0, 9.6) * big), col)
+	on.draw_rect(Rect2(p + Vector2(-3.4, -3.8) * big, Vector2(3.6, 2.8) * big), Color(0.06, 0.1, 0.11))
+	var hose := PackedVector2Array()
+	for q: Vector2 in [Vector2(1.4, 0.2), Vector2(3.0, 0.2), Vector2(3.0, 3.4), Vector2(4.8, 3.4), Vector2(4.8, -2.0), Vector2(3.0, -4.2)]:
+		hose.append(p + q * big)
+	on.draw_polyline(hose, col, 1.2 * big)
+
+
 static func symbol(on: CanvasItem, what: int, p: Vector2) -> void:
 	var col := SIGN_COLOURS[what]
 	match what:
@@ -424,10 +435,8 @@ static func symbol(on: CanvasItem, what: int, p: Vector2) -> void:
 			on.draw_line(p + Vector2(-2.9, -1.3), p + Vector2(-2.9, 5.2), col, 1.5)
 			on.draw_colored_polygon(PackedVector2Array([p + Vector2(2.4, -5.2), p + Vector2(4.6, -3.2), p + Vector2(4.6, 0.8), p + Vector2(2.4, 0.8)]), col)
 			on.draw_line(p + Vector2(3.1, 0.5), p + Vector2(3.1, 5.2), col, 1.5)
-		GAS: # a pump
-			on.draw_rect(Rect2(p + Vector2(-4.6, -5.0), Vector2(6.0, 9.6)), col)
-			on.draw_rect(Rect2(p + Vector2(-3.4, -3.8), Vector2(3.6, 2.8)), Color(0.06, 0.1, 0.11))
-			on.draw_polyline(PackedVector2Array([p + Vector2(1.4, 0.2), p + Vector2(3.0, 0.2), p + Vector2(3.0, 3.4), p + Vector2(4.8, 3.4), p + Vector2(4.8, -2.0), p + Vector2(3.0, -4.2)]), col, 1.2)
+		GAS:
+			pump(on, p, 1.0, col)
 		HOSPITAL:
 			on.draw_rect(Rect2(p + Vector2(-5.0, -1.7), Vector2(10.0, 3.4)), Color("e8604f"))
 			on.draw_rect(Rect2(p + Vector2(-1.7, -5.0), Vector2(3.4, 10.0)), Color("e8604f"))

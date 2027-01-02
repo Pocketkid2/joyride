@@ -44,6 +44,7 @@ static func step(st: ActorState, car: CarState, cmd: InputCmd, plan: Island, dt:
 	if st.car != 0:
 		if car != null:
 			if st.seat == 0:
+				Fuel.burn(car, cmd, dt)
 				CarMotor.step(car, cmd, plan, dt)
 				car.snap()
 			ride(st, car)

@@ -34,6 +34,7 @@ var _curtain: Curtain ## until the server has answered
 var _result: Array = [] ## how something went: [title, text, colour, seconds it has been there]
 var _black := 0.0 ## from 1 to 0 after one was put somewhere else
 var _counted := -1 ## the last second of a countdown that was heard
+var _low_in := 0 ## the car whose tank is all but empty, once one has been told
 var _up_taken := false ## the cross is still held up after it has said yes
 
 
@@ -419,6 +420,7 @@ func _process(delta: float) -> void:
 		if _result[3] > RESULT_FOR:
 			_result.clear()
 	_count_down()
+	_watch_gas()
 	if client != null and client.in_game:
 		_drawn = maxf(_drawn - delta, 0.0) if client.state.slot == _slot else 2.5
 		_slot = client.state.slot
@@ -521,6 +523,7 @@ func _draw_face() -> void:
 		_text(Vector2(size.x - 58, size.y - 222), "mph", 14, UiKit.MUTED)
 		if client.flies():
 			_draw_flight(size)
+		_draw_gauge(size)
 	elif st.alive and (st.open > 0.0 or FootMotor.rushes(st)):
 		_draw_fall(size)
 	if st.packed and st.alive:
@@ -762,6 +765,66 @@ func _draw_flight(size: Vector2) -> void:
 		says = "The rotor is getting up to speed"
 	if says != "":
 		_text(Vector2(0, size.y * 0.27), says, 20, UiKit.AMBER, HORIZONTAL_ALIGNMENT_CENTER, size.x)
+
+
+## How much gas there is, from empty to full, and while it runs in, what the pump says.
+func _draw_gauge(size: Vector2) -> void:
+	var c := client.car
+	if c.dead:
+		return
+	var left := c.fuel if client.at_wheel() else client.fuel
+	var low := left <= Fuel.LOW
+	var on := not low or client.fills or Time.get_ticks_msec() / 400 % 2 == 0
+	var col := UiKit.PAPER if left > 0.25 else (UiKit.AMBER if not low else UiKit.RED)
+	var dark := Color(0.04, 0.08, 0.09, 0.72)
+	# Left of the speed, or upright beside the power of an engine in the air.
+	var up := client.flies()
+	var bar := Rect2(size.x - 332.0, size.y - 264.0, 8.0, 56.0) if up else Rect2(size.x - 226.0, size.y - 238.0, 80.0, 9.0)
+	_face.draw_rect(bar.grow(2.0), dark)
+	if up:
+		_face.draw_rect(Rect2(bar.position.x, bar.end.y - bar.size.y * left, bar.size.x, bar.size.y * left), col)
+	else:
+		_face.draw_rect(Rect2(bar.position, Vector2(bar.size.x * left, bar.size.y)), col)
+	for k in 3:
+		var at := bar.position + bar.size * (k + 1) / 4.0
+		if up:
+			_face.draw_line(Vector2(bar.position.x, at.y), Vector2(bar.end.x, at.y), Color(0.04, 0.08, 0.09, 0.8), 1.5)
+		else:
+			_face.draw_line(Vector2(at.x, bar.position.y), Vector2(at.x, bar.end.y), Color(0.04, 0.08, 0.09, 0.8), 1.5)
+	if on:
+		var mid := Vector2(bar.position.x + 3.0, bar.position.y - 14.0) if up else Vector2(bar.position.x - 14.0, bar.position.y + 4.0)
+		MapView.pump(_face, mid, 1.15, col)
+	if client.fills:
+		_draw_pump(size)
+	elif left <= 0.0 and client.at_wheel() and not (client.task != null and client.task.clock == JobTask.COUNT):
+		var says := "Out of gas"
+		if client.flies() and not c.grounded:
+			says += ". Glide down to somewhere level" if AirDB.wings(c.model) else ". The rotor still turns: pick a place and let it sink"
+		elif c.model == CarDB.HALYARD:
+			says += ". The sails still work"
+		_text(Vector2(0, size.y * 0.27), says, 20, UiKit.AMBER, HORIZONTAL_ALIGNMENT_CENTER, size.x)
+
+
+## The display of the pump: what has gone in so far, and what that costs.
+func _draw_pump(size: Vector2) -> void:
+	var gallons := maxf(client.fuel - client.filled_from, 0.0) * Fuel.TANK[client.car.model]
+	var sale := ceili(gallons * client.pays_gas / 1000.0 - 0.001)
+	var box := Rect2(size.x * 0.5 - 150.0, size.y - 300.0, 300.0, 146.0)
+	_panel(box, Color(0.04, 0.08, 0.09, 0.9))
+	for row in 2:
+		var y := box.position.y + 14.0 + row * 50.0
+		var dark := Rect2(box.position.x + 126.0, y, 160.0, 44.0)
+		_face.draw_rect(dark, Color("0d1210"))
+		_text(Vector2(box.position.x + 16.0, y + 28.0), ["This sale $", "Gallons"][row], 16, UiKit.MUTED)
+		var text := str(sale) if row == 0 else ("%.2f" % gallons if gallons < 100.0 else "%.1f" % gallons)
+		var high := 29.0
+		var at := Vector2(dark.end.x - 12.0 - Digits.wide(text) * high, y + 36.5)
+		for bar: Array in Digits.bars(text):
+			var p := PackedVector2Array()
+			for q: Vector2 in bar[0]:
+				p.append(at + Vector2(q.x, -q.y) * high)
+			_face.draw_colored_polygon(p, Color("ff5a34") if bar[1] else Color(1, 1, 1, 0.045))
+	_text(Vector2(box.position.x, box.end.y - 14.0), "%s, %s a gallon" % [Fuel.NAMES[Fuel.TAKES[client.car.model]].capitalize(), Fuel.price_text(client.pays_gas)], 15, UiKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER, box.size.x)
 
 
 ## For somebody without a plane: how fast they come down, and how far it still is.
@@ -1116,6 +1179,9 @@ func _hint() -> Array:
 	var begins := _starting_hint()
 	if not begins.is_empty():
 		return begins
+	var gas := _gas_hint()
+	if not gas.is_empty():
+		return gas
 	if not client.occupied() and not shop_open() and (st.car == 0 or client.at_wheel()):
 		var desk := Desks.near(client.plan, st.pos if client.car == null else client.car.pos, client.car)
 		if desk != null:
@@ -1181,6 +1247,34 @@ func _hint() -> Array:
 	if seat != 0:
 		return ["use", "%s of the %s" % [SEATS[seat], CarDB.NAMES[best.model]]]
 	return ["use", "%s the %s" % ["take" if best.last.flags & Protocol.V_DRIVEN else "drive", CarDB.NAMES[best.model]]]
+
+
+## At the wheel, next to a pump.
+func _gas_hint() -> Array:
+	if not client.at_wheel() or client.car == null or client.car.dead:
+		return []
+	if client.fills:
+		return ["take", "stop"]
+	if client.car.fuel > 0.995:
+		return []
+	var s := Pumps.near(client.plan, client.car)
+	if s == null:
+		return []
+	if client.car.vel.length() > Pumps.SLOW:
+		return ["", "Stop here to fill up"] if client.car.vel.length() < 9.0 and client.car.fuel < 0.9 else []
+	return ["take", "fill up, %s a gallon" % Fuel.price_text(Pumps.price_at(client.plan, client.car, client.server_time))]
+
+
+## Once, when there is not much left, and where to get more.
+func _watch_gas() -> void:
+	var in_it := client.state.car if client.at_wheel() and client.car != null and not client.car.dead else 0
+	var low := in_it != 0 and client.car.fuel <= Fuel.LOW and client.car.fuel > 0.0
+	if not low or _low_in == in_it:
+		if in_it == 0 or not low and _low_in == in_it:
+			_low_in = 0
+		return
+	_low_in = in_it
+	note("Low on gas. %s" % ["Gas stations have a pump on the map.", "Marinas have gas.", "Airfields have gas.", "Airfields have gas."][CarDB.KIND[client.car.model] if client.car.model != CarDB.PELICAN else 1], Protocol.NOTE_BAD)
 
 
 ## At the wheel, next to somebody who wants to be taken somewhere.
@@ -1269,7 +1363,7 @@ func _blocked(c: CarState) -> bool:
 ## How it goes up, for whoever has just sat down in one.
 func _flying_hint() -> Array:
 	var c := client.car
-	if c.dead or not c.grounded:
+	if c.dead or not c.grounded or c.fuel <= 0.0:
 		return []
 	if not AirDB.wings(c.model):
 		return ["throttle", "hold to go up"] if c.power >= 0.9 else []

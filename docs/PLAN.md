@@ -242,7 +242,7 @@ cutting, filling a bag) is a `Works` with a bar, which ends when one walks off.
 tick on a fast machine. If measurements on slow servers ask for it, `Island.push_out`,
 `Island.look` and `CarMotor.step` move to C++ first: they are small, and have tests.
 
-## What works (0.29.0)
+## What works (0.30.0)
 
 - The island: a city, seven towns, farms, forest and mountains; 500 km of roads
 - Playgrounds and trees in the greens of the suburbs, bushes everywhere by what the land is
@@ -262,6 +262,10 @@ tick on a fast machine. If measurements on slow servers ask for it, `Island.push
 - Moving cars knock people over or kill them, and bodies fall as they were hit
 - Traffic that never drives through anything: whoever wants to cross a road claims the way across
   first, and two cars that meet all the same become ordinary cars and crash (`server/traffic.gd`)
+- Gas: 36 tanks and mileages (`shared/sim/fuel.gd`), worked out by client and server alike with
+  every command of whoever drives. Pumps fill cars (`server/refuel.gd`), marinas and airfields the rest.
+  The price follows from the place and the day alone, so the signs over the stations need nothing
+  from the server (`client/price_signs.gd`)
 - A crash hurts the people in the cars by how hard it is and from where. They stay in their
   seats until the car stands, dead or alive, or fly out through the windshield
   (`server/crash.gd`)

@@ -34,6 +34,7 @@ static func forget() -> void:
 	WorldView.forget()
 	MapView.forget()
 	SeaWay.forget()
+	PriceSigns.forget()
 	_mats.clear()
 	_lamps.clear()
 	_crate = null

@@ -26,6 +26,7 @@ var plan: Island
 var graph: RoadGraph
 var world: WorldView
 var signals: Signals
+var price_signs: PriceSigns
 var guide: Guide
 var fx: Fx
 var wakes: Wakes
@@ -107,6 +108,10 @@ var _newest := 0 ## snapshot tick
 var _before := 0 ## which of the 32 snapshots before that have come
 var _srv: ActorState = null
 var _srv_car: CarState = null
+var fuel := 1.0 ## share of its tank that is full of what I sit in, whoever drives it
+var fills := false ## and whether it is being filled up
+var filled_from := 0.0 ## and how much there was before that
+var pays_gas := 0 ## and what a gallon costs there, in tenths of a cent
 var _srv_ack := -1
 var _early := {} ## number -> Sample, for entities we have not been introduced to
 var _yaw := 0.0
@@ -299,7 +304,7 @@ func cruises_to() -> String:
 ## It has the wheel until whoever sits there takes it back. Everything else they still do by
 ## themselves: look about, shoot, sound the horn.
 func _cruise(cmd: InputCmd) -> void:
-	if not at_wheel() or car == null or car.dead or not state.alive:
+	if not at_wheel() or car == null or car.dead or not state.alive or car.fuel <= 0.0:
 		cruise = null
 		return
 	var steers := maxi(absi(cmd.move_x), absi(cmd.move_y)) > 40 or cmd.buttons & InputCmd.JUMP != 0 or flies() and maxi(absi(cmd.lean), absi(cmd.roll)) > 40
@@ -421,6 +426,9 @@ func _reconcile() -> void:
 		return
 	if srv.spawns != state.spawns and srv.pos.distance_to(state.pos) > 60.0:
 		hud.blink()
+	if was != null and was[1] != null and srv_car != null and car != null and state.seat == 0 and srv.car == state.car:
+		_tank_up(srv_car.fuel - was[1].fuel)
+		car.fills = srv_car.fills
 	var moved := srv.spawns != state.spawns or srv.alive != state.alive or srv.car != state.car or srv.seat != state.seat
 	if was != null and not moved and not was[0].differs(srv) and (srv.seat != 0 or was[1] == null or srv_car == null or not was[1].differs(srv_car)):
 		state.health = srv.health
@@ -479,6 +487,29 @@ func _reconcile() -> void:
 		prev.copy_from(state)
 		prev_car = car.clone() if car != null else null
 		_offset = Vector3.ZERO
+
+
+## What the engine burns both sides work out, but what a pump puts in only the server knows.
+func _tank_up(more: float) -> void:
+	if absf(more) < 0.0000001:
+		return
+	car.fuel = clampf(car.fuel + more, 0.0, 1.0)
+	for seq: int in _predicted:
+		if _predicted[seq][1] != null:
+			_predicted[seq][1].fuel = clampf(_predicted[seq][1].fuel + more, 0.0, 1.0)
+
+
+## How much is in the tank, for whoever sits in it.
+func _see_gauge(cs: CarState) -> void:
+	var runs := cs != null and cs.fills
+	if runs and not fills:
+		filled_from = cs.fuel
+		pays_gas = Pumps.price_at(plan, cs, server_time)
+		sfx.at("fuel_in", cs.pos + Vector3(0, 1, 0), 4.0)
+	elif fills and not runs and cs != null:
+		sfx.at("fuel_out", cs.pos + Vector3(0, 1, 0), 2.0)
+	fills = runs
+	fuel = cs.fuel if cs != null else 1.0
 
 
 # ------------------------------------------------------------ keys
@@ -936,6 +967,7 @@ func _process(delta: float) -> void:
 		_since_light = 0.0
 	_lights.follow(_cars, my_car, cam, Day.dark_at(now), delta)
 	signals.follow(cam.global_position, now, delta)
+	price_signs.follow(cam.global_position, now, delta)
 	glazing.follow(cam.global_position, Day.dark_at(now), delta)
 	_smoke(delta)
 	wakes.follow(_cars, cam.global_position, delta)
@@ -1421,6 +1453,7 @@ func _opens(whose: Remote) -> void:
 
 func _sounds(delta: float) -> void:
 	sfx.rain(world.rain_here())
+	sfx.pump(fills and not paused, delta)
 	sfx.rush(state.vel.length() if me.last.dives and not paused else 0.0, me.last.hangs, delta)
 	for r in _dolls():
 		for hard in r.doll.thuds:
@@ -1451,6 +1484,7 @@ func _sounds(delta: float) -> void:
 		n.off = off
 		n.speed = r.vel.length()
 		n.gas = _gas if r == my_car else 0.0
+		n.still = r == my_car and fuel <= 0.0
 		n.siren = r.last.flags & Protocol.V_SIREN != 0
 		n.horn = r.last.flags & Protocol.V_HORN != 0
 		if air:
@@ -1744,6 +1778,8 @@ func _welcome(r: StreamPeerBuffer) -> void:
 	add_child(world)
 	signals = Signals.new(graph)
 	add_child(signals)
+	price_signs = PriceSigns.new(plan)
+	add_child(price_signs)
 	things = Node3D.new()
 	add_child(things)
 	glazing = RoomGlass.new(plan)
@@ -1833,6 +1869,7 @@ func _snapshot(r: StreamPeerBuffer, size: int) -> void:
 		cash = money
 		_srv = st
 		_srv_car = cs
+		_see_gauge(cs)
 		_srv_ack = ack
 	while r.get_position() < size:
 		var s := Remote.Sample.read(r, tick)

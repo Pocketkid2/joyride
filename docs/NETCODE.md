@@ -52,7 +52,9 @@ than far above it, in four steps, up to 15 km (`Protocol.put_pos`). That is
 only for what one sees of others: the answer about oneself has its numbers in full.
 
 Which windows of a car are broken is one byte of it, so whoever comes later sees them
-broken too. A boat or a plane has the power of its engine in that byte. The windows of buildings are part of the island. The server says once when some
+broken too. A boat or a plane has the power of its engine in that byte. How much gas is in the
+tank only those are told who sit in it: they get all of the car in full, with the answer about
+themselves. The windows of buildings are part of the island. The server says once when some
 break, tells newcomers which are broken, and mends them minutes later when nobody is near.
 
 Getting in and out of a car is a moment for the server too: the seat is taken at once, and

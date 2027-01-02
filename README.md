@@ -101,7 +101,7 @@ processor, graphics, memory and network along the top.
 | Reload; the same at the wheel | R | X; hold LB, X |
 | Weapon wheel | Hold Tab | Hold LB |
 | Next weapon; the last one; one kind | Wheel; Tab; 1 to 8 | LB, RB |
-| Cargo, passengers; counters, garages, marinas; begin a job; pick a lock, cut the power | E | B |
+| Cargo, passengers; counters, garages, marinas; gas; begin a job; pick a lock, cut the power | E | B |
 | Map; who is here | M; Z | View; D-pad up |
 | Somebody invites you: yes; no | Y; N | D-pad up; D-pad down |
 | In the map: move | Drag, or W A S D | Left stick |
@@ -120,6 +120,18 @@ Sixteen models differ in weight and in how high they sit. A sports car stays fla
 leans, and a van, an off-roader, an ambulance or a box truck can be thrown on its side. If
 that happens, steer left or right to roll it back over. In the air the same stick tilts
 the car, forward and back as well as to the sides, so that it comes down on its wheels.
+
+**Gas.** Everything with an engine has a gauge beside its speed. What you find has at
+least a quarter of a tank in it, and every model has a tank and a mileage of its own, those of
+real cars, boats and aircraft of its kind: 13 gallons and 32 miles to the gallon for the small
+compact, 30 gallons of diesel and 13 for the box truck, 6,875 gallons and half a mile to the gallon
+for the airliner. Gas is used up eight times as fast as in life, or nobody would ever see the
+inside of a station: a full car lasts for about 35 to 60 miles. Stop beside a **pump** and press E,
+or B on the controller. It runs by itself until the tank is full, and stops if you press it again,
+drive off or have no money left. What a gallon costs is on the big sign at the street, is
+different at every station and changes every night. Boats and aircraft fill up where they lie, at
+marinas and airfields, in the list that E opens there. With an empty tank a car rolls to a stop, a plane
+glides, a helicopter sinks slowly enough to live, and a sailboat does not care.
 
 **Boats.** Nine kinds lie at the docks, from a jet ski to a 90-foot yacht, each after one
 that exists: a small fishing boat, an inflatable, a center console, a speedboat, a cabin
@@ -195,7 +207,7 @@ Walk up to the counter and they come over and sell you something; start shooting
 put their hands up instead. A **gun store** is the only place for
 guns and ammunition, and there are eight on the whole island, so plan the trip. **Diners**
 and **burger bars**, most of them in the city, sell food, which heals; the better the meal,
-the more. **Gas stations** have bandages and snacks for a little of it. Without any of that,
+the more. At the counter of a **gas station** there are bandages and snacks for a little of it. Without any of that,
 wounds heal by themselves only half way. In a **clothing store** you see yourself in what you
 try on, from the shirt to the color of the shoes, and pay for what you keep. A **hair salon**
 has ten haircuts in thirteen colors, and takes beards off or puts them on. The others see you

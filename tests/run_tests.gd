@@ -4850,6 +4850,342 @@ func test_boats_can_be_taken() -> void:
 	_over(v)
 
 
+# ------------------------------------------------------------ gas
+
+func test_every_tank_has_a_size() -> void:
+	for a: Array in [Fuel.TANK, Fuel.MPG, Fuel.TAKES]:
+		check(a.size() == CarDB.ALL, "one of each for every vehicle: %d of %d" % [a.size(), CarDB.ALL])
+	var odd := PackedStringArray()
+	for m in CarDB.ALL:
+		var c := CarState.new()
+		c.model = m
+		c.grounded = CarDB.KIND[m] == CarDB.ROAD
+		c.vel = Vector3(0, 0, -CarDB.TOP[m] * 0.6)
+		c.power = 0.7
+		var cmd := InputCmd.new()
+		cmd.move_y = 90
+		var lasts := 0.0 ## minutes
+		if m == CarDB.HALYARD:
+			c.power = -0.7 # with its engine, not under sail
+		while c.fuel > 0.0 and lasts < 1500.0:
+			Fuel.burn(c, cmd, 1.0)
+			lasts += 1.0 / 60.0
+		if lasts < 9.0 or lasts > (150.0 if Fuel.TANK[m] < 1000.0 and m != CarDB.HALYARD and m != CarDB.HADDOCK else 1500.0): # ships go round the world with theirs
+			odd.append("%s: %.0f min" % [CarDB.NAMES[m], lasts])
+		for luck: float in [0.0, 0.3, 1.0]:
+			if Fuel.found(m, luck) < 0.25 or Fuel.found(m, luck) > 1.0:
+				odd.append("%s is found with %.2f" % [CarDB.NAMES[m], Fuel.found(m, luck)])
+	check(odd.is_empty(), "a full tank lasts a good while, and is empty some day: %s" % ", ".join(odd))
+	var at_ease := CarState.new()
+	var in_haste := CarState.new()
+	var stands := CarState.new()
+	at_ease.vel = Vector3(0, 0, -15)
+	in_haste.vel = Vector3(0, 0, -CarDB.TOP[0])
+	var some := InputCmd.new()
+	some.move_y = 40
+	var all_of_it := InputCmd.new()
+	all_of_it.move_y = 127
+	for k in 600:
+		Fuel.burn(at_ease, some, 1.0)
+		Fuel.burn(in_haste, all_of_it, 1.0)
+		Fuel.burn(stands, InputCmd.new(), 1.0)
+	check(stands.fuel > at_ease.fuel and at_ease.fuel > in_haste.fuel, "the harder one drives, the more it takes: %.2f, %.2f, %.2f left" % [stands.fuel, at_ease.fuel, in_haste.fuel])
+	check(stands.fuel < 1.0, "and an engine that only runs takes some, too")
+
+
+func test_without_gas_nothing_drives() -> void:
+	var c := _on_plain(CarDB.HERON, 20.0)
+	c.fuel = 0.0
+	_drive(c, 3.0, 0.0, 1.0)
+	check(c.vel.length() < 19.0 and c.vel.length() > 5.0, "a car rolls on: %.1f m/s" % c.vel.length())
+	_drive(c, 1.0, 1.0)
+	check(absf(c.yaw) > 0.05, "one can still steer it")
+	_drive(c, 40.0, 0.0, 1.0)
+	check(c.vel.length() < 0.3, "until it stands, whatever one does: %.1f m/s" % c.vel.length())
+	_drive(c, 2.0, 0.0, -1.0)
+	check(c.vel.length() < 0.3, "nor backward")
+	c.fuel = 0.5
+	_drive(c, 3.0, 0.0, 1.0)
+	check(c.vel.length() > 5.0, "and with some gas it goes again")
+	# The brakes do not need any.
+	c = _on_plain(CarDB.HERON, 25.0)
+	c.fuel = 0.0
+	_drive(c, 4.0, 0.0, -1.0)
+	check(c.vel.length() < 1.0, "it brakes without gas: %.1f m/s" % c.vel.length())
+	# A boat drifts, but the wind still blows.
+	for m: int in [CarDB.COUNT, CarDB.HALYARD]:
+		var far: Array[float] = []
+		for full: bool in [false, true]:
+			var b := CarState.new()
+			b.model = m
+			b.pos = Vector3(-4900, Island.WATER_Y, 0)
+			b.fuel = 1.0 if full else 0.0
+			for k in 900:
+				var cmd := _stick(1.0)
+				Fuel.burn(b, cmd, DT)
+				CarMotor.step(b, cmd, _plan, DT)
+			far.append(Vector2(b.pos.x + 4900, b.pos.z).length())
+		if m == CarDB.HALYARD:
+			check(far[0] > 10.0 and absf(far[0] - far[1]) < 1.0, "a sailboat sails without any: %.0f m, %.0f with" % [far[0], far[1]])
+		else:
+			check(far[0] < 15.0 and far[1] > 80.0, "%s stays where it is: %.0f m, %.0f with" % [CarDB.NAMES[m], far[0], far[1]])
+	# A plane glides, a helicopter sinks softly enough to live.
+	for m in range(AirDB.FIRST, CarDB.ALL):
+		var flies := AirDB.wings(m)
+		var a := _plane(m, Vector3(-4500, 420, 3900 if flies else 1200), 0.0, CarDB.TOP[m] * 0.7 if flies else 10.0)
+		a.power = 0.8 if flies else 1.0
+		a.fuel = 0.0
+		var high := a.pos.y
+		var hard := 0.0
+		var most := 0.0
+		var t := 0
+		while t < 120 * 60 and not a.grounded and not a.dead and (not flies or a.pos.y > high - 60.0):
+			CarMotor.step(a, _stick(1.0), _plan, DT)
+			if not a.grounded:
+				hard = -a.vel.y
+				most = maxf(most, hard)
+			t += 1
+		if flies:
+			check(a.pos.y < high - 50.0 and a.vel.length() > 12.0 and most < 25.0, "%s glides down without gas: %.0f m in %.0f s, %.0f m/s" % [CarDB.NAMES[m], high - a.pos.y, t / 60.0, a.vel.length()])
+			check(a.power < 0.05, "its engine is off")
+		else:
+			check(a.grounded and most < 11.0 and hard < 4.0 and not a.dead, "%s comes down without gas, at %.1f m/s, and sets itself down at %.1f after %.0f s" % [CarDB.NAMES[m], most, hard, t / 60.0])
+			var low := a.pos.y
+			for k in 300:
+				CarMotor.step(a, _stick(1.0), _plan, DT)
+			check(a.pos.y < low + 0.3, "and does not go up again")
+
+
+func test_gas_stations_have_pumps_and_a_price() -> void:
+	var all := Pumps.all(_plan)
+	check(all.size() == _plan.tills[Rooms.PETROL].size() and all.size() > 10, "every till has its pumps: %d" % all.size())
+	var odd := PackedStringArray()
+	var prices := {}
+	for s in all:
+		var say := func(what: String) -> void: odd.append("%s: %s" % [s.at.round(), what])
+		if s.pumps.size() < 6:
+			say.call("%d pumps" % (s.pumps.size() / 3))
+		if s.sign == Vector3.ZERO or s.sign.y - _plan.ground(s.sign.x, s.sign.z).x < 4.0:
+			say.call("no sign one could read")
+		prices[Fuel.price(s.at, Fuel.STATION, 0, Fuel.REGULAR)] = true
+		for day in 40:
+			for what: int in [Fuel.REGULAR, Fuel.DIESEL]:
+				var it := Fuel.price(s.at, Fuel.STATION, day, what)
+				if it < 3200 or it > 4999 or it % 10 != 9:
+					say.call("%s costs %s" % [Fuel.NAMES[what], Fuel.price_text(it)])
+			if Fuel.price(s.at, Fuel.STATION, day, Fuel.REGULAR) >= Fuel.price(s.at, Fuel.STATION, day, Fuel.DIESEL):
+				say.call("diesel is not the dearer one")
+			if absi(Fuel.price(s.at, Fuel.STATION, day, Fuel.REGULAR) - Fuel.price(s.at, Fuel.STATION, day + 1, Fuel.REGULAR)) > 250:
+				say.call("a jump overnight on day %d" % day)
+		# A car can stand beside a pump, for each kind of pump island on one side at least.
+		for k in range(1, s.pumps.size(), 3):
+			var p := s.pumps[k]
+			var way := Vector3(s.way.x, 0, s.way.y)
+			var out := Vector3(-way.z, 0, way.x)
+			var fits := 0
+			for side: float in [1.0, -1.0]:
+				var c := CarState.new()
+				c.model = CarDB.BARROW if side > 0.0 else CarDB.HERON
+				var at := p + out * side * (CarDB.HALF_WIDE[c.model] + 1.0)
+				at.y = _plan.ground(at.x, at.z, p.y + 1.0).x
+				CarMotor.put(c, _plan, at, atan2(-way.x, -way.z))
+				var was := c.pos
+				for t in 30:
+					CarMotor.step(c, InputCmd.new(), _plan, DT)
+				if Vector2(c.pos.x - was.x, c.pos.z - was.z).length() < 0.2 and absf(c.pos.y - p.y) < 1.5 and Pumps.near(_plan, c) == s:
+					fits += 1
+			if fits == 0:
+				say.call("no car reaches the pump at %s" % p.round())
+	check(odd.is_empty(), "all stations are as they should be: %s" % "; ".join(odd))
+	check(prices.size() > 5, "not all of them ask the same: %d prices" % prices.size())
+	check(Fuel.price_text(3799) == "$3.79" and Fuel.price_text(4059) == "$4.05", "as people say it")
+	var days := {}
+	for day in 16:
+		days[Fuel.price(all[0].at, Fuel.STATION, day, Fuel.REGULAR)] = true
+	check(days.size() > 7, "and it is another price every few days: %d in 16" % days.size())
+	check(Day.day_at(0.0) == 0 and Day.day_at(14.4 * 3600.0) == 0 and Day.day_at(14.6 * 3600.0) == 1, "a new one at midnight")
+
+
+func test_digits_of_seven_bars() -> void:
+	for n in 10:
+		var lit := 0
+		for bar: Array in Digits.bars(str(n)):
+			lit += int(bar[1])
+			var q: PackedVector2Array = bar[0]
+			var area := 0.0
+			for k in q.size():
+				area += q[k].cross(q[(k + 1) % q.size()])
+				if q[k].x < -0.01 or q[k].x > Digits.WIDE + 0.01 or q[k].y < -0.01 or q[k].y > 1.01:
+					check(false, "a bar of the %d sticks out at %s" % [n, q[k]])
+			if area <= 0.0:
+				check(false, "a bar of the %d faces away" % n)
+		check(lit == [6, 2, 5, 5, 4, 5, 6, 3, 7, 6][n], "a %d has %d bars" % [n, lit])
+	check(absf(Digits.wide("8.88") - (Digits.STEP * 2.0 + Digits.DOT + Digits.WIDE)) < 0.001, "a point takes less room")
+
+
+## Puts a car of theirs at a pump, with so much gas in it.
+func _at_pump(v: Visit, model: int, fuel: float, which := 1) -> Car:
+	var s := Pumps.all(_plan)[which]
+	var way := Vector3(s.way.x, 0, s.way.y)
+	var at := s.pumps[1] + Vector3(-way.z, 0, way.x) * (CarDB.HALF_WIDE[model] + 1.0)
+	v.put(at + way * 6.0)
+	var car := _give_car(v, model)
+	CarMotor.put(car.st, _plan, at, atan2(-way.x, -way.z))
+	car.pos = car.st.pos
+	car.st.fuel = fuel
+	v.game.seat(v.p, car)
+	v.wait(0.2)
+	return car
+
+
+func test_a_pump_fills_it_up() -> void:
+	var v := _visit()
+	var car := _at_pump(v, CarDB.HERON, 0.25)
+	check(v.p.body.car == car and Pumps.near(_plan, car.st) != null, "a car at a pump")
+	v.p.cash = 200
+	var price := Pumps.price_at(_plan, car.st, v.game.tick)
+	var had := car.st.fuel
+	v.tap(InputCmd.TAKE)
+	check(car.st.fills, "one press, and it runs")
+	v.wait(1.0)
+	check(car.st.fuel > had + 0.05 and v.p.cash < 200, "it goes in, and the money goes: %.2f, $%d" % [car.st.fuel, v.p.cash])
+	v.wait(9.0)
+	check(car.st.fuel > 0.999 and not car.st.fills, "until it is full: %.3f" % car.st.fuel)
+	var due := ceili((1.0 - had) * Fuel.TANK[CarDB.HERON] * price / 1000.0)
+	check(absi(200 - v.p.cash - due) <= 1, "that was $%d for %.1f gallons, and $%d is right" % [200 - v.p.cash, (1.0 - had) * Fuel.TANK[CarDB.HERON], due])
+	var left := v.p.cash
+	v.tap(InputCmd.TAKE)
+	v.wait(0.5)
+	check(v.p.cash == left and not car.st.fills, "nothing goes into a full one")
+	# Pressed again it stops, and so it does when one drives off.
+	car.st.fuel = 0.3
+	v.tap(InputCmd.TAKE)
+	v.wait(1.0)
+	v.tap(InputCmd.TAKE)
+	var then := car.st.fuel
+	left = v.p.cash
+	v.wait(1.0)
+	check(not car.st.fills and then < 0.6 and car.st.fuel <= then and v.p.cash == left, "a second press ends it: %.2f" % then)
+	v.tap(InputCmd.TAKE)
+	v.wait(0.5)
+	check(car.st.fills, "it runs once more")
+	for k in 40:
+		v.step(0, 127)
+	check(not car.st.fills, "whoever drives off is done")
+	left = v.p.cash
+	v.wait(1.0)
+	check(v.p.cash == left, "and pays no more")
+	# As much as one has money for.
+	car = _at_pump(v, CarDB.HERON, 0.25)
+	v.p.cash = 10
+	v.tap(InputCmd.TAKE)
+	v.wait(9.0)
+	check(v.p.cash == 0 and not car.st.fills and absf((car.st.fuel - 0.25) * Fuel.TANK[CarDB.HERON] - 10000.0 / price) < 0.15, "ten dollars buy %.2f gallons" % ((car.st.fuel - 0.25) * Fuel.TANK[CarDB.HERON]))
+	then = car.st.fuel
+	v.tap(InputCmd.TAKE)
+	v.wait(0.5)
+	check(car.st.fuel <= then, "and no money buys none")
+	# Nobody fills up from the next seat, and nowhere but there.
+	v.p.cash = 100
+	var friend := _another(v, 12, v.p.body.pos)
+	friend.cash = 50
+	car.riders[1] = friend.body
+	friend.body.car = car
+	friend.body.st.car = car.eid
+	friend.body.st.seat = 1
+	check(not v.game.refuel.press(friend) and friend.cash == 50, "only whoever drives pays")
+	v.tap(InputCmd.TAKE)
+	v.wait(0.3)
+	check(car.st.fills, "it runs")
+	v.game._leave_car(v.p.body)
+	v.wait(0.3)
+	check(not car.st.fills, "and ends when they get out")
+	v.game.seat(v.p, car)
+	v.tap(InputCmd.TAKE)
+	v.wait(0.2)
+	v.game._on_gone(11)
+	v.wait(0.3)
+	check(v.game.refuel.at_it.is_empty(), "or leave altogether")
+	_over(v)
+
+
+func test_gas_for_boats_and_planes() -> void:
+	var v := _visit()
+	for q: Array in [[Desks.DOCK, CarDB.COUNT + 3], [Desks.APRON, CarDB.FINCH], [Desks.APRON, CarDB.MAYFLY]]:
+		var spot := _spot(q[0])
+		v.put(spot.at)
+		v.wait(0.4)
+		var k := Fleet.Kept.new()
+		k.model = q[1]
+		k.fuel = 0.1
+		v.p.fleet = [k]
+		v.p.places = 7
+		v.p.cash = 1000
+		v.game.menus.pick(v.p, Fleet.TAKE)
+		v.wait(0.5)
+		var car := v.p.body.car
+		if car == null:
+			check(false, "%s comes out" % CarDB.NAMES[q[1]])
+			continue
+		check(absf(car.st.fuel - Fuel.LEAST) < 0.02, "out of its place nothing comes with less than a quarter: %.2f" % car.st.fuel)
+		var m := v.game.fleet.menu(v.p, v.game.menus.spot(v.p))
+		var row: Array = m.rows.filter(func(r: DeskMenu.Row) -> bool: return r.code == Fleet.FILL)
+		check(row.size() == 1 and row[0].on and row[0].says.contains("gallons at $"), "there is gas for %s: %s" % [CarDB.NAMES[q[1]], row[0].says if not row.is_empty() else ""])
+		v.game.menus.pick(v.p, Fleet.FILL)
+		v.wait(9.0)
+		check(car.st.fuel > 0.99 and v.p.cash < 1000, "it is full, for $%d" % (1000 - v.p.cash))
+		v.game.fleet.put_away(v.p, car)
+		v.wait(0.1)
+		check(k.fuel > 0.97, "and stays so while it is away: %.2f" % k.fuel)
+		check(Fuel.price(spot.at, Fuel.MARINA, 3, Fuel.REGULAR) > Fuel.price(spot.at, Fuel.STATION, 3, Fuel.REGULAR), "on the water it costs more")
+	# What a tank had in it is kept with the vehicle, and what was saved before there was gas is full.
+	v.p.fleet[0].fuel = 0.42
+	var rows := Fleet.to_row(v.p)
+	v.p.fleet = []
+	Fleet.from_row(v.p, JSON.parse_string(JSON.stringify(rows)))
+	check(v.p.fleet.size() == 1 and absf(v.p.fleet[0].fuel - 0.42) < 0.001, "it is written down")
+	v.p.fleet = []
+	Fleet.from_row(v.p, [[3, 7, 0]])
+	check(v.p.fleet.size() == 1 and v.p.fleet[0].fuel == 1.0 and v.p.fleet[0].paint == 7, "and one from before is full")
+	_over(v)
+
+
+func test_nothing_is_found_empty() -> void:
+	var v := _visit()
+	var least := 1.0
+	var most := 0.0
+	var all := 0
+	for p: Vector3 in [_road(), _spot(Desks.DOCK).at, _spot(Desks.APRON).at, Vector3(560, 10, 2530)]:
+		v.put(p)
+		v.wait(2.0)
+		for e: Ent in v.game.ents.values():
+			if e is Car and not e.touched:
+				all += 1
+				least = minf(least, e.st.fuel)
+				most = maxf(most, e.st.fuel)
+	check(all > 20 and least >= 0.24 and most > least + 0.3, "%d cars, boats and planes have between %.2f and %.2f" % [all, least, most])
+	# It gets less on the way, and stays with the car when one gets out.
+	v.put(_road())
+	var car := _give_car(v, CarDB.HERON)
+	car.st.fuel = 0.5
+	v.game.seat(v.p, car)
+	for k in 300:
+		v.step(0, 127)
+	var left := car.st.fuel
+	check(left < 0.5 and left > 0.45, "five seconds take a little: %.4f" % left)
+	v.game._leave_car(v.p.body)
+	v.wait(1.0)
+	check(car.st.fuel == left, "with nobody in it, it keeps what it has")
+	# And it goes over the wire.
+	var w := StreamPeerBuffer.new()
+	car.st.fills = true
+	car.st.write(w)
+	w.seek(0)
+	var back := CarState.read(w)
+	check(back.fuel == car.st.fuel and back.fills, "the client knows it to the bit")
+	_over(v)
+
+
 # ------------------------------------------------------------ planes and helicopters
 
 func _stick(gas := 0.0, pull := 0.0, roll := 0.0, rudder := 0.0, buttons := 0) -> InputCmd:
@@ -7803,6 +8139,30 @@ func test_controller_plays() -> void:
 	_press(JOY_BUTTON_A)
 	await _ticks(60)
 	_press(JOY_BUTTON_A, false)
+
+	# B at a pump fills it up, and B again stops that.
+	var was := [mine.st.pos, mine.st.yaw]
+	var pump := Pumps.all(_plan)[1]
+	var along := Vector3(pump.way.x, 0, pump.way.y)
+	CarMotor.put(mine.st, _plan, pump.pumps[1] + Vector3(-along.z, 0, along.x) * 2.0, atan2(-along.x, -along.z))
+	mine.st.fuel = 0.3
+	var theirs: ServerPlayer = game.players.values()[0]
+	var had := theirs.cash
+	theirs.cash = 100
+	await _ticks(60)
+	_press(JOY_BUTTON_B)
+	await _ticks(2)
+	_press(JOY_BUTTON_B, false)
+	await _ticks(90)
+	check(client.fills and client.car.fuel > 0.35 and absf(client.car.fuel - mine.st.fuel) < 0.05, "B at a pump fills it up, and one sees it: %.2f, %.2f" % [client.car.fuel, mine.st.fuel])
+	_press(JOY_BUTTON_B)
+	await _ticks(2)
+	_press(JOY_BUTTON_B, false)
+	await _ticks(20)
+	check(not mine.st.fills and not client.fills and theirs.cash < 100, "B again, and it stops: $%d left" % theirs.cash)
+	theirs.cash = had
+	CarMotor.put(mine.st, _plan, was[0], was[1])
+	await _ticks(30)
 
 	# With LB held, RB no longer brakes: it shoots.
 	body.st.owned |= 1 << WeaponDB.PISTOL | 1 << WeaponDB.REVOLVER | 1 << WeaponDB.CARBINE

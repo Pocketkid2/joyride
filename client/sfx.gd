@@ -59,6 +59,7 @@ var _steps := {} ## kind -> its recordings
 var _rain: AudioStreamPlayer
 var _wind: AudioStreamPlayer ## past the ears of somebody who falls
 var _cloth: AudioStreamPlayer ## and over them, under a parachute
+var _hose: AudioStreamPlayer ## gas that runs into one's own tank
 var _rng := RandomNumberGenerator.new()
 
 
@@ -84,7 +85,7 @@ func _ready() -> void:
 	_make("bad", 0.6, func(t: float) -> float: return (sin(TAU * 220.0 * t) * exp(-t * 6.0) + (sin(TAU * 174.6 * (t - 0.14)) * exp(-(t - 0.14) * 5.0) if t > 0.14 else 0.0)) * 0.32)
 	for n: int in [1, 2, 3]:
 		_sounds["glass_%d" % n] = recorded("glass_%d" % n)
-	for file: String in ["splash_1", "splash_2", "chute_open"]:
+	for file: String in ["splash_1", "splash_2", "chute_open", "fuel_in", "fuel_out"]:
 		_sounds[file] = recorded(file)
 	for list: Array in SHOTS + [CRASHES, BLASTS, FAR_BLASTS, BOUNCES, THUDS, HOODS, HANDS]:
 		for file: String in list:
@@ -122,6 +123,7 @@ func _ready() -> void:
 	_rain.play()
 	_wind = _quiet_one("wind_fall")
 	_cloth = _quiet_one("canopy")
+	_hose = _quiet_one("fuel_runs")
 
 
 var _low_was := 0.0
@@ -290,6 +292,11 @@ func rush(speed: float, under: bool, delta: float) -> void:
 	_swell(_cloth, -9.0 if under else -60.0, delta)
 
 
+## Whether gas is running into what one sits in.
+func pump(on: bool, delta: float) -> void:
+	_swell(_hose, -11.0 if on else -60.0, delta)
+
+
 static func _swell(p: AudioStreamPlayer, to: float, delta: float) -> void:
 	if to <= -60.0 and not p.playing:
 		return
@@ -398,6 +405,7 @@ class Heard:
 	var slides := 0.0 ## how hard its tyres drag over a road, 0 to 1
 	var off := 0.0 ## metres to the ear
 	var nears := 0.0 ## m/s at which it comes nearer
+	var still := false ## its tank is empty
 
 
 ## A few players for one kind of loop. Each stays with its car for as long as that
@@ -459,7 +467,7 @@ func hear(cars: Array[Heard]) -> void:
 	var wail: Array[int] = []
 	var honk: Array[int] = []
 	for c in cars:
-		if run.size() < _engines.players.size():
+		if run.size() < _engines.players.size() and not c.still:
 			run.append(c.eid)
 			if AirDB.is_air(c.model):
 				_hear_aircraft(c)

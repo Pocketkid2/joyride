@@ -51,6 +51,7 @@ var fares: Fares
 var works: Works
 var holdups: Holdups
 var fleet: Fleet
+var refuel: Refuel
 var custody: Custody
 var menus: Menus
 var parcels: Parcels
@@ -104,6 +105,7 @@ func _ready() -> void:
 	works = Works.new(self)
 	holdups = Holdups.new(self)
 	fleet = Fleet.new(self)
+	refuel = Refuel.new(self)
 	custody = Custody.new(self)
 	menus = Menus.new(self)
 	parcels = Parcels.new(self)
@@ -153,6 +155,7 @@ func _nobody_here() -> void:
 		jobs.clear()
 		holdups.clear()
 		custody.clear()
+		refuel.clear()
 		parcels.falling.clear()
 		loose.clear()
 		_moving.clear()
@@ -222,6 +225,7 @@ func step() -> void:
 		0:
 			police.step(NetConfig.SLOW_DT)
 			works.step()
+			refuel.step(NetConfig.SLOW_DT)
 			holdups.step(NetConfig.SLOW_DT)
 			custody.step()
 			parcels.step(NetConfig.SLOW_DT)
@@ -273,6 +277,8 @@ func add(e: Ent) -> void:
 	e.eid = _next_eid
 	_next_eid = (_next_eid + 1) & 0xFFFF
 	ents[e.eid] = e
+	if e is Car:
+		(e as Car).gas_up(_rng.randf())
 	e.describe()
 	e.refresh(tick, _scratch)
 	_put_wide(e)
@@ -571,7 +577,7 @@ func _run_command(p: ServerPlayer, cmd: InputCmd) -> void:
 	elif car != null and st.seat != 0 and fresh & InputCmd.JUMP:
 		_move_over(p)
 	if fresh & InputCmd.TAKE and st.down <= 0.0 and not works.busy(p):
-		if not jobs.press(p) and not menus.press(p) and not holdups.press(p) and p.job == null and not fares.press(p):
+		if not jobs.press(p) and not refuel.press(p) and not menus.press(p) and not holdups.press(p) and p.job == null and not fares.press(p):
 			runs.take(p)
 	if shot != null:
 		_shoot(p, shot, cmd)
@@ -753,6 +759,8 @@ func _leave_car(b: Person) -> void:
 		car.lights = Car.AUTO
 		if b.owner != null:
 			b.owner.drove = car
+		if car.kept != null:
+			car.kept.fuel = car.st.fuel
 	b.car = null
 	if AirDB.is_air(car.st.model):
 		b.st.pos = AirMotor.outside(car.st, plan, b.st.seat)
