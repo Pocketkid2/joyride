@@ -1349,6 +1349,7 @@ func _smoke_of_aircraft(r: Remote, off: float) -> void:
 		CarDB.SHEARWATER: where = Vector3(2.62 if r.eid & 1 else -2.62, 1.8, -2.0)
 		CarDB.PEREGRINE: where = Vector3(1.32 if r.eid & 1 else -1.32, 2.4, 3.2)
 		CarDB.CONDOR: where = Vector3(4.83 if r.eid & 1 else -4.83, 1.9, -5.0)
+		CarDB.GYRFALCON: where = Vector3(0.27 if r.eid & 1 else -0.27, 1.7, 6.0)
 	if not wings:
 		where = Vector3(0, AirDB.ROOF[i] + 0.2, -CarDB.AHEAD[m] + 1.2)
 	var engine := r.node.transform * where

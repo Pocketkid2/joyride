@@ -1,8 +1,9 @@
 class_name Harbors
 extends RefCounted
-## The boats that lie at docks and piers, and the planes and helicopters that stand on the
-## airfields. Like parked cars they are there only while somebody is near enough to see
-## them, and one that was taken away leaves its place empty until it is gone for good.
+## The boats that lie at docks and piers, the planes and helicopters that stand on the
+## airfields, and all that the army has at its base. Like parked cars they are there only while
+## somebody is near enough to see them, and one that was taken away leaves its place empty until
+## it is gone for good.
 
 const SQUARE := 256.0
 const FULL := 0.8 ## share of the berths that have a boat
@@ -59,7 +60,10 @@ func _moor(k: int) -> void:
 		BoatMotor.put(boat.st, game.plan, Vector3(berth.x, Island.WATER_Y, berth.y), berth.z)
 	else:
 		boat.st.model = AirDB.parks(game.plan.stand_kind[stand], stand)
-		AirMotor.put(boat.st, game.plan, Vector2(berth.x, berth.y), berth.z)
+		if CarDB.is_craft(boat.st.model):
+			AirMotor.put(boat.st, game.plan, Vector2(berth.x, berth.y), berth.z)
+		else: # at the military base there are jeeps and trucks as well
+			CarMotor.put(boat.st, game.plan, Vector3(berth.x, game.plan.ground(berth.x, berth.y).x, berth.y), berth.z)
 	boat.pos = boat.st.pos
 	boat.yaw = boat.st.yaw
 	boat.parked = true
@@ -87,7 +91,7 @@ func berth_for(model: int, paint: int, s: Desks.Spot) -> Car:
 		for k in s.floats if AirDB.floats(model) else s.slots:
 			var kind := plan.stand_kind[k]
 			var pad := kind in [Island.S_HELI, Island.S_HELI_BIG]
-			if AirDB.floats(model) or pad != AirDB.wings(model) and (pad or model not in [CarDB.SHEARWATER, CarDB.PEREGRINE] or kind in [Island.S_PROP, Island.S_JET]):
+			if AirDB.floats(model) or pad != AirDB.wings(model) and (pad or model not in [CarDB.SHEARWATER, CarDB.PEREGRINE, CarDB.GYRFALCON] or kind in [Island.S_PROP, Island.S_JET]) and (model != CarDB.MANTIS or kind == Island.S_HELI_BIG):
 				fits.append(Vector2(Vector2(plan.stands[k].x, plan.stands[k].y).distance_to(here), many + k))
 	fits.sort()
 	for f in fits:

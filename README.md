@@ -17,6 +17,7 @@ clock, lose the police, and be on the shore when the tide leaves something worth
 ![A garage, for a car you keep](docs/pictures/garage.jpg)
 ![The armored truck](docs/pictures/truck.jpg)
 ![Mountain rescue](docs/pictures/rescue.jpg)
+![At the gate of the military base](docs/pictures/base.jpg)
 ![The weapon wheel](docs/pictures/wheel.jpg)
 
 The map is 10 by 10 km, two thirds of it land: a city with towers, a harbour, old
@@ -29,7 +30,8 @@ ones, and every one has a path, a driveway or stairs to its street.
 About seventy stores have a door one can walk through and windows that break.
 The rivers in the city run between stone walls with docks, stairs and ladders, and where
 streets meet the sea there are piers and marinas. An airport with a runway of 1.8 km lies on
-the west coast by the freeway, and four dirt strips in the country in the north.
+the west coast by the freeway, and four dirt strips in the country in the north. In the hills
+between the city and Fallow there is a military base, and nobody there is glad to see you.
 
 ![An exit of the freeway](docs/pictures/freeway.jpg)
 ![The map, with the way to a waypoint](docs/pictures/map.jpg)
@@ -142,7 +144,7 @@ and time. A sail comes up by itself, and a mast does not fit under every bridge.
 sign on the map shows where many lie. Whoever falls in swims to a ladder and holds Space.
 
 **Planes and helicopters.** Ten kinds stand at the airport, on the strips and at the marinas,
-each after one that exists: a light plane, a bush plane, a crop duster, a twin turboprop, a
+and two more at the military base, each after one that exists: a light plane, a bush plane, a crop duster, a twin turboprop, a
 business jet, a floatplane, an airliner and three helicopters. The plane sign on the map
 shows where. To take off, hold W until it is fast enough, then pull the nose up with the
 down arrow. The throttle stays where you leave it. Let go of everything, and a plane flies on
@@ -201,6 +203,17 @@ lock off the gate. The officer at the desk shoots back, and cameras see everythi
 box on the outside wall ends that: with the power off, the cameras are out for five minutes,
 that station sends nobody, and the officer goes out for a minute to look at the box. How fast the police come depends on how far the
 nearest station with power is, so the country is quieter than downtown.
+
+**The military base.** Fort Tamarack is the red square on the map, with a star. It has a fence
+with barbed wire, five watchtowers, a runway of its own, hangars, barracks and a motor pool, and on
+all of that stand jeeps, trucks, helicopters and fighter jets. The signs at the gate mean what they
+say: as soon as a soldier sees or hears you inside the fence, or flying low over it, all of them
+know where you are. They come after you, find their way round buildings, and shoot to kill, and
+more of them run out of the barracks. All wear helmets and vests that stop more than half of a shot.
+Most have a rifle, some a machine gun or a rocket launcher, and those in the towers shoot far.
+They do not blow up what belongs to the army as long as it stands on the ground. Once it has taken
+off, they do. What you get out of there is yours, and fits into your garage or hangar. The police
+stay out of it.
 
 **Stores.** Each kind has its own sign on the map, and somebody works in every one of them.
 Walk up to the counter and they come over and sell you something; start shooting, and they

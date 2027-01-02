@@ -921,6 +921,8 @@ func _draw_course(size: Vector2) -> void:
 		col = MapView.JOB
 	elif c != null and not c.grounded:
 		for r: Array in client.plan.runways:
+			if r[0] == Fort.NAME:
+				continue
 			var field := Vector2(r[1], r[2])
 			if at.distance_to(field) < at.distance_to(to):
 				to = field

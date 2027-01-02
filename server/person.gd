@@ -2,7 +2,7 @@ class_name Person
 extends Ent
 ## Somebody: a player, a passer-by, a police officer or a clerk in a store.
 
-enum { PLAYER, WALKER, OFFICER, CLERK, GUARD, CROOK } ## GUARD looks after money, and CROOK would like to have it, see Gang
+enum { PLAYER, WALKER, OFFICER, CLERK, GUARD, CROOK, SOLDIER } ## GUARD looks after money, CROOK would like to have it, see Gang, and a SOLDIER is at the military base, see Garrison
 const THROWN := 2.0 ## in place of how high up something hit them: out through a windshield
 
 var role := WALKER

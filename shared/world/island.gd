@@ -19,10 +19,11 @@ enum { OB_TOWER, OB_BLOCK, OB_HOUSE, OB_GARAGE, OB_SHOP, OB_SHED, OB_BOX, OB_BAR
 ## Lines on the ground of an airfield, and its lights.
 enum { YELLOW, WHITE, RED, BLACK }
 enum { L_WHITE, L_BLUE, L_GREEN, L_RED, L_AMBER, L_BEACON, L_MARK, L_SLOPE }
-## Who stands where on an airfield, see CraftDB.PARKS.
-enum { S_SMALL, S_BUSH, S_FARM, S_PROP, S_JET, S_LINER, S_FLOATS, S_HELI, S_HELI_BIG }
+## Who stands where on an airfield, see AirDB.parks. The last ones are at the military base.
+enum { S_SMALL, S_BUSH, S_FARM, S_PROP, S_JET, S_LINER, S_FLOATS, S_HELI, S_HELI_BIG, S_FIGHTER, S_ARMY_HELI, S_JEEP, S_TRUCK }
 enum { T_BROAD, T_PALM, T_PINE, T_CYPRESS, T_OAK, T_BLOSSOM, T_BUSH, T_DEAD, T_GUM, T_BOULDER, TREES }
 
+const MESH: Array[int] = [9, 11] ## what on an airfield is only wire: FENCE and WIRE in FieldKit
 const FILE := "res://world/island.bin"
 const LIMIT := 5060.0 ## nobody gets further out than this
 const HALF := 5120.0
@@ -1203,7 +1204,7 @@ func ray(from: Vector3, dir: Vector3, reach: float) -> float:
 	while i >= 0 and j >= 0 and i < CELLS and j < CELLS:
 		for o in cells[j * CELLS + i]:
 			var d := _ray_box(o, from, dir)
-			if d < best and ob_kind[o] != OB_PANE: # one sees and shoots through glass
+			if d < best and ob_kind[o] != OB_PANE and (ob_kind[o] != OB_FIELD or not ob_look[o] & 15 in MESH): # one sees and shoots through glass, and through wire
 				best = d
 		var trees := _trees_here(j * CELLS + i)
 		for q in range(0, trees.size(), 5):

@@ -72,7 +72,7 @@ static func prepare() -> void:
 	if not _colours.is_empty():
 		return
 	var all := {}
-	for list: Array[String] in [STUCCO, WOOD, LADIES, PASTEL, DARK_ROOF, CLAY, BRICKS, TOWER_COLOURS, GLASSES, TRIM, DOORS, BOXES, SIGNS, HEDGE, PLAY, BLOCKS, RUBBLE, QUAYS]:
+	for list: Array[String] in [STUCCO, WOOD, LADIES, PASTEL, DARK_ROOF, CLAY, BRICKS, TOWER_COLOURS, GLASSES, TRIM, DOORS, BOXES, SIGNS, HEDGE, PLAY, BLOCKS, RUBBLE, QUAYS, FieldKit.ARMY]:
 		for hex in list:
 			all[hex] = MeshKit.hex(hex)
 	for hex: String in ["7b4d3d", "8b9090", "3d4244", "9a9890", "b9b6ab", "6b5a48", "8d7358", "f4f1e8", "2a2d2f", "c9c4b6", "4a5558", "2f7f9a", "d7d0bf", "c9622f", "2f7f86", "ff5a36", "ffe2a0", "2c3436", "1f6d74", "b33a2c",

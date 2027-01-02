@@ -52,6 +52,7 @@ var works: Works
 var holdups: Holdups
 var fleet: Fleet
 var refuel: Refuel
+var garrison: Garrison
 var custody: Custody
 var menus: Menus
 var parcels: Parcels
@@ -106,6 +107,7 @@ func _ready() -> void:
 	holdups = Holdups.new(self)
 	fleet = Fleet.new(self)
 	refuel = Refuel.new(self)
+	garrison = Garrison.new(self)
 	custody = Custody.new(self)
 	menus = Menus.new(self)
 	parcels = Parcels.new(self)
@@ -156,6 +158,7 @@ func _nobody_here() -> void:
 		holdups.clear()
 		custody.clear()
 		refuel.clear()
+		garrison.clear()
 		parcels.falling.clear()
 		loose.clear()
 		_moving.clear()
@@ -230,6 +233,7 @@ func step() -> void:
 			custody.step()
 			parcels.step(NetConfig.SLOW_DT)
 			jobs.step(NetConfig.SLOW_DT)
+			garrison.step(NetConfig.SLOW_DT)
 			fares.step(NetConfig.SLOW_DT)
 			_burn(NetConfig.SLOW_DT)
 			t1 = _spent("police", t1)
@@ -1002,7 +1006,7 @@ func _blast(at: Vector3, size: int, num: int, by: ServerPlayer, but: Car = null)
 			var who: Person = e
 			if who.st.alive:
 				who.shove(tick, push * (3.0 + 11.0 * share) + Vector3(0, 2.5, 0), 0.9)
-				hurt(who, Flyer.HARM[size] * share, by, at)
+				hurt(who, Flyer.HARM[size] * share * (1.0 if who.role != Person.SOLDIER else Garrison.BLAST), by, at)
 				if who.st.alive and share > 0.3 and not who.gets_out(tick):
 					who.st.vel += push * 10.0 * share + Vector3(0, 1.0 + 3.0 * share, 0)
 					CarMotor.fall_over(who.st)
@@ -1082,6 +1086,7 @@ func _shoot(p: ServerPlayer, shot: PlayerSim.Shot, cmd: InputCmd) -> void:
 	if WeaponDB.HOW[w] >= WeaponDB.THROWN:
 		_let_fly(b, shot)
 		if w == WeaponDB.ROCKET:
+			garrison.shots(p)
 			crowd.scare(b.pos, 45.0)
 			police.report(p, 6.0, b.pos, 90.0, 3)
 		return
@@ -1094,6 +1099,7 @@ func _shoot(p: ServerPlayer, shot: PlayerSim.Shot, cmd: InputCmd) -> void:
 	var at := clampf(cmd.render_tick, tick - p.rewind, tick) if lag_compensation else -1.0
 	fire(b, p, w, from, dirs, at, 1.0)
 	if WeaponDB.HOW[w] != WeaponDB.BLOW:
+		garrison.shots(p)
 		crowd.scare(b.pos, 45.0)
 		police.report(p, 1.0, b.pos, 60.0, 1)
 
@@ -1240,7 +1246,7 @@ func fire(who: Person, by: ServerPlayer, weapon: int, from: Vector3, dirs: Array
 		var harm := WeaponDB.DAMAGE[weapon] * scale * (1.0 if best < reach * 0.5 else 0.7)
 		if hit is Person:
 			(hit as Person).shove(tick, dir * WeaponDB.STRENGTH[weapon] + Vector3(0, 0.7 if blow else 0.3, 0), clampf((from.y + dir.y * best - hit.pos.y) / 1.78, 0.1, 1.0) if not blow else 0.8)
-			hurt(hit, harm * (2.2 if head else 1.0), by, from)
+			hurt(hit, harm * (2.2 if head else 1.0) * (1.0 if (hit as Person).role != Person.SOLDIER else Garrison.lets_through(head)), by, from)
 		else:
 			_hit_car(hit, by, weapon, from, dir, harm)
 	_tell_near(from, 260.0, w.data_array, false, by)
@@ -1466,7 +1472,9 @@ func hurt(who: Person, amount: float, by: ServerPlayer, from: Vector3) -> void:
 			who.target = by
 		if by.job is Duty:
 			(by.job as Duty).harms(by, who, amount, dead)
-		if who.role == Person.OFFICER or who.guards() or who.owner != null and who.owner.job is Duty:
+		if who.role == Person.SOLDIER: # the army sees to that itself
+			garrison.provoked(by)
+		elif who.role == Person.OFFICER or who.guards() or who.owner != null and who.owner.job is Duty:
 			police.report(by, 18.0 if dead else 6.0, who.pos, 100.0, 4)
 		elif who.bystander() or who.role == Person.GUARD:
 			police.report(by, 12.0 if dead else 2.0, who.pos, 50.0, 3)
@@ -1493,6 +1501,9 @@ func _die(who: Person, by: ServerPlayer) -> void:
 		if who.beat != null:
 			who.beat.officer = null
 			who.beat.target = null
+		bodies.append(who)
+		return
+	if who.role == Person.SOLDIER:
 		bodies.append(who)
 		return
 	var p := who.owner

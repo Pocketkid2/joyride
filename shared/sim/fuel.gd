@@ -16,16 +16,16 @@ const LOW := 0.125 ## from here on the gauge blinks
 const FILLS := 10.0 ## seconds until an empty tank is full
 
 ## Gallons.
-const TANK: Array[float] = [13.2, 15.8, 25.0, 16.9, 23.0, 18.5, 18.0, 14.5, 16.0, 7.7, 19.0, 30.0, 24.5, 13.7, 21.5, 20.1, 40.0,
+const TANK: Array[float] = [13.2, 15.8, 25.0, 16.9, 23.0, 18.5, 18.0, 14.5, 16.0, 7.7, 19.0, 30.0, 24.5, 13.7, 21.5, 20.1, 40.0, 16.5, 56.0,
 		18.5, 12.0, 40.0, 180.0, 240.0, 200.0, 30.0, 1200.0, 3000.0,
-		53.0, 36.0, 170.0, 384.0, 703.0, 95.0, 6875.0, 46.5, 91.0, 220.0]
+		53.0, 36.0, 170.0, 384.0, 703.0, 95.0, 6875.0, 677.0, 46.5, 91.0, 220.0, 360.0]
 ## Miles a gallon, at the speed it usually goes.
-const MPG: Array[float] = [32.0, 32.0, 17.0, 21.0, 20.0, 19.0, 24.0, 28.0, 18.0, 36.0, 19.0, 13.0, 14.0, 27.0, 19.0, 23.0, 9.0,
+const MPG: Array[float] = [32.0, 32.0, 17.0, 21.0, 20.0, 19.0, 24.0, 28.0, 18.0, 36.0, 19.0, 13.0, 14.0, 27.0, 19.0, 23.0, 9.0, 14.0, 7.0,
 		5.5, 8.0, 3.5, 2.2, 1.2, 1.1, 9.5, 1.2, 0.2,
-		15.0, 12.5, 3.5, 3.5, 2.9, 5.0, 0.55, 8.7, 5.0, 1.45]
-const TAKES: Array[int] = [REGULAR, REGULAR, REGULAR, REGULAR, REGULAR, REGULAR, REGULAR, REGULAR, REGULAR, REGULAR, REGULAR, DIESEL, DIESEL, REGULAR, REGULAR, REGULAR, DIESEL,
+		15.0, 12.5, 3.5, 3.5, 2.9, 5.0, 0.55, 1.3, 8.7, 5.0, 1.45, 1.0]
+const TAKES: Array[int] = [REGULAR, REGULAR, REGULAR, REGULAR, REGULAR, REGULAR, REGULAR, REGULAR, REGULAR, REGULAR, REGULAR, DIESEL, DIESEL, REGULAR, REGULAR, REGULAR, DIESEL, REGULAR, DIESEL,
 		REGULAR, REGULAR, REGULAR, REGULAR, REGULAR, REGULAR, DIESEL, DIESEL, DIESEL,
-		AVGAS, AVGAS, JET, JET, JET, AVGAS, JET, AVGAS, JET, JET]
+		AVGAS, AVGAS, JET, JET, JET, AVGAS, JET, JET, AVGAS, JET, JET, JET]
 
 const MPH := 2.23694 ## of a meter a second
 const IDLES := 8.0 ## an engine that only runs burns as much as if it went so many miles an hour

@@ -36,9 +36,9 @@ const FILE := "res://client/models/people.bin"
 const PICTURES: Array[String] = ["cloth", "faces", "cuts", "wisps", "morph"]
 const EACH := 6 ## so many faces there are of men and of women: one for each skin
 ## What the parts are called in the file, by the numbers of Outfit.
-const ABOVE: Array[String] = ["jacket", "tee", "shirt", "hoodie", "suit", "uniform", "vest", "tee"]
+const ABOVE: Array[String] = ["jacket", "tee", "shirt", "hoodie", "suit", "uniform", "vest", "tee", "army"]
 const HAIR: Array[String] = ["short", "shaved", "long", "tail", "bun", "curls", "afro", "mohawk", "bob", "bald"]
-const HATS: Array[String] = ["", "cap", "beanie", "peaked"]
+const HATS: Array[String] = ["", "cap", "beanie", "peaked", "helmet"]
 const NAVY := Color("1b2742")
 
 # As tools/models/people.gd measured them: how far out what they wear above is all round, in
@@ -141,7 +141,7 @@ static func mesh(who: int, plain := false, weapon := 0) -> ArrayMesh:
 
 ## A number for all of it that is in the mesh.
 static func key_of(o: Outfit, plain: bool) -> int:
-	var key := o.sex | roundi(o.stout * 20.0) << 1 | o.above << 6 | o.below << 9 | o.hair << 11 | o.shoes << 16 | int(plain) << 20 | o.hat << 21 | (o.hat_tint if o.hat != Outfit.NO_HAT else 0) << 23
+	var key := o.sex | roundi(o.stout * 20.0) << 1 | (o.above & 7) << 6 | o.below << 9 | o.hair << 11 | o.shoes << 16 | int(plain) << 20 | (o.hat & 3) << 21 | (o.above >> 3) << 34 | (o.hat >> 2) << 35 | (o.hat_tint if o.hat != Outfit.NO_HAT else 0) << 23
 	return key | int(o.above == Outfit.APRON and _is_light(o)) << 15
 
 
@@ -227,8 +227,8 @@ func build(o: Outfit, plain: bool, hidden := false) -> Array:
 		if o.sex == Outfit.WOMAN:
 			for i in range(from, v.size()):
 				v[i] *= Vector3(0.93, 1.0, 0.93)
-	# Below: a suit and a uniform have pants of their own.
-	var below := "short" if o.below == Outfit.SHORTS else above if above in ["suit", "uniform"] else "long"
+	# Below: a suit and uniforms have pants of their own.
+	var below := "short" if o.below == Outfit.SHORTS else above if above in ["suit", "uniform", "army"] else "long"
 	var from := v.size()
 	_add(all.below[o.sex][below][shape], 0.45 if hidden else -1.0)
 	if below != above:
@@ -246,7 +246,8 @@ func build(o: Outfit, plain: bool, hidden := false) -> Array:
 		from = _add(hat[shape])
 		for i in range(from, v.size()):
 			v[i] = CROWN + (v[i] - CROWN) * small
-		_paint(from, NAVY if o.hat == Outfit.PEAKED else Outfit.HAT_CLOTH[o.hat_tint][1])
+		if o.hat != Outfit.HELMET: # that one has its own colours
+			_paint(from, NAVY if o.hat == Outfit.PEAKED else Outfit.HAT_CLOTH[o.hat_tint][1])
 		if o.hat == Outfit.PEAKED and not plain:
 			var k := MeshKit.new()
 			k.tag1 = Vector2(HEAD, 1)

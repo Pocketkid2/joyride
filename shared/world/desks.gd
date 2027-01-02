@@ -46,7 +46,8 @@ static func all(plan: Island) -> Array[Spot]:
 			if group.size() >= MARINA:
 				_marina(plan, group)
 		for r: Array in plan.runways:
-			_airfield(plan, r)
+			if r[0] != Fort.NAME: # nobody keeps a plane of their own there
+				_airfield(plan, r)
 	return _made
 
 

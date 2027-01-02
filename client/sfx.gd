@@ -32,7 +32,7 @@ const BOATS: Array[Array] = [["boat_fast", 1.28, -2.0], ["boat_fast", 1.12, -4.0
 ## The same for planes and helicopters. One hears those from a long way off, and higher while
 ## they come nearer than when they fly away.
 const AIRCRAFT: Array[Array] = [["plane_prop", 1.08, -2.0], ["plane_prop", 1.2, -3.0], ["plane_turbine", 0.92, 1.0], ["plane_turbine", 1.0, 1.0], ["plane_jet", 1.12, 1.0],
-		["plane_prop", 0.82, 1.0], ["plane_jet", 0.85, 4.0], ["heli_small", 1.1, 0.0], ["heli_small", 0.96, 1.0], ["heli_big", 1.0, 3.0]]
+		["plane_prop", 0.82, 1.0], ["plane_jet", 0.85, 4.0], ["plane_jet", 0.95, 5.0], ["heli_small", 1.1, 0.0], ["heli_small", 0.96, 1.0], ["heli_big", 1.0, 3.0], ["heli_big", 0.9, 4.0]]
 const AIR_REACH := 1500.0 ## metres
 const SOUND := 340.0 ## m/s, how fast it is
 ## What the menus call the choices. The first is a mix, and what the game comes with.

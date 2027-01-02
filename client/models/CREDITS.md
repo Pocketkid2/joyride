@@ -45,6 +45,8 @@ Whoever passes them on has to name their maker as well.
 | Fell, an off-roader | [Bokaroo '67](https://sketchfab.com/3d-models/22015d1863d6455aa31cfd738b972c50) |
 | Regent, a luxury sedan | [Negotiator '80](https://sketchfab.com/3d-models/892b2684fb37442299bfad9222cf331c) |
 | Armored truck | [MD '84 Armored](https://sketchfab.com/3d-models/26e809cce40e4359a3199649f12ef295) |
+| Picket, an army jeep | [Eugene MK6 '65](https://sketchfab.com/3d-models/22732575b0644cc9b65cf21857288189) |
+| Drover, an army truck | [LCT 3000 '95](https://sketchfab.com/3d-models/663a0953c038434a918cb85725c88ffa), with a bed and a canvas of the game's own |
 
 They were downloaded from the collection [Objaverse](https://objaverse.allenai.org), which keeps
 copies of models that are free to use, with their license.
@@ -62,6 +64,7 @@ corners, smaller pictures and no colours of their own.
 | T-shirts, sleeveless shirts, shirts | Male_Adult_16, Sports_Male_04, Male_Adult_08, Female_Adult_17, Sports_Female_02, Female_Adult_15 |
 | Hoodies, jackets, suits | Male_Adult_20, Male_Adult_10, Business_Male_02, Female_Adult_12, Female_Adult_04, Business_Female_02 |
 | Uniforms and what hangs on their belts | Security_Male_01, Pilot_Female_01 |
+| Soldiers: uniforms, vests, helmets, goggles | Military_Male_01, Military_Female_01 |
 | Pants, shorts, sneakers | Business_Male_07, Male_Adult_01, Male_Adult_12, Female_Adult_08, Female_Adult_12 |
 | Faces | Male_Adult_20, Male_Adult_08, Business_Male_06, Business_Male_05, Male_Adult_12, Business_Male_02, Female_Adult_17, Business_Female_04, Female_Adult_11, Female_Party_02, Business_Female_01, Sports_Female_02 |
 | Hair, the shape of a head without it, and beards | Male_Adult_20, Business_Female_01, Business_Male_05, Female_Adult_08, Business_Female_04, Female_Adult_17, Male_Adult_02, Female_Party_01, Male_Adult_04, Female_Party_02, Male_Adult_08, Male_Adult_01, Female_Adult_05, Business_Male_04, Female_Adult_11, Delivery_Male_01 |

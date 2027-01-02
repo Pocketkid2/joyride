@@ -347,10 +347,11 @@ func _masts() -> void:
 		for p in st.masts:
 			if p.x < x0 - FAR_OUT or p.y < z0 - FAR_OUT or p.x > x0 + size + FAR_OUT or p.y > z0 + size + FAR_OUT:
 				continue
+			var bright := 1.1 if not Fort.inside(Vector3(p.x, 0, p.y), 20.0) else 0.55 # dry grass shines more than concrete
 			for q in _w * _w:
 				var d2 := Vector2(_x[q], _z[q]).distance_squared_to(p)
 				if d2 < FAR_OUT * FAR_OUT:
-					_lit[q] = minf(_lit[q] + 1.1 * (1.0 / (1.0 + d2 * 0.0009) - 0.1206), 1.4)
+					_lit[q] = minf(_lit[q] + bright * (1.0 / (1.0 + d2 * 0.0009) - 0.1206), 1.4)
 
 
 static func _instance(to: PackedFloat32Array, b: Basis, at: Vector3, col: Color) -> void:

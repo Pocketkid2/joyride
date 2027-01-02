@@ -109,7 +109,7 @@ static func is_open(m: int) -> bool:
 
 ## Whether there is a box with walls behind the doors.
 static func has_box(m: int) -> bool:
-	return m in [CarDB.DRAY, CarDB.BARROW, CarDB.AMBULANCE, CarDB.ARMORED]
+	return m in [CarDB.DRAY, CarDB.BARROW, CarDB.AMBULANCE, CarDB.ARMORED, CarDB.DROVER]
 
 
 ## How high the roof is over those in front.

@@ -6,10 +6,10 @@ extends RefCounted
 ## all drawn is in BodyKit and Looks.
 
 enum { MAN, WOMAN }
-enum { JACKET, TEE, SHIRT, HOODIE, SUIT, UNIFORM, VEST, APRON } ## above; the last is worn over a T-shirt, at work
+enum { JACKET, TEE, SHIRT, HOODIE, SUIT, UNIFORM, VEST, APRON, ARMY } ## above; an apron is worn over a T-shirt, at work, and the last are soldiers, in armor
 enum { TROUSERS, SHORTS } ## below
 enum { SHORT, SHAVED, LONG, TAIL, BUN, CURLS, AFRO, MOHAWK, BOB, BALD } ## hair
-enum { NO_HAT, CAP, BEANIE, PEAKED }
+enum { NO_HAT, CAP, BEANIE, PEAKED, HELMET }
 
 ## Man or woman, how stout, what they wear above and below, hair, a beard, and a hat.
 const PEOPLE: Array[Array] = [
@@ -135,7 +135,18 @@ static func of(role: int, look: int, chosen := 0) -> Outfit:
 		o.legs = 2
 		o.hat = BEANIE
 		o.hat_tint = 5
-	if role != Person.OFFICER:
+	if role == Person.SOLDIER:
+		o.sex = WOMAN if h % 5 == 0 else MAN
+		o.stout = 0.0
+		o.above = ARMY
+		o.below = TROUSERS
+		o.hat = HELMET
+		o.hat_tint = 0
+		o.hair = BUN if o.sex == WOMAN else SHAVED if h % 2 == 0 else SHORT
+		o.hair_tint = (h >> 4) % 3 # black or brown: below a helmet only the nape is seen, and red or gray looks like something else there
+		o.beard = false
+		o.shoes = 0
+	if role != Person.OFFICER and role != Person.SOLDIER:
 		if chosen & BODY:
 			o.be(chosen >> BODY_AT)
 		if chosen & 1:

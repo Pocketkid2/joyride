@@ -184,6 +184,8 @@ func _draw() -> void:
 			for i in range(int(from.x), int(to.x) + 1):
 				if roads.has(Vector2i(i, j)):
 					draw_mesh(roads[Vector2i(i, j)], null, Transform2D.IDENTITY, Color(1, 1, 1, smoothstep(0.1, 0.16, scale_px)))
+	draw_rect(Fort.FENCE, Color(0.86, 0.16, 0.1, 0.24))
+	draw_rect(Fort.FENCE, Color(0.95, 0.3, 0.2, 0.8), false, maxf(4.0, 1.5 / scale_px))
 	for pair: Array in [[client.guide.to_job, JOB], [client.guide.to_mark, MARK]]:
 		var line: PackedVector2Array = pair[0].line
 		if line.size() > 1:
@@ -224,7 +226,7 @@ func _draw() -> void:
 			var p: Vector2 = spot.call(Vector3(n[1], 0, n[2]))
 			var town: bool = n[4]
 			if inside.call(p) and (town or scale_px > 0.1):
-				if n[0] in _airfields(): # below its sign
+				if n[0] in _airfields() or n[0] == Fort.NAME: # below its sign
 					p.y += 17.0
 				draw_string_outline(font, p + Vector2(-90, 5), n[0], HORIZONTAL_ALIGNMENT_CENTER, 180, 15 if town else 12, 5, Color(0.03, 0.06, 0.07, 0.8))
 				draw_string(font, p + Vector2(-90, 5), n[0], HORIZONTAL_ALIGNMENT_CENTER, 180, 15 if town else 12, Color("f7f0dd") if town else Color("d5d9d2"))
@@ -252,6 +254,11 @@ func _draw() -> void:
 			var p: Vector2 = spot.call(r.pos)
 			if inside.call(p):
 				draw_circle(p, 4.0, Color("ff4136") if Time.get_ticks_msec() / 260 % 2 == 0 else Color("3f7bff"))
+		elif r.kind == Protocol.PERSON and r.role == Person.SOLDIER and r.alive():
+			var p: Vector2 = spot.call(r.pos)
+			if inside.call(p):
+				draw_circle(p, 3.6, Color(0.1, 0.03, 0.02, 0.9))
+				draw_circle(p, 2.6, Color("ff5340"))
 	for eid: int in client.board:
 		if eid == client.my_eid:
 			continue
@@ -407,8 +414,8 @@ func _draw_compass(mid: Vector2, font: Font) -> void:
 
 
 ## The signs of the places that matter, some 13 dots across.
-enum { GUNS, FOOD, GAS, HOSPITAL, POLICE, SHIRT, SCISSORS, BOATS, PLANES, RACE, CHALLENGE, MISSION, HEIST, GARAGE }
-const SIGN_COLOURS: Array[Color] = [Color("ff8d7a"), Color("ffcf70"), Color("8fd0c8"), Color("f4f1e8"), Color("8fbfe6"), Color("b9d98a"), Color("e3a6cf"), Color("9fd8f0"), Color("f1f4f5"), Color("ffd23f"), Color("7fd6ff"), Color("ffa04d"), Color("7ddc8c"), Color("d9e4e8")]
+enum { GUNS, FOOD, GAS, HOSPITAL, POLICE, SHIRT, SCISSORS, BOATS, PLANES, RACE, CHALLENGE, MISSION, HEIST, GARAGE, ARMY }
+const SIGN_COLOURS: Array[Color] = [Color("ff8d7a"), Color("ffcf70"), Color("8fd0c8"), Color("f4f1e8"), Color("8fbfe6"), Color("b9d98a"), Color("e3a6cf"), Color("9fd8f0"), Color("f1f4f5"), Color("ffd23f"), Color("7fd6ff"), Color("ffa04d"), Color("7ddc8c"), Color("d9e4e8"), Color("ff7f6a")]
 
 
 ## A gas pump: the sign of gas stations, and that of the gauge.
@@ -489,6 +496,11 @@ static func symbol(on: CanvasItem, what: int, p: Vector2) -> void:
 			on.draw_line(p + Vector2(-2.6, -2.9), p + Vector2(2.6, -2.9), ink, 0.9)
 			on.draw_polyline(PackedVector2Array([p + Vector2(1.9, 0.1), p + Vector2(0.9, -0.7), p + Vector2(-0.9, -0.7), p + Vector2(-1.8, 0.2), p + Vector2(-0.9, 1.1), p + Vector2(0.9, 1.7), p + Vector2(1.8, 2.6), p + Vector2(0.9, 3.5), p + Vector2(-0.9, 3.5), p + Vector2(-1.9, 2.7)]), ink, 1.1)
 			on.draw_line(p + Vector2(0, -1.7), p + Vector2(0, 4.5), ink, 0.9)
+		ARMY: # a star
+			var star := PackedVector2Array()
+			for k in 10:
+				star.append(p + Vector2(0, 0.4) + Vector2.from_angle(-PI / 2 + k * PI / 5) * (6.8 if k % 2 == 0 else 2.8))
+			on.draw_colored_polygon(star, col)
 		PLANES: # one from above
 			on.draw_line(p + Vector2(0, -5.6), p + Vector2(0, 5.0), col, 2.2)
 			on.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -2.6), p + Vector2(6.0, 1.4), p + Vector2(6.0, 2.8), p + Vector2(0, 1.0), p + Vector2(-6.0, 2.8), p + Vector2(-6.0, 1.4)]), col)
@@ -503,6 +515,8 @@ func _airfields() -> Dictionary:
 	if _fields.is_empty():
 		var isl := client.plan
 		for r: Array in isl.runways:
+			if r[0] == Fort.NAME: # that has a sign of its own, and its planes are not for everybody
+				continue
 			var sum := Vector2.ZERO
 			var n := 0
 			for k in isl.stands.size():
@@ -538,7 +552,7 @@ func _doors(here: Vector2) -> Array[Array]:
 		_near.clear()
 		var reach := size.length() / 0.26 + 100.0
 		var tills := client.plan.tills
-		for list: Array in [[tills[Rooms.PETROL], GAS, 0.19], [tills[Rooms.DINER], FOOD, 0.19], [tills[Rooms.BURGERS], FOOD, 0.19], [tills[Rooms.CLOTHES], SHIRT, 0.19], [tills[Rooms.HAIR], SCISSORS, 0.19], [client.plan.clinics, HOSPITAL, 0.1], [client.plan.stations, POLICE, 0.1], [tills[Rooms.GUNS], GUNS, 0.0], [tills[Rooms.GARAGE], GARAGE, 0.1], [_airfields().values(), PLANES, 0.0], [_floats(), PLANES, 0.35], [_harbors(true), BOATS, 0.1], [_harbors(false), BOATS, 0.35]]:
+		for list: Array in [[tills[Rooms.PETROL], GAS, 0.19], [tills[Rooms.DINER], FOOD, 0.19], [tills[Rooms.BURGERS], FOOD, 0.19], [tills[Rooms.CLOTHES], SHIRT, 0.19], [tills[Rooms.HAIR], SCISSORS, 0.19], [client.plan.clinics, HOSPITAL, 0.1], [client.plan.stations, POLICE, 0.1], [tills[Rooms.GUNS], GUNS, 0.0], [tills[Rooms.GARAGE], GARAGE, 0.1], [_airfields().values(), PLANES, 0.0], [_floats(), PLANES, 0.35], [_harbors(true), BOATS, 0.1], [_harbors(false), BOATS, 0.35], [[Fort.middle()], ARMY, 0.0]]:
 			for q: Vector3 in list[0]:
 				if not turns or Vector2(q.x, q.z).distance_to(here) < reach:
 					_near.append([q, list[1], list[2]])

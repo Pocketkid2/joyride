@@ -1,11 +1,16 @@
 class_name FieldKit
 extends RefCounted
-## What stands on an airfield: the terminal, the control tower, hangars, fences and masts.
+## What stands on an airfield: the terminal, the control tower, hangars, fences and masts; and
+## what there is at a military base besides.
 ## HouseKit asks for it and lends its tools; in a building's own directions x runs along
 ## its front, and that is at -z.
 
-## As in tools/world/airfields.gd.
-enum { TERMINAL, JETWAY, CONTROL, HANGAR, SKIN, STATION, HUT, SOCK, MAST, FENCE }
+## The first ones as in tools/world/airfields.gd, the others as in tools/world/base.gd.
+enum { TERMINAL, JETWAY, CONTROL, HANGAR, SKIN, STATION, HUT, SOCK, MAST, FENCE, WATCH, WIRE, GATE, BARRACKS, BAGS, NOTICE }
+const FROM_AFAR: Array[int] = [TERMINAL, JETWAY, CONTROL, HANGAR, SKIN, STATION, WATCH, BARRACKS] ## what one sees of it a long way off
+const OLIVE := "565a3f"
+## Every colour that only the military base has, for HouseKit to know before the threads start.
+const ARMY: Array[String] = ["6b5b45", "4a4f43", "ffe9b8", "8f9596", "c9bb9a", "bdb08f", "c4b595", "5b6152", "cdbf9d", "b5a785", "3b3f2e", "a8976f", "9c8b64", "b09f78", "e9e2c4", "27406b", "565a3f"]
 
 const SHEETS: Array[String] = ["cfc9b8", "9da3a4", "7f8b8f", "a57d63", "8a3a2c", "bfe0dc"]
 ## Letters as lines on a grid 4 wide and 6 high.
@@ -14,11 +19,14 @@ const LETTERS := {
 	"P": [[0, 0, 0, 6, 3, 6, 4, 5, 4, 4, 3, 3, 0, 3]], "O": [[1, 0, 3, 0, 4, 1, 4, 5, 3, 6, 1, 6, 0, 5, 0, 1, 1, 0]], "T": [[0, 6, 4, 6], [2, 0, 2, 6]],
 	"W": [[0, 6, 1, 0, 2, 4, 3, 0, 4, 6]], "E": [[4, 0, 0, 0, 0, 6, 4, 6], [0, 3, 3, 3]], "S": [[0, 1, 1, 0, 3, 0, 4, 1, 4, 2, 3, 3, 1, 3, 0, 4, 0, 5, 1, 6, 3, 6, 4, 5]],
 	"C": [[4, 1, 3, 0, 1, 0, 0, 1, 0, 5, 1, 6, 3, 6, 4, 5]], "G": [[4, 5, 3, 6, 1, 6, 0, 5, 0, 1, 1, 0, 3, 0, 4, 1, 4, 3, 2.4, 3]],
-	"L": [[0, 6, 0, 0, 4, 0]], "Y": [[0, 6, 2, 3, 4, 6], [2, 3, 2, 0]]}
+	"L": [[0, 6, 0, 0, 4, 0]], "Y": [[0, 6, 2, 3, 4, 6], [2, 3, 2, 0]],
+	"B": [[0, 3, 3, 3, 4, 4, 4, 5, 3, 6, 0, 6, 0, 0, 3, 0, 4, 1, 4, 2, 3, 3]], "D": [[0, 0, 0, 6, 2.6, 6, 4, 4.6, 4, 1.4, 2.6, 0, 0, 0]], "F": [[0, 0, 0, 6, 4, 6], [0, 3, 3, 3]],
+	"H": [[0, 0, 0, 6], [4, 0, 4, 6], [0, 3, 4, 3]], "K": [[0, 0, 0, 6], [4, 6, 0, 2.4], [1.4, 3.6, 4, 0]], "M": [[0, 0, 0, 6, 2, 2.6, 4, 6, 4, 0]], "N": [[0, 0, 0, 6, 4, 0, 4, 6]],
+	"Q": [[1, 0, 3, 0, 4, 1, 4, 5, 3, 6, 1, 6, 0, 5, 0, 1, 1, 0], [2.4, 1.8, 4.4, -0.4]], "U": [[0, 6, 0, 1, 1, 0, 3, 0, 4, 1, 4, 6]], "V": [[0, 6, 2, 0, 4, 6]]}
 
 
 static func add(h: HouseKit, hx: float, hz: float, y0: float, y1: float, floors: int, look: int) -> void:
-	if h.level == 2 and h._style > STATION:
+	if h.level == 2 and h._style not in FROM_AFAR:
 		return
 	match h._style:
 		TERMINAL:
@@ -48,6 +56,27 @@ static func add(h: HouseKit, hx: float, hz: float, y0: float, y1: float, floors:
 			_mast(h, y0, y1)
 		FENCE:
 			_fence(h, hx, y0, y1)
+		WATCH:
+			if floors == 0: # the others are only its legs
+				_watchtower(h, hx, y0, y1)
+		WIRE:
+			_wire(h, hx, y0, y1)
+		GATE:
+			_gatehouse(h, hx, hz, y0, y1)
+		BARRACKS:
+			if floors == 0:
+				_barracks(h, hx, hz, y0, y1)
+			else:
+				_headquarters(h, hx, hz, y0, y1, floors)
+		BAGS:
+			_sandbags(h, hx, hz, y0, y1)
+		NOTICE:
+			if floors == 0:
+				_notice(h, y0, y1)
+			elif floors == 1:
+				_name_board(h, hx, y0, y1)
+			else:
+				_flag(h, y0, y1)
 
 
 static func _sheet(h: HouseKit) -> Color:
@@ -471,3 +500,246 @@ static func _fence(h: HouseKit, hx: float, y0: float, y1: float) -> void:
 		var w := hx * 0.5 / many
 		h._beam(Vector3(x - w, y, 0), Vector3(x + w, y1 - 0.35, 0), 0.007, grey)
 		h._beam(Vector3(x + w, y, 0), Vector3(x - w, y1 - 0.35, 0), 0.007, grey)
+
+
+# ------------------------------------------------------------ at the military base
+
+## The box is the floor the guard stands on; the rest is drawn to it, from the ground to the roof.
+static func _watchtower(h: HouseKit, r: float, y0: float, y1: float) -> void:
+	var foot := h.isl.land_y(h._t.origin.x, h._t.origin.z)
+	var wood := HouseKit._c("6b5b45")
+	var green := HouseKit._c(OLIVE)
+	_plain(h)
+	for a: float in [-1.0, 1.0]:
+		for b: float in [-1.0, 1.0]:
+			h._beam(Vector3(a * (r + 0.25), foot - 0.5, b * (r + 0.25)), Vector3(a * (r - 0.1), y0, b * (r - 0.1)), 0.11, wood)
+			if h.level < 2:
+				h._beam(Vector3(a * (r - 0.1), y1, b * (r - 0.1)), Vector3(a * (r - 0.1), y1 + 2.35, b * (r - 0.1)), 0.06, wood)
+	h._slab(Vector3(0, (y0 + y1) * 0.5, 0), Vector3(r, (y1 - y0) * 0.5, r), wood)
+	h._mat(HouseKit.BOARDS)
+	for s: float in [-1.0, 1.0]: # boards to the chest, and at the back an opening for the ladder
+		h._box(Vector3(s * (r - 0.05), y1 + 0.5, 0), Vector3(0.05, 0.5, r), green)
+		if s < 0.0:
+			h._box(Vector3(0, y1 + 0.5, s * (r - 0.05)), Vector3(r, 0.5, 0.05), green)
+		else:
+			for q: float in [-1.0, 1.0]:
+				h._box(Vector3(q * (r * 0.5 + 0.2), y1 + 0.5, s * (r - 0.05)), Vector3(r * 0.5 - 0.2, 0.5, 0.05), green)
+	h._roof(Vector3(0, y1 + 2.35, 0), r, r, 0.55, 0.45, HouseKit._c("4a4f43"), HouseKit.RIBBED, green, HouseKit.BOARDS, true)
+	if h.level == 2:
+		return
+	_plain(h)
+	for m in 2: # crosswise between its legs
+		var a := lerpf(foot, y0, m * 0.5 + 0.03)
+		var b := lerpf(foot, y0, m * 0.5 + 0.47)
+		for s: float in [-1.0, 1.0]:
+			for way: float in [-1.0, 1.0]:
+				h._beam(Vector3(-way * r, a, s * r), Vector3(way * r, b, s * r), 0.045, wood)
+				h._beam(Vector3(s * r, a, -way * r), Vector3(s * r, b, way * r), 0.045, wood)
+	for s: float in [-0.28, 0.28]:
+		h._beam(Vector3(s, foot, r + 0.55), Vector3(s, y1 + 0.9, r + 0.02), 0.035, wood)
+	if h.level > 0:
+		return
+	for m in int((y1 - foot) / 0.34):
+		var t := (m + 0.7) * 0.34 / (y1 + 0.9 - foot)
+		h._beam(Vector3(-0.28, lerpf(foot, y1 + 0.9, t), r + lerpf(0.55, 0.02, t)), Vector3(0.28, lerpf(foot, y1 + 0.9, t), r + lerpf(0.55, 0.02, t)), 0.02, wood)
+	# A searchlight on the rail.
+	h._box(Vector3(r * 0.55, y1 + 1.12, -r + 0.1), Vector3(0.05, 0.12, 0.05), HouseKit._c("3a3f42"))
+	h._box(Vector3(r * 0.55, y1 + 1.36, -r + 0.02), Vector3(0.17, 0.17, 0.14), HouseKit._c("3a3f42"))
+	h._mat(HouseKit.GLOW)
+	h._box(Vector3(r * 0.55, y1 + 1.36, -r - 0.13), Vector3(0.13, 0.13, 0.01), HouseKit._c("ffe9b8"))
+
+
+## A fence of wire, with coils of a worse kind on top.
+static func _wire(h: HouseKit, hx: float, y0: float, y1: float) -> void:
+	_plain(h)
+	var grey := HouseKit._c("8f9596")
+	var y := y0 + 0.3
+	var top := y1 - 0.75
+	var many := maxi(roundi(hx / 1.5), 1)
+	h._box(Vector3(0, top, 0), Vector3(hx, 0.025, 0.025), grey)
+	for m in many + 1:
+		var x := -hx + hx * 2.0 * m / many
+		h._box(Vector3(x, (y0 + top) * 0.5, 0), Vector3(0.04, (top - y0) * 0.5, 0.04), grey, false)
+		for s: float in [-1.0, 1.0]:
+			if h.level == 0:
+				h._beam(Vector3(x, top - 0.02, 0), Vector3(x, y1 - 0.1, s * 0.34), 0.02, grey)
+	if h.level > 0: # the coil is what one sees of it from further off
+		h._box(Vector3(0, y1 - 0.38, 0), Vector3(hx, 0.012, 0.3), grey.darkened(0.1))
+		return
+	for m in 7:
+		h._box(Vector3(0, y + 0.1 + m * (top - y - 0.1) / 7.0, 0), Vector3(hx, 0.007, 0.007), grey.darkened(0.15), false)
+	for m in many * 2:
+		var x := -hx + hx * (m + 0.5) / many
+		var w := hx * 0.5 / many
+		h._beam(Vector3(x - w, y, 0), Vector3(x + w, top, 0), 0.006, grey)
+		h._beam(Vector3(x + w, y, 0), Vector3(x - w, top, 0), 0.006, grey)
+	var turns := roundi(hx * 2.0 / 0.42)
+	var at := func(a: float) -> Vector3: return Vector3(-hx + a / turns * hx * 2.0, y1 - 0.38 + sin(a * TAU) * 0.33, cos(a * TAU) * 0.33)
+	for m in turns * 6:
+		h._beam(at.call(m / 6.0), at.call((m + 1) / 6.0), 0.008, grey.lightened(0.15))
+
+
+## Where the guards at the gate sit, between the two lanes. The bars are always up: who
+## comes in by mistake is to get out again.
+static func _gatehouse(h: HouseKit, hx: float, hz: float, y0: float, y1: float) -> void:
+	var y := h.isl.land_y(h._t.origin.x, h._t.origin.z)
+	h._mat(HouseKit.CONCRETE)
+	h._box(Vector3(0, (y0 + y + 0.18) * 0.5, 0), Vector3(hx + 0.75, (y + 0.18 - y0) * 0.5, hz + 1.1), HouseKit._c("b9b6ab"))
+	h._mat(HouseKit.PLASTER)
+	var wall := HouseKit._c("c9bb9a")
+	h._ring(-hx, -hz, hx, hz, y + 0.18, y + 1.15, y, wall)
+	h._mat(HouseKit.GLASS)
+	h._ring(-hx + 0.03, -hz + 0.03, hx - 0.03, hz - 0.03, y + 1.15, y1 - 0.35, y, HouseKit._c("2c3436"))
+	_plain(h)
+	for a: float in [-1.0, 1.0]:
+		for b: float in [-1.0, 1.0]:
+			h._box(Vector3(a * (hx - 0.05), (y + y1) * 0.5 + 0.3, b * (hz - 0.05)), Vector3(0.07, (y1 - y) * 0.5 - 0.5, 0.07), wall, false)
+	h._slab(Vector3(0, y1 - 0.18, 0), Vector3(hx + 0.55, 0.18, hz + 0.55), HouseKit._c(OLIVE))
+	if h.level == 2:
+		return
+	for s: float in [-1.0, 1.0]:
+		var from := Vector3(s * (hx + 0.42), y + 1.05, -hz - 0.5)
+		h._box(from - Vector3(0, 0.45, 0), Vector3(0.16, 0.45, 0.16), HouseKit._c("e9b51c"))
+		var way := Vector3(s * 0.2, 1.0, 0).normalized()
+		for m in 8:
+			h._beam(from + way * (m * 0.8), from + way * ((m + 1) * 0.8), 0.055, HouseKit._c("c43a2e") if m & 1 else HouseKit._c("f4f4ee"))
+	if h.level == 0:
+		h._mat(HouseKit.GLOW)
+		h._slab(Vector3(0, y1 - 0.4, 0), Vector3(0.5, 0.03, 0.12), HouseKit._c("ffe2a0"))
+		h._mat(HouseKit.PLASTER)
+		_words(h, "STOP", Vector3(0, y + 0.45, -hz - 0.03), 0.42, HouseKit._c("c43a2e"))
+
+
+## Where they sleep and eat: long and low, all alike.
+static func _barracks(h: HouseKit, hx: float, hz: float, y0: float, y1: float) -> void:
+	var y := y0 + 0.75
+	var col := HouseKit._c(["c9bb9a", "bdb08f", "c4b595"][h._pal % 3])
+	h._solid(hx * 0.96, hz * 0.96, y0, y1 - 0.1)
+	h._mat(HouseKit.CONCRETE)
+	h._ring(-hx, -hz, hx, hz, y0, y, y, HouseKit._c("9a9890"))
+	h._mat(HouseKit.PLASTER, HouseKit.SASH)
+	h._ring(-hx, -hz, hx, hz, y, y1, y + 0.05, col, 3.1)
+	h._roof(Vector3(0, y1, 0), hx, hz, hz * 0.36, 0.6, HouseKit._c("5b6152"), HouseKit.RIBBED, col, HouseKit.PLASTER)
+	if h.level == 2:
+		return
+	for x: float in [-hx * 0.62, hx * 0.62]:
+		h._door(x, -hz, y, HouseKit._c(OLIVE), 0.55, 2.15, true)
+		_plain(h)
+		h._slab(Vector3(x, y + 2.5, -hz - 0.7), Vector3(1.1, 0.05, 0.7), HouseKit._c("5b6152"))
+		h._mat(HouseKit.CONCRETE)
+		h._box(Vector3(x, y - 0.35, -hz - 0.75), Vector3(1.0, 0.34, 0.75), HouseKit._c("9a9890"))
+	if h.level == 0: # what number it has, and what cools it
+		_plain(h)
+		for m in 3:
+			h._box(Vector3(-hx * 0.3 + m * hx * 0.3, y + 1.0, hz + 0.25), Vector3(0.42, 0.34, 0.25), HouseKit._c("9da3a4"))
+
+
+## Two floors with a flat roof, and somebody important upstairs.
+static func _headquarters(h: HouseKit, hx: float, hz: float, y0: float, y1: float, floors: int) -> void:
+	var y := y0 + 0.75
+	var col := HouseKit._c("cdbf9d")
+	h._solid(hx * 0.96, hz * 0.96, y0, y1 - 0.1)
+	h._storeys(hx, hz, y0, y1, y, (y1 - y - 0.3) / floors, HouseKit.PLASTER, HouseKit.PUNCHED, col)
+	h._parapet(hx, hz, y1, 0.8, HouseKit._c("b5a785"), HouseKit._c("8b9090"))
+	if h.level == 2:
+		return
+	h._door(0, -hz, y, HouseKit._c(OLIVE), 0.85, 2.3, true)
+	_plain(h)
+	h._slab(Vector3(0, y + 3.0, -hz - 1.5), Vector3(3.2, 0.14, 1.5), HouseKit._c(OLIVE))
+	for s: float in [-2.9, 2.9]:
+		h._post(Vector3(s, y - 0.6, -hz - 2.7), 0.1, 3.5, HouseKit._c("e8e4d8"), 6)
+	h._mat(HouseKit.CONCRETE)
+	h._box(Vector3(0, y - 0.35, -hz - 1.6), Vector3(3.4, 0.34, 1.6), HouseKit._c("9a9890"))
+	if h.level == 0:
+		_words(h, "HEADQUARTERS", Vector3(0, y + 3.2, -hz - 2.98), 0.5, HouseKit._c("e8e4d8"))
+		_plain(h)
+		for m in 3:
+			h._box(Vector3(-hx * 0.55 + m * hx * 0.5, y1 + 0.6, hz * 0.3), Vector3(1.5, 0.6, 1.0), HouseKit._c("9da3a4"))
+		for m in 3:
+			h._post(Vector3(hx * 0.6 + m * 0.9, y1, -hz * 0.4 + m * 0.7), 0.04, 5.5 - m, HouseKit._c("9da3a4"))
+
+
+## Sacks of sand in rows, each row half a sack further on than the one below it.
+static func _sandbags(h: HouseKit, hx: float, hz: float, y0: float, y1: float) -> void:
+	h._mat(HouseKit.PLASTER)
+	var foot := h.isl.land_y(h._t.origin.x, h._t.origin.z)
+	var rows := maxi(roundi((y1 - foot) / 0.25), 1)
+	var sand: Array[Color] = [HouseKit._c("a8976f"), HouseKit._c("9c8b64"), HouseKit._c("b09f78")]
+	if h.level > 0:
+		h._box(Vector3(0, (y0 + y1) * 0.5, 0), Vector3(hx, (y1 - y0) * 0.5, hz), sand[1])
+		return
+	h._box(Vector3(0, (y0 + y1) * 0.5 - 0.06, 0), Vector3(hx - 0.08, (y1 - y0) * 0.5 - 0.04, hz - 0.1), sand[1].darkened(0.35))
+	var each := 0.62
+	for r in rows:
+		var y := lerpf(foot, y1, (r + 0.5) / rows)
+		var many := roundi(hx * 2.0 / each)
+		for m in many + (r & 1):
+			var x := -hx + (m + 0.5 - (r & 1) * 0.5) * hx * 2.0 / many
+			var wide := hx / many * 0.97
+			if r & 1 and (m == 0 or m == many):
+				wide *= 0.5
+				x += wide * (1.0 if m == 0 else -1.0)
+			var col := sand[(m * 7 + r * 3 + h._chance) % 3]
+			var half := (y1 - foot) / rows * 0.5
+			var d := hz * (0.97 - 0.06 * ((m + r) % 2))
+			# A cushion: narrower above and below than in the middle.
+			for s: float in [-1.0, 1.0]:
+				h._quad(Vector3(x - s * wide, y, s * d), Vector3(x + s * wide, y, s * d), Vector3(x + s * wide * 0.9, y + half, s * d * 0.72), Vector3(x - s * wide * 0.9, y + half, s * d * 0.72), col)
+				h._quad(Vector3(x - s * wide * 0.9, y - half, s * d * 0.72), Vector3(x + s * wide * 0.9, y - half, s * d * 0.72), Vector3(x + s * wide, y, s * d), Vector3(x - s * wide, y, s * d), col.darkened(0.12))
+				h._quad(Vector3(x + s * wide, y - half, s * d * 0.72), Vector3(x + s * wide, y - half, -s * d * 0.72), Vector3(x + s * wide, y + half, -s * d * 0.72), Vector3(x + s * wide, y + half, s * d * 0.72), col.darkened(0.06))
+			if r == rows - 1:
+				h._quad(Vector3(x - wide * 0.9, y + half, d * 0.72), Vector3(x + wide * 0.9, y + half, d * 0.72), Vector3(x + wide * 0.9, y + half, -d * 0.72), Vector3(x - wide * 0.9, y + half, -d * 0.72), col.lightened(0.06))
+
+
+static func _notice(h: HouseKit, y0: float, y1: float) -> void:
+	_plain(h)
+	var foot := h.isl.land_y(h._t.origin.x, h._t.origin.z)
+	for s: float in [-0.75, 0.75]:
+		h._post(Vector3(s, y0, 0.05), 0.04, y1 - y0, HouseKit._c("9da3a4"))
+	var mid := (foot + 1.0 + y1) * 0.5
+	h._slab(Vector3(0, mid, 0), Vector3(0.95, (y1 - foot - 1.0) * 0.5, 0.02), HouseKit._c("f4f4ee"))
+	h._box(Vector3(0, y1 - 0.22, -0.025), Vector3(0.95, 0.22, 0.005), HouseKit._c("c43a2e"))
+	if h.level > 0:
+		return
+	_words(h, "WARNING", Vector3(0, y1 - 0.36, -0.045), 0.28, HouseKit._c("ffffff"))
+	_words(h, "MILITARY AREA", Vector3(0, y1 - 0.74, -0.035), 0.16, HouseKit._c("1c2022"))
+	_words(h, "KEEP OUT", Vector3(0, y1 - 1.06, -0.035), 0.2, HouseKit._c("c43a2e"))
+
+
+## What it is called, in front of the gate.
+static func _name_board(h: HouseKit, hx: float, y0: float, y1: float) -> void:
+	var foot := h.isl.land_y(h._t.origin.x, h._t.origin.z)
+	h._mat(HouseKit.STONE)
+	h._box(Vector3(0, (y0 + foot + 0.7) * 0.5, 0), Vector3(hx, (foot + 0.7 - y0) * 0.5, 0.3), HouseKit._c("a39c8e"))
+	_plain(h)
+	h._slab(Vector3(0, (foot + 0.7 + y1) * 0.5, 0), Vector3(hx - 0.15, (y1 - foot - 0.7) * 0.5, 0.12), HouseKit._c(OLIVE))
+	if h.level > 0:
+		return
+	var pale := HouseKit._c("e9e2c4")
+	_words(h, "FORT TAMARACK", Vector3(0, y1 - 0.72, -0.14), 0.44, pale)
+	_words(h, "RESTRICTED AREA", Vector3(0, y1 - 1.2, -0.14), 0.24, pale)
+
+
+## A flag, blue with a white star, in the wind from the sea.
+static func _flag(h: HouseKit, y0: float, y1: float) -> void:
+	_plain(h)
+	h._post(Vector3(0, y0, 0), 0.07, y1 - y0, HouseKit._c("e8e4d8"), 6 if h.level == 0 else 4)
+	var wind := h._t.basis.inverse() * Vector3(0.95, 0.0, 0.3).normalized()
+	var side := wind.cross(Vector3.UP)
+	var blue := HouseKit._c("27406b")
+	var at := func(u: float, v: float) -> Vector3: return Vector3(0, y1 - 0.15 - v * 1.7 - u * u * 0.25, 0) + wind * (0.08 + u * 3.0) + side * sin(u * 7.0) * 0.16 * u
+	var parts := 8 if h.level == 0 else 3
+	for m in parts:
+		var a := float(m) / parts
+		var b := (m + 1.0) / parts
+		h._quad(at.call(a, 1.0), at.call(b, 1.0), at.call(b, 0.0), at.call(a, 0.0), blue)
+		h._quad(at.call(b, 1.0), at.call(a, 1.0), at.call(a, 0.0), at.call(b, 0.0), blue)
+	if h.level > 0:
+		return
+	var white := HouseKit._c("f4f4ee")
+	for s: float in [-1.0, 1.0]:
+		for m in 5: # five points, each a kite from the middle of it
+			var point := func(k: float, r: float) -> Vector3: return at.call(0.5 + sin(k * TAU / 10.0) * r / 3.0, 0.5 - cos(k * TAU / 10.0) * r / 1.7) + side * s * 0.02
+			var left: Vector3 = point.call(m * 2.0 - 1.0, 0.2)
+			var right: Vector3 = point.call(m * 2.0 + 1.0, 0.2)
+			h._quad(point.call(0.0, 0.0), right if s > 0.0 else left, point.call(m * 2.0, 0.52), left if s > 0.0 else right, white)

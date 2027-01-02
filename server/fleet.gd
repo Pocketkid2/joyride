@@ -18,9 +18,9 @@ const ABOUT: Array[String] = [
 ]
 ## What a car, a boat or a plane is worth, by its model. A new one is never sold here: this is
 ## for what a wreck costs.
-const WORTH: Array[int] = [9000, 14000, 16000, 65000, 22000, 32000, 30000, 17000, 38000, 7000, 13000, 34000, 45000, 42000, 29000, 85000,
+const WORTH: Array[int] = [9000, 14000, 16000, 65000, 22000, 32000, 30000, 17000, 38000, 7000, 13000, 34000, 45000, 42000, 29000, 85000, 120000, 24000, 60000,
 		8000, 9000, 26000, 70000, 160000, 190000, 85000, 420000, 1900000,
-		90000, 110000, 240000, 1400000, 4200000, 300000, 30000000, 260000, 480000, 2600000]
+		90000, 110000, 240000, 1400000, 4200000, 300000, 30000000, 18000000, 260000, 480000, 2600000, 11000000]
 
 enum { BUY = 1, AWAY = 2, GIVE_UP = 3, FILL = 4, TAKE = 100, FETCH_IT = 200, PAY_FOR = 300, LET_GO = 400 } ## what is picked
 
@@ -281,7 +281,15 @@ func _on_ring(it: Kept, s: Desks.Spot) -> Car:
 # ------------------------------------------------------------ kept between visits
 
 static func to_row(p: ServerPlayer) -> Array:
-	return p.fleet.map(func(k: Kept) -> Array: return [k.model, k.paint, int(k.state == WRECK), roundi(k.fuel * 100.0)])
+	return p.fleet.map(func(k: Kept) -> Array: return [CarDB.NAMES[k.model], k.paint, int(k.state == WRECK), roundi(k.fuel * 100.0)])
+
+
+## What is written down is its name. It used to be its number, until the army came in between.
+static func _model(what: Variant) -> int:
+	if what is String:
+		return CarDB.NAMES.find(what)
+	var n := int(what)
+	return n if n < 17 else n + 2 if n < 33 else n + 3
 
 
 static func from_row(p: ServerPlayer, rows: Variant) -> void:
@@ -290,7 +298,9 @@ static func from_row(p: ServerPlayer, rows: Variant) -> void:
 	for row: Variant in rows:
 		if row is Array and row.size() in [3, 4] and p.fleet.size() < 14:
 			var k := Kept.new()
-			k.model = clampi(int(row[0]), 0, CarDB.ALL - 1)
+			k.model = _model(row[0])
+			if k.model < 0 or k.model >= CarDB.ALL:
+				continue
 			k.paint = int(row[1]) & 0xFFFF
 			k.state = WRECK if int(row[2]) == 1 else IN
 			k.fuel = clampf(int(row[3]) / 100.0, 0.0, 1.0) if row.size() == 4 else 1.0 # before there was any gas

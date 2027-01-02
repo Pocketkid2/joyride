@@ -66,6 +66,10 @@ PEOPLE = {
         "7efb4d7c5214b936f2db46285d33bb6b3f47d84faf1a3f8737957d631a270215", "47ceae79a6d3760bbecf4302d5b9c647429943d48cc7ea25ac4696b363e5ea9c"),
     "Male_Adult_20": ("Adults", "m027", "78c6ffd6899afe415f7e22f088ac36f153046592a6867e5a9e80a10695d996c6",
         "54cf6fe03676bea4cd9190ee2057c826e43f49d2f82170a92d1c0413eb153500", "61c117bea375ea983f697c5b1acdf0ebff86ff69e21c956d27d10bc4ecc9be63"),
+    "Military_Female_01": ("Professions", "sf003", "f4601e48c9a6725fecdb092caa37d5dff85bd22df2744d2de21af0c6bf06b563",
+        "48ca7fafcad34093f9820343efea471fd4aa917a43b98a883c5c75b4b0a2bbe9", "cf0b85248e09c2782d1ab52e5b0a38581e3620cda6d7dfdb7a69b3cd69c6656f"),
+    "Military_Male_01": ("Professions", "sm002", "b041e9a605a9bead434a9d1ec51fec42e4118f1a991f373de945d69c87de0c59",
+        "40a1afc4dfac8bebf1c61c36819a17fbe3bda0a3132da0b3a1aca3792e79d32d", "b936215716e3caeed3f6a1d2462bef885022e11593659f4ddf531a138ed5ddcd"),
     "Pilot_Female_01": ("Professions", "f168", "d0e94f954560ce358836c20568179b71ce1a307ef033c5554e7e8e2846a6c603",
         "546c25b285897fb209dd602acd48f25f630cce4f464b389faa9aaa346b95c3b0", "23ae16d91cd2e44102edbb50d3621262aae7e179e64957a1ae81bf80c90eeba4"),
     "Security_Male_01": ("Professions", "m171", "e9fe24aef03e3e154166ee14b19059c19f911ba13f4b4ddee3978e169bfd8912",
@@ -90,6 +94,9 @@ MORE = {
     ("Male_Adult_02", "opacity"): "2c0751e05d78587d3898ce60bbea8b3f23e78150b7e497b7e97fe8c66e91ee1e",
     ("Male_Adult_04", "opacity"): "3c5656dbad4872676c9469f6da09690c0e891148394165dda11b265cb2b014c0",
     ("Male_Adult_08", "opacity"): "282684b09dd7e3b7b521387240855773f419a90c67ba58ff9ad478a7ec01cc93",
+    ("Military_Female_01", "equipment"): "745c88ba0b084397b5def5888b70a9ed4fc637b5ab11573485ff0b8ce830911a",
+    ("Military_Male_01", "equipment"): "e90b760549eda17b25b79cbfc2a831212a2791dd738bcea08f3e8941f0b0cfe3",
+    ("Military_Male_01", "helmet"): "a36cd586d57d01a6febfd3ade796437a4507196595b93e65285d73a1d3eeb414",
     ("Security_Male_01", "equipment"): "069c323e20382a405b17884ea187997a52e4711df856d9a21c019955848d885e",
 }
 
@@ -117,7 +124,7 @@ def main():
         get(at + "Export/" + name + ".fbx", os.path.join(into, name + ".fbx"), shape)
         more = [(what, sha) for (whose, what), sha in MORE.items() if whose == name]
         for what, sha in [("body", body), ("head", head)] + more:
-            picture = tag + "_" + what + "_color.tga"
+            picture = tag + "_" + what + ("_color_acu.tga" if name.startswith("Military") and what != "head" else "_color.tga")
             get(at + "Textures/" + picture, os.path.join(into, picture), sha)
         print(name)
 

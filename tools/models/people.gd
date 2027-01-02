@@ -45,6 +45,7 @@ const MEN: Array[Dictionary] = [
 	{from = "Business_Male_07", below = "long", soft = 0.8},
 	{from = "Male_Adult_01", below = "short", shoes = true, soft = 0.8, cloth = [Rect2(0.0, 0.0, 1.0, 0.24)]},
 	{from = "Male_Adult_12", sneakers = true},
+	{from = "Military_Male_01", top = "army", below = "army", shoes = true},
 ]
 const WOMEN: Array[Dictionary] = [
 	{from = "Female_Adult_17", top = "tee", own = ["b9b39c"]},
@@ -55,7 +56,20 @@ const WOMEN: Array[Dictionary] = [
 	{from = "Business_Female_02", top = "suit", below = "suit", shoes = true, soft = 0.7},
 	{from = "Pilot_Female_01", top = "uniform", below = "uniform", shoes = true},
 	{from = "Female_Adult_08", below = "long", soft = 0.8},
+	{from = "Military_Female_01", top = "army", below = "army", shoes = true},
 ]
+## What soldiers wear keeps its colours, and is made a little browner, for so is the land here.
+## A flag, ranks and names are covered with the cloth beside them: where they are on the
+## pictures, and from how far off that comes.
+const LAND := Vector3(1.04, 0.95, 0.66)
+const SEWN_ON := [Rect2(0.136, 0.520, 0.075, 0.112), Vector2(-0.078, 0.0), Rect2(0.790, 0.520, 0.080, 0.112), Vector2(0.084, 0.0), Rect2(0.545, 0.920, 0.050, 0.040), Vector2(-0.06, -0.02)]
+const NAMED := [Rect2(0.600, 0.545, 0.072, 0.050), Vector2(-0.075, 0.018)]
+## The same picture has what they carry on the left, above to the right the helmet, and below
+## that the goggles on it, which are on that of his head.
+const CARRIED := Rect2(0.0, 0.0, 0.5, 1.0)
+const ON_HEAD := Rect2(0.5, 0.0, 0.5, 0.5)
+const GOGGLES := Rect2(0.5, 0.5, 0.5, 0.5)
+const GOGGLES_ON := Rect2(0.15, 0.52, 0.85, 0.48)
 
 ## Whose faces there are: one for each skin of Outfit, for men and for women. A beard comes on
 ## top of it.
@@ -245,7 +259,8 @@ func _body(sex: int, about: Dictionary) -> void:
 	for q in s.islands:
 		is_.append(_what(s, q))
 	var layer: int = out.cloth.size()
-	var img := _undyed(a, s, is_, about, _seam(s, is_, a, sex) if about.has("top") else [])
+	var army: bool = about.get("top", "") == "army"
+	var img := _as_it_is([[a.pictures.body, Rect2(0, 0, 1, 1), Rect2(0, 0, 1, 1), SEWN_ON]]) if army else _undyed(a, s, is_, about, _seam(s, is_, a, sex) if about.has("top") else [])
 	out.cloth.append(img)
 	if dir != "":
 		img.save_png("%s/cloth_%02d_%s.png" % [dir, layer, about.from])
@@ -254,6 +269,8 @@ func _body(sex: int, about: Dictionary) -> void:
 	var said := ""
 	if about.has("top"):
 		var top: Part = those.call(TOP, COAT)
+		if army:
+			top.join(_carried(a, sex))
 		# The neck comes with the clothes, so that it fits into the collar.
 		var h := _head(about.from)
 		var head := h.s
@@ -271,7 +288,7 @@ func _body(sex: int, about: Dictionary) -> void:
 			neck.v[i] += gone[i] - neck.n[i] * 0.0020 * smoothstep(1.495, 1.512, neck.v[i].y)
 			neck.n[i] = (neck.n[i] + (base_looks[sex][k] - h.looks[was]) * way).normalized()
 		_with_neck(top, was_at, gone)
-		var near := top.simpler(1900, 0.0, func(p: Vector3) -> bool: # nor does the collar come away from it
+		var near := top.simpler(3600 if army else 1900, 0.0, func(p: Vector3) -> bool: # nor does the collar come away from it
 				for q in was_at:
 					if q.distance_squared_to(p) < 0.0004:
 						return p.y > 1.38
@@ -279,7 +296,7 @@ func _body(sex: int, about: Dictionary) -> void:
 		near.join(neck.simpler(400))
 		if sex == 0:
 			near.join(_nape())
-		var plain := top.simpler(460, 0.05)
+		var plain := top.simpler(760 if army else 460, 0.05)
 		plain.join(neck.simpler(40))
 		out.tops[sex][about.top] = {near = near.arrays(), plain = plain.arrays(), round = _round_it(top)}
 		said += " top %d of %d, %d" % [near.idx.size() / 3, (top.idx.size() + neck.idx.size()) / 3, plain.idx.size() / 3]
@@ -296,6 +313,81 @@ func _body(sex: int, about: Dictionary) -> void:
 		out.shoes[sex]["sneakers" if about.get("sneakers", false) else about.below] = {near = near.arrays(), plain = plain.arrays()}
 		said += " shoes %d of %d, %d" % [near.idx.size() / 3, foot.idx.size() / 3, plain.idx.size() / 3]
 	print("%-20s%s  %.0f s" % [about.from, said, (Time.get_ticks_msec() - began) / 1000.0])
+
+
+## What soldiers have on over that: pouches, a bag, a knife in its sheath. He also brings the
+## helmet, with all that is on it.
+func _carried(a: Avatar, sex: int) -> Part:
+	var layer: int = out.cloth.size()
+	var s: Avatar.Layer = a.skins.equipment
+	var rows := [[a.pictures.equipment, Rect2(0, 0, 1, 1), CARRIED, []]]
+	if sex == 0:
+		rows.append_array([[a.pictures.helmet, Rect2(0, 0, 1, 1), ON_HEAD, NAMED], [a.pictures.head, GOGGLES_ON, GOGGLES, []]])
+	var img := _as_it_is(rows)
+	out.cloth.append(img)
+	if dir != "":
+		img.save_png("%s/cloth_%02d_%s_gear.png" % [dir, layer, a.called])
+	var on_body := Part.of(s, COAT, layer, func(t: int) -> bool: return s.limb[s.idx[t]] != Avatar.HEAD)
+	_onto(on_body, Rect2(0, 0, 1, 1), CARRIED)
+	if sex == 0:
+		var shell: Avatar.Layer = a.skins.helmet
+		var h := Part.of(shell, COAT, layer, func(t: int) -> bool: return shell.island[shell.idx[t]] == 0)
+		var rest := Part.of(shell, COAT, layer, func(t: int) -> bool: return shell.island[shell.idx[t]] != 0)
+		_onto(h, Rect2(0, 0, 1, 1), ON_HEAD)
+		_onto(rest, Rect2(0, 0, 1, 1), ON_HEAD)
+		# (without the microphone, for the wire it is on is too thin to be seen)
+		var ears := Part.of(s, COAT, layer, func(t: int) -> bool: return s.limb[s.idx[t]] == Avatar.HEAD and (s.islands[s.island[s.idx[t]]].box as AABB).position.z > -0.09)
+		_onto(ears, Rect2(0, 0, 1, 1), CARRIED)
+		rest.join(ears)
+		var head := _head(a.called)
+		var glasses := Part.of(head.s, COAT, layer, func(t: int) -> bool:
+				var q: Dictionary = head.s.islands[head.s.island[head.s.idx[t]]]
+				return q.number != head.main and not head.is_inside(q) and q.box.position.y > 1.70)
+		_onto(glasses, GOGGLES_ON, GOGGLES)
+		for p: Part in [h, rest, glasses]:
+			for i in p.v.size():
+				p.limb[i] = Avatar.HEAD
+				p.goes[i] = Color(0, 1, 0, 0)
+		# From further off one sees the helmet itself and the goggles.
+		var near := h.simpler(260)
+		near.join(rest.simpler(620))
+		near.join(glasses.simpler(220))
+		var plain := h.simpler(110)
+		plain.join(glasses.simpler(60))
+		h.join(rest)
+		h.join(glasses)
+		out.hats.helmet = {near = near.arrays(), plain = plain.arrays(), inside = _inside(h)}
+		print("%-8s %-20s %d of %d, %d" % ["helmet", a.called, near.idx.size() / 3, h.idx.size() / 3, plain.idx.size() / 3])
+	return on_body
+
+
+## Where a piece is on a picture that has been put onto a part of another.
+static func _onto(p: Part, was: Rect2, now: Rect2) -> void:
+	for i in p.uv.size():
+		p.uv[i] = now.position + ((p.uv[i] - was.position) / was.size).clamp(Vector2.ONE * 0.003, Vector2.ONE * 0.997) * now.size
+
+
+## Pictures with the colours they have, side by side on one: for each where it lies, which part
+## of it is wanted, where that goes, and what on it is covered.
+func _as_it_is(rows: Array) -> Image:
+	var bytes := PackedByteArray()
+	bytes.resize(CLOTH * CLOTH * 4)
+	for row: Array in rows:
+		var on := Rect2i((row[2] as Rect2).position * CLOTH, (row[2] as Rect2).size * CLOTH)
+		var img := Image.load_from_file(row[0])
+		img.convert(Image.FORMAT_RGB8)
+		var size := Vector2(img.get_size())
+		img = img.get_region(Rect2i((row[1] as Rect2).position * size, (row[1] as Rect2).size * size))
+		img.resize(on.size.x, on.size.y, Image.INTERPOLATE_LANCZOS)
+		for k in range(0, row[3].size(), 2):
+			var r: Rect2 = row[3][k]
+			var those := Rect2i(r.position * Vector2(on.size), r.size * Vector2(on.size))
+			img.blit_rect(img.duplicate(), Rect2i(those.position + Vector2i(row[3][k + 1] * Vector2(on.size)), those.size), those.position)
+		for y in on.size.y:
+			for x in on.size.x:
+				var c := img.get_pixel(x, y).srgb_to_linear()
+				_keep(bytes, (on.position.y + y) * CLOTH + on.position.x + x, Vector3(c.r, c.g, c.b) * LAND)
+	return Image.create_from_data(CLOTH, CLOTH, false, Image.FORMAT_RGBA8, bytes)
 
 
 ## At the back the heads of men end where the collar of their own clothes begins. Here that goes

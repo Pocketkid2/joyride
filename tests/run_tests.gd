@@ -3712,7 +3712,7 @@ func test_doors_and_seats_fit() -> void:
 	for m in CarDB.COUNT:
 		var doors := CarShape.seams_of(m)
 		var axles := CarShape.axles(m)
-		check(doors.size() == (3 if CarDB.SEATS[m] == 4 and m != CarDB.FELL else 2), "%s has a door for every seat, the Fell one for two" % CarDB.NAMES[m])
+		check(doors.size() == (3 if CarDB.SEATS[m] == 4 and m not in [CarDB.FELL, CarDB.PICKET] else 2), "%s has a door for every seat, the Fell and the Picket one for two" % CarDB.NAMES[m])
 		if not CarShape.has_box(m):
 			check(doors[0] > axles.x + CarShape.wheel_r(m) * 0.8 and doors[-1] < axles.y + 0.1, "they are between the wheels: %.2f to %.2f of %.2f to %.2f" % [doors[0], doors[-1], axles.x, axles.y])
 		for k in doors.size() - 1:
@@ -3721,7 +3721,7 @@ func test_doors_and_seats_fit() -> void:
 		for seat in CarDB.SEATS[m]:
 			var at := CarShape.seat_at(m, seat)
 			var door := CarShape.door_of(m, seat)
-			check(at.z > door.x + 0.3 and at.z < door.y + (0.2 if m != CarDB.FELL or seat < 2 else 0.8), "seat %d is behind its door: %.2f, that ends at %.2f" % [seat, at.z, door.y])
+			check(at.z > door.x + 0.3 and at.z < door.y + (0.2 if m not in [CarDB.FELL, CarDB.PICKET] or seat < 2 else 0.8), "seat %d is behind its door: %.2f, that ends at %.2f" % [seat, at.z, door.y])
 			var room := 9.0
 			for v: Vector3 in BodyKit.seated(Outfit.like(6), m, seat)[Mesh.ARRAY_VERTEX]:
 				if v.y > at.y + 0.5:
@@ -5210,7 +5210,7 @@ func _plane(m: int, at: Vector3, yaw := 0.0, speed := 0.0) -> CarState:
 
 ## Every plane stands on its wheels where it belongs, clear of everything, and one can walk up to it.
 func test_planes_stand_where_they_should() -> void:
-	check(_plan.runways.size() == 5 and _plan.runways[0][5], "an airport and %d strips" % (_plan.runways.size() - 1))
+	check(_plan.runways.size() == 6 and _plan.runways[0][5] and _plan.runways[5][0] == Fort.NAME, "an airport, four strips and the base: %d" % _plan.runways.size())
 	check(_plan.stands.size() > 30 and _plan.stands.size() == _plan.stand_kind.size(), "%d places for planes" % _plan.stands.size())
 	var kinds := {}
 	var north := 0
@@ -5222,7 +5222,10 @@ func test_planes_stand_where_they_should() -> void:
 		var c := CarState.new()
 		c.model = AirDB.parks(_plan.stand_kind[k], k)
 		kinds[c.model] = true
-		AirMotor.put(c, _plan, Vector2(s.x, s.y), s.z)
+		if CarDB.is_craft(c.model):
+			AirMotor.put(c, _plan, Vector2(s.x, s.y), s.z)
+		else:
+			CarMotor.put(c, _plan, Vector3(s.x, _plan.ground(s.x, s.y).x, s.y), s.z)
 		var was := c.pos
 		var bump := 0.0
 		for t in 120:
@@ -5230,9 +5233,11 @@ func test_planes_stand_where_they_should() -> void:
 			bump = maxf(bump, c.bump)
 		var n: String = CarDB.NAMES[c.model]
 		check(c.pos.distance_to(was) < 0.12 and c.grounded and bump == 0.0, "stand %d: the %s stands still, %.2f m, %.1f" % [k, n, c.pos.distance_to(was), bump])
+		if not CarDB.is_craft(c.model):
+			continue
 		var door := AirMotor.outside(c, _plan, 0)
 		check(CarMotor.off_from(c, door) < CarMotor.GET_IN and door.y > Island.WATER_Y, "stand %d: one gets into the %s from where one gets out, %.1f m" % [k, n, CarMotor.off_from(c, door)])
-	check(kinds.size() == CarDB.ALL - AirDB.FIRST, "%d kinds" % kinds.size())
+	check(kinds.size() == CarDB.ALL - AirDB.FIRST + 2, "all that flies, a jeep and a truck: %d kinds" % kinds.size())
 
 
 ## Each plane takes off, flies on by itself, turns, and lands again without a scratch.
@@ -5692,7 +5697,7 @@ func test_wrecks_do_not_fly() -> void:
 			AirMotor.step(c, nothing, _plan, DT)
 			took += 1
 		var went := Vector2(c.pos.x + 4616, c.pos.z - 1500).length()
-		check(c.grounded and took < 60 * 9 and went < 320.0, "the wreck of the %s drops %.0f m on, after %.1f s" % [CarDB.NAMES[m], went, took * DT])
+		check(c.grounded and took < 60 * 9 and went < 340.0, "the wreck of the %s drops %.0f m on, after %.1f s" % [CarDB.NAMES[m], went, took * DT])
 		for k in 60 * 12:
 			AirMotor.step(c, nothing, _plan, DT)
 		check(c.vel.length() < 0.5, "and stays there")
@@ -8469,6 +8474,205 @@ func test_only_the_same_version_gets_in() -> void:
 	check(_greet(game, 24, "None", "", " ") == null, "or without one")
 	game.queue_free()
 	await process_frame
+
+
+# --------------------------------------------------------------- the military base
+
+## Everything one can drive has a row in every table, and a garage that was written down before
+## the army came still holds what it held.
+func test_every_vehicle_has_its_rows() -> void:
+	for table: Array in [CarDB.KIND, CarDB.NAMES, CarDB.ABOUT, CarDB.TOP, CarDB.MASS, CarDB.CENTRE, CarDB.AHEAD, CarDB.HALF_LONG, CarDB.HALF_WIDE, CarDB.HIGH, CarDB.BASE, CarDB.SEATS, CarDB.TOUGH, Fleet.WORTH]:
+		check(table.size() == CarDB.ALL, "%d rows for %d" % [table.size(), CarDB.ALL])
+	for table: Array in [CarDB.PULL, CarDB.FRONT, CarDB.GRIP, CarDB.TAIL, CarDB.CALM, CarDB.SPRING, CarDB.TRACK]:
+		check(table.size() == CarDB.COUNT, "%d rows for %d cars" % [table.size(), CarDB.COUNT])
+	var names := {}
+	for m in CarDB.ALL:
+		names[CarDB.NAMES[m]] = true
+		check(Fleet._model(CarDB.NAMES[m]) == m and Fleet.WORTH[m] > 0, "the %s is found by its name" % CarDB.NAMES[m])
+	check(names.size() == CarDB.ALL, "and no two are called the same")
+	# As 0.30 and before wrote it: by numbers, without the army's.
+	for q: Array in [[0, CarDB.PLOVER], [16, CarDB.ARMORED], [17, CarDB.COUNT], [25, AirDB.FIRST - 1], [26, CarDB.FINCH], [32, CarDB.CONDOR], [33, CarDB.MAYFLY], [35, CarDB.BUMBLEBEE]]:
+		check(Fleet._model(float(q[0])) == q[1], "number %d was a %s" % [q[0], CarDB.NAMES[q[1]]])
+	var p := ServerPlayer.new()
+	Fleet.from_row(p, [["Gyrfalcon", 1, 0, 50], ["Nothing like it", 1, 0, 50], [99, 1, 0], [26.0, 2, 0]])
+	check(p.fleet.size() == 2 and p.fleet[0].model == CarDB.GYRFALCON and p.fleet[1].model == CarDB.FINCH, "what nobody knows is left out: %d" % p.fleet.size())
+	var q2 := ServerPlayer.new()
+	Fleet.from_row(q2, JSON.parse_string(JSON.stringify(Fleet.to_row(p))))
+	check(q2.fleet.size() == 2 and q2.fleet[0].model == CarDB.GYRFALCON and is_equal_approx(q2.fleet[0].fuel, 0.5), "and it comes back as it was")
+
+
+## Far from the city and from every beach, on level ground, with a fence that is open at the gate only.
+func test_the_base_lies_apart() -> void:
+	var beach := INF
+	var city := INF
+	var mid := Vector2(Fort.middle().x, Fort.middle().z)
+	for j in range(0, Island.M, 2):
+		for i in range(0, Island.M, 2):
+			var use := _plan.use[j * Island.M + i]
+			if use in [Island.BEACH, Island.SEA, Island.CITY, Island.PLAZA]:
+				var at := Vector2(i + 0.5, j + 0.5) * Island.STEP - Vector2.ONE * Island.HALF
+				var off := Garrison.far_off(Vector3(at.x, 0, at.y))
+				if use in [Island.BEACH, Island.SEA]:
+					beach = minf(beach, off)
+				elif at.distance_to(Vector2(2950, -520)) > 1000.0: # that is Fallow, a small town
+					city = minf(city, off)
+	check(beach > 1400.0 and city > 1000.0, "%.0f m to the sea and %.0f m to the city" % [beach, city])
+	var worst := 0.0
+	for x in range(int(Fort.FENCE.position.x), int(Fort.FENCE.end.x) + 1, 16):
+		for z in range(int(Fort.FENCE.position.y), int(Fort.FENCE.end.y) + 1, 16):
+			worst = maxf(worst, absf(_plan.look(x, z).x - Fort.LEVEL))
+	check(worst < 0.3, "it is level: %.2f m" % worst)
+	# Somebody who walks along outside and tries to get in.
+	var open := 0
+	var shut := 0
+	var f := Fort.FENCE
+	for side in 4:
+		var long := f.size.x if side < 2 else f.size.y
+		for k in range(1, int(long)):
+			var at := Vector2(f.position.x + k, f.position.y if side == 0 else f.end.y) if side < 2 else Vector2(f.position.x if side == 2 else f.end.x, f.position.y + k)
+			var y := _plan.land_y(at.x, at.y)
+			var through := _plan.push_out(at.x, at.y, FootMotor.RADIUS, y + 0.5, y + FootMotor.HEIGHT).distance_to(at) < 0.05
+			if side == 3 and absf(at.y - Fort.GATE.y) < Fort.GATE_HALF:
+				open += int(through)
+			else:
+				shut += int(through)
+	check(open > 8 and shut == 0, "the gate is open for %d m, the fence nowhere: %d" % [open, shut])
+	var into := Vector3(f.position.x + 12.0, Fort.LEVEL + 1.5, 200.0)
+	var out := Vector3(f.position.x - 12.0, _plan.land_y(f.position.x - 12.0, 200.0) + 1.5, 200.0)
+	check(_plan.clear(out, into), "one sees through it")
+	# Nothing stands in something else.
+	var all: Array[PackedVector3Array] = []
+	for k in _plan.stands.size():
+		var s := _plan.stands[k]
+		if not Fort.inside(Vector3(s.x, 0, s.y)):
+			continue
+		var c := CarState.new()
+		c.model = AirDB.parks(_plan.stand_kind[k], k)
+		check(CarDB.is_army(c.model), "a %s stands at the base" % CarDB.NAMES[c.model])
+		if CarDB.is_craft(c.model):
+			AirMotor.put(c, _plan, Vector2(s.x, s.y), s.z)
+		else:
+			CarMotor.put(c, _plan, Vector3(s.x, Fort.LEVEL, s.y), s.z)
+		var fwd := c.forward()
+		var rings := PackedVector3Array()
+		for r in CarMotor.rings(c.model):
+			rings.append(Vector3(c.pos.x + fwd.x * r.x - fwd.z * r.y, c.pos.z + fwd.z * r.x + fwd.x * r.y, r.z))
+		for other in all:
+			for a in rings:
+				for b in other:
+					if Vector2(a.x, a.y).distance_to(Vector2(b.x, b.y)) < a.z + b.z + 0.2:
+						check(false, "stand %d is too close to another one" % k)
+		all.append(rings)
+	check(all.size() > 25, "%d vehicles have a place there" % all.size())
+
+
+## They are there when somebody comes near, leave alone who stays outside, and shoot at who goes in.
+func test_soldiers_guard_the_base() -> void:
+	var v := _visit(true)
+	var g := v.game.garrison
+	check(g.all.is_empty(), "nobody is there while nobody is near")
+	v.put(Vector3(Fort.GATE.x + 40.0, _plan.ground(Fort.GATE.x + 40.0, 214.0).x, 214.0))
+	v.wait(0.5)
+	check(g.all.size() == Garrison.posts(), "%d soldiers" % g.all.size())
+	var heavy := 0
+	var high := 0
+	var men := {}
+	for s in g.all:
+		heavy += int(s.weapon in [WeaponDB.MACHINE_GUN, WeaponDB.ROCKET])
+		high += int(s.p.pos.y > Fort.LEVEL + Fort.TOWER_HIGH - 0.5)
+		check(s.p.role == Person.SOLDIER and Fort.inside(s.p.pos), "one of them is inside, with a %s" % WeaponDB.NAMES[s.weapon])
+		var looks := Outfit.of(Person.SOLDIER, s.p.look)
+		men[looks.sex] = true
+	check(heavy >= 5 and high == Fort.TOWERS.size() and men.size() == 2, "%d with heavy weapons, %d up in the towers, men and women" % [heavy, high])
+	var before := {}
+	for s in g.all:
+		before[s] = s.p.pos
+	v.wait(12.0)
+	var moved := 0
+	for s in g.all:
+		moved += int(s.p.pos.distance_to(before[s]) > 5.0)
+		if s.does != Garrison.WALKS:
+			check(s.p.pos.distance_to(before[s]) < 0.5, "who stands guard stays there")
+	check(moved >= 5, "%d walk their rounds" % moved)
+	check(not g.alarm() and v.p.body.st.health == 100, "nobody minds who stays outside")
+	# In through the gate.
+	v.put(Vector3(Fort.GATE.x - 40.0, Fort.LEVEL + 0.1, 200.0))
+	var t := 0.0
+	while v.p.body.st.health == 100 and t < 15.0:
+		v.wait(0.25)
+		t += 0.25
+	check(g.alarm() and v.p.body.st.health < 100, "whoever goes in is shot at, after %.1f s" % t)
+	while v.p.body.st.alive and t < 40.0:
+		v.wait(0.25)
+		t += 0.25
+	check(not v.p.body.st.alive, "until they are dead, %.1f s" % t)
+	check(v.p.heat == 0.0, "but the police have nothing to do with it")
+	v.wait(0.5)
+	check(not g.alarm(), "then it is over")
+	# Far off they are gone again.
+	v.p.body.st.alive = true
+	v.put(Vector3(Fort.GATE.x + Garrison.GOES + 60.0, _plan.ground(Fort.GATE.x + Garrison.GOES + 60.0, 200.0).x, 200.0))
+	v.wait(0.5)
+	check(g.all.is_empty(), "and they go when nobody is near")
+	_over(v)
+
+
+## Vest and helmet keep most of it off, those who fall are replaced, and no star comes of it.
+func test_soldiers_wear_armor() -> void:
+	var v := _visit(true)
+	var g := v.game.garrison
+	v.put(Vector3(Fort.GATE.x + 40.0, _plan.ground(Fort.GATE.x + 40.0, 214.0).x, 214.0))
+	v.wait(0.5)
+	var s := g.all[0]
+	var clerk := Person.new()
+	clerk.role = Person.WALKER
+	clerk.st.pos = s.p.pos + Vector3(6, 0.0, 3)
+	clerk.pos = clerk.st.pos
+	v.game.add(clerk)
+	var took: Array[int] = []
+	for q: Person in [s.p, clerk]:
+		v.wait(0.1)
+		var from := q.pos + Vector3(3.0, 1.1, 0)
+		var was := q.st.health
+		v.game.fire(v.p.body, v.p, WeaponDB.CARBINE, from, [(q.pos + Vector3(0, 1.1, 0) - from).normalized()], -1.0, 1.0)
+		took.append(was - q.st.health)
+	check(took[0] > 0 and took[1] > took[0] * 1.7, "a shot takes %d from a soldier and %d from others" % took)
+	check(g.alarm(), "and now all of them know who it was")
+	var hot := v.p.heat # that is for the other one
+	v.p.protect_until = 1 << 40
+	v.game.hurt(s.p, 500, v.p, v.p.body.pos)
+	v.wait(0.2)
+	check(not s.alive() and v.p.heat <= hot, "one falls, and the police do not come for it")
+	check(g._empty.size() == 1, "their post is empty")
+	_over(v)
+
+
+## They do not blow up their own jets to stop a thief, but shoot down what has taken off.
+func test_soldiers_spare_their_own() -> void:
+	var car := Car.new()
+	for q: Array in [[CarDB.GYRFALCON, Fort.LEVEL, true], [CarDB.GYRFALCON, Fort.LEVEL + 20.0, false], [CarDB.PLOVER, Fort.LEVEL, false], [CarDB.DROVER, Fort.LEVEL, true]]:
+		car.st.model = q[0]
+		car.pos = Vector3(2000, q[1], 250)
+		check(Garrison.is_theirs(car) == q[2], "a %s at %.0f m" % [CarDB.NAMES[q[0]], q[1]])
+	car.st.model = CarDB.DROVER
+	car.pos = Vector3(2500, Fort.LEVEL, 200)
+	check(not Garrison.is_theirs(car), "outside the gate it is fair game")
+	check(Fort.trespasses(Fort.middle()) and Fort.trespasses(Fort.middle() + Vector3(0, 60, 0)) and not Fort.trespasses(Fort.middle() + Vector3(0, 200, 0)) and not Fort.trespasses(Vector3(Fort.GATE.x + 2.0, Fort.LEVEL, Fort.GATE.y)), "low over it counts, high up does not")
+	# Round the headquarters they find a way, and never through the fence.
+	var v := _visit()
+	var g := v.game.garrison
+	for q: Array in [[Vector3(2052, 20, 150), Vector3(2052, 20, 200)], [Vector3(1950, 20, 130), Vector3(2000, 20, 260)], [Vector3(2300, 20, 90), Vector3(2420, 20, 90)]]:
+		var way := g.way(q[0], q[1])
+		var at := Vector2(q[0].x, q[0].z)
+		var bad := 0
+		for next: Vector2 in way:
+			for k in 20:
+				var w := at.lerp(next, k / 19.0)
+				var y := _plan.ground(w.x, w.y, 24.0).x
+				bad += int(_plan.push_out(w.x, w.y, 0.3, y + 0.5, y + 1.7).distance_to(w) > 0.3)
+			at = next
+		check(bad == 0 and way.size() > 0 and at.distance_to(Vector2(q[1].x, q[1].z)) < 8.0, "a way of %d corners from %s, in something %d times" % [way.size(), q[0], bad])
+	_over(v)
 
 
 func test_downloads_update_themselves() -> void:

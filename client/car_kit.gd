@@ -1,6 +1,6 @@
 class_name CarKit
 extends RefCounted
-## The seventeen cars as one sees them. They are models somebody has made after real ones,
+## The nineteen cars as one sees them. They are models somebody has made after real ones,
 ## see client/models/CREDITS.md; tools/models/cars.gd turns those into what is in one file here.
 ##
 ## Each is there four times: for close by, with everything one could look into; the same with a third of

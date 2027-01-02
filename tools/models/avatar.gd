@@ -111,6 +111,8 @@ func _init(folder: String, whose: String) -> void:
 			skin.name = mat.get_slice("_", mat.get_slice_count("_") - 1)
 			skins[skin.name] = skin
 			pictures[skin.name] = at.path_join(mat + "_color.tga")
+			if not FileAccess.file_exists(pictures[skin.name]): # what soldiers wear is there in several colours
+				pictures[skin.name] = at.path_join(mat + "_color_acu.tga")
 	root.free()
 
 

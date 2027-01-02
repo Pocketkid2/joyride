@@ -43,7 +43,14 @@ const CARS: Array[Dictionary] = [
 	{from = "bokaroo67", unit = 0.0254, doors = 1, seats = [[0.05, 0.885], [0.95, 0.935]]},
 	{from = "negotiator80", unit = 0.0264, doors = 2, seats = [[-0.042, 0.452], [0.728, 0.484]]},
 	{from = "armored84", unit = 0.01, doors = 1, seats = [[-0.65, 1.195]], keep = "hood_inner", narrow = 0.95},
+	{from = "eugene65", unit = 0.0254, doors = 1, seats = [[0.33, 0.965], [1.08, 0.925]], livery = true, army = true, without = "numberplate"},
+	{from = "lct95", unit = 0.0254, doors = 1, turn = PI / 2, seats = [[-1.63, 1.03]], livery = true, army = true, without = "numberplate|cargo|badge|spare", bed = [-1.0, 3.0, 0.86, 1.06]},
 ]
+## What belongs to the army is this color all over, and so are its wheels; the canvas over the
+## bed of a truck is a little different, and there is a star on it.
+const OLIVE := Color("5a5d40")
+const CANVAS := Color("6a6748")
+const STAR := Color("c9c7b4")
 
 ## As in client/car_kit.gd.
 enum { FIXED, PAINT, GLASS, HEAD, TAIL, WHEEL, SIREN_L, SIREN_R, FOLK, LIVERY, PICTURE, PLATE }
@@ -110,7 +117,7 @@ const BLOTS := {
 	Taxi_old_bodycolour = [Rect2i(294, 878, 58, 40), Vector2i(66, 0), Rect2i(434, 882, 46, 24), Vector2i(-56, 0), Rect2i(20, 700, 30, 64), Vector2i(0, -90)],
 }
 const CELL := 256 ## pixels for the views of one car from afar, of which there are so many in a row
-const CELLS := Vector2i(6, 3)
+const CELLS := Vector2i(6, 4)
 
 var folder := ""
 var layers: Array[Image] = []
@@ -146,6 +153,8 @@ func _car(m: int) -> Dictionary:
 	var about: Dictionary = CARS[m]
 	var parts := _load(about)
 	_stand(parts, about)
+	if about.has("bed"):
+		parts.append_array(_bed(about.bed))
 	var car := {}
 	_measure(parts, about, car)
 	if about.get("open", false):
@@ -234,19 +243,38 @@ func _piece(mesh: ArrayMesh, s: int, xf: Transform3D, path: String, about: Dicti
 	if "headlight" in file or "stoplight" in file:
 		p.part = HEAD
 	var sheet := mat.albedo_texture
+	var army: bool = about.get("army", false)
 	if sheet != null and p.part != GLASS:
-		p.slot = _slot(sheet.get_image(), mat, p)
+		p.slot = _slot(sheet.get_image() if not army or p.part != LIVERY else _olive(sheet.get_image()), mat, p)
 	elif p.part == PAINT:
 		p.col = Color.WHITE
 	elif p.part == FIXED: # nothing is quite black
 		p.col = Color(maxf(p.col.r, 0.045), maxf(p.col.g, 0.045), maxf(p.col.b, 0.05))
 	if p.part == PAINT and sheet != null:
 		p.col = Color(1, 1, 1)
+	if army and (p.part == WHEEL or p.part == LIVERY and sheet == null):
+		p.col = OLIVE
 	if p.slot.x < 0.0:
 		p.uv.fill(Vector2.ZERO)
 	else:
 		_one_colour(p)
 	return p
+
+
+## A picture of a body as the army paints it: what was lighter and darker stays so, and where
+## there was rust it is only worn.
+func _olive(img: Image) -> Image:
+	img = img.duplicate()
+	if img.is_compressed():
+		img.decompress()
+	img.convert(Image.FORMAT_RGBA8)
+	for y in img.get_height():
+		for x in img.get_width():
+			var c := img.get_pixel(x, y)
+			var light := clampf(maxf(c.r, maxf(c.g, c.b)) / 0.80, 0.0, 1.06)
+			light = lerpf(light, 1.0, 0.35 * smoothstep(0.3, 0.6, light))
+			img.set_pixel(x, y, Color(OLIVE.r * light, OLIVE.g * light, OLIVE.b * light, c.a))
+	return img
 
 
 ## Where a picture goes over a panel many times it is only there for its colour.
@@ -376,6 +404,120 @@ func _stand(parts: Array[Piece], about: Dictionary) -> void:
 		p.measure()
 
 
+## The bed of an army truck with canvas over it: from where to where it goes, how high its floor
+## is, and half as wide. Boards all round it, and five hoops that hold the canvas up.
+func _bed(bed: Array) -> Array[Piece]:
+	var z0: float = bed[0]
+	var z1: float = bed[1]
+	var low: float = bed[2]
+	var w: float = bed[3]
+	var wood := _plain("bed", OLIVE)
+	var rope := _plain("bed_straps", CANVAS.darkened(0.35))
+	var cloth := _plain("bed_canvas", CANVAS)
+	var star := _plain("bed_star", STAR)
+	_box(wood, Vector3(0, low - 0.05, (z0 + z1) * 0.5), Vector3(w, 0.05, (z1 - z0) * 0.5))
+	for k in 3: # boards with a gap between them
+		var y := low + 0.11 + k * 0.17
+		for s: float in [-1.0, 1.0]:
+			_box(wood, Vector3(s * (w - 0.015), y, (z0 + z1) * 0.5), Vector3(0.015, 0.072, (z1 - z0) * 0.5))
+		for z: float in [z0 + 0.015, z1 - 0.015]:
+			_box(wood, Vector3(0, y, z), Vector3(w, 0.072, 0.015))
+	for k in 6:
+		var z := lerpf(z0 + 0.06, z1 - 0.06, k / 5.0)
+		for s: float in [-1.0, 1.0]:
+			_box(wood, Vector3(s * (w + 0.018), low + 0.24, z), Vector3(0.02, 0.27, 0.035))
+	# Across it, from the left up and over to the right, and how much it sags between the hoops.
+	var round_: Array[Vector3] = [Vector3(-w - 0.012, 0.42, 0.0), Vector3(-w - 0.005, 0.95, 0.012), Vector3(-w * 0.985, 1.36, 0.016), Vector3(-w * 0.90, 1.58, 0.02), Vector3(-w * 0.66, 1.73, 0.026), Vector3(-w * 0.34, 1.80, 0.03), Vector3(0, 1.82, 0.03)]
+	for k in range(5, -1, -1):
+		round_.append(Vector3(-round_[k].x, round_[k].y, round_[k].z))
+	var rows := 17
+	var n := round_.size()
+	for i in rows:
+		var z := lerpf(z0 - 0.02, z1 + 0.02, i / float(rows - 1))
+		var sag := absf(sin(PI * i / 4.0))
+		for k in n:
+			var q := round_[k]
+			var ahead := round_[mini(k + 1, n - 1)] - round_[maxi(k - 1, 0)]
+			var out := Vector3(-ahead.y, ahead.x, 0).normalized()
+			cloth.v.append(Vector3(q.x, low + q.y, z) - out * q.z * sag)
+			cloth.n.append(Vector3(out.x, out.y, 0.10 * cos(PI * i / 4.0) * signf(sin(PI * i / 4.0) + 0.001)).normalized())
+			cloth.uv.append(Vector2.ZERO)
+	for i in rows - 1:
+		for k in n - 1:
+			var a := i * n + k
+			cloth.idx.append_array(PackedInt32Array([a, a + 1, a + n + 1, a, a + n + 1, a + n]))
+	for back: bool in [false, true]: # and its two ends
+		var z := z1 + 0.02 if back else z0 - 0.02
+		var from := cloth.v.size()
+		for k in n:
+			cloth.v.append(Vector3(round_[k].x, low + round_[k].y, z))
+			cloth.n.append(Vector3(0, 0, 1 if back else -1))
+			cloth.uv.append(Vector2.ZERO)
+		for k in range(1, n - 1):
+			cloth.idx.append_array(PackedInt32Array([from, from + k + 1, from + k] if back else [from, from + k, from + k + 1]))
+	var inside := Vector3(w - 0.045, 0.27, (z1 - z0) * 0.5 - 0.045) # it hangs down behind the boards
+	for s: float in [-1.0, 1.0]:
+		_box(cloth, Vector3(s * inside.x, low + 0.27, (z0 + z1) * 0.5), Vector3(0.006, inside.y, inside.z))
+		_box(cloth, Vector3(0, low + 0.27, (z0 + z1) * 0.5 + s * inside.z), Vector3(inside.x, inside.y, 0.006))
+	for s: float in [-0.45, 0.45]: # what the flap at the back is tied up with
+		_box(rope, Vector3(s, low + 1.02, z1 + 0.028), Vector3(0.018, 0.60, 0.006))
+	for s: float in [-1.0, 1.0]:
+		var mid := Vector3(s * (w + 0.016), low + 0.86, (z0 + z1) * 0.5)
+		star.v.append(mid)
+		for k in 10:
+			var a := TAU * k / 10.0
+			star.v.append(mid + Vector3(0, cos(a), sin(a)) * (0.27 if k % 2 == 0 else 0.103))
+		for k in 11:
+			star.n.append(Vector3(s, 0, 0))
+			star.uv.append(Vector2.ZERO)
+		var from := star.v.size() - 11
+		for k in 10:
+			var b := from + 1 + k
+			var c := from + 1 + (k + 1) % 10
+			star.idx.append_array(PackedInt32Array([from, c, b] if s > 0.0 else [from, b, c]))
+	var out: Array[Piece] = [wood, cloth, rope, star]
+	for p in out:
+		for i in range(0, p.idx.size(), 3): # Godot has the front of a triangle clockwise
+			var turn := (p.v[p.idx[i + 1]] - p.v[p.idx[i]]).cross(p.v[p.idx[i + 2]] - p.v[p.idx[i]])
+			if turn.dot(p.n[p.idx[i]] + p.n[p.idx[i + 1]] + p.n[p.idx[i + 2]]) > 0.0:
+				var b := p.idx[i + 1]
+				p.idx[i + 1] = p.idx[i + 2]
+				p.idx[i + 2] = b
+		p.measure()
+	return out
+
+
+## What one sees of the car from outside: what is painted, and the bed of the truck, which is
+## not painted but does not shine either.
+static func _skin(p: Piece) -> bool:
+	return p.part in [PAINT, LIVERY] or p.name.begins_with("bed")
+
+
+static func _plain(called: String, col: Color) -> Piece:
+	var p := Piece.new()
+	p.name = called
+	p.part = FIXED
+	p.col = col
+	return p
+
+
+static func _box(p: Piece, mid: Vector3, half: Vector3) -> void:
+	for axis in 3:
+		for s: float in [-1.0, 1.0]:
+			var out := Vector3.ZERO
+			out[axis] = s
+			var a := Vector3.ZERO
+			var b := Vector3.ZERO
+			a[(axis + 1) % 3] = half[(axis + 1) % 3]
+			b[(axis + 2) % 3] = half[(axis + 2) % 3]
+			var from := p.v.size()
+			for q: Vector3 in [-a - b, a - b, a + b, b - a]:
+				p.v.append(mid + out * half[axis] + q)
+				p.n.append(out)
+				p.uv.append(Vector2.ZERO)
+			p.idx.append_array(PackedInt32Array([from, from + 1, from + 2, from, from + 2, from + 3]))
+
+
 # ------------------------------------------------------------ how large it is
 
 func _measure(parts: Array[Piece], about: Dictionary, car: Dictionary) -> void:
@@ -388,13 +530,13 @@ func _measure(parts: Array[Piece], about: Dictionary, car: Dictionary) -> void:
 				round_[k] = AABB(q, Vector3.ZERO) if round_[k] == AABB() else round_[k].expand(q)
 	var body := AABB()
 	for p in parts:
-		if p.part in [PAINT, LIVERY] and "mirror" not in p.name or "bumper" in p.name:
+		if _skin(p) and "mirror" not in p.name or "bumper" in p.name:
 			body = p.box if body == AABB() else body.merge(p.box)
 	car.long = body.size.z * 0.5
 	car.high = 0.0
 	car.wide = 0.0
 	for p in parts:
-		if p.part in [PAINT, LIVERY] and "mirror" not in p.name:
+		if _skin(p) and "mirror" not in p.name:
 			car.high = maxf(car.high, p.box.end.y)
 			for q in p.v:
 				if q.y < 0.8:
@@ -1069,7 +1211,7 @@ func _light(parts: Array[Piece]) -> void:
 		var r := sqrt(1.0 - y * y)
 		ways.append(Vector3(cos(k * 2.39996) * r, y, sin(k * 2.39996) * r))
 	for p in parts:
-		var coat := p.part in [PAINT, LIVERY] and "edge" not in p.name and "frame" not in p.name
+		var coat := _skin(p) and "edge" not in p.name and "frame" not in p.name
 		p.lit.resize(p.v.size())
 		var hidden := PackedByteArray()
 		hidden.resize(p.v.size())
@@ -1111,7 +1253,7 @@ func _light(parts: Array[Piece]) -> void:
 
 func _fine(p: Piece) -> float:
 	var file := p.name.get_file()
-	if p.part in [PAINT, LIVERY]:
+	if _skin(p):
 		return 1.0
 	if p.part in [HEAD, TAIL, SIREN_L, SIREN_R]:
 		return 1.0

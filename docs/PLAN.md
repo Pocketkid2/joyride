@@ -242,12 +242,12 @@ cutting, filling a bag) is a `Works` with a bar, which ends when one walks off.
 tick on a fast machine. If measurements on slow servers ask for it, `Island.push_out`,
 `Island.look` and `CarMotor.step` move to C++ first: they are small, and have tests.
 
-## What works (0.30.0)
+## What works (0.31.0)
 
 - The island: a city, seven towns, farms, forest and mountains; 500 km of roads
 - Playgrounds and trees in the greens of the suburbs, bushes everywhere by what the land is
 - Parking lots in front of 225 strip malls, big stores and motels, with cars in marked bays
-- Day and night, rain, 17 models of car, traffic with headlights, crowds
+- Day and night, rain, 19 models of car, traffic with headlights, crowds
 - Gun stores, diners, burger bars, gas stations, clothing stores and hair salons one can go
   into, about seventy of them, most of the places to eat on the sidewalks of the city, with a
   clerk behind every counter whom one has to walk up to. Two of a kind keep their distance
@@ -262,7 +262,7 @@ tick on a fast machine. If measurements on slow servers ask for it, `Island.push
 - Moving cars knock people over or kill them, and bodies fall as they were hit
 - Traffic that never drives through anything: whoever wants to cross a road claims the way across
   first, and two cars that meet all the same become ordinary cars and crash (`server/traffic.gd`)
-- Gas: 36 tanks and mileages (`shared/sim/fuel.gd`), worked out by client and server alike with
+- Gas: 40 tanks and mileages (`shared/sim/fuel.gd`), worked out by client and server alike with
   every command of whoever drives. Pumps fill cars (`server/refuel.gd`), marinas and airfields the rest.
   The price follows from the place and the day alone, so the signs over the stations need nothing
   from the server (`client/price_signs.gd`)
@@ -275,12 +275,16 @@ tick on a fast machine. If measurements on slow servers ask for it, `Island.push
   numbers of each model are in `car_db.gd`)
 - Nine kinds of boats at docks, piers and marinas: take one, drive it with up to four
   aboard, run it on a beach, sink it
-- Seven kinds of planes and three of helicopters, at an airport, on four strips in the north
-  and at the marinas: fly them with up to four aboard, land them, or do not
+- Eight kinds of planes and four of helicopters, at an airport, on four strips in the north,
+  at the marinas and at the military base: fly them with up to four aboard, land them, or do not
 - Falls hurt by how fast one lands (`FootMotor.harm_of`). One can jump out of anything that
   flies, steer the fall and come down on a parachute. What nobody flies any more veers off,
   crashes, blows up and is gone (`Crash.pedals`)
 - Police: they need a witness, chase, get out, arrest, and shoot from three stars of four on
+- A military base in the hills, with a fence, towers, a runway, jeeps, trucks, helicopters and jets
+  (`shared/world/fort.gd`, built into the island by `tools/world/base.gd`). Nineteen soldiers
+  in vests and helmets guard it, and ten more come out of the barracks. What one of them sees or hears all
+  of them know; they look for whoever it was, and shoot (`server/garrison.gd`)
 - Things to do, on the map and on a page of the menu: ten races by car, boat, plane and
   helicopter, alone or against each other; skydives through rings onto a target; sixteen
   stunt jumps, flying under bridges, landing short, surviving four stars. Medals are kept,

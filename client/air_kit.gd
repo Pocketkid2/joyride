@@ -21,7 +21,8 @@ const FLIP := Vector3(-1, 1, 1)
 const HANDS: Array[Array] = [
 	[Vector3(-0.15, 0.4, -0.42), Vector3(0.15, 0.4, -0.42)], [Vector3(-0.27, 0.32, -0.34), Vector3(0.02, 0.26, -0.36)], [Vector3(-0.27, 0.28, -0.34), Vector3(0.02, 0.26, -0.36)],
 	[Vector3(-0.16, 0.36, -0.42), Vector3(0.16, 0.36, -0.42)], [Vector3(-0.16, 0.36, -0.42), Vector3(0.16, 0.36, -0.42)], [Vector3(-0.17, 0.38, -0.42), Vector3(0.17, 0.38, -0.42)],
-	[Vector3(-0.17, 0.36, -0.42), Vector3(0.17, 0.36, -0.42)], [Vector3(-0.27, 0.05, -0.24), Vector3(0.02, 0.27, -0.38)], [Vector3(-0.27, 0.05, -0.24), Vector3(0.02, 0.27, -0.38)], [Vector3(-0.29, 0.05, -0.24), Vector3(0.02, 0.27, -0.38)],
+	[Vector3(-0.17, 0.36, -0.42), Vector3(0.17, 0.36, -0.42)],
+	[Vector3(-0.27, 0.3, -0.36), Vector3(0.02, 0.28, -0.38)], [Vector3(-0.27, 0.05, -0.24), Vector3(0.02, 0.27, -0.38)], [Vector3(-0.27, 0.05, -0.24), Vector3(0.02, 0.27, -0.38)], [Vector3(-0.29, 0.05, -0.24), Vector3(0.02, 0.27, -0.38)], [Vector3(-0.29, 0.05, -0.24), Vector3(0.02, 0.27, -0.38)],
 ]
 
 static var _near := {}
@@ -64,11 +65,11 @@ static func far(m: int) -> ArrayMesh:
 
 ## Whether its wheels fold away once it flies.
 static func folds(m: int) -> bool:
-	return m == CarDB.SHEARWATER or m == CarDB.PEREGRINE or m == CarDB.CONDOR
+	return m in [CarDB.SHEARWATER, CarDB.PEREGRINE, CarDB.CONDOR, CarDB.GYRFALCON]
 
 
 static func jet(m: int) -> bool:
-	return m == CarDB.PEREGRINE or m == CarDB.CONDOR
+	return m in [CarDB.PEREGRINE, CarDB.CONDOR, CarDB.GYRFALCON]
 
 
 static func hands(m: int) -> Array:
@@ -89,6 +90,8 @@ func _make(m: int, p_plain: bool) -> ArrayMesh:
 		CarDB.MAYFLY: _mayfly()
 		CarDB.CRICKET: _cricket()
 		CarDB.BUMBLEBEE: _bumblebee()
+		CarDB.GYRFALCON: _gyrfalcon()
+		CarDB.MANTIS: _mantis()
 	var mesh := MeshKit.to_mesh(k.arrays(), Looks.material("air"))
 	if not g.is_empty():
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, g.arrays())
@@ -383,35 +386,38 @@ func _disc(hub: Vector3, x: Vector3, y: Vector3, r: float, part: int) -> void:
 		g.idx.append_array(PackedInt32Array([at + 24, at + (i + 1) % 24, at + i]))
 
 
-## The rotor of a helicopter with its mast, and the one at its tail.
-func _rotors(from: float, chord: float, tail: Vector3, tail_r: float) -> void:
+## The rotor of a helicopter with its mast, and the one at its tail. Large ones have four blades.
+func _rotors(from: float, chord: float, tail: Vector3, tail_r: float, blades := 2) -> void:
 	var size: Vector2 = AirDB.ROTOR[_m - AirDB.FIRST]
 	var hub := Vector3(0, size.x, -CarDB.AHEAD[_m])
 	_is(METAL)
 	_pipe(Vector3(0, from, hub.z), hub + Vector3(0, 0.06, 0), 0.055 + chord * 0.05, _grey, true, 8)
 	_is(ROTOR_FAR if plain else ROTOR, false, Vector2(0, hub.z))
-	for s: float in [-1.0, 1.0]:
-		var root := hub + Vector3(0, 0.03, s * 0.35)
-		var tip := hub + Vector3(0, -0.02 * size.y, s * size.y)
-		var half := Vector3(chord * 0.5, 0, 0)
+	for b in blades:
+		var turn := Basis(Vector3.UP, TAU * b / blades)
+		var root := hub + turn * Vector3(0, 0.03, 0.35)
+		var tip := hub + turn * Vector3(0, -0.02 * size.y, size.y)
+		var half := turn * Vector3(chord * 0.5, 0, 0)
 		var up := Vector3(0, chord * 0.07, 0)
 		var most := root.lerp(tip, 0.94)
 		for q: Array in [[root, most, _dark], [most, tip, MeshKit.hex("d9a62b")]]:
-			k.quad(q[0] - half + up, q[0] + half + up, q[1] + half + up, q[1] - half + up, q[2]) if s > 0.0 else k.quad(q[0] + half + up, q[0] - half + up, q[1] - half + up, q[1] + half + up, q[2])
-			k.quad(q[1] - half - up, q[1] + half - up, q[0] + half - up, q[0] - half - up, q[2]) if s > 0.0 else k.quad(q[1] + half - up, q[1] - half - up, q[0] - half - up, q[0] + half - up, q[2])
+			k.quad(q[0] - half + up, q[0] + half + up, q[1] + half + up, q[1] - half + up, q[2])
+			k.quad(q[1] - half - up, q[1] + half - up, q[0] + half - up, q[0] - half - up, q[2])
 	if not plain: # what holds them, which one goes on seeing
 		_is(ROTOR_FAR, false, Vector2(0, hub.z))
-		k.at_box(hub + Vector3(0, 0.02, 0), Vector3(chord * 0.32, 0.05, 0.42), _grey, Vector2(0.7, 0.9))
+		for b in blades / 2:
+			k.box(Transform3D(Basis(Vector3.UP, TAU * b / blades), hub + Vector3(0, 0.02, 0)), Vector3(chord * 0.32, 0.05, 0.42), _grey, Vector2(0.7, 0.9))
 		k.at_box(hub + Vector3(0, 0.1, 0), Vector3(0.09, 0.06, 0.09), _dark, Vector2(0.6, 0.6))
 		_is(METAL)
 		k.column(Transform3D(Basis.IDENTITY, hub - Vector3(0, 0.22, 0)), 0.13, 0.13, 0.05, 10, _steel)
 		_disc(hub + Vector3(0, 0.03, 0), Vector3.RIGHT, Vector3.FORWARD, size.y, ROTOR_DISC)
 	_is(TAIL_FAR if plain else TAIL, false, Vector2(tail.y, tail.z))
-	for s: float in [-1.0, 1.0]:
-		var c := chord * 0.26
-		var tip := tail + Vector3(0, s * tail_r, 0)
-		k.quad(tail - Vector3(0, 0, c), tail + Vector3(0, 0, c), tip + Vector3(0, 0, c), tip - Vector3(0, 0, c), _dark)
-		k.quad(tip - Vector3(0, 0, c), tip + Vector3(0, 0, c), tail + Vector3(0, 0, c), tail - Vector3(0, 0, c), _dark)
+	for b in blades:
+		var turn := Basis(Vector3.RIGHT, TAU * b / blades)
+		var c := turn * Vector3(0, 0, chord * 0.26)
+		var tip := tail + turn * Vector3(0, tail_r, 0)
+		k.quad(tail - c, tail + c, tip + c, tip - c, _dark)
+		k.quad(tip - c, tip + c, tail + c, tail - c, _dark)
 	if not plain:
 		_is(METAL)
 		_pipe(Vector3(0, tail.y, tail.z), tail, 0.045, _grey)
@@ -807,6 +813,48 @@ func _condor() -> void:
 		k.at_box(Vector3(s * 2.3, 2.02, -5.92), Vector3(0.22, 0.1, 0.1), _white)
 
 
+## A fighter with two engines side by side and two seats, one behind the other: thin wings, a
+## long nose, and a mouth for the air on either side.
+func _gyrfalcon() -> void:
+	var rows := [[-7.4, 0.02, 1.43, 1.48, 1.455, 2.0], [-6.9, 0.14, 1.32, 1.60, 1.45, 2.0], [-6.1, 0.29, 1.18, 1.76, 1.45, 2.05], [-5.2, 0.41, 1.07, 1.92, 1.47, 2.1], [-4.5, 0.475, 1.02, 2.02, 1.5, 2.2, 1], [-3.86, 0.50, 0.99, 2.44, 1.52, 2.15], [-3.79, 0.50, 0.99, 2.46, 1.52, 2.15],
+			[-2.78, 0.52, 0.96, 2.57, 1.53, 2.2], [-2.70, 0.52, 0.96, 2.57, 1.53, 2.2], [-1.62, 0.53, 0.94, 2.50, 1.54, 2.2], [-0.95, 0.55, 0.93, 2.30, 1.54, 2.3, 1], [0.6, 0.60, 0.93, 2.16, 1.52, 2.6], [2.8, 0.64, 0.94, 2.08, 1.5, 2.8], [5.2, 0.62, 1.0, 1.98, 1.49, 2.8], [6.5, 0.56, 1.08, 1.88, 1.48, 2.6], [6.95, 0.52, 1.14, 1.82, 1.48, 2.4]]
+	var levels := [0, 34, 62, 84, 98, 112, 126, 144, 162, 180] if not plain else [0, 50, 90, 112, 144, 180]
+	var low := MeshKit.hex("a3abaf")
+	var coat := func(i: int, s: int) -> Array:
+		if i == 0 or i < 2 and plain: # the radar is behind that
+			return [MeshKit.hex("3a3f44"), false]
+		if i in [3, 4] and s > (6 if not plain else 3): # so that the pilot is not dazzled
+			return [_black, false]
+		return [low, false] if s < (3 if not plain else 1) else [Color.WHITE, true]
+	_body(rows, levels, coat, [[4, 5, 5, 9], [6, 7, 5, 9], [8, 9, 5, 9], [9, 10, 6, 9]] if not plain else [[4, 5, 3, 5], [6, 7, 3, 5], [8, 10, 3, 5]], Vector2i(4, 10), 0.0, Color.TRANSPARENT, _black)
+	var duct := [[-1.75, 0.15, 1.16, 1.86, 1.5, 3.4], [-1.68, 0.19, 1.12, 1.90, 1.5, 3.4, 1], [0.4, 0.26, 1.02, 1.95, 1.48, 3.4], [3.0, 0.27, 1.0, 1.92, 1.47, 3.0], [5.0, 0.2, 1.06, 1.86, 1.47, 2.6], [6.4, 0.06, 1.25, 1.68, 1.47, 2.2]]
+	_pods(duct, [0, 40, 70, 90, 110, 140, 180] if not plain else [0, 60, 120, 180], func(_i: int, s: int) -> Array: return [low, false] if s < (2 if not plain else 1) else [Color.WHITE, true], 0.70, _black)
+	_wings(0.6, [[0.6, 0.18, Color.WHITE, true], [0.9, 0.18, Color.WHITE, true, FLAP], [2.5, 0.12, Color.WHITE, true, AILERON], [3.9, 0.07, Color.WHITE, true], [4.22, 0.05, Color.WHITE, true], [4.3, 0.02, Color.WHITE, true]])
+	_foil([[Vector3(0.75, 1.5, -3.2), Vector3(0.75, 1.48, -1.4), 0.03, Color.WHITE, true], [Vector3(1.18, 1.42, -1.55), Vector3(1.18, 1.40, -1.2), 0.03, Color.WHITE, true]], Vector3.UP, 0.74, 1.0) # the wing begins far ahead
+	_foil([[Vector3(-0.75, 1.5, -3.2), Vector3(-0.75, 1.48, -1.4), 0.03, Color.WHITE, true], [Vector3(-1.18, 1.42, -1.55), Vector3(-1.18, 1.40, -1.2), 0.03, Color.WHITE, true]], Vector3.UP, 0.74, 1.0)
+	for s: float in [-1.0, 1.0]: # rails at the tips of its wings
+		_is(PAINT)
+		_pipe(Vector3(s * 4.33, 1.34, 0.9), Vector3(s * 4.33, 1.34, 3.1), 0.05, low, true, 8)
+		_is(METAL)
+		k.column(Transform3D(Basis(Vector3.RIGHT, Vector3.BACK, Vector3.DOWN), Vector3(s * 0.27, 1.47, 6.6)), 0.30, 0.235, 0.8, 7 if plain else 16, MeshKit.hex("6f6a64"))
+		_is(FIXED)
+		k.column(Transform3D(Basis(Vector3.RIGHT, Vector3.BACK, Vector3.DOWN), Vector3(s * 0.27, 1.47, 7.395)), 0.2, 0.2, 0.012, 7 if plain else 16, _black)
+	_foils([[Vector3(0.55, 1.34, 5.0), Vector3(0.55, 1.34, 6.75), 0.10, Color.WHITE, true, ELEVATOR], [Vector3(1.95, 1.24, 6.05), Vector3(1.95, 1.24, 7.05), 0.05, Color.WHITE, true], [Vector3(2.08, 1.23, 6.3), Vector3(2.08, 1.23, 7.05), 0.02, Color.WHITE, true]], Vector3.UP, 0.35, 1.0)
+	_foil([[Vector3(0, 1.9, 3.1), Vector3(0, 1.9, 6.7), 0.16, Color.WHITE, true, RUDDER], [Vector3(0, 2.45, 4.25), Vector3(0, 2.45, 6.9), 0.13, Color.WHITE, true, RUDDER], [Vector3(0, 3.55, 5.55), Vector3(0, 3.55, 7.1), 0.08, Color.WHITE, true], [Vector3(0, 3.95, 6.0), Vector3(0, 3.95, 7.18), 0.05, low, false], [Vector3(0, 4.05, 6.25), Vector3(0, 4.05, 7.1), 0.03, low, false]], Vector3.RIGHT, 0.74, 1.0)
+	_leg(0, Vector3(0, 1.12, -4.2), 0.21, 0.07, 0.05, GEAR, 1)
+	_leg(1, Vector3(-0.85, 1.25, 1.0), 0.3, 0.1, 0.06, GEAR, 1)
+	_leg(2, Vector3(0.85, 1.25, 1.0), 0.3, 0.1, 0.06, GEAR, 1)
+	_cockpit(Vector3(0, 1.93, -3.98), Vector2(0.32, 0.13))
+	if not plain: # what is in front of the second one
+		_is(SOFT)
+		k.at_box(Vector3(0, 1.95, -2.72), Vector3(0.32, 0.14, 0.06), _dark, Vector2(0.92, 1.0))
+		_is(METAL)
+		_pipe(Vector3(0, 1.455, -7.42), Vector3(0, 1.455, -8.0), 0.014, _grey)
+	_lights(Vector3(4.33, 1.34, 0.86), Vector3(0, 1.72, 7.1), Vector3(0, 2.18, 1.2))
+	_is(LAMP)
+	k.at_box(Vector3(0, 0.92, -3.6), Vector3(0.08, 0.04, 0.05), _white)
+
+
 # ------------------------------------------------------------ the helicopters
 
 ## A small one with a piston engine: a round cabin, a high mast and a thin tail.
@@ -892,3 +940,39 @@ func _bumblebee() -> void:
 	_lights(Vector3(1.42, 2.0, 3.7), Vector3(0, 4.2, 6.5), Vector3(0, 3.34, -2.0))
 	_is(LAMP)
 	k.at_box(Vector3(0, 0.72, -5.75), Vector3(0.16, 0.06, 0.06), _white)
+
+
+## The one the army moves people with: long and low, with two turbines on its back, a rotor of four
+## blades, and wheels in front and at the tail.
+func _mantis() -> void:
+	var rows := [[-7.5, 0.18, 1.02, 1.28, 1.14, 2.2], [-7.2, 0.58, 0.78, 1.55, 1.16, 2.5], [-6.6, 0.90, 0.62, 1.80, 1.18, 2.9, 1], [-5.82, 1.06, 0.55, 2.36, 1.28, 3.1], [-5.72, 1.07, 0.55, 2.40, 1.28, 3.1], [-4.9, 1.14, 0.52, 2.5, 1.32, 3.4], [-4.76, 1.15, 0.52, 2.52, 1.32, 3.5], [-3.4, 1.18, 0.5, 2.55, 1.36, 3.8], [-3.26, 1.18, 0.5, 2.55, 1.36, 3.8],
+			[-2.0, 1.18, 0.5, 2.55, 1.36, 3.8], [-1.86, 1.18, 0.5, 2.55, 1.36, 3.8], [0.2, 1.10, 0.56, 2.52, 1.4, 3.6], [1.6, 0.74, 0.92, 2.40, 1.6, 2.9], [2.8, 0.47, 1.25, 2.28, 1.75, 2.5], [6.0, 0.29, 1.68, 2.28, 1.98, 2.3], [6.9, 0.14, 1.85, 2.26, 2.05, 2.0]]
+	var levels := [0, 32, 52, 66, 76, 92, 114, 136, 157, 180] if not plain else [0, 45, 76, 92, 136, 180]
+	var dress := func(i: int, s: int) -> Array:
+		return [_black, false] if i < 2 and s > (5 if not plain else 2) else [Color.WHITE, true]
+	_body(rows, levels, dress, [[2, 3, 5, 9], [4, 5, 5, 7], [8, 9, 5, 7]] if not plain else [[2, 3, 3, 5], [4, 5, 3, 4], [8, 9, 3, 4]], Vector2i(1, 11))
+	_body([[-4.5, 0.3, 2.4, 2.66, 2.52, 2.4], [-3.9, 0.85, 2.38, 3.02, 2.62, 3.0], [-2.6, 1.02, 2.38, 3.24, 2.68, 3.2], [-0.8, 1.02, 2.36, 3.22, 2.66, 3.2], [0.9, 0.72, 2.28, 2.94, 2.55, 2.8], [1.9, 0.34, 2.2, 2.62, 2.4, 2.4]], [0, 60, 90, 125, 155, 180] if not plain else [0, 90, 140, 180], func(_i: int, _s: int) -> Array: return [Color.WHITE, true], [], Vector2i(-1, -1), 0.0, Color.TRANSPARENT, _black)
+	_is(METAL)
+	for s: float in [-1.0, 1.0]: # where the turbines breathe in and out
+		_pipe(Vector3(s * 0.72, 2.84, 0.55), Vector3(s * 0.95, 2.9, 1.25), 0.19, MeshKit.hex("3b3d3a"), true, 10)
+		if not plain:
+			_is(FIXED)
+			k.at_box(Vector3(s * 0.62, 2.82, -4.0), Vector3(0.18, 0.15, 0.1), _black)
+			k.at_box(Vector3(s * 1.185, 1.0, -1.1), Vector3(0.012, 0.018, 1.2), _dark) # the rail of its door
+			_is(METAL)
+	if not plain:
+		_is(PAINT, true)
+		_pipe(Vector3(0, 1.81, -6.6), Vector3(0, 2.38, -5.8), 0.04, Color.WHITE)
+	_rotors(3.2, 0.55, Vector3(-0.36, 4.15, 7.2), 1.62, 4)
+	_foil([[Vector3(0, 1.75, 5.1), Vector3(0, 1.75, 6.7), 0.24, Color.WHITE, true], [Vector3(0, 2.3, 5.6), Vector3(0, 2.3, 7.05), 0.24, Color.WHITE, true], [Vector3(0, 4.2, 6.85), Vector3(0, 4.2, 7.6), 0.18, Color.WHITE, true], [Vector3(0, 4.4, 7.0), Vector3(0, 4.4, 7.55), 0.1, Color.WHITE, true]], Vector3.RIGHT, 0.74, 1.0)
+	_foils([[Vector3(0.1, 1.92, 6.0), Vector3(0.1, 1.92, 6.95), 0.12, Color.WHITE, true], [Vector3(2.15, 1.92, 6.1), Vector3(2.15, 1.92, 6.9), 0.07, Color.WHITE, true]], Vector3.DOWN)
+	for f: int in [0, 1]:
+		var s := -1.0 if f == 0 else 1.0
+		_leg(f, Vector3(s * 1.05, 1.0, -3.2), 0.33, 0.12, 0.07)
+		_is(PAINT, true)
+		_pipe(Vector3(s * 1.1, 0.72, -4.3), Vector3(s * 1.28, 0.36, -3.95), 0.05, Color.WHITE, true)
+	_leg(2, Vector3(0, 1.62, 4.6), 0.2, 0.07, 0.05)
+	_cockpit(Vector3(0, 1.58, -5.95), Vector2(0.7, 0.19))
+	_lights(Vector3(2.16, 1.92, 6.4), Vector3(0, 4.3, 7.62), Vector3(0, 3.3, -0.9))
+	_is(LAMP)
+	k.at_box(Vector3(0, 0.66, -6.5), Vector3(0.16, 0.06, 0.06), _white)
