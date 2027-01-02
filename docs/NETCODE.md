@@ -96,6 +96,10 @@ which of the two they do. The flags for aiming and loading, for which nobody has
 there, say whether they steer ahead or back, so everybody sees them lean that way. How far the parachute has opened each client works out by itself; the server
 tells only the one who wears it.
 
+Who a player is, man or woman, which face and color of skin, comes from their own copy of the
+game when they join and whenever they change it. The server does not write it down. It is the
+upper part of the number of their clothes, so everybody else learns it with that.
+
 What there is to do is sent once to whoever joins, and again when a medal or a best time
 changes. The task one is on is sent whenever a word, a gate or the count of it changes, and
 for a clock only the tick at which it started or ends: the client lets it run. The server
@@ -119,6 +123,24 @@ Cars are the exception: one runs into them, and 100 ms at 50 mph is two metres. 
 a driver, cars close by are therefore shown and collided with where they will be when
 the server gets the command. In the test that led to this, corrections went from
 0.87 m on average to about 0.02 m.
+
+Whoever rides along is drawn in that past as well, and sees every unevenness of the one who
+steers. Over the internet the commands of a player do not come one each tick but none for
+two ticks and then three, and their plane stood still and jumped 9 m at 400 mph. The server
+now tells others where a car, boat or plane would be if every command had come when it was
+due (`Car._even_out`); what it counts with is not changed by that. And the clock by which
+all is drawn is no longer set right in steps, but runs a little faster or slower until it is right
+(`GameClient._keep_time`). How uneven the speed of a plane looks to its passenger, both of
+them with that much delay and jitter:
+
+| Delay, jitter | 0.27 | 0.28 |
+|---|---|---|
+| 20 ms, 10 ms | 1.9 % | 0.2 % |
+| 40 ms, 20 ms | 4.4 % | 0.4 % |
+| 40 ms, 50 ms | 17.5 % | 0.9 % |
+
+Sending more snapshots a second would not have helped: each of them was right about where
+the plane was, only the plane did not fly evenly.
 
 ## Versions
 

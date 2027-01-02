@@ -187,6 +187,7 @@ func step() -> void:
 			var was := car.st.vel
 			CarMotor.step(car.st, crash.pedals(car), plan, DT)
 			car.st.snap()
+			car.late = maxf(car.late - 1.0, 0.0)
 			_after_car(car, was)
 	_collide_cars()
 	_run_over()
@@ -492,6 +493,9 @@ func _run_player(p: ServerPlayer) -> void:
 		elif b.car != null: # along with it
 			PlayerSim.ride(b.st, b.car.st)
 			b.pos = b.st.pos
+	var wheel: Car = b.car if b.st.seat == 0 and b.st.alive else null
+	if wheel != null:
+		wheel.late += 1.0 # and one less with each command
 	var cmd := p.take_command()
 	if cmd == null:
 		return
@@ -532,6 +536,7 @@ func _run_command(p: ServerPlayer, cmd: InputCmd) -> void:
 	p.body.pos = st.pos
 	p.body.yaw = st.yaw
 	if drives:
+		car.late -= 1.0
 		if car.has_siren(): # there the same key is for that
 			if fresh & InputCmd.HORN:
 				car.siren = not car.siren
@@ -1856,6 +1861,9 @@ func _on_packet(peer: int, data: PackedByteArray) -> void:
 		Protocol.C_WEAR:
 			if data.size() >= 9:
 				_wear(p, r.get_u64())
+		Protocol.C_BODY:
+			if data.size() >= 3:
+				_be(p, r.get_u16())
 		Protocol.C_CHAT:
 			if data.size() < 600 and tick - p.said_at > RATE / 2:
 				p.said_at = tick
@@ -1915,11 +1923,13 @@ func _hello(peer: int, r: StreamPeerBuffer) -> void:
 	p.body.owner = p
 	p.body.look = hash(p.name + word) & 0xFFFF
 	p.met = tick
+	var body := r.get_u16() if r.get_available_bytes() >= 2 else 0
 	var st := p.body.st
 	if not (ledger != null and p.token != "" and ledger.load_into(p)):
 		p.cash = START_CASH
 		st.owned = 1 << WeaponDB.FISTS | 1 << WeaponDB.PISTOL
 		st.spare[WeaponDB.PISTOL] = 36
+	p.body.chosen = Outfit.with_body(p.body.chosen, body)
 	for k in range(1, WeaponDB.COUNT):
 		if st.owned & (1 << k):
 			var n := mini(st.spare[k], WeaponDB.MAGAZINE[k])
@@ -1985,6 +1995,18 @@ func _wears(p: ServerPlayer) -> PackedByteArray:
 	return w.data_array
 
 
+## Somebody has said who they are. Whatever they wear stays on, a uniform as well.
+func _be(p: ServerPlayer, who: int) -> void:
+	if who == 0 or tick - p.was_at < RATE / 4:
+		return
+	p.was_at = tick
+	p.body.chosen = Outfit.with_body(p.body.chosen, who)
+	if p.own_clothes >= 0:
+		p.own_clothes = Outfit.with_body(p.own_clothes, who)
+	p.body.describe()
+	_tell_all(_wears(p), true)
+
+
 ## New clothes or another haircut. One picks all of it at once, and pays for what is new.
 func _wear(p: ServerPlayer, what: int) -> void:
 	var kind := plan.store_at(p.body.pos, 6.0)
@@ -1994,7 +2016,7 @@ func _wear(p: ServerPlayer, what: int) -> void:
 		note(p, Protocol.NOTE_BAD, "Not in uniform. Give back your badge first.")
 		return
 	var now := Outfit.of(Person.PLAYER, p.body.look, p.body.chosen)
-	var then := Outfit.of(Person.PLAYER, p.body.look, (what | 1) & Outfit.BADGE - 1)
+	var then := Outfit.of(Person.PLAYER, p.body.look, (what | 1) & Outfit.BADGE - 1 | p.body.chosen & ~(Outfit.BODY - 1))
 	var costs := then.price(now, kind)
 	if costs < 0 or then.pack() == now.pack():
 		return

@@ -4,7 +4,7 @@ extends RefCounted
 ## little-endian. docs/NETCODE.md has the reasons.
 
 # --- client to server
-const C_HELLO := 1 ## u16 protocol (stays first for ever), string name, string token of this copy of the game
+const C_HELLO := 1 ## u16 protocol (stays first for ever), string name, string token of this copy of the game, u16 who one is, see Outfit.body, or 0
 const C_INPUT := 2 ## u32 newest snapshot received, u32 newest seq, u8 count, then commands, newest first
 const C_BUY := 3 ## u8 store and thing, see Stores.code
 const C_CHAT := 4 ## string
@@ -12,6 +12,7 @@ const C_LEAVE := 5
 const C_JOB := 7 ## u8 what, u16 which: begin or give up a job, or who is in one's crew, see Jobs
 const C_PICK := 8 ## u16 which row of the DeskMenu that is open
 const C_WEAR := 6 ## u64 what one would like to look like, see Outfit: bought at the store one stands in
+const C_BODY := 9 ## u16 who one is from now on, see Outfit.body: that is free
 
 # --- server to client
 const S_WELCOME := 16 ## u16 own entity, u32 the fingerprint of the island, u32 tick

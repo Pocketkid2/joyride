@@ -8,7 +8,7 @@ const PRESETS: Array[String] = ["Low", "Medium", "High"]
 ## What low, medium and high stand for: how far one sees, where the fog begins (never
 ## nearer than a kilometre), how far away houses are still drawn with every detail and
 ## how far as plain ones, how many of the trees on the horizon, shadow map size (0 for
-## none) and reach, smoothing (which has one more), share of the window's resolution.
+## none) and reach, antialiasing (which has two more), share of the window's resolution.
 const VIEW: Array[float] = [3600.0, 7000.0, 13000.0]
 const FOG_FROM: Array[float] = [1000.0, 1600.0, 2600.0]
 const NEAR: Array[float] = [150.0, 240.0, 380.0]
@@ -16,7 +16,8 @@ const MID: Array[float] = [600.0, 1100.0, 1900.0]
 const FAR_TREES: Array[float] = [0.4, 0.7, 1.0]
 const SHADOW_MAP: Array[int] = [0, 2048, 4096]
 const SHADOW_REACH: Array[float] = [0.0, 80.0, 150.0]
-const SMOOTHING: Array[int] = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_8X]
+const SMOOTHING: Array[int] = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_8X, Viewport.MSAA_DISABLED]
+const FXAA := 4 ## that one goes over the finished picture, see fxaa.gdshader
 const SCALE: Array[float] = [0.75, 1.0, 1.0]
 const SCALES: Array[float] = [0.5, 0.6, 0.67, 0.75, 0.85, 1.0] ## what one can choose
 const LIMITS: Array[int] = [0, 30, 40, 50, 60, 75, 90, 120, 144, 165, 240] ## frames a second; 0 is none
@@ -24,6 +25,7 @@ const LIMITS: Array[int] = [0, 30, 40, 50, 60, 75, 90, 120, 144, 165, 240] ## fr
 static var player_name := "Player"
 static var token := "" ## what a server knows this copy of the game by. Keep it secret
 static var last_address := "127.0.0.1"
+static var body := 0 ## who one is, see Outfit.body, or 0 as long as one has not said so
 # Each of these is a number of its own table above; a preset sets them all.
 static var view := 1
 static var detail := 1
@@ -53,6 +55,7 @@ static var invert_look := false ## the right stick, not the mouse
 static var aim_help := true ## with a controller
 static var rumble := true
 static var _loaded := false
+static var _over_it: CanvasLayer
 
 
 static func use_preset(p: int) -> void:
@@ -100,6 +103,7 @@ static func load_settings() -> void:
 		var word := str(cfg.get_value("player", "token", ""))
 		if word.length() >= 32:
 			token = word
+		body = maxi(int(cfg.get_value("player", "body", body)), 0) & 0xFFFF
 		last_address = str(cfg.get_value("net", "last_address", last_address))
 		read_video(cfg)
 		fov = clampf(cfg.get_value("video", "fov", fov), 55.0, 100.0)
@@ -166,6 +170,7 @@ static func save_settings() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("player", "name", player_name)
 	cfg.set_value("player", "token", token)
+	cfg.set_value("player", "body", body)
 	cfg.set_value("net", "last_address", last_address)
 	write_video(cfg)
 	cfg.set_value("video", "fov", fov)
@@ -185,6 +190,7 @@ static func save_settings() -> void:
 
 static func apply(tree: SceneTree) -> void:
 	tree.root.msaa_3d = SMOOTHING[smoothing] as Viewport.MSAA
+	_go_over_it(tree, smoothing == FXAA)
 	tree.root.scaling_3d_scale = scale
 	tree.root.use_occlusion_culling = true # what stands behind a building is not drawn
 	if DisplayServer.get_name() != "headless":
@@ -194,6 +200,25 @@ static func apply(tree: SceneTree) -> void:
 		RenderingServer.directional_shadow_atlas_set_size(SHADOW_MAP[shadows], true)
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(volume, 0.0001)))
 	tree.call_group("world_view", "apply_settings")
+
+
+static func _go_over_it(tree: SceneTree, yes: bool) -> void:
+	if yes == (_over_it != null):
+		return
+	if not yes:
+		_over_it.queue_free()
+		_over_it = null
+		return
+	var over := CanvasLayer.new()
+	_over_it = over
+	over.layer = -100 # under everything that is written on the picture
+	var rect := ColorRect.new()
+	rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rect.material = ShaderMaterial.new()
+	(rect.material as ShaderMaterial).shader = load("res://client/shaders/fxaa.gdshader")
+	over.add_child(rect)
+	tree.root.add_child.call_deferred(over)
 
 
 static func show_fullscreen(yes: bool) -> void:

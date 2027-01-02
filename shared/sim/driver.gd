@@ -10,6 +10,12 @@ var goal := Vector3.ZERO
 var hurry := 1.0 ## times the speed that is sensible
 ## How far ahead something is in the way, for the caller to say. It is gone round.
 var blocked := 1e9
+var pace := 1.45 ## times the speed limit that it drives at, if the bends allow it
+## Somebody who is in no hurry waits behind what is in the way, and does not go round it.
+var patient := false
+var keeps := false ## they also stay on the road until they are right beside the place, and do not cut across to it
+var lead := 0.0 ## how fast that goes the same way, for the patient
+var halt := 1e9 ## how far it is to where they have to stop, as at a red light
 var _dodge := 0.0
 var _way := PackedInt32Array() ## see RoadGraph.way
 var _at := 0 ## which step of it one is on
@@ -40,6 +46,36 @@ static func in_the_way(car: CarState, others: Array[CarState]) -> float:
 	return best
 
 
+## Takes this way, which somebody else has found, to where it ends.
+func take(steps: PackedInt32Array, car: CarState) -> void:
+	var l := graph.lane_of(steps[steps.size() - 1])
+	goal = l.pts[l.pts.size() - 1]
+	_planned_for = goal
+	_end = l.length
+	if _way.is_empty() or _at >= steps.size() or _way[_at] != steps[_at]:
+		_at = 0
+		_s = graph.lane_s(graph.lane_of(steps[0]), graph.road_near(car.pos)[1])
+	_way = steps
+
+
+## The step one is on and how far along it, and all the steps there are.
+func step_at() -> int:
+	return _at
+
+
+func along() -> float:
+	return _s
+
+
+func steps() -> PackedInt32Array:
+	return _way
+
+
+## As far as the road goes on the way there.
+func at_end() -> bool:
+	return not _way.is_empty() and _at == _way.size() - 1 and _s >= _end - 6.0
+
+
 ## Go again from where the car is now.
 func forget() -> void:
 	_way.clear()
@@ -60,7 +96,7 @@ func drive(car: CarState, dt: float) -> InputCmd:
 		cmd.move_x = _back_turn
 		return cmd
 	var to_goal := car.pos.distance_to(goal)
-	_stuck = _stuck + dt if speed < 0.8 and to_goal > 9.0 else 0.0
+	_stuck = _stuck + dt if speed < 0.8 and to_goal > 9.0 and not (patient and (blocked < 9.0 or halt < 5.0)) else 0.0
 	if _stuck > 1.6:
 		# Back, with the nose coming round to where one wants to go. Longer each time.
 		var there := _aim - car.pos
@@ -71,7 +107,7 @@ func drive(car: CarState, dt: float) -> InputCmd:
 		forget()
 	var aim := goal
 	var want := 40.0 * hurry
-	if to_goal > 45.0 or to_goal > 12.0 and not graph.plan.clear(car.pos + Vector3(0, 1.2, 0), goal + Vector3(0, 1.2, 0)):
+	if to_goal > (12.0 if keeps else 45.0) or to_goal > 12.0 and not graph.plan.clear(car.pos + Vector3(0, 1.2, 0), goal + Vector3(0, 1.2, 0)):
 		if _wait <= 0.0 and (_way.is_empty() or goal.distance_to(_planned_for) > minf(25.0, to_goal * 0.2)):
 			_plan(car)
 		if not _way.is_empty():
@@ -81,7 +117,7 @@ func drive(car: CarState, dt: float) -> InputCmd:
 			if not _way.is_empty() and (_at < _way.size() - 1 or _s < _end - 6.0):
 				aim = _ahead(car, 4.5 + speed * 0.42)
 				want = _sensible(car, speed)
-	_dodge = move_toward(_dodge, 3.4 if blocked < 8.0 + speed * 0.9 else 0.0, dt * 5.0)
+	_dodge = move_toward(_dodge, 3.4 if blocked < 8.0 + speed * 0.9 and not patient else 0.0, dt * 5.0)
 	if _dodge > 0.0:
 		var ahead := (aim - car.pos).normalized()
 		aim += Vector3(ahead.z, 0.0, -ahead.x) * _dodge # to the left
@@ -98,7 +134,11 @@ func drive(car: CarState, dt: float) -> InputCmd:
 	cmd.move_x = clampi(int(-wheels / CarMotor.steer_limit(car.model, speed) * 127.0), -127, 127)
 	want *= clampf(1.25 - absf(off) * 1.1, 0.3, 1.0)
 	want = minf(want, sqrt(_hold(car.model) * minf(0.7 * hurry * hurry, 0.92) / maxf(absf(arc), 0.0001)))
-	want = minf(want, 3.0 + maxf(blocked - 5.0, 0.0) * 1.1)
+	if patient:
+		want = minf(want, sqrt(lead * lead + 7.0 * maxf(blocked - 3.0, 0.0)))
+		want = minf(want, sqrt(6.0 * maxf(halt - 0.5, 0.0)))
+	else:
+		want = minf(want, 3.0 + maxf(blocked - 5.0, 0.0) * 1.1)
 	if to_goal < 30.0:
 		want = minf(want, 3.0 + to_goal * 0.55)
 	if absf(off) > 2.3 and speed < 5.0:
@@ -132,7 +172,8 @@ func _keep_track(car: CarState) -> void:
 		_s = l.follow(car.pos, _s)
 		var last := l.pts.size() - 1
 		var out := car.pos - l.pts[last]
-		if _at >= _way.size() - 1 or _s < l.length - 0.5 and out.dot(l.pts[last] - l.pts[last - 1]) < 0.0:
+		# Past its end, and not only past the line across it somewhere on a winding road.
+		if _at >= _way.size() - 1 or _s < l.length - 0.5 and (_s < l.length - 30.0 or out.dot(l.pts[last] - l.pts[last - 1]) < 0.0):
 			break
 		_at += 1
 		_s = 0.0
@@ -143,6 +184,10 @@ func _keep_track(car: CarState) -> void:
 
 
 ## The place so many metres on along the way.
+func ahead(car: CarState, far: float) -> Vector3:
+	return _ahead(car, far)
+
+
 func _ahead(car: CarState, far: float) -> Vector3:
 	if _way.is_empty():
 		return goal
@@ -184,7 +229,7 @@ func _sensible(car: CarState, speed: float) -> float:
 	var see := speed * speed / (2.0 * SLOW) + 12.0
 	var at := _at
 	var l := graph.lane_of(_way[at])
-	var want := l.limit * 1.45 * hurry
+	var want := l.limit * pace * hurry
 	# Along the points of the lane, not from the car: it may be past the next one already.
 	var k := int(_s / l.step)
 	var before := l.pts[mini(k, l.pts.size() - 1)]

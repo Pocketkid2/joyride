@@ -46,6 +46,7 @@ class Way:
 var graph: RoadGraph
 var marked := false
 var mark := Vector3.ZERO
+var after := 0 ## the number of the player it goes after: then the mark is wherever they are
 var to_mark := Way.new()
 var to_job := Way.new()
 var how := ROAD ## what it was last asked for
@@ -60,14 +61,26 @@ func _init(p_graph: RoadGraph) -> void:
 
 
 func set_mark(x: float, z: float) -> void:
+	after = 0
 	marked = true
 	mark = Vector3(x, graph.plan.ground(x, z, 1e6).x, z)
 	_due = 0.0
 	_turn = 0
 
 
+## The mark goes along with a player. Somebody else has to say where that is, see `moved`.
+func go_after(eid: int, at: Vector3) -> void:
+	set_mark(at.x, at.z)
+	after = eid
+
+
+func moved(at: Vector3) -> void:
+	mark = at
+
+
 func clear_mark() -> void:
 	marked = false
+	after = 0
 	to_mark = Way.new()
 
 
@@ -80,7 +93,7 @@ func follow(at: Vector3, yaw: float, has_job: bool, goal: Vector3, delta: float,
 		to_mark = Way.new()
 		to_job = Way.new()
 	var here := Vector2(at.x, at.z)
-	if marked and (here.distance_to(Vector2(mark.x, mark.z)) < THERE[how] or how == SEA and to_mark.line.size() > 1 and here.distance_to(to_mark.line[-1]) < THERE[how]):
+	if marked and after == 0 and (here.distance_to(Vector2(mark.x, mark.z)) < THERE[how] or how == SEA and to_mark.line.size() > 1 and here.distance_to(to_mark.line[-1]) < THERE[how]):
 		clear_mark()
 		return true
 	if not has_job and not to_job.line.is_empty():

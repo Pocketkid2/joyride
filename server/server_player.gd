@@ -35,6 +35,7 @@ var cargo: Crate = null
 var cargo_until := 0
 var fare: Fare = null ## or whom they take somewhere, see Fares
 var wore_at := -1000 ## when they last bought something to wear
+var was_at := -1000 ## and when they last became somebody else
 var said_at := 0 ## when they last wrote something
 
 # --- what is theirs, see Fleet
@@ -76,7 +77,8 @@ func level() -> int:
 
 ## What they have chosen to wear when they are not on duty.
 func clothes() -> int:
-	return own_clothes if own_clothes >= 0 else body.chosen
+	var now := own_clothes if own_clothes >= 0 else body.chosen
+	return now & Outfit.BADGE - 1 if now & 1 else 0
 
 
 static func stars(how_hot: float) -> int:

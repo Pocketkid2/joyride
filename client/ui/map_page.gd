@@ -14,6 +14,7 @@ var _face: Control
 var _drags := false
 var _moved := 0.0 ## how far the pointer went with its button down
 var _entered_by := false ## that click only went into the map
+var _looked_at := 0 ## the player it showed last
 var _cross := true ## the middle is what one points at, and not the pointer
 
 
@@ -53,7 +54,13 @@ func leave() -> void:
 ## Marks a place, or takes the mark away if it is there already.
 func put_mark(at: Vector2) -> void:
 	var g := client.guide
-	if g.marked and view.to_map(Vector2(g.mark.x, g.mark.z)).distance_to(at) < 16.0:
+	var who := view.player_at(at)
+	if who != 0: # the way to them then goes wherever they go
+		if g.after == who:
+			g.clear_mark()
+		else:
+			g.go_after(who, view.at_player(who))
+	elif g.marked and view.to_map(Vector2(g.mark.x, g.mark.z)).distance_to(at) < 16.0:
 		g.clear_mark()
 	else:
 		var w := view.to_world(at)
@@ -107,6 +114,18 @@ func _gui_input(event: InputEvent) -> void:
 		accept_event()
 
 
+## Looks at the other players, one after the other.
+func next_player() -> void:
+	var eids: Array = client.board.keys().filter(func(eid: int) -> bool: return eid != client.my_eid)
+	if eids.is_empty():
+		return
+	eids.sort()
+	_looked_at = eids[(eids.find(_looked_at) + 1) % eids.size()]
+	var at := view.at_player(_looked_at)
+	view.middle = Vector2(at.x, at.z)
+	_cross = true
+
+
 ## Keys and buttons while one is in the map. The menu asks for what is left.
 func press(event: InputEvent) -> bool:
 	if not inside:
@@ -124,6 +143,8 @@ func press(event: InputEvent) -> bool:
 				client.guide.clear_mark()
 			JOY_BUTTON_Y:
 				view.look_at_me()
+			JOY_BUTTON_LEFT_STICK, JOY_BUTTON_RIGHT_STICK:
+				next_player()
 			JOY_BUTTON_LEFT_SHOULDER:
 				view.zoom_at(mid, 1.0 / 1.5)
 			JOY_BUTTON_RIGHT_SHOULDER:
@@ -141,11 +162,13 @@ func press(event: InputEvent) -> bool:
 			client.guide.clear_mark()
 		KEY_C:
 			view.look_at_me()
+		KEY_TAB:
+			next_player()
 		KEY_E, KEY_EQUAL, KEY_KP_ADD:
 			view.zoom_at(mid, 1.25)
 		KEY_Q, KEY_MINUS, KEY_KP_SUBTRACT:
 			view.zoom_at(mid, 0.8)
-		KEY_W, KEY_A, KEY_S, KEY_D, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_TAB:
+		KEY_W, KEY_A, KEY_S, KEY_D, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT:
 			pass # those are read below, for as long as they are down
 		_:
 			return false
@@ -187,15 +210,25 @@ func _draw_face() -> void:
 		for d: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
 			_face.draw_line(mid + d * 5.0, mid + d * 19.0, Color(0, 0, 0, 0.7), 5.0)
 			_face.draw_line(mid + d * 6.0, mid + d * 18.0, Color.WHITE, 2.0)
+	# Whoever one points at is a waypoint as well.
+	var who := view.player_at(mid if _cross else get_local_mouse_position()) if inside else 0
+	if who != 0:
+		var w := view.at_player(who)
+		var p := view.to_map(Vector2(w.x, w.z))
+		_face.draw_arc(p, 15.0, 0, TAU, 28, MapView.MARK.lightened(0.3), 2.5, true)
+		var says := "%s %s" % ["A:" if Pad.active else "Click:", "no longer go after %s" if client.guide.after == who else "go after %s"] % client.names.get(who, "them")
+		_face.draw_string_outline(font, p + Vector2(-150, 34), says, HORIZONTAL_ALIGNMENT_CENTER, 300, 14, 5, Color(0.03, 0.06, 0.07, 0.95))
+		_face.draw_string(font, p + Vector2(-150, 34), says, HORIZONTAL_ALIGNMENT_CENTER, 300, 14, UiKit.PAPER)
 	# What can be done, along the bottom.
 	_face.draw_rect(Rect2(0, size.y - 34.0, size.x, 34.0), Color(0.03, 0.06, 0.07, 0.86))
 	var words: Array
+	var others := client.board.size() > 1
 	if not inside:
 		words = [["A" if Pad.active else "Enter or click", "look around on the map"], ["LB, RB" if Pad.active else "", "" if not Pad.active else "other pages"]]
 	elif Pad.active:
-		words = [["LS", "move"], ["RT, LT", "closer, further"], ["A", "waypoint"], ["X", "no waypoint"], ["Y", "where I am"], ["B", "back"]]
+		words = [["LS", "move"], ["RT, LT", "closer, further"], ["A", "waypoint"], ["X", "no waypoint"], ["Y", "where I am"], ["RS (press)" if others else "", "players"], ["B", "back"]]
 	else:
-		words = [["Drag, WASD", "move"], ["Wheel, Q E", "closer, further"], ["Click", "waypoint"], ["Right click", "no waypoint"], ["C", "where I am"], ["Esc", "back"]]
+		words = [["Drag, WASD", "move"], ["Wheel, Q E", "closer, further"], ["Click", "waypoint"], ["Right click", "no waypoint"], ["C", "where I am"], ["Tab" if others else "", "players"], ["Esc", "back"]]
 	var x := 18.0
 	for w: Array in words:
 		if w[0] == "":
@@ -209,7 +242,7 @@ func _draw_face() -> void:
 		far = "%s %s" % [Hud.miles(client.guide.to_mark.length()), ["by road", "in a straight line", "over water"][client.guide.how]]
 		_face.draw_string(font, Vector2(size.x - 318.0, size.y - 12.0), far, HORIZONTAL_ALIGNMENT_RIGHT, 300, 14, MapView.MARK.lightened(0.35))
 	# And what the signs mean.
-	var rows := [[MapView.GUNS, Color.WHITE, "Gun store"], [MapView.FOOD, Color.WHITE, "Food"], [MapView.GAS, Color.WHITE, "Gas station"], [MapView.SHIRT, Color.WHITE, "Clothing"], [MapView.SCISSORS, Color.WHITE, "Hair salon"], [MapView.HOSPITAL, Color.WHITE, "Hospital"], [MapView.POLICE, Color.WHITE, "Police"], [MapView.GARAGE, Color.WHITE, "Garage"], [MapView.BOATS, Color.WHITE, "Boats"], [MapView.PLANES, Color.WHITE, "Planes"], [MapView.RACE, Color.WHITE, "Race"], [MapView.CHALLENGE, Color.WHITE, "Skydive"], [MapView.MISSION, Color.WHITE, "Mission"], [MapView.HEIST, Color.WHITE, "Heist"], ["◆", Color("ffd36b"), "Cargo"], ["", MapView.PERSON, "Passenger"], ["●", Color("c7e86b"), "Players"]]
+	var rows := [[MapView.GUNS, Color.WHITE, "Gun store"], [MapView.FOOD, Color.WHITE, "Food"], [MapView.GAS, Color.WHITE, "Gas station"], [MapView.SHIRT, Color.WHITE, "Clothing"], [MapView.SCISSORS, Color.WHITE, "Hair salon"], [MapView.HOSPITAL, Color.WHITE, "Hospital"], [MapView.POLICE, Color.WHITE, "Police"], [MapView.GARAGE, Color.WHITE, "Garage"], [MapView.BOATS, Color.WHITE, "Boats"], [MapView.PLANES, Color.WHITE, "Planes"], [MapView.RACE, Color.WHITE, "Race"], [MapView.CHALLENGE, Color.WHITE, "Skydive"], [MapView.MISSION, Color.WHITE, "Mission"], [MapView.HEIST, Color.WHITE, "Heist"], ["◆", Color("ffd36b"), "Cargo"], ["●", MapView.PERSON, "Passenger"], ["", MapView.PLAYER, "Players"]]
 	var y := size.y - 34.0 - rows.size() * 21.0 - 12.0
 	_face.draw_rect(Rect2(size.x - 128.0, y - 6.0, 128.0, rows.size() * 21.0 + 12.0), Color(0.03, 0.06, 0.07, 0.72))
 	for row: Array in rows:

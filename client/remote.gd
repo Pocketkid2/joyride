@@ -30,6 +30,7 @@ class Sample:
 	var hangs := false ## under a parachute
 	var steer := 0.0
 	var rot := Quaternion.IDENTITY
+	var spin := Vector3.ZERO ## how far it turns in a tick, about which way
 	var lies := false ## `rot` says how it lies; otherwise it stands as the road does
 	var slot := 0
 	var spawns := 0
@@ -214,7 +215,7 @@ func read_fixed(r: StreamPeerBuffer, p_kind: int) -> void:
 			var who := r.get_u16()
 			var driver := Outfit.of(Person.WALKER if not armored() else Person.GUARD, who)
 			wears = driver.coat_colour() if model != CarDB.POLICE else Outfit.UNIFORM_BLUE
-			skin = Outfit.SKINS[driver.skin]
+			skin = driver.skin()
 		_:
 			goods = r.get_u8()
 
@@ -223,7 +224,8 @@ func push(s: Sample) -> void:
 	if last != null and s.tick <= last.tick:
 		return
 	still = 0
-	if last != null and (s.spawns != last.spawns or s.car != last.car or s.pos.distance_squared_to(last.pos) > 400.0):
+	# What flies gets further between two snapshots than anything on the ground is ever put.
+	if last != null and (s.spawns != last.spawns or s.car != last.car or s.pos.distance_to(last.pos) > 20.0 + (s.vel + last.vel).length() * 0.75 * (s.tick - last.tick) * NetConfig.TICK_DT):
 		_past.clear()
 	elif last != null and s.tick - last.tick > 12:
 		# Nothing was sent because nothing changed: it stood there until just now.
@@ -235,10 +237,28 @@ func push(s: Sample) -> void:
 		still.lies = last.lies
 		_past.clear()
 		_past.append(still)
+	elif last != null and kind == Protocol.CAR:
+		_work_out(s, last)
 	_past.append(s)
 	if _past.size() > KEEP:
 		_past.pop_front()
 	last = s
+
+
+## How fast a car goes up or down is not sent, nor how fast it turns. Both follow from the two
+## last snapshots, for when the next one is late.
+static func _work_out(s: Sample, was: Sample) -> void:
+	var ticks := s.tick - was.tick
+	var up := (s.pos.y - was.pos.y) / (ticks * NetConfig.TICK_DT)
+	if absf(up) > 1.5: # less than that may be the steps in which heights are sent
+		s.vel.y = up
+	if s.lies and was.lies:
+		var by := (s.rot * was.rot.inverse()).normalized()
+		if by.w < 0.0:
+			by = -by
+		var angle := by.get_angle()
+		if angle > 0.002 and angle < 1.2:
+			s.spin = by.get_axis() * (angle / ticks)
 
 
 func alive() -> bool:
@@ -279,13 +299,16 @@ func sample(at: float) -> void:
 	if a == null:
 		a = _past[0]
 	if b == null:
-		var ahead := clampf(at - a.tick, 0.0, GUESS) * NetConfig.TICK_DT
+		var late := clampf(at - a.tick, 0.0, GUESS)
+		var ahead := late * NetConfig.TICK_DT
 		pos = a.pos + a.vel * ahead
 		vel = a.vel
 		yaw = a.yaw
 		pitch = a.pitch
 		steer = a.steer
 		rot = a.rot
+		if a.spin != Vector3.ZERO and late > 0.0:
+			rot = (Quaternion(a.spin.normalized(), a.spin.length() * minf(late, 6.0)) * rot).normalized()
 		lies = a.lies
 	else:
 		var f := (at - a.tick) / (b.tick - a.tick)
@@ -316,8 +339,6 @@ func make_node(parent: Node3D) -> void:
 		Protocol.PERSON:
 			_plain = true
 			dress(chosen)
-			_tall = (0.94 if outfit.sex == Outfit.WOMAN else 1.0) * (0.975 + (hash(look) >> 9 & 15) / 15.0 * 0.05)
-			node.scale = Vector3.ONE * _tall
 		Protocol.CAR:
 			var craft := CarDB.is_craft(model)
 			_level = CarKit.level_at(0.0, CarKit.NEAR)
@@ -341,11 +362,13 @@ func locked() -> bool:
 	return armored() and paint == ArmoredTruck.PAINT
 
 
-## Other clothes, or another haircut.
+## Other clothes, another haircut, or somebody else altogether.
 func dress(what: int) -> void:
 	chosen = what
 	outfit = Outfit.of(role, look, chosen)
+	_tall = (0.94 if outfit.sex == Outfit.WOMAN else 1.0) * (0.975 + (hash(look) >> 9 & 15) / 15.0 * 0.05)
 	if node != null:
+		node.scale = Vector3.ONE * _tall
 		node.mesh = BodyKit.mesh_of(outfit, _plain, _shown, _in_left, _packed)
 		Looks.dress(node, outfit)
 

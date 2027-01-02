@@ -323,6 +323,34 @@ func way(p: Vector3, yaw: float, goal: Vector3) -> PackedInt32Array:
 	return out
 
 
+## The road on from one step, straight ahead wherever there is a choice, for so many metres.
+## It stays on the kind of road it is on if it can: on the freeway it passes the exits.
+func straight_on(step: int, far: float) -> PackedInt32Array:
+	var out := PackedInt32Array([step])
+	while far > 0.0 and out.size() < 200:
+		var e := step >> 1
+		var n := node_to(step)
+		var ahead := -leaves(n, e)
+		var best := -1
+		var least := 2.0 # further round than that is back
+		for o in _at_node[n]:
+			var next := o * 2 + int(plan.edge_a[o] != n)
+			if o == e or ONE_WAY[plan.edge_cls[o]] and next & 1 or plan.edge_cls[o] == Island.PIER:
+				continue
+			var off := absf(ahead.angle_to(leaves(n, o)))
+			if plan.edge_cls[o] != plan.edge_cls[e]:
+				off += 0.25
+			if off < least:
+				least = off
+				best = next
+		if best < 0 or out.has(best):
+			break
+		out.append(best)
+		step = best
+		far -= _long[best >> 1]
+	return out
+
+
 ## How much dearer a metre of this road is than one of the highway.
 func dearness(e: int) -> float:
 	return LIMIT[Island.HIGHWAY] / LIMIT[plan.edge_cls[e]]

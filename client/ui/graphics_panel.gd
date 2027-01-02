@@ -42,7 +42,9 @@ func _ready() -> void:
 	_pick(left, "Lights and sky", Settings.PRESETS, func() -> int: return Settings.effects, func(k: int) -> void: Settings.effects = k)
 	_pick(right, "Headlights", ["Few", "Some", "Many"], func() -> int: return Settings.headlights, func(k: int) -> void: Settings.headlights = k,
 			"How many cars at night light up the walls, trees and people in front of them. The others only light the road.")
-	_pick(right, "Smooth edges", ["Off", "2x", "4x", "8x"], func() -> int: return Settings.smoothing, func(k: int) -> void: Settings.smoothing = k)
+	var ways: Array[int] = [0, Settings.FXAA, 1, 2, 3]
+	_pick(right, "Antialiasing", ["Off", "FXAA", "MSAA 2x", "MSAA 4x", "MSAA 8x"], func() -> int: return ways.find(Settings.smoothing), func(k: int) -> void: Settings.smoothing = ways[k],
+			"Smooth edges. FXAA goes over the finished picture: cheap, a little softer, and it does leaves and wires too. MSAA is sharper, and the more of it, the more it costs.")
 	_pick(right, "Ambient occlusion", ["Off", "Low", "Medium", "High"], func() -> int: return Settings.occlusion, func(k: int) -> void: Settings.occlusion = k,
 			"Darker corners and edges where things meet. It costs a good graphics card a little and an old one a lot.")
 	var percent: Array[String] = []

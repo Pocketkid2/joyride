@@ -46,8 +46,15 @@ const AT_WORK := {
 ## With this bit in what they have chosen, somebody is in uniform: a player who is on duty
 ## as police. The rest of it is what they wear at home.
 const BADGE := 1 << 34
+## Above that is who they are, if a player has said so: see body(). It comes from them and not
+## from a store, so a server does not keep it.
+const BODY := 1 << 35
+const BODY_AT := 35
 
+## The color each of the faces has unless somebody has picked another: there are as many men and women.
 const SKINS: Array[Color] = [Color("cb917a"), Color("d39a7a"), Color("c98c66"), Color("9a6a49"), Color("6f4834"), Color("d29c78")]
+const SEXES: Array[String] = ["Man", "Woman"]
+const TONES: Array[Array] = [["Very light", Color("d6a58b")], ["Light", Color("d39a7a")], ["Medium light", Color("c98c66")], ["Medium", Color("b67a55")], ["Medium dark", Color("9a6a49")], ["Brown", Color("7f5439")], ["Dark", Color("684330")], ["Very dark", Color("4a2f22")]]
 const UNIFORM_BLUE := Color("263450")
 
 # What there is, as one reads it in a store. Passers-by wear the first few of each list of
@@ -77,7 +84,9 @@ const PASSERS_HAIR := 6
 
 var sex := MAN
 var stout := 0.0
-var skin := 0
+var face := 0
+var tone := 0 ## the color of their skin, counted from 1 in TONES, or 0 for that of the face
+var own := false ## these are what a player has picked, and go into the number
 var above := TEE
 var coat := 0 ## the colour of that, in CLOTH, or in SUIT_CLOTH for a suit
 var below := TROUSERS
@@ -93,8 +102,12 @@ var beard := false
 ## Somebody by their number; `chosen` is what they have picked for themselves, 0 if nothing.
 static func of(role: int, look: int, chosen := 0) -> Outfit:
 	var h := hash(look * 7 + role)
-	var o := like(who(role, look))
-	o.skin = h % SKINS.size()
+	var row := who(role, look)
+	if chosen & BODY: # somebody else of the same kind, if that is not who they want to be
+		while PEOPLE[row][0] != (chosen >> BODY_AT + 1 & 1):
+			row = (row + 5) % (PEOPLE.size() - OFFICERS)
+	var o := like(row)
+	o.face = h % SKINS.size()
 	o.legs = (h >> 12) % PASSERS_PANTS
 	o.coat = (h >> 8) % (PASSERS_SUITS if o.above == SUIT else PASSERS_CLOTH)
 	o.hat_tint = (h >> 6) % PASSERS_HATS
@@ -122,8 +135,11 @@ static func of(role: int, look: int, chosen := 0) -> Outfit:
 		o.legs = 2
 		o.hat = BEANIE
 		o.hat_tint = 5
-	if chosen != 0 and role != Person.OFFICER:
-		o._choose(chosen)
+	if role != Person.OFFICER:
+		if chosen & BODY:
+			o.be(chosen >> BODY_AT)
+		if chosen & 1:
+			o._choose(chosen)
 	return o
 
 
@@ -155,9 +171,42 @@ static func who(role: int, look: int) -> int:
 	return h % (PEOPLE.size() - OFFICERS)
 
 
+## Who they are, without what they wear: a number that is never 0. Whatever comes over the wire
+## in place of one is made into something that exists, see be().
+func body() -> int:
+	return 1 | sex << 1 | face << 2 | tone << 5
+
+
+func be(n: int) -> void:
+	own = true
+	sex = n >> 1 & 1
+	face = (n >> 2 & 7) % SKINS.size()
+	tone = mini(n >> 5 & 15, TONES.size())
+
+
+## What somebody has chosen to wear, on that body; 0 for the one they were given.
+static func with_body(chosen: int, n: int) -> int:
+	var o := Outfit.new()
+	o.be(n)
+	return chosen & BODY - 1 | (o.body() << BODY_AT if n != 0 else 0)
+
+
+func skin() -> Color:
+	return TONES[tone - 1][1] if tone > 0 else SKINS[face]
+
+
+## The one of TONES that is nearest to what they have.
+func tone_now() -> int:
+	var best := 1
+	for k in TONES.size():
+		if absf(TONES[k][1].get_luminance() - skin().get_luminance()) < absf(TONES[best - 1][1].get_luminance() - skin().get_luminance()):
+			best = k + 1
+	return best
+
+
 ## All that one can choose, in one number that is never 0.
 func pack() -> int:
-	return 1 | above << 1 | coat << 4 | below << 9 | legs << 10 | shoes << 14 | hat << 18 | hat_tint << 20 | hair << 25 | hair_tint << 29 | int(beard) << 33
+	return (body() << BODY_AT if own else 0) | 1 | above << 1 | coat << 4 | below << 9 | legs << 10 | shoes << 14 | hat << 18 | hat_tint << 20 | hair << 25 | hair_tint << 29 | int(beard) << 33
 
 
 func _choose(n: int) -> void:

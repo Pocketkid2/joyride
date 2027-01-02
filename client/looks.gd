@@ -43,7 +43,7 @@ static func forget() -> void:
 
 ## The colours of what somebody wears; its cut is in the mesh.
 static func dress(node: MeshInstance3D, o: Outfit) -> void:
-	var skin := Outfit.SKINS[o.skin]
+	var skin := o.skin()
 	node.set_instance_shader_parameter("skin", Color(skin.r, skin.g, skin.b, BodyKit.face(o)))
 	node.set_instance_shader_parameter("coat", o.coat_colour())
 	node.set_instance_shader_parameter("legs", o.legs_colour())

@@ -64,12 +64,13 @@ func _ready() -> void:
 	root.add_child(beside)
 	var ends := GridContainer.new()
 	ends.columns = 2
-	for page: Array in [["Graphics", GraphicsPanel.new()], ["Sound", SoundPanel.new()], ["Controls", ControlsPanel.new()]]:
+	for page: Array in [["Your character", CharacterPanel.new()], ["Graphics", GraphicsPanel.new()], ["Sound", SoundPanel.new()], ["Controls", ControlsPanel.new()]]:
 		var what: Control = page[1]
 		what.visible = false
 		beside.add_child(what)
 		_beside.append(what)
 		var there := UiKit.button(page[0], func() -> void:
+			_keep()
 			panel.visible = false
 			what.call("open"))
 		what.connect("done", func() -> void:

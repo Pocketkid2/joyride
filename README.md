@@ -69,7 +69,7 @@ joins again.
 
 On an old machine, start with **Quality: Low** on the **Graphics** page. It shows less
 detail and less of the distance, but fog never begins closer than a kilometre. The page
-also has view distance, far trees, simple or realistic trees, simple or detailed vehicles and people, bushes, shadows, smoothing, resolution, a frame rate limit,
+also has view distance, far trees, simple or realistic trees, simple or detailed vehicles and people, bushes, shadows, antialiasing (FXAA or MSAA), resolution, a frame rate limit,
 V-sync and ambient occlusion one by one. **Stats bar**, or F3, shows frame rate,
 processor, graphics, memory and network along the top.
 
@@ -92,12 +92,13 @@ processor, graphics, memory and network along the top.
 | From another seat to the driver's | Space | A |
 | Horn, or siren in a patrol car; look behind | H; V | Press the left stick; the right one |
 | Headlights | L | D-pad right |
+| Autopilot of a car, boat, plane or helicopter | P | X |
 | Run | Shift | Press the left stick |
 | Jump, climb, up a ladder | Space | A |
 | Aim, shoot | Right, left button | LT, RT |
 | The same at the wheel | Hold right, left button | Hold LB, RB |
 | Next weapon at the wheel | Wheel; 1 to 8 | Hold LB, D-pad left, right |
-| Reload | R | X |
+| Reload; the same at the wheel | R | X; hold LB, X |
 | Weapon wheel | Hold Tab | Hold LB |
 | Next weapon; the last one; one kind | Wheel; Tab; 1 to 8 | LB, RB |
 | Cargo, passengers; counters, garages, marinas; begin a job; pick a lock, cut the power | E | B |
@@ -105,6 +106,7 @@ processor, graphics, memory and network along the top.
 | In the map: move | Drag, or W A S D | Left stick |
 | closer, further | Wheel, or E, Q | RT, LT or RB, LB |
 | set or clear a waypoint | Click, right click | A, X |
+| go after a player | Click them; Tab for the next one | A on them; press the right stick for the next one |
 | Camera; chat | C; T | D-pad down; D-pad left |
 | Menu | Esc | Menu |
 | Stats bar; full screen | F3; F11 | in the menu |
@@ -155,6 +157,20 @@ compass around it, a straight line to where you want to go with the course and t
 runways with the line to come in on, and high ground in amber and red where it is near your
 height or above it. Without a waypoint it names the nearest airfield. On a boat it is a
 chart: how deep the water is, where the harbors are, and a way that stays on the water.
+
+Click another player on the map, and the waypoint goes wherever they go.
+
+**The autopilot.** Press P at the wheel, or X on the controller. With a waypoint, or a job that
+wants you somewhere, it takes you there; without one it goes straight on. A car follows the
+roads, keeps to the speed limit, stops at red lights and for people, and pulls up at the
+waypoint or behind the player you go after. A boat finds its way over the water, a plane
+holds its height, climbs over mountains and flies on straight past the waypoint, and a
+helicopter stops in the air above it. Steer or brake, and you have the wheel again. It does
+not take off or land.
+
+**Who you are.** *Your character* in the main menu, or the Character page of the menu in the
+game, lets you be a man or a woman, with one of six faces and eight colors of skin. It costs
+nothing, and you look the same on every server. Clothes and haircuts come from the stores.
 
 **The police.** Up to four stars say how badly they want you. They come slowly: a stolen
 car or a broken window never makes more than one, and the fourth takes a small war. While

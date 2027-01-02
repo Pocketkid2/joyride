@@ -5,8 +5,8 @@ extends Control
 
 signal closed
 
-enum { MAP, JOBS, GRAPHICS, SOUND, CONTROLS, GAME }
-const NAMES: Array[String] = ["Map", "Jobs", "Graphics", "Sound", "Controls", "Game"]
+enum { MAP, JOBS, CHARACTER, GRAPHICS, SOUND, CONTROLS, GAME }
+const NAMES: Array[String] = ["Map", "Jobs", "Character", "Graphics", "Sound", "Controls", "Game"]
 const TOP := 58.0
 
 var client: GameClient
@@ -34,6 +34,10 @@ func _ready() -> void:
 	jobs = JobsPage.new()
 	jobs.client = client
 	_pages.append(jobs)
+	var character := CharacterPanel.new()
+	character.alone = false
+	character.client = client
+	_pages.append(character)
 	var graphics := GraphicsPanel.new()
 	graphics.alone = false
 	_pages.append(graphics)

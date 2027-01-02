@@ -11,6 +11,7 @@ const MOST := 1.6 ## dots a metre
 const MARK := Color("b06cff")
 const JOB := Color("ff8a52")
 const PERSON := Color("ff9ecb") ## somebody who wants to be taken somewhere
+const PLAYER := Color("c7e86b")
 const NEW := 20.0 ## seconds in which one is shown that cargo has just turned up
 
 var client: GameClient
@@ -238,7 +239,7 @@ func _draw() -> void:
 			draw_arc(p, 6.0 + wave * 11.0, 0, TAU, 20, Color(col, 1.0 - wave), 2.0, true)
 		if inside.call(p):
 			if d.person:
-				figure(self, p, col)
+				dot(self, p, col)
 			else:
 				_diamond(p, 7.0 if d.tide else 5.0, col)
 			if not turns:
@@ -254,17 +255,18 @@ func _draw() -> void:
 		if eid == client.my_eid:
 			continue
 		var row: Dictionary = client.board[eid]
-		var w: Vector3 = client.remotes[eid].pos if client.remotes.has(eid) and not client.remotes[eid].in_car() else row.at
+		var w := at_player(eid)
 		var p: Vector2 = spot.call(w, row.cargo or row.hunted)
 		if row.hunted: # everybody is to find them
 			_goal(p, Color("ff5a4a"))
 			if not turns:
 				draw_string(font, p + Vector2(12, 4), "%s, most wanted" % client.names.get(eid, "?"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("ffb0a6"))
 		elif inside.call(p):
-			draw_circle(p, 5.0, Color("10181a"))
-			draw_circle(p, 3.8, Color("ffd36b") if row.cargo else Color("8fbfe6") if row.badge else Color("c7e86b"))
+			figure(self, p, Color("ffd36b") if row.cargo else Color("8fbfe6") if row.badge else PLAYER)
 			if not turns:
-				draw_string(font, p + Vector2(8, 4), client.names.get(eid, "?"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
+				var called: String = client.names.get(eid, "?")
+				draw_string_outline(font, p + Vector2(10, 4), called, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0.03, 0.06, 0.07, 0.9))
+				draw_string(font, p + Vector2(10, 4), called, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, PLAYER.lightened(0.4))
 	if client.task != null:
 		_draw_task(spot, font)
 	elif client.has_job:
@@ -287,16 +289,22 @@ func _draw() -> void:
 
 
 ## Somebody who wants to be taken somewhere.
+static func dot(on: CanvasItem, p: Vector2, col: Color) -> void:
+	on.draw_circle(p, 5.0, Color(0.04, 0.08, 0.1, 0.9))
+	on.draw_circle(p, 3.8, col)
+
+
+## Another player: the largest sign there is, as nothing else on the map matters as much.
 static func figure(on: CanvasItem, p: Vector2, col: Color) -> void:
-	for rim: float in [1.6, 0.0]:
+	for rim: float in [1.8, 0.0]:
 		var c := col if rim == 0.0 else Color(0.04, 0.08, 0.1, 0.9)
-		on.draw_circle(p + Vector2(0, -5.0), 3.2 + rim, c)
+		on.draw_circle(p + Vector2(0, -6.4), 4.2 + rim, c)
 		var body := PackedVector2Array()
 		for k in 9:
-			body.append(p + Vector2(0, 5.0) + Vector2.from_angle(PI + k * PI / 8.0) * Vector2(5.4 + rim, 6.4 + rim))
+			body.append(p + Vector2(0, 6.6) + Vector2.from_angle(PI + k * PI / 8.0) * Vector2(7.0 + rim, 8.2 + rim))
 		if rim > 0.0:
-			body.append(p + Vector2(5.4 + rim, 5.0 + rim))
-			body.append(p + Vector2(-5.4 - rim, 5.0 + rim))
+			body.append(p + Vector2(7.0 + rim, 6.6 + rim))
+			body.append(p + Vector2(-7.0 - rim, 6.6 + rim))
 		on.draw_colored_polygon(body, c)
 
 
@@ -399,7 +407,7 @@ func _draw_compass(mid: Vector2, font: Font) -> void:
 
 ## The signs of the places that matter, some 13 dots across.
 enum { GUNS, FOOD, GAS, HOSPITAL, POLICE, SHIRT, SCISSORS, BOATS, PLANES, RACE, CHALLENGE, MISSION, HEIST, GARAGE }
-const SIGN_COLOURS: Array[Color] = [Color("ff8d7a"), Color("ffcf70"), Color("8fd0c8"), Color("f4f1e8"), Color("8fbfe6"), Color("b9d98a"), Color("e3a6cf"), Color("9fd8f0"), Color("f1f4f5"), Color("ffd23f"), Color("7fd6ff"), Color("ffa04d"), Color("ff6a55"), Color("d9e4e8")]
+const SIGN_COLOURS: Array[Color] = [Color("ff8d7a"), Color("ffcf70"), Color("8fd0c8"), Color("f4f1e8"), Color("8fbfe6"), Color("b9d98a"), Color("e3a6cf"), Color("9fd8f0"), Color("f1f4f5"), Color("ffd23f"), Color("7fd6ff"), Color("ffa04d"), Color("7ddc8c"), Color("d9e4e8")]
 
 static func symbol(on: CanvasItem, what: int, p: Vector2) -> void:
 	var col := SIGN_COLOURS[what]
@@ -461,10 +469,16 @@ static func symbol(on: CanvasItem, what: int, p: Vector2) -> void:
 			on.draw_rect(Rect2(p + Vector2(-4.0, -0.8), Vector2(8.0, 6.0)), Color(0.06, 0.1, 0.11))
 			for k in 3:
 				on.draw_line(p + Vector2(-3.4, 0.6 + k * 1.7), p + Vector2(3.4, 0.6 + k * 1.7), col, 0.9)
-		HEIST: # a mask
-			on.draw_colored_polygon(PackedVector2Array([p + Vector2(-6.2, -3.6), p + Vector2(6.2, -3.6), p + Vector2(5.4, 1.6), p + Vector2(2.4, 3.6), p + Vector2(0, 1.2), p + Vector2(-2.4, 3.6), p + Vector2(-5.4, 1.6)]), col)
-			for x: float in [-2.9, 2.9]:
-				on.draw_circle(p + Vector2(x, -0.6), 1.35, Color(0.06, 0.1, 0.11))
+		HEIST: # a bag of money, tied at the top
+			var bag := PackedVector2Array([p + Vector2(-3.4, -6.2), p + Vector2(-1.1, -5.3), p + Vector2(1.1, -6.2), p + Vector2(3.4, -5.3), p + Vector2(1.9, -3.0)])
+			for k in 11:
+				bag.append(p + Vector2(0, 1.4) + Vector2.from_angle(-0.9 + k * (PI + 1.8) / 10.0) * Vector2(5.7, 4.7))
+			bag.append(p + Vector2(-1.9, -3.0))
+			on.draw_colored_polygon(bag, col)
+			var ink := Color(0.06, 0.1, 0.11)
+			on.draw_line(p + Vector2(-2.6, -2.9), p + Vector2(2.6, -2.9), ink, 0.9)
+			on.draw_polyline(PackedVector2Array([p + Vector2(1.9, 0.1), p + Vector2(0.9, -0.7), p + Vector2(-0.9, -0.7), p + Vector2(-1.8, 0.2), p + Vector2(-0.9, 1.1), p + Vector2(0.9, 1.7), p + Vector2(1.8, 2.6), p + Vector2(0.9, 3.5), p + Vector2(-0.9, 3.5), p + Vector2(-1.9, 2.7)]), ink, 1.1)
+			on.draw_line(p + Vector2(0, -1.7), p + Vector2(0, 4.5), ink, 0.9)
 		PLANES: # one from above
 			on.draw_line(p + Vector2(0, -5.6), p + Vector2(0, 5.0), col, 2.2)
 			on.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -2.6), p + Vector2(6.0, 1.4), p + Vector2(6.0, 2.8), p + Vector2(0, 1.0), p + Vector2(-6.0, 2.8), p + Vector2(-6.0, 1.4)]), col)
@@ -532,6 +546,25 @@ func _harbors(many: bool) -> PackedVector3Array:
 			var mid := Desks.middle(client.plan, group)
 			_havens[0 if group.size() >= Desks.MARINA else 1].append(Vector3(mid.x, 0, mid.y))
 	return _havens[0 if many else 1]
+
+
+## Where a player is by now, as far as one knows.
+func at_player(eid: int) -> Vector3:
+	return client.place_of_player(eid)
+
+
+## The player whose sign on the large map is under a place on it, or 0.
+func player_at(p: Vector2) -> int:
+	var best := 0
+	var least := 15.0
+	for eid: int in client.board:
+		if eid != client.my_eid:
+			var at := at_player(eid)
+			var off := to_map(Vector2(at.x, at.z)).distance_to(p)
+			if off < least:
+				least = off
+				best = eid
+	return best
 
 
 ## What one has marked. Its point is the place.

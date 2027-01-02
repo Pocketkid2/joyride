@@ -40,6 +40,10 @@ var yard_until := 0
 var lost_by: ServerPlayer = null
 var paid := false
 
+# --- how evenly the commands of its driver come, see `evened`
+var late := 0.0 ## for how many ticks there has been no command so far, more or less than for others
+var _usual := 0.0 ## and for how many on average
+
 var _was_glass := 0
 var _was_folk := 0
 var _past_vel := PackedVector3Array() ## see Ent.seen_at
@@ -99,8 +103,39 @@ func rests(turn: int) -> bool:
 
 
 func refresh(tick: int, scratch: StreamPeerBuffer) -> void:
+	_even_out()
 	super(tick, scratch)
-	_past_vel[(tick / NetConfig.SNAPSHOT_INTERVAL) % PAST] = st.vel
+	var i := (tick / NetConfig.SNAPSHOT_INTERVAL) % PAST
+	_past_vel[i] = st.vel
+	_past_pos[i] += st.vel * (_early * NetConfig.TICK_DT)
+
+
+## The commands of a player come in bunches, and their car stands still for a tick or two and
+## then makes up for it. At 120 mph that is a jolt of two metres for whoever rides along. What
+## others are told is therefore where it would be if each command had come when it was due.
+## How long they take on average may change, but only so slowly that nobody sees it.
+const MOST_EVENED := 6.0 ## ticks
+var _early := 0.0 ## by how many ticks others are told of it ahead of where it is
+
+func _even_out() -> void:
+	if riders[0] == null or riders[0].owner == null or not riders[0].st.alive:
+		late = 0.0
+		_usual = 0.0
+		_early = 0.0
+		return
+	var off := late - _usual
+	_usual += clampf(off * 0.05, -0.1, 0.1) if absf(off) < 20.0 else off
+	_early = clampf(late - _usual, -MOST_EVENED, MOST_EVENED)
+
+
+func _shown_pos() -> Vector3:
+	return st.pos + st.vel * (_early * NetConfig.TICK_DT)
+
+
+func _shown_rot() -> Quaternion:
+	var by := st.turn * (_early * NetConfig.TICK_DT)
+	var far := by.length()
+	return (Quaternion(by / far, far) * st.rot).normalized() if far > 0.0001 else st.rot
 
 
 ## The car as somebody saw it who was drawing `tick`: for people on foot, who can only get
@@ -190,7 +225,7 @@ func pack(w: StreamPeerBuffer) -> void:
 	w.put_u8(flags)
 	w.put_u8(clampi(ceili(health), 0, 100) | (128 if st.slides else 0))
 	w.put_u8(glass if not CarDB.is_craft(st.model) else clampi(roundi(st.power * 100.0) + 128, 0, 255)) # a boat or a plane has other things to tell
-	Protocol.put_pos(w, st.pos)
+	Protocol.put_pos(w, _shown_pos())
 	# One in traffic stands as the road does, which a client can see for itself.
 	var steer := roundi(clampf(st.steer, -1.0, 1.0) * 63.0) + 64
 	if mode == LANE:
@@ -198,7 +233,7 @@ func pack(w: StreamPeerBuffer) -> void:
 		w.put_u16(int(wrapf(st.yaw, 0.0, TAU) / TAU * 65536.0) & 0xFFFF)
 	else:
 		w.put_u8(steer | 128)
-		Protocol.put_rot(w, st.rot)
+		Protocol.put_rot(w, _shown_rot())
 		w.put_u8(folks())
 	w.put_16(clampi(roundi(st.vel.x * 200.0), -32767, 32767))
 	w.put_16(clampi(roundi(st.vel.z * 200.0), -32767, 32767))

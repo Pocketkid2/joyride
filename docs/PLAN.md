@@ -242,7 +242,7 @@ cutting, filling a bag) is a `Works` with a bar, which ends when one walks off.
 tick on a fast machine. If measurements on slow servers ask for it, `Island.push_out`,
 `Island.look` and `CarMotor.step` move to C++ first: they are small, and have tests.
 
-## What works (0.27.1)
+## What works (0.28.0)
 
 - The island: a city, seven towns, farms, forest and mountains; 500 km of roads
 - Playgrounds and trees in the greens of the suburbs, bushes everywhere by what the land is
@@ -303,7 +303,11 @@ tick on a fast machine. If measurements on slow servers ask for it, `Island.push
   only if they arrive unharmed (`server/fares.gd`)
 - Playing alone, hosting, joining, chat, graphics presets and single settings, a stats bar
 - A map to move about in, with waypoints and directions; in the air the small one is that of
-  an airplane, on the water a chart
+  an airplane, on the water a chart. A waypoint can also go after a player
+- An autopilot for everything that moves, which presses the keys a player has and is therefore
+  nothing a server needs to know of (`shared/sim/cruise.gd`)
+- Man or woman, six faces and eight colors of skin, free and the same on every server
+  (`client/ui/character_panel.gd`)
 - Keyboard and mouse, or a controller for everything, with rumble and aim help
 - Downloads for Windows, Mac and Linux that update themselves, servers too, and a
   game that gets the version of the server it joins

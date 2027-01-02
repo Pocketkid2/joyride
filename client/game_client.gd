@@ -76,6 +76,7 @@ var cash := 0
 var heat := 0.0
 var seen := false ## the police have me in view
 var server_time := 0.0 ## our best guess of the server's tick
+var _time_off := 0.0 ## and by how much that seems to be off
 var in_game := false
 
 # --- numbers for tests and the F3 line
@@ -131,6 +132,8 @@ var _rode := false
 var _steps := 0
 var _shake := 0.0
 var wears := 0 ## what one has bought to wear, see Outfit
+var _body_told := 0 ## who the server thinks one is, and when one last said so
+var _body_at := 0.0
 var _fit_t := 0.0 ## from looking over one's own shoulder to looking at oneself, while one tries something on
 var _fit_yaw := 0.0 ## where one looks from then, and how far one has turned around
 var _spun := 0.0
@@ -144,6 +147,11 @@ var _pick := -1 ## the weapon asked for since the last tick
 var _last_weapon := 0 ## the one before that in hand
 var _wheel_for := -1.0 ## for how long the key of the weapon wheel has been down
 var _wheel_pad := false ## and whether that is the controller's
+var cruise: Cruise = null ## the autopilot, while it is on
+var _let_go := false ## and the keys have been let go since then
+var _cruise_told := ""
+var _cruise_known := false ## one has been told that there is one
+var _after_due := 0.0
 var scoped := false ## one looks through the scope
 var blocked := false ## one's own car is where one would shoot
 var _told_why := -10000 ## when one was last told that what one has takes both hands
@@ -174,6 +182,8 @@ func _say_hello() -> void:
 	w.put_utf8_string(BuildInfo.id())
 	w.put_utf8_string(CmdArgs.get_string("name", Settings.player_name))
 	w.put_utf8_string(Settings.token if not CmdArgs.has("anonymous") else "")
+	_body_told = Settings.body
+	w.put_u16(_body_told)
 	transport.send(NetTransport.SERVER_PEER, w.data_array, true)
 
 
@@ -209,9 +219,11 @@ func _physics_process(delta: float) -> void:
 			_close("No server answered at %s, port %d." % [address, port])
 		transport.flush()
 		return
-	server_time += 1.0
+	_keep_time()
 	_reconcile()
 	var cmd := autopilot.command(DT) if autopilot != null else _read_keys()
+	if cruise != null:
+		_cruise(cmd)
 	if my_car != null and at_wheel() and flies():
 		my_car.stick = Vector3(cmd.roll, -cmd.lean, cmd.move_x) / 127.0
 	cmd.seq = _seq
@@ -239,6 +251,85 @@ func _physics_process(delta: float) -> void:
 		_my_shot(shot)
 	_send_commands()
 	transport.flush()
+
+
+## Follow the server's clock, and so gently that nobody sees it: everything that moves is drawn
+## by it. Snapshots come a little sooner or later all the time, and only what is left of that
+## on average is made up for, by a hundredth of a tick at a time; more if it is far off.
+func _keep_time() -> void:
+	var by := clampf(_time_off * 0.02 * clampf(absf(_time_off) - 1.0, 1.0, 5.0), -0.5, 0.5)
+	_time_off -= by
+	server_time += 1.0 + by
+
+
+# ------------------------------------------------------------ the autopilot
+
+## On or off, for whoever is at the wheel.
+func switch_cruise() -> void:
+	if cruise != null:
+		cruise = null
+		hud.note("Autopilot off.", Protocol.NOTE_PLAIN)
+		sfx.flat("click", -6.0)
+		return
+	if not at_wheel() or car == null or not state.alive or state.busy > 0.0:
+		return
+	var why := Cruise.bars(car)
+	if why != "":
+		hud.note(why, Protocol.NOTE_PLAIN)
+		sfx.flat("bad", -8.0)
+		return
+	cruise = Cruise.new(graph)
+	cruise.begin(car)
+	_let_go = false
+	_cruise_told = ""
+	hud.note("Autopilot on. %s" % ("Move the controls to take over." if flies() else "Steer or brake to take over."), Protocol.NOTE_PLAIN)
+	sfx.flat("click", -6.0)
+
+
+## What it is on its way to, for the line at the bottom.
+func cruises_to() -> String:
+	if guide.marked:
+		return names.get(guide.after, "the player") if guide.after != 0 else "your waypoint"
+	if bound:
+		return "your job"
+	return ""
+
+
+## It has the wheel until whoever sits there takes it back. Everything else they still do by
+## themselves: look about, shoot, sound the horn.
+func _cruise(cmd: InputCmd) -> void:
+	if not at_wheel() or car == null or car.dead or not state.alive:
+		cruise = null
+		return
+	var steers := maxi(absi(cmd.move_x), absi(cmd.move_y)) > 40 or cmd.buttons & InputCmd.JUMP != 0 or flies() and maxi(absi(cmd.lean), absi(cmd.roll)) > 40
+	if not steers:
+		_let_go = true # the keys that were down when it was switched on
+	elif _let_go:
+		cruise = null
+		hud.note("Autopilot off.", Protocol.NOTE_PLAIN)
+		return
+	var cars: Array[CarState] = []
+	var people := PackedVector3Array()
+	for r: Remote in remotes.values():
+		if r.last == null or r.pos.distance_squared_to(car.pos) > 22500.0:
+			continue
+		if r.kind == Protocol.CAR and r != my_car:
+			cars.append(r.cs)
+		elif r.kind == Protocol.PERSON and not r.in_car() and r.alive():
+			people.append(r.pos)
+	var line := guide.to_mark.line if guide.marked else guide.to_job.line
+	var does := cruise.step(car, DT, int(server_time), guide.marked or bound, guide.mark if guide.marked else bound_for, line, guide.marked and guide.after != 0, cars, people)
+	cmd.move_x = does.move_x
+	cmd.move_y = does.move_y
+	cmd.lean = does.lean
+	cmd.roll = does.roll
+	cmd.buttons = cmd.buttons & ~InputCmd.JUMP | does.buttons
+	_gas = maxf(does.move_y / 127.0, 0.0)
+	if cruise.over != "" and cruise.over != _cruise_told and (car.vel.length() < 0.6 or flies()):
+		_cruise_told = cruise.over
+		hud.note(cruise.over, Protocol.NOTE_PLAIN)
+		if not flies() or car.grounded: # a helicopter stays where it is until somebody takes over
+			cruise = null
 
 
 ## For whoever drives, a car close by is where it will be when the server gets this
@@ -427,6 +518,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	match key.physical_keycode:
 		KEY_F:
 			_presses |= InputCmd.USE
+		KEY_P:
+			switch_cruise()
 		KEY_E:
 			_take_or_shop()
 		KEY_C:
@@ -442,8 +535,11 @@ func _pad_button(button: JoyButton) -> void:
 	match button:
 		JOY_BUTTON_Y:
 			_presses |= InputCmd.USE
-		JOY_BUTTON_X:
-			_presses |= InputCmd.RELOAD
+		JOY_BUTTON_X: # at the wheel all that has to do with weapons goes with the left shoulder button
+			if at_wheel() and (on_boat() or not Pad.down(JOY_BUTTON_LEFT_SHOULDER)):
+				switch_cruise()
+			else:
+				_presses |= InputCmd.RELOAD
 		JOY_BUTTON_B:
 			_take_or_shop()
 		JOY_BUTTON_RIGHT_SHOULDER: # the left one is for the weapon wheel too, see there
@@ -758,6 +854,7 @@ func _aim_point() -> Vector3:
 func _process(delta: float) -> void:
 	if not in_game:
 		return
+	_keep_body(delta)
 	_time_frame()
 	var f := Engine.get_physics_interpolation_fraction()
 	var now := server_time + f
@@ -827,6 +924,10 @@ func _process(delta: float) -> void:
 		by = Guide.AIR
 	elif on_boat():
 		by = Guide.SEA
+	_go_after(delta)
+	if guide.marked and not _cruise_known and not paused and at_wheel() and state.busy <= 0.0 and cruise == null and autopilot == null:
+		_cruise_known = true
+		hud.note("%s switches on the autopilot, which takes you to your waypoint." % Pad.key("cruise"), Protocol.NOTE_PLAIN)
 	if guide.follow(state.pos, car.yaw if car != null else INF, bound, bound_for, delta, by):
 		sfx.flat("good", -8.0)
 
@@ -857,6 +958,27 @@ func place_of(m: JobTask.Mark) -> Vector3:
 			var at: Vector3 = board[m.eid].at
 			return Vector3(at.x, plan.ground(at.x, at.z).x, at.z)
 	return m.at
+
+
+## Where another player is: exactly if they are near enough to be seen, and otherwise where
+## they were at the last full second.
+func place_of_player(eid: int) -> Vector3:
+	var m := JobTask.Mark.new()
+	m.eid = eid
+	return place_of(m)
+
+
+## The waypoint is a player and moves with them. Once a second is often enough for that.
+func _go_after(delta: float) -> void:
+	_after_due -= delta
+	if guide.after == 0 or _after_due > 0.0:
+		return
+	_after_due = 1.0
+	if board.has(guide.after):
+		guide.moved(place_of_player(guide.after))
+	elif not board.is_empty():
+		guide.clear_mark()
+		hud.note("The player your waypoint followed has left.", Protocol.NOTE_PLAIN)
 
 
 ## Somebody who waits may still be walking to where they will stand.
@@ -1627,7 +1749,8 @@ func _welcome(r: StreamPeerBuffer) -> void:
 	me = Remote.new()
 	me.kind = Protocol.PERSON
 	me.role = Person.PLAYER
-	me.look = hash(CmdArgs.get_string("name", Settings.player_name) + (Settings.token if not CmdArgs.has("anonymous") else "")) & 0xFFFF
+	me.look = own_look()
+	me.chosen = Outfit.with_body(0, Settings.body)
 	me.last = Remote.Sample.new()
 	me.make_node(self)
 	state.pos = plan.clinics[0]
@@ -1664,9 +1787,12 @@ func _snapshot(r: StreamPeerBuffer, size: int) -> void:
 			_before |= 1 << (back - 1)
 	stat_snapshots += 1
 	_time_snapshot(tick)
-	# Follow the server's clock gently; jump only if it is far off.
 	var off := tick - server_time
-	server_time = float(tick) if absf(off) > 20.0 else server_time + off * 0.08
+	if absf(off) > 20.0:
+		server_time = float(tick)
+		_time_off = 0.0
+	else:
+		_time_off += (off - _time_off) * 0.1
 	var ack := r.get_32()
 	var how_hot := r.get_u8() / 2.0
 	var in_view := r.get_u8() == 1
@@ -1808,6 +1934,23 @@ func ask_job(what: int, which := 0) -> void:
 	w.put_u8(what)
 	w.put_u16(which)
 	transport.send(NetTransport.SERVER_PEER, w.data_array, true)
+
+
+## The number everything about oneself follows from that one has not chosen: the server makes
+## the same one.
+static func own_look() -> int:
+	return hash(CmdArgs.get_string("name", Settings.player_name) + (Settings.token if not CmdArgs.has("anonymous") else "")) & 0xFFFF
+
+
+## Tells the server who one is now, but not each of the faces one tries on the way there.
+func _keep_body(delta: float) -> void:
+	_body_at += delta
+	if Settings.body != _body_told and _body_at > 0.5:
+		_body_at = 0.0
+		_body_told = Settings.body
+		var w := Protocol.writer(Protocol.C_BODY)
+		w.put_u16(_body_told)
+		transport.send(NetTransport.SERVER_PEER, w.data_array, true)
 
 
 func wear(o: Outfit) -> void:

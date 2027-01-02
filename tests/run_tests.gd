@@ -2,6 +2,7 @@ extends SceneTree
 ## Checks the rules of the game and of its network, without a window:
 ##   godot --headless --path . -s tests/run_tests.gd
 ##   godot --headless --path . -s tests/run_tests.gd -- --only=police
+##   godot --headless --path . -s tests/run_tests.gd -- --part=1/4     a quarter of them
 
 const DT := NetConfig.TICK_DT
 
@@ -25,9 +26,14 @@ func _initialize() -> void:
 
 func _all() -> void:
 	var only := CmdArgs.get_string("only")
+	var part := CmdArgs.get_string("part", "1/1").split_floats("/") # so that several can share the work
+	var n := 0
 	for m in get_method_list():
 		var called: String = m.name
 		if called.begins_with("test_") and (only == "" or called.contains(only)):
+			n += 1
+			if n % int(part[1]) != int(part[0]) - 1:
+				continue
 			var before := _failed
 			var t := Time.get_ticks_msec()
 			await call(called)
@@ -1517,7 +1523,14 @@ func test_graphics_settings() -> void:
 	odd.set_value("video", "fps_limit", 7)
 	odd.set_value("video", "shadows", 99)
 	odd.set_value("video", "scale", 0.01)
+	odd.set_value("video", "smoothing", 77)
 	Settings.read_video(odd)
+	check(Settings.smoothing == Settings.FXAA and Settings.SMOOTHING[Settings.FXAA] == Viewport.MSAA_DISABLED, "FXAA is the last way to smooth edges, and does without the others")
+	Settings.apply(self)
+	check(Settings._over_it != null, "it goes over the picture")
+	Settings.smoothing = 1
+	Settings.apply(self)
+	check(Settings._over_it == null, "and is gone with another setting")
 	check(Settings.fps_limit == 0 and Settings.shadows == 2 and Settings.scale == 0.5, "nonsense in the file does no harm")
 	Settings.read_video(was)
 	# The page: one choice sets the others, and it fits the smallest window.
@@ -1563,6 +1576,27 @@ func test_a_mark_on_the_map_leads_there() -> void:
 	check(guide.to_mark.line.size() > 3 and guide.to_mark.length() > Vector2(from.x - to.x, from.z - to.z).length() * 0.9, "%.0f m by road" % guide.to_mark.length())
 	check(not guide.follow(from, INF, false, Vector3.ZERO, 0.5) and guide.marked, "it stays while one is on the way")
 	check(guide.follow(guide.mark, INF, false, Vector3.ZERO, 0.5) and not guide.marked, "and goes when one is there")
+
+
+## A mark on a player goes wherever they go, and is never done with.
+func test_a_mark_that_follows_somebody() -> void:
+	var guide := Guide.new(_graph)
+	var from := _plan.clinics[0]
+	guide.go_after(7, _plan.stations[3])
+	check(guide.marked and guide.after == 7, "after somebody")
+	for k in 4:
+		guide.follow(from, INF, false, Vector3.ZERO, 0.5)
+	var end: Vector2 = guide.to_mark.line[-1]
+	guide.moved(_plan.stations[0])
+	for k in 4:
+		guide.follow(from, INF, false, Vector3.ZERO, 0.5)
+	check(guide.to_mark.line[-1].distance_to(end) > 100.0, "they are somewhere else, and so is the end of the way")
+	check(not guide.follow(guide.mark, INF, false, Vector3.ZERO, 0.5) and guide.marked and guide.after == 7, "beside them it stays on")
+	guide.set_mark(from.x, from.z)
+	check(guide.after == 0, "a place on the map is a place again")
+	guide.go_after(7, _plan.stations[3])
+	guide.clear_mark()
+	check(not guide.marked and guide.after == 0, "and it can be taken away")
 
 
 ## In a plane the way is a straight line, and on a boat it is over water, however far round.
@@ -2217,6 +2251,138 @@ func test_cars_find_their_way() -> void:
 	check(late == 0, "%d of 12 drives did not arrive" % late)
 
 
+## The autopilot of a car, from one street to another and then straight on: it gets there on the
+## road, does not hit anything and does not drive on when it is there.
+func test_the_autopilot_drives() -> void:
+	var none: Array[CarState] = []
+	for n in 3:
+		var from := _city_lane(n * 517 + 40)
+		var to := _city_lane(n * 811 + 900)
+		var goal := to.place(to.length * 0.5)
+		var car := CarState.new()
+		car.model = [1, 6, 9][n]
+		CarMotor.put(car, _plan, from.place(8.0), from.heading(8.0))
+		check(Cruise.bars(car) == "", "there is one")
+		var it := Cruise.new(_graph)
+		it.begin(car)
+		var t := 0
+		var bumps := 0
+		var out := 0.0
+		while t < 60 * 900 and (it.over == "" or car.vel.length() > 0.3):
+			CarMotor.step(car, it.step(car, DT, t, true, goal, PackedVector2Array(), false, none, PackedVector3Array()), _plan, DT)
+			car.snap()
+			t += 1
+			bumps += int(car.bump > 1.0)
+			if t % 30 == 0:
+				out = maxf(out, _graph.road_near(car.pos)[2])
+		check(it.over == "You are there." and Vector2(car.pos.x - goal.x, car.pos.z - goal.z).length() < 30.0, "%s, %.0f m from it after %d s" % [it.over, car.pos.distance_to(goal), t / 60])
+		check(bumps < 3 and out < 16.0, "on the road: %d bumps, %.1f m from the middle at most" % [bumps, out])
+	# Without a waypoint it goes on along the road, and stops for whoever stands on it.
+	var lane := _city_lane(300)
+	var car := CarState.new()
+	car.model = 1
+	CarMotor.put(car, _plan, lane.place(8.0), lane.heading(8.0))
+	var it := Cruise.new(_graph)
+	it.begin(car)
+	var out := 0.0
+	var began := car.pos
+	for t in 60 * 40:
+		CarMotor.step(car, it.step(car, DT, t, false, Vector3.ZERO, PackedVector2Array(), false, none, PackedVector3Array()), _plan, DT)
+		car.snap()
+		out = maxf(out, _graph.road_near(car.pos)[2]) if t % 30 == 0 else out
+	check(car.pos.distance_to(began) > 150.0 and out < 14.0, "straight on for %.0f m, %.1f m from the middle at most" % [car.pos.distance_to(began), out])
+	lane = _city_lane(300)
+	CarMotor.put(car, _plan, lane.place(4.0), lane.heading(4.0))
+	var who := PackedVector3Array([lane.place(44.0)])
+	it = Cruise.new(_graph)
+	it.begin(car)
+	for t in 60 * 12:
+		CarMotor.step(car, it.step(car, DT, t, false, Vector3.ZERO, PackedVector2Array(), false, none, who), _plan, DT)
+		car.snap()
+	var left := (who[0] - car.pos).dot(car.forward()) - CarDB.HALF_LONG[1]
+	check(car.vel.length() < 0.3 and left > 0.5 and left < 12.0, "nobody is run over: %.1f m before them" % left)
+
+
+## Straight on is the same road, as far as there is one.
+func test_straight_on() -> void:
+	var back := 0
+	var gaps := 0
+	var long := 0
+	for n in 60:
+		var e := (n * 977 + 13) % _plan.edge_a.size()
+		if _plan.edge_cls[e] == Island.PIER or _plan.edge_cls[e] == Island.RAMP:
+			continue
+		var steps := _graph.straight_on(e * 2, 1500.0)
+		long += int(steps.size() > 3)
+		for k in range(1, steps.size()):
+			var n0 := _graph.node_to(steps[k - 1])
+			var before := steps[k - 1] >> 1
+			var next := steps[k] >> 1
+			gaps += int(n0 not in [_plan.edge_a[next], _plan.edge_b[next]] or _graph.node_to(steps[k]) == n0 and _plan.edge_a[next] != _plan.edge_b[next])
+			back += int(next == before or absf((-_graph.leaves(n0, before)).angle_to(_graph.leaves(n0, next))) > 2.0)
+	check(gaps == 0 and back == 0 and long > 20, "%d gaps, %d turns back, %d of them go on for a while" % [gaps, back, long])
+
+
+## And those of a boat, a plane and a helicopter.
+func test_the_autopilot_sails_and_flies() -> void:
+	var none: Array[CarState] = []
+	var boat := CarState.new()
+	boat.model = CraftDB.FIRST + 1
+	var b := Vector2(-1300, 4040)
+	BoatMotor.put(boat, _plan, Vector3(b.x, 0, b.y), 0.0)
+	var goal := Vector2(-770, 1750)
+	var line := SeaWay.find(_plan, b, goal)
+	var it := Cruise.new(_graph)
+	it.begin(boat)
+	var t := 0
+	while t < 60 * 600 and it.over == "":
+		while line.size() > 2 and Vector2(boat.pos.x, boat.pos.z).distance_to(line[1]) < 25.0:
+			line.remove_at(1)
+		line[0] = Vector2(boat.pos.x, boat.pos.z)
+		CarMotor.step(boat, it.step(boat, DT, t, true, Vector3(goal.x, 0, goal.y), line, false, none, PackedVector3Array()), _plan, DT)
+		boat.snap()
+		t += 1
+	check(it.over == "You are there." and Vector2(boat.pos.x, boat.pos.z).distance_to(goal) < 60.0, "the boat goes up the canal: %s after %d s, %.0f m off" % [it.over, t / 60, Vector2(boat.pos.x, boat.pos.z).distance_to(goal)])
+	# A plane, straight and level and then to a place behind it.
+	var plane := CarState.new()
+	plane.model = AirDB.FIRST
+	check(Cruise.bars(plane) != "" or not plane.grounded, "on the ground there is none for a plane")
+	plane.pos = Vector3(-1500, _plan.land_y(-1500, 3000) + 260.0, 3000)
+	plane.face(0.4)
+	plane.grounded = false
+	plane.power = 0.7
+	plane.vel = plane.forward() * AirDB.STALL[0] * 1.5
+	it = Cruise.new(_graph)
+	it.begin(plane)
+	var high := plane.pos.y
+	for k in 60 * 40:
+		CarMotor.step(plane, it.step(plane, DT, k, false, Vector3.ZERO, PackedVector2Array(), false, none, PackedVector3Array()), _plan, DT)
+		plane.snap()
+	check(not plane.dead and absf(angle_difference(atan2(-plane.vel.x, -plane.vel.z), 0.4)) < 0.06 and plane.pos.y > high - 15.0 and absf(AirMotor.bank_of(Basis(plane.rot))) < 0.1, "it flies straight and level: %.1f degrees off, %.0f m higher" % [rad_to_deg(angle_difference(atan2(-plane.vel.x, -plane.vel.z), 0.4)), plane.pos.y - high])
+	var there := Vector3(-1500, 0, 3600)
+	var least := 1e9
+	for k in 60 * 120:
+		CarMotor.step(plane, it.step(plane, DT, k, true, there, PackedVector2Array(), false, none, PackedVector3Array()), _plan, DT)
+		plane.snap()
+		least = minf(least, Vector2(plane.pos.x - there.x, plane.pos.z - there.z).length())
+	check(not plane.dead and least < 150.0, "and over the waypoint: %.0f m beside it" % least)
+	var heli := CarState.new()
+	heli.model = AirDB.FIRST + AirDB.PLANES
+	heli.pos = Vector3(-1500, _plan.land_y(-1500, 3000) + 120.0, 3000)
+	heli.face(0.0)
+	heli.grounded = false
+	heli.power = 0.7
+	it = Cruise.new(_graph)
+	it.begin(heli)
+	there = Vector3(-900, _plan.ground(-900, 2600).x, 2600)
+	var off := 0.0
+	for k in 60 * 90:
+		off = Vector2(heli.pos.x - there.x, heli.pos.z - there.z).length()
+		CarMotor.step(heli, it.step(heli, DT, k, off > Guide.THERE[Guide.AIR] and it.over == "", there, PackedVector2Array(), false, none, PackedVector3Array()), _plan, DT)
+		heli.snap()
+	check(not heli.dead and not heli.grounded and heli.vel.length() < 1.5 and off < 170.0, "a helicopter stops there in the air: %.1f m/s, %.0f m off" % [heli.vel.length(), off])
+
+
 ## Some lane in the city that is long enough to do something on.
 func _city_lane(n: int) -> RoadGraph.Lane:
 	while true:
@@ -2717,7 +2883,7 @@ func test_clothes_fit_each_other() -> void:
 	for sex: int in [Outfit.MAN, Outfit.WOMAN]:
 		o.sex = sex
 		for skin in Outfit.SKINS.size():
-			o.skin = skin
+			o.face = skin
 			for beard: bool in [false, true]:
 				o.beard = beard
 				seen[BodyKit.face(o)] = true
@@ -2787,10 +2953,30 @@ func test_outfits() -> void:
 		wrong += int(n <= 0 or n >= 1 << 34)
 		twice += int(Outfit.of(Person.PLAYER, look, n).pack() != n)
 		var odd := Outfit.of(Person.PLAYER, look, (hash([look, 3]) << 5 | 1 | hash(look) << 32) & Outfit.BADGE - 1)
-		changed += int(odd.sex != o.sex or odd.skin != o.skin or odd.stout != o.stout)
+		changed += int(odd.sex != o.sex or odd.face != o.face or odd.tone != o.tone or odd.stout != o.stout)
 		wrong += int(odd.coat >= odd.tops_in().size() or odd.above == Outfit.UNIFORM or odd.hat > Outfit.BEANIE or odd.hair > Outfit.BALD or odd.legs >= Outfit.PANTS_CLOTH.size() or odd.shoes >= Outfit.SHOES.size() or odd.hair_tint >= Outfit.HAIR.size())
 	check(twice == 0 and wrong == 0, "an outfit comes back as it was: %d do not, %d are nothing one can wear" % [twice, wrong])
 	check(changed == 0, "and nobody becomes somebody else")
+	wrong = 0
+	for look in 400:
+		var n := hash([look, 9]) & 0xFFFF | 1 # anything may come over the wire
+		var chosen := Outfit.with_body(0, n)
+		var o := Outfit.of(Person.PLAYER, look, chosen)
+		wrong += int(o.sex != (n >> 1 & 1) or o.face >= BodyKit.EACH or o.tone > Outfit.TONES.size() or o.above == Outfit.UNIFORM or o.skin().a < 1.0)
+		wrong += int(o.pack() >> Outfit.BODY_AT != chosen >> Outfit.BODY_AT or o.pack() & Outfit.BADGE != 0 or o.pack() >= 1 << 53) # a ledger writes it down as JSON has it
+		wrong += int(Outfit.with_body(o.pack(), 0) != o.pack() & Outfit.BODY - 1)
+		var bald := Outfit.of(Person.PLAYER, look)
+		bald.hair = Outfit.BALD
+		var both := Outfit.of(Person.PLAYER, look, Outfit.with_body(bald.pack(), n))
+		wrong += int(both.sex != o.sex or both.face != o.face or both.hair != Outfit.BALD or both.coat != bald.coat)
+	check(wrong == 0, "who one is and what one wears are chosen on their own: %d are mixed up" % wrong)
+	var tones := {}
+	for k in Outfit.TONES.size():
+		var o := Outfit.new()
+		o.tone = k + 1
+		tones[o.tone_now()] = true
+		check(k == 0 or Outfit.TONES[k][1].get_luminance() < Outfit.TONES[k - 1][1].get_luminance(), "%s is darker than the one before" % Outfit.TONES[k][0])
+	check(tones.size() == Outfit.TONES.size(), "each color of skin is found again")
 	var now := Outfit.of(Person.PLAYER, 5)
 	var then := Outfit.of(Person.PLAYER, 5)
 	check(then.price(now, Rooms.CLOTHES) == 0 and then.price(now, Rooms.HAIR) == 0, "what one has on costs nothing")
@@ -2800,6 +2986,112 @@ func test_outfits() -> void:
 	check(then.price(now, Rooms.HAIR) == -1, "no hairdresser sells one")
 	then.hair = (now.hair + 1) % 3
 	check(then.price(now, Rooms.CLOTHES) == -1, "nor does anybody cut hair among the shirts")
+
+
+## Whoever rides along sees an even flight although the commands of the pilot come in bunches.
+func test_a_passenger_rides_evenly() -> void:
+	var v := _visit()
+	var car := Car.new()
+	car.st.model = AirDB.FIRST + 4
+	car.st.pos = Vector3(0, 900, 0)
+	car.st.grounded = false
+	car.st.vel = Vector3(0, 0, -120)
+	car.riders[0] = v.p.body
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4
+	var scratch := StreamPeerBuffer.new()
+	var owed := 0
+	var raw := PackedFloat64Array()
+	var told := PackedFloat64Array()
+	for tick in 1200:
+		car.late += 1.0
+		owed += 1
+		var n := 0 if rng.randf() < 0.45 else mini(owed, 4)
+		for k in n:
+			car.st.pos += car.st.vel * DT
+			car.late -= 1.0
+		owed -= n
+		if tick % 3 == 0:
+			car.refresh(tick, scratch)
+			if tick > 300:
+				raw.append(car.st.pos.z)
+				told.append(car._shown_pos().z)
+	var uneven := func(at: PackedFloat64Array) -> float:
+		var sum := 0.0
+		for k in range(1, at.size()):
+			sum += (at[k] - at[k - 1] + 6.0) ** 2
+		return sqrt(sum / at.size())
+	check(uneven.call(raw) > 1.0 and uneven.call(told) < uneven.call(raw) * 0.15, "between two snapshots it is %.2f m off without that, and %.2f m with it" % [uneven.call(raw), uneven.call(told)])
+	check(absf(car._shown_pos().z - car.st.pos.z) < 120.0 * 0.1 + 0.1, "and never far from where it is")
+	car.riders[0] = null
+	car.refresh(1200, scratch)
+	check(car._shown_pos() == car.st.pos, "without a player at the controls nothing is evened out")
+	# When a snapshot is late one sees it go on turning and climbing.
+	var it := Remote.new()
+	it.kind = Protocol.CAR
+	for k in 3:
+		var s := Remote.Sample.new()
+		s.tick = k * 3
+		s.lies = true
+		s.rot = Quaternion(Vector3.UP, k * 0.06)
+		s.pos = Vector3(0, k * 1.0, k * -6.0)
+		s.vel = Vector3(0, 0, -120)
+		it.push(s)
+	it.sample(9.0)
+	check(absf(it.rot.angle_to(Quaternion(Vector3.UP, 0.18))) < 0.01 and absf(it.pos.y - 3.0) < 0.1 and absf(it.pos.z + 18.0) < 0.1, "it is where it would be: %s" % it.pos)
+	_over(v)
+
+
+## Who one is costs nothing, everybody sees it, and it stays on under a uniform. The server does
+## not write it down: it comes with the player.
+func test_who_one_is() -> void:
+	Ledger.path = "user://test_ledger.json"
+	DirAccess.remove_absolute(Ledger.path)
+	var word := "a word nobody else knows"
+	var v := _visit(false, word)
+	v.game.ledger = Ledger.new()
+	var friend := _greet(v.game, 12, "Friend")
+	var b := v.p.body
+	check(b.chosen == 0, "nobody has to choose")
+	var was := Outfit.of(Person.PLAYER, b.look)
+	var o := Outfit.of(Person.PLAYER, b.look)
+	o.sex = 1 - was.sex
+	o.face = 4
+	o.tone = 7
+	var be := func(n: int) -> void:
+		var w := Protocol.writer(Protocol.C_BODY)
+		w.put_u16(n)
+		v.game._on_packet(11, w.data_array)
+		v.wait(0.5)
+	be.call(o.body())
+	var now := Outfit.of(Person.PLAYER, b.look, b.chosen)
+	check(now.sex == o.sex and now.face == 4 and now.tone == 7 and v.p.cash == 150, "one is somebody else, for free")
+	var told := Remote.new()
+	var r := Protocol.reader(b.fixed)
+	told.read_fixed(r, Protocol.PERSON)
+	check(told.chosen == b.chosen and friend != null, "and whoever meets them sees it")
+	be.call(0)
+	check(Outfit.of(Person.PLAYER, b.look, b.chosen).face == 4, "nothing is not somebody")
+	# On duty it is the uniform that one wears, and oneself in it.
+	v.p.own_clothes = b.chosen
+	b.chosen = Outfit.of(Person.PLAYER, b.look, b.chosen).pack() | Outfit.BADGE
+	o.tone = 2
+	be.call(o.body())
+	now = Outfit.of(Person.PLAYER, b.look, b.chosen)
+	check(now.above == Outfit.UNIFORM and now.tone == 2, "also in uniform")
+	b.chosen = v.p.own_clothes
+	v.p.own_clothes = -1
+	check(Outfit.of(Person.PLAYER, b.look, b.chosen).tone == 2 and v.p.clothes() == 0, "and out of it again")
+	# What one buys goes on that body.
+	v.p.cash = 1000
+	v.at_till(Rooms.CLOTHES)
+	o = Outfit.of(Person.PLAYER, b.look, b.chosen)
+	o.above = Outfit.JACKET if o.above != Outfit.JACKET else Outfit.HOODIE
+	v.game._wear(v.p, o.pack())
+	now = Outfit.of(Person.PLAYER, b.look, b.chosen)
+	check(now.above == o.above and now.tone == 2 and now.face == 4 and v.p.cash < 1000, "a new top goes on that body")
+	check(v.p.clothes() > 0 and v.p.clothes() < Outfit.BADGE, "and the ledger only has the clothes")
+	_over(v)
 
 
 ## Somebody gets into every car there is, from either side, and out again.
@@ -6974,11 +7266,11 @@ func test_rival_crews_without_a_rival() -> void:
 		return
 	var from := j.carriers.at()
 	v.wait(25.0)
-	check(j.carriers != null and j.carriers.at_wheel() != null and j.carriers.at().distance_to(from) > 60.0, "and drive off with it: %.0f m" % j.carriers.at().distance_to(from))
+	check(j.carriers != null and j.carriers.at_wheel() != null and j.carriers.at().distance_to(from) > 60.0, "and drive off with it: %.0f m, at the wheel %s, over %s, health %s, wreck %s" % [j.carriers.at().distance_to(from), j.carriers.at_wheel(), j.over, j.carriers.car.health, j.carriers.car.st.dead])
 	v.put(j.carriers.at() + Vector3(30, 1, 0))
 	v.game.hurt(j.carrier.p, 999.0, v.p, v.p.body.pos)
 	v.wait(0.2)
-	check(j.lies != null and j.carrier == null, "whoever dies drops it")
+	check(j.lies != null and j.carrier == null, "whoever dies drops it; stage %d, over %s, lies %s, holder %s, carrier %s" % [j.stage, j.over, j.lies, j.holder, j.carrier])
 	v.put(j.lies.pos + Vector3(1, 0.2, 0))
 	v.tap(InputCmd.TAKE)
 	check(j.holder == v.p, "and one can take it from there")
@@ -7393,6 +7685,21 @@ func test_controller_plays() -> void:
 	await _ticks(60)
 	_press(JOY_BUTTON_A, false)
 
+	# X is the autopilot, and whoever steers has the wheel again.
+	_press(JOY_BUTTON_X)
+	await _ticks(2)
+	_press(JOY_BUTTON_X, false)
+	await _ticks(60)
+	check(client.cruise != null and client.car.vel.length() > 1.0, "X switches the autopilot on, and it drives: %.1f m/s" % client.car.vel.length())
+	_lean(JOY_AXIS_TRIGGER_LEFT, 1.0)
+	await _ticks(5)
+	check(client.cruise == null, "until one brakes")
+	await _ticks(50)
+	_lean(JOY_AXIS_TRIGGER_LEFT, 0.0)
+	_press(JOY_BUTTON_A)
+	await _ticks(60)
+	_press(JOY_BUTTON_A, false)
+
 	# With LB held, RB no longer brakes: it shoots.
 	body.st.owned |= 1 << WeaponDB.PISTOL | 1 << WeaponDB.REVOLVER | 1 << WeaponDB.CARBINE
 	body.st.slot = WeaponDB.PISTOL
@@ -7479,6 +7786,27 @@ func test_controller_plays() -> void:
 	_press(JOY_BUTTON_B, false)
 	check(not client.paused, "B leaves the map the way one came")
 
+	# Who one is: two pages on from the map.
+	_press(JOY_BUTTON_START)
+	await _ticks(3)
+	_press(JOY_BUTTON_START, false)
+	for k in PauseMenu.CHARACTER:
+		_press(JOY_BUTTON_RIGHT_SHOULDER)
+		await _ticks(3)
+		_press(JOY_BUTTON_RIGHT_SHOULDER, false)
+		await _ticks(3)
+	var one: int = client.me.outfit.sex
+	check(client.hud._menu.page == PauseMenu.CHARACTER, "RB goes on to the page with oneself")
+	_lean(JOY_AXIS_LEFT_X, 1.0)
+	await _ticks(3)
+	_lean(JOY_AXIS_LEFT_X, 0.0)
+	await _ticks(60)
+	check(client.me.outfit.sex != one and Outfit.of(Person.PLAYER, body.look, body.chosen).sex != one and client.cash == 150, "the stick makes a man a woman or the other way round, for free")
+	_press(JOY_BUTTON_START)
+	await _ticks(3)
+	_press(JOY_BUTTON_START, false)
+	check(not client.paused, "and back to the game")
+
 	# A visit to a clothing store.
 	var shop: Vector3 = client.plan.tills[Rooms.CLOTHES][0]
 	var stood := body.pos
@@ -7496,7 +7824,7 @@ func test_controller_plays() -> void:
 	await _ticks(3)
 	_lean(JOY_AXIS_LEFT_X, 0.0)
 	await _ticks(3)
-	check(client.hud.fits.trial.above != top and client.me.outfit.above == client.hud.fits.trial.above and client.wears == 0, "the stick to the right tries on the next shirt")
+	check(client.hud.fits.trial.above != top and client.me.outfit.above == client.hud.fits.trial.above and client.wears & 1 == 0, "the stick to the right tries on the next shirt")
 	_lean(JOY_AXIS_LEFT_Y, -1.0)
 	await _ticks(3)
 	_lean(JOY_AXIS_LEFT_Y, 0.0)
@@ -7504,14 +7832,14 @@ func test_controller_plays() -> void:
 	await _ticks(3)
 	_press(JOY_BUTTON_B, false)
 	await _ticks(3)
-	check(not client.hud.fitting() and client.me.outfit.above == top and body.chosen == 0, "and B puts it back")
+	check(not client.hud.fitting() and client.me.outfit.above == top and body.chosen & 1 == 0, "and B puts it back")
 	_press(JOY_BUTTON_B)
 	await _ticks(3)
 	_press(JOY_BUTTON_B, false)
 	client.hud.fits._turn("above", 1)
 	client.hud.fits._pays.pressed.emit()
 	await _ticks(20)
-	check(body.chosen != 0 and client.wears == body.chosen and client.cash < 1000, "or one buys it")
+	check(body.chosen & 1 == 1 and client.wears == body.chosen and client.cash < 1000, "or one buys it")
 	_press(JOY_BUTTON_B)
 	await _ticks(3)
 	_press(JOY_BUTTON_B, false)

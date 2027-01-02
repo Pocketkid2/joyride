@@ -131,7 +131,7 @@ static func _hand_out(what: String, layers: Array[Image]) -> void:
 ## The number of the face somebody has. They are counted like this: the men, the same men with a
 ## beard, the women.
 static func face(o: Outfit) -> int:
-	return o.skin + (2 * EACH if o.sex == Outfit.WOMAN else EACH if o.beard else 0)
+	return o.face + (2 * EACH if o.sex == Outfit.WOMAN else EACH if o.beard else 0)
 
 
 ## Somebody with that in their hand, see WeaponDB. Each is made when first seen.

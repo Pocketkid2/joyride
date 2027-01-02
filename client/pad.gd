@@ -24,6 +24,7 @@ const KEYS := {
 	"brake": ["S", "LT"],
 	"pull": ["↓", "LS ↓"],
 	"chute": ["Space", "A"],
+	"cruise": ["P", "X"],
 	"glide": ["W A S D", "LS"],
 }
 

@@ -34,6 +34,8 @@ func open(what: int, done: Callable) -> void:
 	list.add_child(UiKit.label(Stores.NAMES[kind], 24, UiKit.AMBER))
 	_rows.clear()
 	for row in CLOTHES if kind == Rooms.CLOTHES else HAIR:
+		if row[1] == "beard" and trial.sex == Outfit.WOMAN:
+			continue
 		var pick := Pick.new()
 		pick.turned.connect(func(by: int) -> void: _turn(row[1], by))
 		var costs := UiKit.label("", 15, UiKit.AMBER)
@@ -54,6 +56,8 @@ func open(what: int, done: Callable) -> void:
 ## The server says what is paid for now.
 func bought() -> void:
 	_worn = Outfit.of(Person.PLAYER, client.me.look, client.wears)
+	if _worn.own:
+		trial.be(_worn.body())
 	_show()
 
 

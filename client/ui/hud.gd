@@ -509,6 +509,7 @@ func _draw_face() -> void:
 		_draw_pack(Vector2(312, y + 27))
 
 	_draw_bend(size)
+	_draw_cruise(size)
 	if not fitting():
 		_draw_marks()
 	_draw_words(size, mid)
@@ -873,6 +874,24 @@ func _arrow(mid: Vector2, round_by: float, col: Color) -> void:
 	var to := Vector2(0, -1).rotated(round_by)
 	mid -= Vector2(0, 6)
 	_face.draw_colored_polygon(PackedVector2Array([mid + to * 14.0, mid - to * 10.0 + to.orthogonal() * 9.0, mid - to * 5.0, mid - to * 10.0 - to.orthogonal() * 9.0]), col)
+
+
+## While the autopilot is on, and whom the waypoint follows.
+func _draw_cruise(size: Vector2) -> void:
+	if client.cruise != null:
+		var to := client.cruises_to()
+		var says := "Autopilot" + (" to %s" % to if to != "" else ", straight on")
+		var wide := _font.get_string_size(says, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 52.0
+		var box := Rect2(size.x * 0.5 - wide * 0.5, size.y - 62.0, wide, 34.0)
+		_panel(box)
+		var hub := box.position + Vector2(21, 17)
+		_face.draw_arc(hub, 8.5, 0, TAU, 24, UiKit.AMBER, 2.2, true)
+		for a: float in [PI / 2.0, PI * 1.1, -PI * 0.1]:
+			_face.draw_line(hub, hub + Vector2.from_angle(a) * 8.0, UiKit.AMBER, 2.0, true)
+		_text(box.position + Vector2(38, 23), says, 16, UiKit.PAPER)
+	var g := client.guide
+	if g.marked and g.after != 0 and not client.scoped:
+		_text(Vector2(size.x - 250, size.y - (332.0 if g.how == Guide.AIR else 304.0)), "To %s" % client.names.get(g.after, "?"), 15, MapView.MARK.lightened(0.45), HORIZONTAL_ALIGNMENT_RIGHT, 230)
 
 
 ## The next bend of the way one is shown, over the small map.
